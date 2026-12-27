@@ -22,8 +22,10 @@
 
 #include "../PageViewTestPeer.h"
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/events/AppEvents.h"
 #include "control/files/DocumentOpener.h"
+#include "control/pages/PageController.h"
 #include "gui/XournalView.h"
 #include "model/Font.h"
 #include "model/PageType.h"
@@ -166,7 +168,7 @@ protected:
 
 // T39
 TEST_F(BookmarkNumbersGtk, followInsertedAndDeletedPages) {
-    control->insertNewPage(0, false);
+    control->getPageBackgroundChangeController()->insertNewPage(0, false);
     runMainLoop();
     EXPECT_EQ(number(), "3") << "a page before it";
     control->getUndoRedoHandler()->undo();
@@ -207,7 +209,7 @@ TEST_F(BookmarkNumbersGtk, anEditDoesNotWaitForADrawingThread) {
 }
 
 TEST_F(BookmarkNumbersGtk, followAMovedPage) {
-    control->movePages({1}, 0);
+    control->getPageController().movePages({1}, 0);
     runMainLoop();
     EXPECT_EQ(number(), "1");
 }

@@ -24,6 +24,7 @@
 
 #include "control/Control.h"
 #include "control/OutputSource.h"
+#include "control/pages/PageController.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/GladeSearchpath.h"
@@ -204,7 +205,7 @@ struct Notebook {
     }
 
     void transform(std::vector<size_t> pages, const PageChange& change) const {
-        control->transformPages(pages, change);
+        control->getPageController().transformPages(pages, change);
     }
 };
 
@@ -263,7 +264,8 @@ TEST(TransformPagesUndoAction, PlainAndImagePagesComeBackExactly) {
     }
     checkSteps(n, {[&] { n.transform(all, resizedTo(333.3, 471.7, Fit::SCALE)); },
                    [&] { n.transform(all, resizedTo(150, 100, Fit::SCALE, 90)); },
-                   [&] { n.control->rotatePages(all, 270); }, [&] { n.transform({0}, resizedTo(70, 80, Fit::KEEP)); },
+                   [&] { n.control->getPageController().rotatePages(all, 270); },
+                   [&] { n.transform({0}, resizedTo(70, 80, Fit::KEEP)); },
                    [&] { n.transform(all, resizedTo(400, 410, Fit::SCALE, 180, false)); }});
 }
 
@@ -345,7 +347,7 @@ TEST(TransformPagesUndoAction, PdfPagesComeBackExactly) {
         n.history().clearContents();
         checkSteps(n, {[&] { n.transform({0}, resizedTo(400, 420, Fit::SCALE, 0, annotations)); },
                        [&] { n.transform({0, 1, 4}, resizedTo(90, 120, Fit::KEEP, 90, annotations)); },
-                       [&] { n.control->rotatePages({0, 3}, 90); },
+                       [&] { n.control->getPageController().rotatePages({0, 3}, 90); },
                        [&] { n.transform({0, 1, 2, 3, 4}, resizedTo(210, 297, Fit::SCALE, 180, annotations)); }});
     }
 }
@@ -355,9 +357,9 @@ TEST(TransformPagesUndoAction, WorksTogetherWithInsertedPages) {
     n.addPdf(2);
     TempFile pdf("xopp_test_transform_insert.pdf");
     writePdf(pdf.path, 2);
-    checkSteps(n, {[&] { EXPECT_EQ(n.control->insertPdfPages(pdf.path, {1, 0}, 1), ""); },
+    checkSteps(n, {[&] { EXPECT_EQ(n.control->getPageController().insertPdfPages(pdf.path, {1, 0}, 1), ""); },
                    [&] { n.transform({0, 1}, resizedTo(400, 420, Fit::SCALE)); },
-                   [&] { EXPECT_EQ(n.control->insertPdfPages(pdf.path, {0}, 0), ""); },
+                   [&] { EXPECT_EQ(n.control->getPageController().insertPdfPages(pdf.path, {0}, 0), ""); },
                    [&] { n.transform({0, 2}, resizedTo(100, 100, Fit::KEEP, 270)); }});
 }
 

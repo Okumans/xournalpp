@@ -22,6 +22,7 @@
 #include "../DocumentEdit.h"
 #include "../control/ToolFixture.h"
 #include "control/Control.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "gui/dialog/FormatDialog.h"
 #include "gui/dialog/PageTransformDialog.h"
@@ -109,7 +110,7 @@ protected:
         stroke->addPoint(Point(380, 280));
         annotated->getLayers().front()->addElement(std::move(stroke));
         for (const auto& page: {annotated, std::make_shared<XojPage>(400.0, 300.0)}) {
-            fixture.control->insertPage(page, doc().getPageCount(), false);
+            fixture.control->getPageController().insertPage(page, doc().getPageCount(), false);
         }
         ToolFixture::pump();
         fixture.control->getUndoRedoHandler()->clearContents();
@@ -350,7 +351,7 @@ TEST_F(PageTransformDialogTest, ManyPagesInAWindow) {
     all.erase(all.begin());
 #endif
     const double opened = measure([&] { open(1); });
-    const double done = measure([&] { fixture.control->transformPages(all, change); });
+    const double done = measure([&] { fixture.control->getPageController().transformPages(all, change); });
     const double undone = measure([&] { fixture.control->getUndoRedoHandler()->undo(); });
     printf("500 pages in a window: dialog opened in %.2f s, done in %.2f s, undone in %.2f s\n", opened, done, undone);
     // Far above the usual 0.1 s: only to catch work that grows with the square of the number of pages

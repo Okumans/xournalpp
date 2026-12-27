@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "../PageViewTestPeer.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
 #include "model/DocumentListener.h"
@@ -137,7 +138,7 @@ TEST_F(LuaApiTest, renamingTheBackgroundCanBeUndone) {
 
 TEST_F(LuaApiTest, deletePagesDeletesTheNamedPagesAsOneUndoStep) {
     for (size_t i = 1; i < 4; i++) {
-        control->insertNewPage(i, false);
+        control->getPageBackgroundChangeController()->insertNewPage(i, false);
     }
     control->firePageSelected(size_t{2});
     const PageRef current = control->getCurrentPage();
@@ -158,7 +159,7 @@ TEST_F(LuaApiTest, deletePagesDeletesTheNamedPagesAsOneUndoStep) {
 }
 
 TEST_F(LuaApiTest, addToSelectionWithASelectionOnAnotherPage) {
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     run("app.setCurrentPage(1)\n"
         "local a = app.addStrokes{ strokes = { { x = {10, 50}, y = {10, 10} } } }\n"
         "app.addToSelection(a)\n"

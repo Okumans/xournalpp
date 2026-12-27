@@ -9,6 +9,8 @@
  * @license GNU GPLv2 or later
  */
 
+#include "control/pages/PageController.h"
+
 #include "config-features.h"  // for ENABLE_PLUGINS
 
 #ifdef ENABLE_PLUGINS
@@ -122,7 +124,7 @@ static int applib_changeBackgroundPdfPageNr(lua_State* L) {
     } else {
         control->firePageChanged(pageNr);
     }
-    control->updateBackgroundSizeButton();
+    control->getPageController().updateBackgroundSizeButton();
 
     return 0;
 }
@@ -359,7 +361,7 @@ static int applib_deletePages(lua_State* L) {
             pages.push_back(static_cast<size_t>(lua_tointeger(L, -1)) - 1);
             lua_pop(L, 1);
         }
-        deleted = control->deletePages(std::move(pages));
+        deleted = control->getPageController().deletePagesStayingPut(std::move(pages));
     }
     if (!deleted) {
         return luaL_error(L, "A document keeps at least one page: not all of them can be deleted");

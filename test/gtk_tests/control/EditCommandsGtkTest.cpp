@@ -25,6 +25,7 @@
 #include "../TextEditorTestPeer.h"
 #include "../plugin/LuaApiFixture.h"
 #include "control/CompassController.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
@@ -102,7 +103,7 @@ protected:
         pump();
         control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
-        control->insertNewPage(1);
+        control->getPageBackgroundChangeController()->insertNewPage(1);
         control->getScrollHandler()->scrollToPage(size_t{0});
         pump();
         control->firePageSelected(size_t{0});

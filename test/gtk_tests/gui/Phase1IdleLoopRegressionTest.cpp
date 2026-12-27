@@ -11,6 +11,7 @@
 
 #include "../SelectNew.h"
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolEnums.h"
 #include "control/files/DocumentOpener.h"
@@ -238,8 +239,8 @@ TEST_F(Phase1IdleLoopRegressionTest, HiddenSidebarScrollToPreviewDoesNotSpinIdle
         std::cout << "[   NOTE   ] libadwaita kept the hidden sidebar mapped; unmapped-sidebar path not exercised\n";
     }
 
-    control->insertNewPage(1);
-    control->insertNewPage(2);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(2);
     control->getScrollHandler()->scrollToPage(2);
     control->firePageSelected(2);
     control->firePageChanged(0);

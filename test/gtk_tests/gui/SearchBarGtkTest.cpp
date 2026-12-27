@@ -21,6 +21,7 @@
 #include "control/ScrollHandler.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -67,7 +68,7 @@ protected:
             text->setText("needle");
             text->move(100, 100);
             page->getSelectedLayer()->addElement(std::move(text));
-            control->insertPage(page, i, false);
+            control->getPageController().insertPage(page, i, false);
         }
         // The blank page the new document came with is now the fourth; start on the first
         control->getScrollHandler()->goToFirstPage();

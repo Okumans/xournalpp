@@ -19,6 +19,7 @@
 #include "control/events/AppEvents.h"        // for AppEvents
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler
 #include "control/layer/LayerController.h"   // for LayerController
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"       // for Settings
 #include "control/settings/SettingsEnums.h"  // for SCROLLBAR_HIDE_HORIZONTAL
 #include "control/settings/ThemePreset.h"
@@ -994,7 +995,7 @@ void MainWindow::onSidebarShownChanged() {
     if (auto* actions = this->control->getActionDatabase()) {
         actions->setActionState(Action::SHOW_SIDEBAR, shown);
     }
-    this->control->updatePageActions();
+    this->control->getPageController().updatePageActions();
 }
 
 void MainWindow::setToolbarVisible(bool visible) {

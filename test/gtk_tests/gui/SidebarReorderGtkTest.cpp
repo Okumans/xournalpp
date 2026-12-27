@@ -14,9 +14,11 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "enums/Action.enum.h"
 #include "gui/sidebar/Sidebar.h"
 #include "gui/sidebar/previews/base/SidebarReorderDnd.h"
@@ -189,7 +191,8 @@ protected:
         EXPECT_EQ(marked("is-current"), std::vector<size_t>{current}) << "current page marker";
         const auto checked = marked("is-selected");
         EXPECT_NE(checked.size(), 1U);
-        EXPECT_EQ(control->getSelectedPageIndices(), checked.empty() ? std::vector<size_t>{current} : checked);
+        EXPECT_EQ(control->getPageController().selectedPages(),
+                  checked.empty() ? std::vector<size_t>{current} : checked);
     }
 
     /// Pages low enough for the canvas to show all of them, with the second one current
@@ -270,7 +273,7 @@ TEST_F(SidebarReorderGtkTest, pageDragEndsAfterThePageWasDeleted) {
     GdkContentProvider* content = beginDrag(source, card(0));
     ASSERT_TRUE(content);
 
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     runMainLoop();
 
     g_signal_emit_by_name(source.controller, "drag-end", static_cast<GdkDrag*>(nullptr), FALSE);
@@ -297,9 +300,10 @@ TEST_F(SidebarReorderGtkTest, pageDragDoesNothingOnceThePagesWereRenumbered) {
     makePages(4);
     GtkWidget* scroller = scrollerOf(flowBox());
     const std::vector<std::pair<const char*, std::function<void()>>> changes = {
-            {"page inserted", [this] { control->insertNewPage(0, false); }},
-            {"page deleted", [this] { control->deletePage(); }},
-            {"page moved", [this] { control->movePages({3}, 0); }},
+            {"page inserted", [this] { control->getPageBackgroundChangeController()->insertNewPage(0, false); }},
+            {"page deleted",
+             [this] { control->getPageController().deletePages(control->getPageController().selectedPages()); }},
+            {"page moved", [this] { control->getPageController().movePages({3}, 0); }},
             {"list rebuilt", [this] { control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE); }},
     };
     for (const auto& [name, change]: changes) {
@@ -411,13 +415,13 @@ TEST_F(SidebarReorderGtkTest, shiftRangeStartsAtThePickedPageWhereverItWent) {
     makePages(5);
     ctrlSpace(1);
     pressKey(card(0), GDK_KEY_space);  // The first page is picked alone
-    control->movePages({0}, 3);
+    control->getPageController().movePages({0}, 3);
     runMainLoop();
     pressKey(card(3), GDK_KEY_space, GDK_SHIFT_MASK);
     EXPECT_EQ(selected(), (std::vector<size_t>{2, 3}));
 
     pressKey(card(2), GDK_KEY_space);
-    control->insertNewPage(0, false);  // The picked page is the fourth now
+    control->getPageBackgroundChangeController()->insertNewPage(0, false);  // The picked page is the fourth now
     runMainLoop();
     pressKey(card(5), GDK_KEY_space, GDK_SHIFT_MASK);
     EXPECT_EQ(selected(), (std::vector<size_t>{3, 4, 5})) << "after an insertion before it";
@@ -426,7 +430,7 @@ TEST_F(SidebarReorderGtkTest, shiftRangeStartsAtThePickedPageWhereverItWent) {
 TEST_F(SidebarReorderGtkTest, shiftRangeStartsAtTheCurrentPageOnceThePickedOneIsDeleted) {
     makePages(5);
     pressKey(card(1), GDK_KEY_space);
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     runMainLoop();
     control->firePageSelected(size_t{2});
     pressKey(card(3), GDK_KEY_space, GDK_SHIFT_MASK);
@@ -506,7 +510,7 @@ TEST_F(SidebarReorderGtkTest, deletePageWithAHiddenSelectionTakesOnlyTheCurrentP
     ctrlSpace(2);
     control->setShowSidebar(false);
     waitFor([this] { return selected().empty(); });  // The sidebar slides out
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     EXPECT_EQ(pages(), (std::vector<PageRef>{before[1], before[2], before[3]}));
 }
 
@@ -579,7 +583,7 @@ TEST_F(SidebarReorderGtkTest, deletingSeveralPagesIsOneUndoStep) {
     makePages(4);
     const auto before = pages();
     ctrlSpace(2);
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     EXPECT_EQ(pages(), (std::vector<PageRef>{before[1], before[3]}));
     control->getUndoRedoHandler()->undo();
     EXPECT_EQ(pages(), before);
@@ -623,10 +627,12 @@ TEST_F(SidebarReorderGtkTest, draggingAnUnselectedPageKeepsTheCurrentPageAndTheS
 TEST_F(SidebarReorderGtkTest, currentPageMarkerFollowsInsertionsAndDeletions) {
     makeVisiblePages(4);
     const std::vector<std::pair<const char*, std::function<void()>>> changes = {
-            {"insert before the current page", [this] { control->insertNewPage(0, false); }},
+            {"insert before the current page",
+             [this] { control->getPageBackgroundChangeController()->insertNewPage(0, false); }},
             {"undo of the insertion", [this] { control->getUndoRedoHandler()->undo(); }},
             {"redo of the insertion", [this] { control->getUndoRedoHandler()->redo(); }},
-            {"deletion", [this] { control->deletePage(); }},
+            {"deletion",
+             [this] { control->getPageController().deletePages(control->getPageController().selectedPages()); }},
             {"undo of the deletion", [this] { control->getUndoRedoHandler()->undo(); }},
     };
     for (const auto& [name, change]: changes) {
@@ -681,7 +687,7 @@ TEST_F(SidebarReorderGtkTest, deletingPagesOfASelectionLeavesNoSelectionOfOne) {
     control->getDocument()->lock();
     control->getDocument()->deletePage(2);
     control->getDocument()->unlock();
-    control->updatePageActions();
+    control->getPageController().updatePageActions();
     runMainLoop();
     expectConsistent();
     // What is left is one page: a new selection starts from the current page

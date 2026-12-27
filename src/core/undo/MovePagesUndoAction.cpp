@@ -5,6 +5,7 @@
 
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
+#include "control/pages/PageController.h"
 #include "model/Document.h"
 #include "util/Util.h"
 #include "util/i18n.h"
@@ -77,7 +78,7 @@ auto MovePagesUndoAction::undo(Control* control) -> bool {
             control->getScrollHandler()->scrollToPage(newIdx);
         }
     }
-    control->updatePageActions();
+    control->getPageController().updatePageActions();
     this->undone = true;
     return true;
 }
@@ -104,7 +105,7 @@ auto MovePagesUndoAction::redo(Control* control) -> bool {
             control->getScrollHandler()->scrollToPage(newIdx);
         }
     }
-    control->updatePageActions();
+    control->getPageController().updatePageActions();
     this->undone = false;
     return true;
 }

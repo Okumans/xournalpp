@@ -16,6 +16,7 @@
 #include <gtk/gtk.h>
 
 #include "../PageViewTestPeer.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ToolHandler.h"
 #include "control/layer/LayerController.h"
 #include "model/Element.h"
@@ -238,7 +239,7 @@ TEST_F(GestureInterruptionGtk, undoWhileDraggingASelection) {
 
 /// A move which went on to another page is taken back to the page it started on
 TEST_F(GestureInterruptionGtk, undoWhileDraggingASelectionToAnotherPage) {
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     pump();
     drawTwo();
     const std::string both = elements();

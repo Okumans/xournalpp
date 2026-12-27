@@ -86,27 +86,19 @@ protected:
         }
     }
 
-    void holdWorker() {
-        auto* job = new HoldingJob(held);
-        control->getScheduler()->addJob(job, JOB_PRIORITY_URGENT);
-        job->unref();
-        held.reached.get_future().wait();
-    }
+    void holdWorker() { held.hold(*control->getScheduler(), JOB_PRIORITY_URGENT); }
 
     /// Waits for every queued job, and for what they post
     void drainWorker() {
         HeldWorker last;
-        last.release.set_value();
-        auto* job = new HoldingJob(last);
-        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-        job->unref();
-        last.reached.get_future().wait();
+        last.release();
+        last.hold(*control->getScheduler(), JOB_PRIORITY_NONE);
         // The job before it has ended, and posted what it had to
         pump();
     }
 
     void releaseWorker() {
-        held.release.set_value();
+        held.release();
         drainWorker();
     }
 

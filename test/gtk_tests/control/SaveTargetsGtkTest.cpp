@@ -27,6 +27,7 @@
 #endif
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
@@ -392,7 +393,8 @@ TEST_F(SaveTargetsGtkTest, theLongestNameCanBeSavedAndAutosaved) {
 
         const auto files = [&] { return std::distance(fs::directory_iterator(dir), fs::directory_iterator()); };
         const auto before = files();
-        control->insertNewPage(0);  // The autosave of a saved document is deleted at once
+        control->getPageBackgroundChangeController()->insertNewPage(
+                0);  // The autosave of a saved document is deleted at once
         ASSERT_TRUE(control->getUndoRedoHandler()->isChangedAutosave());
         auto* autosave = new AutosaveJob(control->getAutosave());
         control->getScheduler()->addJob(autosave, JOB_PRIORITY_NONE);
@@ -427,7 +429,7 @@ TEST_F(SaveTargetsGtkTest, aPictureOrTemplateIsNeverTheFileOfTheDocument) {
         EXPECT_EQ(nameAskedForBySave(), source.stem().string() + ".xopp");
         EXPECT_EQ(bytesOf(source), before);
 
-        control->insertNewPage(1);
+        control->getPageBackgroundChangeController()->insertNewPage(1);
         autosave();
         EXPECT_EQ(filesInFolder(), files) << "the autosave of an untitled document is in the cache folder";
         EXPECT_EQ(nameAskedForBySave(), source.stem().string() + ".xopp");
