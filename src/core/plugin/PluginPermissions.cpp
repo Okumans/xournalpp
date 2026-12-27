@@ -64,7 +64,7 @@ struct StdlibMemberRule {
     Permission required;
 };
 
-constexpr std::array<StdlibMemberRule, 13> STDLIB_MEMBER_RULES = {{
+constexpr std::array<StdlibMemberRule, 14> STDLIB_MEMBER_RULES = {{
         {"os", "execute", Permission::PROCESSES},
         {"io", "popen", Permission::PROCESSES},
         {"io", "open", Permission::FILES},
@@ -76,6 +76,7 @@ constexpr std::array<StdlibMemberRule, 13> STDLIB_MEMBER_RULES = {{
         {"os", "rename", Permission::FILES},
         {"os", "tmpname", Permission::FILES},
         {"os", "exit", Permission::EVERYTHING},
+        {"os", "setlocale", Permission::EVERYTHING},  // For the whole program, which needs numbers in the "C" locale
         {"package", "loadlib", Permission::EVERYTHING},
         {"string", "dump", Permission::EVERYTHING},
 }};

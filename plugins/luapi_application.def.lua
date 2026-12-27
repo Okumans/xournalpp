@@ -1119,6 +1119,8 @@ xoj.settings = {}
 ---"files" (read and write files outside the plugin's folder), "processes" (run other programs), "edit"
 ---(change the document from an event, timer or process callback) or "everything". An empty value asks for
 ---none of these; omitting the key counts as "everything".
+---Only "everything" gives the debug library, C modules, os.exit, os.setlocale, and an audio recording which
+---the user did not ask for.
 xoj.plugin = {}
 
 --- Takes the command off the menu, the toolbar and the keys. Its other functions cannot be called after this.

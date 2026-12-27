@@ -96,6 +96,7 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
     if (listLines) {
         GtkWidget* list = gtk_list_box_new();
         gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
+        gtk_widget_set_can_focus(list, false);  // Nothing to press: the keyboard starts at "Cancel"
         gtk_widget_add_css_class(list, "boxed-list");
         for (const auto& info: xoj::plugin::permissionTable()) {
             if (info.permission != xoj::plugin::Permission::EVERYTHING && requested.has(info.permission)) {

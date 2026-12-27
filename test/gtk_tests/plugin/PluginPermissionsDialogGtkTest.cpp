@@ -136,6 +136,11 @@ TEST_F(PluginPermissionsDialogTest, cancelEscapeAndDefaultCancelKeepPluginOff) {
     EXPECT_NE(adw_message_dialog_get_response_appearance(dlg, "enable"), ADW_RESPONSE_DESTRUCTIVE);
     EXPECT_NE(adw_message_dialog_get_response_appearance(dlg, "cancel"), ADW_RESPONSE_DESTRUCTIVE);
 
+    // The keyboard is on Cancel, not on one of the lines
+    GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(dlg));
+    ASSERT_TRUE(focus && GTK_IS_BUTTON(focus));
+    EXPECT_STREQ(gtk_button_get_label(GTK_BUTTON(focus)), "Cancel");
+
     // Click Cancel -> stays off and not started
     adw_message_dialog_response(dlg, "cancel");
     pump();

@@ -323,6 +323,7 @@ TEST(PluginPermissionsTest, libraryMatrixForEveryPermissionCombination) {
         r_os_exit = (os.exit ~= nil)
         r_loaded_os_exit = (package.loaded.os.exit ~= nil)
         r_req_os_exit = (require("os").exit ~= nil)
+        r_os_setlocale = (os.setlocale ~= nil)
         r_string_dump = (string.dump ~= nil)
         r_str_mt_dump = (("").dump ~= nil)
         r_loadlib = (package.loadlib ~= nil)
@@ -366,6 +367,7 @@ TEST(PluginPermissionsTest, libraryMatrixForEveryPermissionCombination) {
         EXPECT_EQ(sp.getGlobalBool("r_os_exit"), c.hasEverything);
         EXPECT_EQ(sp.getGlobalBool("r_loaded_os_exit"), c.hasEverything);
         EXPECT_EQ(sp.getGlobalBool("r_req_os_exit"), c.hasEverything);
+        EXPECT_EQ(sp.getGlobalBool("r_os_setlocale"), c.hasEverything);
         EXPECT_EQ(sp.getGlobalBool("r_string_dump"), c.hasEverything);
         EXPECT_EQ(sp.getGlobalBool("r_str_mt_dump"), c.hasEverything);
         EXPECT_EQ(sp.getGlobalBool("r_loadlib"), c.hasEverything);

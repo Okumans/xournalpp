@@ -333,9 +333,10 @@ Changes of the Okumans/xournalpp fork:
   unavailable; without `edit`, changing the document is only allowed while
   answering a user click, key or command (or a dialog opened by one), not from
   timers, events or finished processes; without `everything`, `debug`,
-  `string.dump`, binary chunks and C modules are unavailable. Scripts can query
-  what they hold with `xoj.plugin.permissions()`. All 11 shipped plugins now
-  declare their permissions
+  `string.dump`, `os.exit`, `os.setlocale`, binary chunks and C modules are
+  unavailable, and an audio recording starts only when the user asked for it.
+  Scripts can query what they hold with `xoj.plugin.permissions()`. All 11
+  shipped plugins now declare their permissions
 
 ## 1.3.8
 

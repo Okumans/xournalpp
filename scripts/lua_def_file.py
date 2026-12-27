@@ -282,6 +282,8 @@ if __name__ == "__main__":
         print("---\"files\" (read and write files outside the plugin's folder), \"processes\" (run other programs), \"edit\"", file=f_out)
         print("---(change the document from an event, timer or process callback) or \"everything\". An empty value asks for", file=f_out)
         print("---none of these; omitting the key counts as \"everything\".", file=f_out)
+        print("---Only \"everything\" gives the debug library, C modules, os.exit, os.setlocale, and an audio recording which", file=f_out)
+        print("---the user did not ask for.", file=f_out)
         print("xoj.plugin = {}\n", file=f_out)
         for name in sorted(name for name in definitions if not name.startswith("app.")):
             fmt_luaLS_def(f_out, name, *definitions[name])
