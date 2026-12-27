@@ -76,10 +76,7 @@ protected:
 
     void holdWorker() {
         held = std::make_unique<HeldWorker>();
-        auto* job = new HoldingJob(*held);
-        control->getScheduler()->addJob(job, JOB_PRIORITY_URGENT);
-        job->unref();
-        held->reached.get_future().wait();
+        held->hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
     }
 
     /// Waits for every queued job, and for what they post
@@ -87,13 +84,10 @@ protected:
         if (!held) {
             return;
         }
-        held->release.set_value();
+        held->release();
         HeldWorker last;
-        last.release.set_value();
-        auto* job = new HoldingJob(last);
-        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-        job->unref();
-        last.reached.get_future().wait();
+        last.release();
+        last.hold(*control->getScheduler(), JOB_PRIORITY_NONE);
         pump();
         held.reset();
     }
