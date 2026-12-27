@@ -309,6 +309,14 @@ Changes of the Okumans/xournalpp fork:
   `xoj.toast(text)` shows a short message of plain text. Like events, their
   callbacks have 200 ms, wait while a job or a gesture runs, and their changes
   carry the plugin's id as `origin`
+* For plugin authors: `xoj.document` reads and changes the whole document, for
+  plugins with `api=2` (it may still change). Pages, layers and elements are
+  handles which stay right after undo and redo and say so when the thing is gone:
+  `for _, e in ipairs(xoj.document.elements{ kind = "text" }) do print(e.text) end`.
+  All that a function changes in `xoj.document.edit("Replace text", function() ... end)`
+  is one undo step, and nothing has happened if it fails. `e:replaceText(old, new)`
+  keeps the colors, styles and links of the words. Outside of a command of the
+  user, edits need the permission `edit`
 * After undo or redo takes pages away, "Delete Page", the commands to move pages
   and those for the next and the last page are off where there is nothing for them
   to do

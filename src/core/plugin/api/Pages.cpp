@@ -493,16 +493,19 @@ static int applib_setBackgroundName(lua_State* L) {
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::pagesFunctions[] = {
         {"getPageLabel", applib_getPageLabel},
-        {"changeCurrentPageBackground", applib_changeCurrentPageBackground, xoj::plugin::Permission::EDIT},
-        {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr, xoj::plugin::Permission::EDIT},
+        {"changeCurrentPageBackground", applib_changeCurrentPageBackground, xoj::plugin::Permission::EDIT,
+         xoj::plugin::api::NOT_IN_EDIT},
+        {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr, xoj::plugin::Permission::EDIT,
+         xoj::plugin::api::NOT_IN_EDIT},
         {"getDocumentStructure", applib_getDocumentStructure},
-        {"setCurrentPage", applib_setCurrentPage},
-        {"deletePages", applib_deletePages, xoj::plugin::Permission::EDIT},
-        {"setPageSize", applib_setPageSize, xoj::plugin::Permission::EDIT},
-        {"setCurrentLayer", applib_setCurrentLayer, xoj::plugin::Permission::EDIT},
-        {"setLayerVisibility", applib_setLayerVisibility, xoj::plugin::Permission::EDIT},
-        {"setCurrentLayerName", applib_setCurrentLayerName, xoj::plugin::Permission::EDIT},
-        {"setBackgroundName", applib_setBackgroundName, xoj::plugin::Permission::EDIT},
+        {"setCurrentPage", applib_setCurrentPage, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"deletePages", applib_deletePages, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"setPageSize", applib_setPageSize, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"setCurrentLayer", applib_setCurrentLayer, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"setLayerVisibility", applib_setLayerVisibility, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"setCurrentLayerName", applib_setCurrentLayerName, xoj::plugin::Permission::EDIT,
+         xoj::plugin::api::NOT_IN_EDIT},
+        {"setBackgroundName", applib_setBackgroundName, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
         {nullptr, nullptr}};
 
 #endif

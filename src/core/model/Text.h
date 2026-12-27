@@ -95,6 +95,14 @@ public:
     const std::string& getText() const;
     void setText(std::string text);
 
+    /**
+     * Puts `replacement` in the place of `search` wherever that is found, from the start, as it is written. All other
+     * words keep their styles and links, and the new ones take those of the first letter which they replace. Both are
+     * valid UTF-8, and `search` is not empty.
+     * @return how often it was found
+     */
+    size_t replaceWords(const std::string& search, const std::string& replacement);
+
     const std::vector<StyleRun>& getStyleRuns() const;
     void setStyleRuns(std::vector<StyleRun> runs);
 

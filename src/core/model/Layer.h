@@ -36,6 +36,7 @@ using optional = std::optional<T>;
 class Layer {
 public:
     Layer();
+    explicit Layer(std::string name);
     virtual ~Layer();
 
     using Index = size_t;

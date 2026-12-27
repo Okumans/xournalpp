@@ -706,3 +706,155 @@ TEST_F(DocumentEditorTest, aSaveSeesTheOldOrTheNewDocument) {
 }
 
 }  // namespace
+
+// ---- Moves to another place, layer or page
+
+namespace {
+std::vector<ElementId> seenOn(Transaction& t, LayerId layer) {
+    std::vector<ElementId> seen;
+    for (const Element* e: t.getElements(layer)) {
+        seen.push_back(e->getElementId());
+    }
+    return seen;
+}
+}  // namespace
+
+TEST_F(DocumentEditorTest, anElementMovesToAnotherPageAndStaysTheSame) {
+    Layer& target = *pages[1]->getLayers()[0];
+    auto want = onLayer(target);
+    want.insert(want.begin() + 1, ids[1]);
+    EXPECT_EQ(edit([&](Transaction& t) {
+                  EXPECT_TRUE(t.move(ids[1], target.getId(), 1));
+                  EXPECT_EQ(seenOn(t, target.getId()), want);
+                  EXPECT_EQ(seenOn(t, layer->getId()), (std::vector{ids[0], ids[2]}));
+                  EXPECT_EQ(t.getLayerOf(ids[1]), target.getId());
+                  EXPECT_NE(t.find(ids[1]), nullptr);
+                  t.change(ids[1])->setColor(RED);
+                  return true;
+              }),
+              EditResult::DONE);
+    EXPECT_EQ(onLayer(target), want);
+    EXPECT_EQ(onLayer(*layer), (std::vector{ids[0], ids[2]}));
+    EXPECT_EQ(target.getElements()[1]->getColor(), RED);
+    EXPECT_EQ(work.letGo.size(), 2U);
+    expectOneStep();
+    undoRedo.undo();
+    EXPECT_EQ(onLayer(*layer), ids);
+}
+
+TEST_F(DocumentEditorTest, anElementMovesOnItsOwnLayer) {
+    edit([&](Transaction& t) {
+        EXPECT_TRUE(t.move(ids[0], layer->getId()));
+        EXPECT_EQ(seenOn(t, layer->getId()), (std::vector{ids[1], ids[2], ids[0]}));
+        EXPECT_TRUE(t.move(ids[2], layer->getId(), 0));
+        EXPECT_EQ(seenOn(t, layer->getId()), (std::vector{ids[2], ids[1], ids[0]}));
+        return true;
+    });
+    EXPECT_EQ(onLayer(*layer), (std::vector{ids[2], ids[1], ids[0]}));
+    expectOneStep();
+}
+
+TEST_F(DocumentEditorTest, aMoveToWhereItIsChangesNothing) {
+    EXPECT_EQ(edit([&](Transaction& t) {
+                  EXPECT_TRUE(t.move(ids[2], layer->getId()));
+                  EXPECT_TRUE(t.move(ids[2], layer->getId(), 99));
+                  EXPECT_TRUE(t.move(ids[1], layer->getId(), 1));
+                  return true;
+              }),
+              EditResult::NOTHING);
+    expectNothingHappened();
+}
+
+TEST_F(DocumentEditorTest, movesMixWithAllElse) {
+    const LayerId second = pages[1]->getLayers()[0]->getId();
+    const LayerId third = pages[0]->getLayers()[1]->getId();
+    edit([&](Transaction& t) {
+        t.change(ids[0])->setColor(BLUE);
+        EXPECT_TRUE(t.move(ids[0], second, 0));  // changed, then moved twice
+        EXPECT_TRUE(t.move(ids[0], third, 0));
+        EXPECT_TRUE(t.move(ids[1], second));  // moved, then removed
+        EXPECT_TRUE(t.remove(ids[1]));
+        EXPECT_EQ(t.find(ids[1]), nullptr);
+        EXPECT_FALSE(t.move(ids[1], third));
+        EXPECT_EQ(t.whyNot(), Refusal::GONE);
+        const ElementId made = t.insert(layer->getId(), stroke());  // new, then moved
+        EXPECT_TRUE(t.move(made, second, 1));
+        EXPECT_EQ(seenOn(t, second)[1], made);
+        EXPECT_EQ(seenOn(t, third).front(), ids[0]);
+        EXPECT_EQ(seenOn(t, layer->getId()), std::vector{ids[2]});
+        return true;
+    });
+    EXPECT_EQ(onLayer(*layer), std::vector{ids[2]});
+    EXPECT_EQ(pages[0]->getLayers()[1]->getElements()[0]->getColor(), BLUE);
+    EXPECT_EQ(pages[1]->getLayers()[0]->getElementsView().size(), 4U);
+    expectOneStep();
+}
+
+TEST_F(DocumentEditorTest, anElementMovesAwayFromALayerWhichGoes) {
+    Layer& target = *pages[1]->getLayers()[1];
+    edit([&](Transaction& t) {
+        EXPECT_TRUE(t.move(ids[1], target.getId()));
+        return t.removeLayer(layer->getId());
+    });
+    EXPECT_EQ(onLayer(target).back(), ids[1]);
+    EXPECT_EQ(pages[0]->getLayerCount(), 1U);
+    expectOneStep();
+    undoRedo.undo();
+
+    edit([&](Transaction& t) {
+        EXPECT_TRUE(t.move(ids[1], target.getId()));
+        return t.removePages({pages[0]->getId()});
+    });
+    EXPECT_EQ(onLayer(target).back(), ids[1]);
+    expectOneStep();
+}
+
+TEST_F(DocumentEditorTest, anElementGoesWithTheLayerItWasMovedTo) {
+    edit([&](Transaction& t) {
+        EXPECT_TRUE(t.move(ids[1], pages[0]->getLayers()[1]->getId()));
+        EXPECT_TRUE(t.removeLayer(pages[0]->getLayers()[1]->getId()));
+        EXPECT_EQ(t.find(ids[1]), nullptr);
+        EXPECT_TRUE(t.move(ids[2], pages[1]->getLayers()[1]->getId()));
+        EXPECT_TRUE(t.removePages({pages[1]->getId()}));
+        return true;
+    });
+    EXPECT_EQ(onLayer(*layer), std::vector{ids[0]});
+    expectOneStep();
+}
+
+TEST_F(DocumentEditorTest, anElementMovesToALayerAndAPageWhichAreNew) {
+    ElementId inNewLayer = ElementId::NONE;
+    edit([&](Transaction& t) {
+        auto page = std::make_shared<XojPage>(100, 100, true);
+        page->addLayer(xoj::test::writeTo(*page), new Layer());
+        page->getLayers()[0]->addElement(xoj::test::writeTo(*page->getLayers()[0]), stroke());
+        inNewLayer = page->getLayers()[0]->getElements()[0]->getElementId();
+        const PageId added = t.insertPage(page, 0);
+        EXPECT_TRUE(t.move(ids[0], t.getLayers(added)[0], 0));
+        EXPECT_TRUE(t.move(inNewLayer, layer->getId(), 0));  // and one of it to an old one
+        const LayerId above = t.insertLayer(pages[0]->getId(), std::make_unique<Layer>(), 2);
+        EXPECT_TRUE(t.move(ids[1], above));
+        return true;
+    });
+    EXPECT_EQ(onLayer(*layer), (std::vector{inNewLayer, ids[2]}));
+    EXPECT_EQ(onLayer(*doc.getPage(0)->getLayers()[0]), std::vector{ids[0]});
+    EXPECT_EQ(onLayer(*pages[0]->getLayers()[2]), std::vector{ids[1]});
+    expectOneStep();
+}
+
+TEST_F(DocumentEditorTest, aMoveWhichCannotBeIsRefused) {
+    work.open = WorkInProgress::OpenText{pages[0]->getId(), layer->getId(), ids[1]};
+    edit([&](Transaction& t) {
+        const LayerId other = pages[1]->getLayers()[0]->getId();
+        EXPECT_FALSE(t.move(ids[1], other));
+        EXPECT_EQ(t.whyNot(), Refusal::BUSY);
+        EXPECT_FALSE(t.move(ids[0], LayerId::NONE));
+        EXPECT_EQ(t.whyNot(), Refusal::GONE);
+        EXPECT_FALSE(t.move(ElementId::NONE, other));
+        EXPECT_EQ(t.whyNot(), Refusal::GONE);
+        EXPECT_FALSE(t.move(ids[0], other, -7));
+        EXPECT_EQ(t.whyNot(), Refusal::NOT_POSSIBLE);
+        return true;
+    });
+    expectNothingHappened();
+}

@@ -1,5 +1,6 @@
 #include <algorithm>  // for min, clamp
 #include <cmath>      // for isfinite
+#include <cstddef>    // for size_t
 #include <memory>     // for make_shared, unique_ptr
 #include <optional>   // for optional
 #include <string>     // for string
@@ -239,26 +240,34 @@ constexpr Property PROPERTIES[] = {
             p.offer = [](const Element&) { return Offer::NO; };
             return p;
         }(),
-        // These read what the words without a look of their own have, even if there are others
-        ofLabel(
-                name::FONT_SIZE, ValueType::NUMBER,
-                [](const Element& e) -> PropertyValue { return shape(e).getLabel()->getFontSize(); },
-                [](Element& e, const PropertyValue& v) {
-                    const auto size = positiveIn(v);
-                    return size && changeLabel(e, [&](Text& label) {
-                               return whole::setSize(label, std::min(*size, xoj::shape::MAX_LABEL_FONT_SIZE));
-                           });
-                }),
-        ofLabel(
-                name::TEXT_COLOR, ValueType::COLOR,
-                [](const Element& e) -> PropertyValue {
-                    Color c = shape(e).getLabel()->getColor();
-                    c.alpha = 0xff;
-                    return c;
-                },
-                [](Element& e, const PropertyValue& v) {
-                    return changeLabel(e, [&](Text& label) { return whole::setColor(label, v); });
-                }),
+        // Both show in the style bar what the words without a look of their own have, even if there are others
+        [] {
+            Property p = ofLabel(
+                    name::FONT_SIZE, ValueType::NUMBER,
+                    [](const Element& e) { return whole::size(*shape(e).getLabel()); },
+                    [](Element& e, const PropertyValue& v) {
+                        const auto size = positiveIn(v);
+                        return size && changeLabel(e, [&](Text& label) {
+                                   return whole::setSize(label, std::min(*size, xoj::shape::MAX_LABEL_FONT_SIZE));
+                               });
+                    });
+            p.shown = [](const Element& e) -> PropertyValue { return shape(e).getLabel()->getFontSize(); };
+            return p;
+        }(),
+        [] {
+            Property p = ofLabel(
+                    name::TEXT_COLOR, ValueType::COLOR,
+                    [](const Element& e) { return whole::color(*shape(e).getLabel()); },
+                    [](Element& e, const PropertyValue& v) {
+                        return changeLabel(e, [&](Text& label) { return whole::setColor(label, v); });
+                    });
+            p.shown = [](const Element& e) -> PropertyValue {
+                Color c = shape(e).getLabel()->getColor();
+                c.alpha = 0xff;
+                return c;
+            };
+            return p;
+        }(),
         [] {
             Property p = ofLabel(
                     name::TEXT_ALIGNMENT, ValueType::STRING,
@@ -292,6 +301,53 @@ public:
     std::vector<XojPdfRectangle> findText(const Element& e, const std::string& search) const override {
         // The label is in the coordinates of the shape: its transformation is in the result, rotation included
         return hasLabel(e) ? shape(e).getLabel()->findText(search) : std::vector<XojPdfRectangle>();
+    }
+    Replaced replaceText(Element& e, const std::string& search, const std::string& replacement) const override {
+        Replaced result;
+        if (hasLabel(e)) {
+            // Without words there is no label, and the shape stays
+            changeLabel(e, [&](Text& label) { return (result.count = label.replaceWords(search, replacement)) > 0; });
+        }
+        return result;
+    }
+    ElementPtr make(Values& values, std::string& problem) const override {
+        const auto word = values.find(name::SHAPE);
+        const auto* text = word == values.end() ? nullptr : std::get_if<std::string>(&word->second);
+        const auto kind = text ? shapeKindFromString(*text) : std::nullopt;
+        if (!kind) {
+            problem = "a new shape needs \"shape\": \"rectangle\", \"diamond\", \"ellipse\", \"line\" or \"arrow\"";
+            return nullptr;
+        }
+        values.erase(word);
+        ShapeStyle style;
+        if (isClosedKind(*kind)) {
+            double box[4] = {};
+            const std::string_view names[4] = {"x", "y", "width", "height"};
+            for (size_t i = 0; i < 4; ++i) {
+                const auto it = values.find(names[i]);
+                const auto number = it == values.end() ? std::nullopt : numberIn(it->second);
+                if (!number || (i > 1 && *number <= 0)) {
+                    problem = "a new " + std::string(toString(*kind)) +
+                              " needs numbers for \"x\", \"y\", \"width\" and \"height\"";
+                    return nullptr;
+                }
+                box[i] = *number;
+                values.erase(it);
+            }
+            const auto [x, y, width, height] = box;
+            return Shape::makeClosed(*kind, {{x + width / 2, y + height / 2}, width, height, 0}, Colors::black, style);
+        }
+        if (*kind == ShapeKind::Arrow) {
+            style.endHead = ArrowHead::Arrow;
+        }
+        auto linear = Shape::makeLinear(*kind, {{0, 0}, {1, 1}}, Colors::black, style);
+        const auto points = values.find(name::POINTS);
+        if (points == values.end() || !setPoints(*linear, points->second)) {
+            problem = "a new " + std::string(toString(*kind)) + " needs \"points\", two or more";
+            return nullptr;
+        }
+        values.erase(points);
+        return linear;
     }
     std::string_view styleTool(const Element&) const override { return "shape"; }
 };

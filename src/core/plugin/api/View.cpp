@@ -212,9 +212,13 @@ static int applib_setZoom(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::viewFunctions[] = {
-        {"scrollToPage", applib_scrollToPage}, {"scrollToPos", applib_scrollToPos},
-        {"getScrollPos", applib_getScrollPos}, {"getDisplayDpi", applib_getDisplayDpi},
-        {"getZoom", applib_getZoom},           {"setZoom", applib_setZoom},
-        {"refreshPage", applib_refreshPage},   {nullptr, nullptr}};
+        {"scrollToPage", applib_scrollToPage, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"scrollToPos", applib_scrollToPos, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"getScrollPos", applib_getScrollPos},
+        {"getDisplayDpi", applib_getDisplayDpi},
+        {"getZoom", applib_getZoom},
+        {"setZoom", applib_setZoom, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"refreshPage", applib_refreshPage},
+        {nullptr, nullptr}};
 
 #endif

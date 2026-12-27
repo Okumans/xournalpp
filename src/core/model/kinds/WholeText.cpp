@@ -1,8 +1,9 @@
 #include "WholeText.h"
 
-#include <algorithm>  // for max
+#include <algorithm>  // for max, none_of
 #include <cmath>      // for isfinite
 #include <cstddef>    // for size_t
+#include <cstdint>    // for uint8_t
 #include <optional>   // for optional
 #include <string>     // for string
 #include <utility>    // for move
@@ -82,6 +83,18 @@ PropertyValue color(const Text& t) {
 }
 PropertyValue highlight(const Text& t) {
     return common(t, [&](const Text::StyleRun* r) { return r ? r->highlight : std::optional<Color>(); });
+}
+PropertyValue highlightOpacity(const Text& t) {
+    std::optional<uint8_t> alpha;
+    for (const auto& run: t.getStyleRuns()) {
+        if (run.highlight && run.highlight->alpha != alpha.value_or(run.highlight->alpha)) {
+            return Mixed{};
+        }
+        if (run.highlight) {
+            alpha = run.highlight->alpha;
+        }
+    }
+    return alpha ? PropertyValue(opacityOf(*alpha)) : PropertyValue(None{});
 }
 
 bool setText(Text& t, const PropertyValue& value) {
@@ -192,6 +205,21 @@ bool setHighlight(Text& t, const PropertyValue& value) {
         return false;
     }
     t.setHighlightRange(0, t.getText().size(), *color);
+    return true;
+}
+
+bool setHighlightOpacity(Text& t, const PropertyValue& value) {
+    const auto alpha = alphaIn(value);
+    auto runs = t.getStyleRuns();
+    if (!alpha || *alpha == 0 || std::ranges::none_of(runs, [](const auto& r) { return r.highlight.has_value(); })) {
+        return false;
+    }
+    for (auto& run: runs) {
+        if (run.highlight) {
+            run.highlight->alpha = static_cast<uint8_t>(*alpha);
+        }
+    }
+    t.setStyleRuns(std::move(runs));
     return true;
 }
 

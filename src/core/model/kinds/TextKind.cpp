@@ -1,4 +1,5 @@
-#include <memory>  // for make_shared
+#include <cstddef>  // for size_t
+#include <memory>   // for make_shared, make_unique
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -116,6 +117,12 @@ constexpr Property PROPERTIES[] = {
         ofAttribute<Text::SUBSCRIPT>(name::SUBSCRIPT),
         ofWords<whole::color, whole::setColor>(name::TEXT_COLOR, ValueType::COLOR),
         ofWords<whole::highlight, whole::setHighlight>(name::TEXT_HIGHLIGHT, ValueType::COLOR),
+        [] {
+            Property p = ofWords<whole::highlightOpacity, whole::setHighlightOpacity>(name::TEXT_HIGHLIGHT_OPACITY,
+                                                                                      ValueType::NUMBER);
+            p.offer = notInTheBar;
+            return p;
+        }(),
         {.name = name::TEXT_ALIGNMENT,
          .type = ValueType::STRING,
          .get = [](const Element& e) { return wordFor(text(e).getAlign()); },
@@ -146,6 +153,21 @@ public:
     std::string searchText(const Element& e) const override { return text(e).getText(); }
     std::vector<XojPdfRectangle> findText(const Element& e, const std::string& search) const override {
         return text(e).findText(search);
+    }
+    Replaced replaceText(Element& e, const std::string& search, const std::string& replacement) const override {
+        const size_t count = text(e).replaceWords(search, replacement);
+        return {count, count > 0 && text(e).getText().empty()};
+    }
+    ElementPtr make(Values& values, std::string& problem) const override {
+        auto t = std::make_unique<Text>();
+        const auto words = values.find(name::TEXT);
+        if (words == values.end() || !whole::setText(*t, words->second)) {
+            problem = "a new text needs \"text\", which must not be empty";
+            return nullptr;
+        }
+        values.erase(words);
+        t->setColor(Colors::black);
+        return t;
     }
 };
 

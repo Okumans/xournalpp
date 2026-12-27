@@ -10,7 +10,76 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
               "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
               "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
-              "settingsFunctions": "xoj.settings."}
+              "settingsFunctions": "xoj.settings.", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
+              "layerMethods": "Layer:", "elementMethods": "Element:"}
+
+# The fields of the handles of xoj.document: name -> (type, what it is). The names are checked against the sources
+COLOR = "integer"
+HANDLE_FIELDS = {
+    "Page": ("A page of the document. Its fields can be set inside of xoj.document.edit", {
+        "id": ("integer", "read only. Two handles of the same page are equal by ==; use the id as the key of a table"),
+        "number": ("integer", "read only, the first one is 1"),
+        "width": ("number", "in points, 1/72 inch"),
+        "height": ("number", "in points"),
+        "background": ("string", "\"plain\", \"ruled\", \"lined\", \"staves\", \"graph\", \"dotted\", \"isodotted\", "
+                                 "\"isograph\"; to read only \"pdf\" and \"image\""),
+        "backgroundColor": (COLOR, "0xRRGGBB"),
+        "pdfPage": ("integer|nil", "read only, the number of the page of the PDF which it shows"),
+        "layerInUse": ("Layer|nil", "read only, the one which the user draws on; nil if it is the background"),
+        "revision": ("integer", "read only, another one after each change of the page"),
+    }),
+    "Layer": ("A layer of a page. Its fields can only be read", {
+        "id": ("integer", "see Page"),
+        "number": ("integer", "the lowest one is 1"),
+        "page": ("Page", ""),
+        "name": ("string", "\"\" if it has none"),
+        "visible": ("boolean", ""),
+    }),
+    "Element": ("An element on a page. Its fields can be set inside of xoj.document.edit. Which ones there are depends "
+                "on its kind; the others are nil. false is \"none\", and xoj.document.MIXED is there when the words of "
+                "a text differ", {
+        "id": ("integer", "read only, see Page"),
+        "kind": ("string", "read only: \"stroke\", \"shape\", \"text\", \"formula\", \"image\", \"link\""),
+        "page": ("Page", "read only"),
+        "layer": ("Layer", "read only, see Element:moveTo"),
+        "x": ("number", "the left side of its box. Setting it moves the element"),
+        "y": ("number", "the upper side"),
+        "width": ("number", "read only, of its box, without the thickness of its line"),
+        "height": ("number", "read only"),
+    }),
+}
+# The properties of elements, see src/core/model/kinds/ElementKind.h
+ELEMENT_PROPERTIES = {
+    "color": (COLOR, "of the line, 0xRRGGBB. An opacity is a property of its own"),
+    "lineWidth": ("number", "in points"),
+    "lineStyle": ("string", "\"plain\", \"dash\", \"dashdot\", \"dot\", or dashes of your own such as \"cust: 6 3\""),
+    "fill": (COLOR + "|false", "a color of its own for a shape. false: not filled"),
+    "fillOpacity": ("number|false", "above 0, up to 1"),
+    "opacity": ("number", "of a shape, above 0, up to 1"),
+    "corners": ("string", "of a shape: \"sharp\", \"round\""),
+    "pathMode": ("string", "of a line or arrow: \"sharp\", \"curved\""),
+    "startHead": ("string", "of a line or arrow: \"none\", \"arrow\", \"triangle\", \"dot\", ..."),
+    "endHead": ("string", "see startHead"),
+    "tool": ("string", "read only, what a stroke was drawn with: \"pen\", \"highlighter\", \"eraser\""),
+    "shape": ("string", "read only: \"rectangle\", \"diamond\", \"ellipse\", \"line\", \"arrow\""),
+    "points": ("{x:number, y:number, pressure:number|nil}[]", "a copy: set it as a whole"),
+    "text": ("string", "new words have one look"),
+    "font": ("{name:string, size:number}", "of the words without one of their own. A copy: set it as a whole"),
+    "textFont": ("{name:string, size:number}|userdata", "of all words"),
+    "fontFamily": ("string|userdata", ""),
+    "fontSize": ("number|userdata", ""),
+    "bold": ("boolean|userdata", ""),
+    "italic": ("boolean|userdata", ""),
+    "underline": ("boolean|userdata", ""),
+    "strikethrough": ("boolean|userdata", ""),
+    "superscript": ("boolean|userdata", ""),
+    "subscript": ("boolean|userdata", ""),
+    "textColor": (COLOR + "|userdata", "of the words, also of the label of a shape"),
+    "textHighlight": (COLOR + "|false|userdata", ""),
+    "textHighlightOpacity": ("number|false|userdata", "false: no word is highlighted"),
+    "textAlignment": ("string", "\"left\", \"center\", \"right\""),
+    "justify": ("boolean", ""),
+}
 
 # def gather_functions(file_name:str):
 def gather_functions(file_name):
@@ -151,6 +220,35 @@ def fmt_luaLS_def(file, function_name, comments = [], params = []):
         print("\n".join(comments), file=file)
     print(f"function {function_name}({', '.join(params)}) end\n", file=file)
 
+def check_names(what, described, in_source):
+    if set(described) != set(in_source):
+        raise Exception(f"{what}: described here but not there: {sorted(set(described) - set(in_source))}, "
+                        f"there but not described: {sorted(set(in_source) - set(described))}")
+
+def print_handles(file, api_file, kinds_file):
+    '''
+    Emit the classes Page, Layer and Element with their fields
+    '''
+    with open(api_file, 'r') as f:
+        api = f.read()
+    with open(kinds_file, 'r') as f:
+        properties = re.findall(r'^inline constexpr std::string_view \w+ = "(\w+)";', f.read(), re.MULTILINE)
+    check_names("Properties of elements", ELEMENT_PROPERTIES, properties)
+    for handle, (what, fields) in HANDLE_FIELDS.items():
+        table = re.search(rf'> {handle.upper()}_FIELDS\[\] = \{{(.*?)^\}};', api, re.DOTALL | re.MULTILINE)
+        if not table:
+            raise Exception(f"No table with the fields of {handle} in {api_file}")
+        check_names(f"Fields of {handle}", fields, re.findall(r'^ {8}\{"(\w+)",', table.group(1), re.MULTILINE))
+        print(f"---{what}", file=file)
+        print(f"---@class {handle}", file=file)
+        for name, (kind, text) in fields.items():
+            print(f"---@field {name} {kind} {text}".rstrip(), file=file)
+        if handle == "Element":
+            for name, (kind, text) in ELEMENT_PROPERTIES.items():
+                kind += "" if kind.endswith("|nil") else "|nil"
+                print(f"---@field {name} {kind} {text}".rstrip(), file=file)
+        print(f"local {handle} = {{}}\n", file=file)
+
 def api_version(file_name):
     with open(file_name, 'r') as f:
         match = re.search(r'constexpr int API_VERSION = (\d+);', f.read())
@@ -262,6 +360,12 @@ if __name__ == "__main__":
         print("---@field id string", file=f_out)
         print("local Command = {}\n", file=f_out)
         print("xoj.commands = {}\n", file=f_out)
+        print_handles(f_out, os.path.join(folder, "Document.cpp"), "src/core/model/kinds/ElementKind.h")
+        print("---Reads and changes the open document", file=f_out)
+        print("xoj.document = {}\n", file=f_out)
+        print("---The value of a property for which the words of a text differ. It cannot be set.", file=f_out)
+        print("---@type userdata", file=f_out)
+        print("xoj.document.MIXED = nil\n", file=f_out)
         print("---A subscription to an event, see xoj.events.on", file=f_out)
         print("---@class Subscription", file=f_out)
         print("local Subscription = {}\n", file=f_out)

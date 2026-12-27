@@ -29,6 +29,7 @@
 #include "WorkInProgress.h"  // for WorkInProgress::OpenText
 
 class Document;
+class XojPage;
 
 namespace xoj::edit {
 
@@ -79,6 +80,15 @@ public:
     /// @param pos its place in what getElements() gives
     ElementId insert(LayerId layer, ElementPtr element, Element::Index pos = ON_TOP);
     bool remove(ElementId id);
+    /**
+     * To another layer, on any page, or to another place on its own. It is the same element there, with its id.
+     * @param pos its place in what getElements() gives afterwards
+     */
+    bool move(ElementId id, LayerId layer, Element::Index pos = ON_TOP);
+
+    /// NONE if it is gone
+    LayerId getLayerOf(ElementId id);
+    PageId getPageOf(LayerId id) const;
 
     // Pages and layers
 
@@ -90,6 +100,10 @@ public:
     /// nullptr if there is no such page
     const PageBackground* getBackground(PageId page) const;
     std::optional<xoj::PageSize> getPageSize(PageId page) const;
+    /// For what cannot be changed here: its revision, and the name of a layer and whether it is visible. nullptr if it
+    /// is gone. What is on it is not what this transaction has made of it
+    const XojPage* getPage(PageId page) const;
+    const Layer* getLayer(LayerId layer);
 
     /// @param page a new one, with what is on it. It belongs to the transaction from now on
     /// @param number the one which it gets, at most the count of the pages
@@ -147,8 +161,13 @@ private:
     void index(StagedLayer& layer);
     /// The elements of the layer as they will be, by the objects which they have now
     std::vector<const Element*>& orderOf(StagedLayer& layer);
-    /// What takes the place of an element of the layer: it, its copy, or nullptr
-    const Element* shownFor(const Element* element) const;
+    /// What takes the place of an element in the list of the layer: it, its copy, or nullptr
+    const Element* shownFor(const StagedLayer& layer, const Element* element) const;
+    void putInOrder(StagedLayer& layer, const Element* element, Element::Index pos);
+    /// Whether the element, which is on the layer, would not get another place by a move to this one
+    bool isAt(StagedLayer& layer, const Element* element, Element::Index pos);
+    /// For an element which leaves its place on `from` for `pos` on `to`: not many of them may look at all others
+    void takeOut(StagedLayer& from, const Element* original, const StagedLayer* to, Element::Index pos);
 
     struct SplitPages {
         std::vector<StagedPage*> named;

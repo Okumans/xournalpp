@@ -1,0 +1,174 @@
+/*
+ * Xournal++
+ *
+ * The document as the script of one plugin sees it, by ids: with its own changes while it edits, else as it is
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <cstddef>        // for size_t
+#include <cstdint>        // for uint64_t
+#include <functional>     // for function
+#include <optional>       // for optional
+#include <shared_mutex>   // for shared_lock
+#include <string>         // for string
+#include <string_view>    // for string_view
+#include <unordered_map>  // for unordered_map
+#include <vector>         // for vector
+
+#include "control/edit/Transaction.h"  // for Transaction, Refusal
+#include "model/Document.h"            // for Document
+#include "model/Element.h"             // for Element
+#include "model/Ids.h"                 // for ElementId, LayerId, PageId
+#include "model/PageBackground.h"      // for PageBackground
+#include "model/PageTransform.h"       // for PageSize
+
+extern "C" {
+#include <lua.h>  // for lua_State
+}
+
+class Layer;
+class XojPage;
+namespace xoj::edit {
+class DocumentEditor;
+enum class EditResult;
+}  // namespace xoj::edit
+namespace xoj::kinds {
+class ElementKind;
+}
+
+namespace xoj::plugin {
+
+/// What only a window has
+class DocumentWindow {
+public:
+    virtual ~DocumentWindow() = default;
+    /// Before an edit. If the user asked for it, what they have typed so far is written into the document
+    virtual void settle() = 0;
+    /// NONE if there is no window yet
+    virtual PageId getCurrentPage() const = 0;
+    virtual std::vector<ElementId> getSelection() const = 0;
+
+    enum class Selected { DONE, BUSY, NOT_IN_USE };
+    /// These elements of the layer, which is in use on its page, and no others. None: the selection ends
+    virtual Selected select(PageId page, LayerId layer, const std::vector<ElementId>& elements) = 0;
+};
+
+/**
+ * One for each script. All its functions may be called with ids of things which are gone: they return nothing then.
+ * They lock the document only inside, and give away no pointer into it.
+ *
+ * Pages, layers and elements are found by tables, which are made again when the document has changed.
+ */
+class ScriptDocument {
+public:
+    /// @param window may be nullptr
+    ScriptDocument(Document& doc, xoj::edit::DocumentEditor& editor, DocumentWindow* window);
+    ScriptDocument(const ScriptDocument&) = delete;
+    ScriptDocument& operator=(const ScriptDocument&) = delete;
+
+    /// The one of this script, or nullptr
+    static ScriptDocument* of(lua_State* L);
+    /// For the functions of the script. It has to live until the state is closed, or until setFor(L, nullptr)
+    static void setFor(lua_State* L, ScriptDocument* document);
+
+    DocumentWindow* getWindow() const { return window; }
+
+    /// Runs `fn` as an edit: until it returns, all functions here see and change what the edit does
+    xoj::edit::EditResult edit(std::string text, const std::function<bool()>& fn);
+    /// The edit which runs now, to change something. nullptr if there is none
+    xoj::edit::Transaction* getEdit() const { return transaction; }
+
+    std::vector<PageId> getPages();
+    /// Bottom first
+    std::vector<LayerId> getLayers(PageId page);
+
+    struct PageInfo {
+        size_t number = 0;  ///< The first one is 0
+        xoj::PageSize size;
+        PageBackground background;
+        LayerId layerInUse = LayerId::NONE;
+        uint64_t revision = 0;
+    };
+    std::optional<PageInfo> getPage(PageId page);
+    bool hasPage(PageId page);
+
+    struct LayerInfo {
+        PageId page = PageId::NONE;
+        size_t number = 0;  ///< The lowest one is 0
+        std::string name;
+        bool visible = true;
+    };
+    std::optional<LayerInfo> getLayer(LayerId layer);
+    bool hasLayer(LayerId layer);
+
+    /// Adds those of the layer to `ids`, bottom first
+    void listElements(LayerId layer, const xoj::kinds::ElementKind* kind, std::vector<ElementId>& ids);
+    LayerId getLayerOf(ElementId element);
+    /// Its place on the layer. The lowest one is 0
+    std::optional<size_t> getPosition(ElementId element);
+
+    /// Calls `read` with the element while nobody else can change it. It must not call Lua.
+    /// @return false if there is none
+    template <class Read>
+    bool read(ElementId id, Read&& read) {
+        if (transaction) {
+            const Element* e = transaction->find(id);
+            return e && (read(*e), true);
+        }
+        const Reading reading(*this);
+        const Element* e = find(id).element;
+        return e && (read(*e), true);
+    }
+
+private:
+    struct Place {
+        const Layer* layer = nullptr;
+        const Element* element = nullptr;
+    };
+    struct PagePlace {
+        const XojPage* page;
+        size_t number;
+    };
+    struct LayerPlace {
+        const Layer* layer;
+        PageId page;
+        size_t number;
+    };
+    /// The shared lock, and tables of what the document has now
+    class Reading {
+    public:
+        explicit Reading(ScriptDocument& self);
+
+    private:
+        std::shared_lock<const Document> lock;
+    };
+
+    void refresh();
+    /// With the lock
+    Place find(ElementId id);
+
+    Document& doc;
+    xoj::edit::DocumentEditor& editor;
+    DocumentWindow* window;
+    xoj::edit::Transaction* transaction = nullptr;
+
+    /// The version of the document for which the tables are right
+    std::optional<uint64_t> version;
+    std::unordered_map<PageId, PagePlace> pages;
+    std::unordered_map<LayerId, LayerPlace> layers;
+    /// Like Transaction: the first few elements are looked for one after the other
+    static constexpr int WALKS = 4;
+    int walks = 0;
+    std::optional<std::unordered_map<ElementId, Place>> elements;
+};
+
+}  // namespace xoj::plugin
+
+#endif

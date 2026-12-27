@@ -14,22 +14,38 @@
 #include <cmath>         // for isfinite
 #include <exception>     // for exception
 #include <shared_mutex>  // for shared_lock
+#include <stdexcept>     // for runtime_error
 #include <string>        // for string
 
 #include "control/Control.h"           // for Control
 #include "model/Document.h"            // for Document
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/PluginPermissions.h"  // for Permission, requirePermission
+#include "plugin/ScriptDocument.h"     // for ScriptDocument
 
 extern "C" {
 #include <lauxlib.h>  // for luaL_Reg, luaL_error
 #include <lua.h>      // for lua_State, lua_CFunction
 }
 
+namespace xoj::plugin {
+/// Becomes a Lua error with the place in the script. A C++ function can throw it with objects alive
+class ScriptError: public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+/// The document cannot be changed now. A Lua error, which xoj.document.edit() turns into `nil, reason`
+class EditRefused: public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+}  // namespace xoj::plugin
+
 /**
  * Every C function which Lua runs for the library is called through this: checks the registered permission in one
- * place, and catches C++ exceptions so none crosses the C frames of Lua. A Lua error raised inside the function is a
- * longjmp and skips destructors: the functions check their arguments before they make objects.
+ * place, and whether it can be called inside of an edit, and catches C++ exceptions so none crosses the C frames of
+ * Lua. A Lua error raised inside the function is a longjmp and skips destructors: the functions check their arguments
+ * before they make objects.
  */
 inline int applib_guarded(lua_State* L) {
     const lua_CFunction function = lua_tocfunction(L, lua_upvalueindex(1));
@@ -38,8 +54,19 @@ inline int applib_guarded(lua_State* L) {
         const char* what = lua_tostring(L, lua_upvalueindex(3));
         xoj::plugin::requirePermission(L, required, what ? what : "this function");
     }
+    if (lua_toboolean(L, lua_upvalueindex(4))) {
+        const auto* document = xoj::plugin::ScriptDocument::of(L);
+        if (document && document->getEdit()) {
+            return luaL_error(L, "%s cannot be called inside of xoj.document.edit()",
+                              lua_tostring(L, lua_upvalueindex(3)));
+        }
+    }
     try {
         return function(L);
+    } catch (const xoj::plugin::ScriptError& e) {
+        luaL_where(L, 1);
+        lua_pushstring(L, e.what());
+        lua_concat(L, 2);
     } catch (const std::exception& e) {
         lua_pushstring(L, e.what());
     }
@@ -48,11 +75,12 @@ inline int applib_guarded(lua_State* L) {
 
 inline void pushGuarded(lua_State* L, lua_CFunction function,
                         xoj::plugin::Permission permission = xoj::plugin::Permission::NONE,
-                        const char* qualifiedName = nullptr) {
+                        const char* qualifiedName = nullptr, bool notInEdit = false) {
     lua_pushcfunction(L, function);
     lua_pushinteger(L, static_cast<lua_Integer>(permission));
     lua_pushstring(L, qualifiedName ? qualifiedName : "this function");
-    lua_pushcclosure(L, applib_guarded, 3);
+    lua_pushboolean(L, notInEdit);
+    lua_pushcclosure(L, applib_guarded, 4);
 }
 
 inline int luaLErrorAfterUnlock(lua_State* L, std::shared_lock<Document>& lock, const std::string& message) {
