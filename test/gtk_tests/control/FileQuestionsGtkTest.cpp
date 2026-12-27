@@ -333,6 +333,23 @@ std::string notebook(const std::string& version, const std::string& background) 
 
 const char* const PLAIN = "type=\"solid\" color=\"#ffffffff\" style=\"plain\"";
 
+/// 8 is a file with data of plugins, see FILE_FORMAT_VERSION_WITH_PLUGIN_DATA
+TEST_F(FileQuestionsGtk, onlyAFileNewerThanThoseWithDataOfPluginsIsAQuestion) {
+    for (const char* version: {"7", "8", "9"}) {
+        const fs::path file = dir / (std::string(version) + ".xoj");
+        writeText(file, notebook(version, PLAIN));
+        const auto result = makeResult();
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1, into(result));
+        if (version[0] == '9') {
+            ASSERT_TRUE(waitFor([] { return question("File version mismatch") != nullptr; }));
+            EXPECT_FALSE(result->has_value());
+            answer(question("File version mismatch"), "1");
+        }
+        EXPECT_TRUE(questions().empty()) << version;
+        EXPECT_EQ(*result, true) << version;
+    }
+}
+
 const Question QUESTIONS[] = {
         {"unsaved", [](Control& c, const fs::path&, const Result& r) { c.getDocumentCloser().close(into(r), true); },
          "not saved yet"},

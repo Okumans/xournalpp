@@ -39,6 +39,7 @@
 #include "model/LineStyle.h"                   // for LineStyle
 #include "model/Link.h"                        // for Link
 #include "model/PageType.h"                    // for PageType
+#include "model/PluginData.h"                  // for hasPluginData
 #include "model/Point.h"                       // for Point
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"       // for bindTargetGeometry
@@ -90,6 +91,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->errorMessage = this->refusal;
     this->pdfStorage = PdfStorage::NONE;
     this->zipContainer = false;
+    this->hasPluginData = false;
     this->audioEntries.clear();
     this->audioEntryNames.clear();
     this->previewPngBytes.clear();
@@ -159,6 +161,9 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
         PageRef p = doc->getPage(i);
         visitPage(root.get(), p, doc, static_cast<int>(i), target);
     }
+    if (this->hasPluginData) {
+        this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR, fileFormatVersion());
+    }
 }
 
 void SaveHandler::setPreview(cairo_surface_t* preview) {
@@ -187,7 +192,9 @@ void SaveHandler::setPreview(cairo_surface_t* preview) {
     this->previewNode->setImage(preview);
 }
 
-int SaveHandler::fileFormatVersion() const { return FILE_FORMAT_VERSION; }
+int SaveHandler::fileFormatVersion() const {
+    return this->hasPluginData ? FILE_FORMAT_VERSION_WITH_PLUGIN_DATA : FILE_FORMAT_VERSION;
+}
 
 bool SaveHandler::allowZipContainer() const { return true; }
 
@@ -574,9 +581,10 @@ bool SaveHandler::allowElementLinks() const { return true; }
 
 bool SaveHandler::allowExtras() const { return true; }
 
-void SaveHandler::writeExtras(XmlNode* node, const xoj::Extras& extras) const {
+void SaveHandler::writeExtras(XmlNode* node, const xoj::Extras& extras) {
     if (allowExtras()) {
         node->addExtras(extras);
+        this->hasPluginData = this->hasPluginData || xoj::hasPluginData(extras);
     }
 }
 
