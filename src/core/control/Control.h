@@ -478,7 +478,6 @@ private:
     std::unique_ptr<xoj::events::AppEvents> events;
     std::unique_ptr<xoj::events::DocumentEventSource> documentEvents;
     /// Of the undo history, in the order in which they run
-    xoj::util::Registration boundArrows;
     xoj::util::Registration editNotes;
     ZoomControl* zoom = nullptr;
 

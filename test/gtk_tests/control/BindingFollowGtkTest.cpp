@@ -6,7 +6,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
@@ -26,6 +25,7 @@
 #include "model/XojPage.h"
 #include "util/Point.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {

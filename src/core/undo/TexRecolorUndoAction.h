@@ -17,6 +17,7 @@
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 class TexImage;
 
 class TexRecolorUndoAction: public UndoAction {
@@ -34,14 +35,15 @@ public:
     TexRecolorUndoAction& operator=(const TexRecolorUndoAction&) = delete;
     ~TexRecolorUndoAction() override = default;
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
 
     std::vector<PageRef> getPages() override;
     std::string getText() override;
 
 private:
-    bool apply(Control* control, bool useAfter);
+    bool apply(bool useAfter);
 
     std::vector<Entry> entries;
 };

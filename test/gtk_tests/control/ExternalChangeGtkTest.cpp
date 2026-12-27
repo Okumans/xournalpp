@@ -26,7 +26,6 @@
 #include <unistd.h>
 #endif
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/WorkRecovery.h"
 #include "control/files/Autosave.h"
@@ -51,6 +50,7 @@
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {

@@ -23,6 +23,7 @@
 #include <gtk/gtk.h>
 
 #include "../LatexControllerTestPeer.h"
+#include "../Onlooker.h"
 #include "../TextEditorTestPeer.h"
 #include "../plugin/LuaApiFixture.h"
 #include "control/CompassController.h"
@@ -32,6 +33,7 @@
 #include "control/UndoRedoController.h"
 #include "control/layer/LayerController.h"
 #include "control/pages/PageController.h"
+#include "control/stylebar/StyleBarModel.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/LinkHandler.h"
 #include "control/tools/PdfElemSelection.h"
@@ -346,13 +348,15 @@ protected:
         return pixbuf;
     }
 
-    void dragToOtherPage() {
+    /// @param further by how much the elements get other coordinates there
+    void dragToOtherPage(double further = 0) {
         EditSelection* s = xournal->getSelection();
         XojPageView* const target = xournal->getViewFor(1);
         const auto r = s->getRect();
         const double x = r.x + r.width / 2, y = r.y + r.height / 2;
         s->mouseDown(CURSOR_SELECTION_MOVE, x, y);
-        s->mouseMove(x, y + target->getPixelPosition().y - view->getPixelPosition().y, false, false, false);
+        s->mouseMove(x + further, y + target->getPixelPosition().y - view->getPixelPosition().y + further, false, false,
+                     false);
         s->mouseUp();
         EXPECT_EQ(s->getView(), target);
     }
@@ -621,6 +625,51 @@ TEST_F(EditCommandsGtk, undoAndRedoOfEveryCommand) {
                 EXPECT_EQ(state(), round == 0 ? before : after) << "the second time, round " << round;
             }
         }
+    }
+}
+
+// A save, an export or a render between two parts of a step would write or draw what never was on the page
+TEST_F(EditCommandsGtk, nobodySeesHalfOfAStep) {
+    auto* history = control->getUndoRedoHandler();
+    std::vector<Command> all = commands();
+    all.push_back({"to other coordinates on the other page", [this] { select("dTR"), dragToOtherPage(40); }, ""});
+    all.push_back({"move an arrow off its rectangle", [this] { select("W")->moveSelection(40, 60, true); }, ""});
+    all.push_back({"move a rectangle and its arrow", [this] { select("R")->moveSelection(40, 60, true); }, ""});
+    all.push_back({"several values of the style",
+                   [this] {
+                       xoj::stylebar::StyleEdit edit;
+                       edit.color = Color(0xffff0000U);
+                       edit.width = 7;
+                       edit.strokeFill = true;
+                       EXPECT_TRUE(select("cdTR")->applyStyleEdit(edit, {}));
+                   },
+                   ""});
+    all.push_back({"turn a page", [this] { control->getPageController().rotatePages({0}, 90); }, ""});
+    all.push_back({"rename a layer", [this] { layers()->renameLayer(2, "other"); }, ""});
+    for (size_t i = 0; i < all.size(); ++i) {
+        // Its elements are looked up when it runs, but the pictures of the clipboard are made for each run
+        const Command command = i < all.size() - 6 ? commands()[i] : all[i];
+        SCOPED_TRACE(command.name);
+        prepare();
+        command.run();
+        pump();
+        const auto step = [&](const char* direction, bool (UndoRedoHandler::*possible)(), auto go) {
+            SCOPED_TRACE(direction);
+            while ((history->*possible)()) {
+                control->clearSelectionEndText();
+                const std::string before = state();
+                xoj::test::Onlooker onlooker(*control, [this] { return state(); });
+                (history->*go)();
+                const std::string after = state();
+                for (const std::string& seen: onlooker.seen) {
+                    EXPECT_NE(seen, "locked");
+                    EXPECT_TRUE(seen == "locked" || seen == before || seen == after)
+                            << history->undoDescription() << " was seen half done";
+                }
+            }
+        };
+        step("undo", &UndoRedoHandler::canUndo, &UndoRedoHandler::undo);
+        step("redo", &UndoRedoHandler::canRedo, &UndoRedoHandler::redo);
     }
 }
 

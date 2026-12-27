@@ -13,7 +13,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "../SelectNew.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
@@ -53,6 +52,7 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 
 namespace {

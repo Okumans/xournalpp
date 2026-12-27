@@ -53,18 +53,17 @@ public:
     RecordingUndoAction(int id, std::vector<int>& log, bool undoResult = true):
             UndoAction("RecordingUndoAction"), id(id), log(log), undoResult(undoResult) {}
 
-    bool undo(Control*) override {
+    bool takeBack(const DocumentWrite&) override {
         log.push_back(id);
-        this->undone = true;
         return undoResult;
     }
 
-    bool redo(Control*) override {
+    bool repeat(const DocumentWrite&) override {
         log.push_back(id);
-        this->undone = false;
         return true;
     }
 
+    void tell(Control*) override {}
     std::string getText() override { return "Recording"; }
 
 private:
@@ -76,14 +75,9 @@ private:
 class DummyUndoAction: public UndoAction {
 public:
     DummyUndoAction(): UndoAction("DummyUndoAction") {}
-    bool undo(Control*) override {
-        this->undone = true;
-        return true;
-    }
-    bool redo(Control*) override {
-        this->undone = false;
-        return true;
-    }
+    bool takeBack(const DocumentWrite&) override { return true; }
+    bool repeat(const DocumentWrite&) override { return true; }
+    void tell(Control*) override {}
     std::string getText() override { return "Dummy"; }
 };
 
@@ -257,7 +251,8 @@ TEST(PhaseC1AudioUndo, moveUndoActionSamePageCrossLayer) {
 
 TEST(PhaseC1AudioUndo, undoRedoAbaSafety) {
     // UndoRedoHandler ABA & circular overflow safety
-    UndoRedoHandler undoRedo(nullptr);
+    Document doc(nullptr);
+    UndoRedoHandler undoRedo(doc, nullptr);
     EXPECT_FALSE(undoRedo.isChanged());
 
     undoRedo.addUndoAction(std::make_unique<DummyUndoAction>());

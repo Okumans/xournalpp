@@ -256,7 +256,7 @@ auto PageController::insertPdfPages(const fs::path& file, const std::vector<size
             return edited.errorMessage;
         }
         std::string error;
-        auto record = PdfEditRecord::perform(doc, edited.bytes, error);
+        auto record = PdfEditRecord::perform(together.getWrite(), edited.bytes, error);
         if (!record) {
             return error;
         }

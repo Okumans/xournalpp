@@ -1,10 +1,7 @@
 #include "LinkUndoAction.h"
 
-#include <mutex>    // for unique_lock
 #include <utility>  // for move
 
-#include "control/Control.h"  // for Control
-#include "model/Document.h"   // for Document
 #include "model/Element.h"    // for Element
 #include "model/XojPage.h"    // for XojPage
 #include "util/Range.h"       // for Range
@@ -16,22 +13,20 @@ void LinkUndoAction::add(Element* element, LinkTargetPtr before, LinkTargetPtr a
     entries.push_back(Entry{element, std::move(before), std::move(after)});
 }
 
-bool LinkUndoAction::apply(Control* control, bool useAfter) {
+bool LinkUndoAction::apply(bool useAfter) {
     Range range;
-    {
-        std::unique_lock<Document> lock(*control->getDocument());
-        for (const auto& e: entries) {
-            e.element->setLink(useAfter ? e.after : e.before);
-            range = range.unite(Range(e.element->getBoundingBox()));
-        }
+    for (const auto& e: entries) {
+        e.element->setLink(useAfter ? e.after : e.before);
+        range = range.unite(Range(e.element->getBoundingBox()));
     }
-    this->page->fireRangeChanged(range);
-    this->undone = !useAfter;
+    this->changed = range;
     return true;
 }
 
-bool LinkUndoAction::undo(Control* control) { return apply(control, false); }
+auto LinkUndoAction::takeBack(const DocumentWrite&) -> bool { return apply(false); }
 
-bool LinkUndoAction::redo(Control* control) { return apply(control, true); }
+auto LinkUndoAction::repeat(const DocumentWrite&) -> bool { return apply(true); }
+
+void LinkUndoAction::tell(Control*) { this->page->fireRangeChanged(this->changed); }
 
 std::string LinkUndoAction::getText() { return _("Change link"); }

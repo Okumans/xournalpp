@@ -20,7 +20,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/BlockingJob.h"
@@ -40,6 +39,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 

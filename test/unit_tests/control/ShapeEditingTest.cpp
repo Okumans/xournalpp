@@ -274,7 +274,7 @@ TEST_F(ShapeEditing, EraserDeletesWholeShape) {
 
     for (EraserType type: {ERASER_TYPE_DELETE_STROKE, ERASER_TYPE_DEFAULT}) {
         tools->setEraserType(type);
-        UndoRedoHandler undo(control.get());
+        UndoRedoHandler undo(*control->getDocument(), control.get());
         NullRedrawable view;
         {
             EraseHandler eraser(&undo, doc, page, tools, &view);
@@ -298,7 +298,7 @@ TEST_F(ShapeEditing, EraserMissesFarShape) {
     ToolHandler* tools = &toolHandler;
     tools->selectTool(TOOL_ERASER);
     tools->setEraserType(ERASER_TYPE_DELETE_STROKE);
-    UndoRedoHandler undo(control.get());
+    UndoRedoHandler undo(*control->getDocument(), control.get());
     NullRedrawable view;
     {
         EraseHandler eraser(&undo, control->getDocument(), page, tools, &view);
@@ -349,7 +349,7 @@ TEST_F(ShapeEditing, MixedEraserGestureKeepsZOrder) {
             ToolHandler tools(&listener, &settings);
             tools.selectTool(TOOL_ERASER);
             tools.setEraserType(ERASER_TYPE_DEFAULT);
-            UndoRedoHandler undo(control.get());
+            UndoRedoHandler undo(*control->getDocument(), control.get());
             NullRedrawable view;
             {
                 EraseHandler eraser(&undo, control->getDocument(), page, &tools, &view);

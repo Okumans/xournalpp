@@ -1,10 +1,6 @@
 #include "LayerRenameUndoAction.h"
 
-#include <mutex>  // for unique_lock
-
-#include "control/Control.h"
 #include "control/layer/LayerController.h"  // for LayerController
-#include "model/Document.h"
 #include "model/Layer.h"                    // for Layer
 #include "model/XojPage.h"                  // for XojPage
 #include "undo/UndoAction.h"                // for UndoAction
@@ -34,30 +30,22 @@ auto LayerRenameUndoAction::getText() -> std::string {
     return this->layer ? _("Rename layer") : _("Rename background");
 };
 
-auto LayerRenameUndoAction::undo(Control* control) -> bool {
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-        if (layer) {
-            oldName ? layer->setName(*oldName) : layer->resetName();
-        } else if (this->page) {
-            oldName ? this->page->setBackgroundName(*oldName) : this->page->resetBackgroundName();
-        }
+auto LayerRenameUndoAction::takeBack(const DocumentWrite& write) -> bool {
+    if (layer) {
+        oldName ? layer->setName(*oldName) : layer->resetName();
+    } else if (this->page) {
+        oldName ? this->page->setBackgroundName(*oldName) : this->page->resetBackgroundName();
     }
-    layerController->fireRebuildLayerMenu();
     return true;
 }
 
-auto LayerRenameUndoAction::redo(Control* control) -> bool {
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-        if (layer) {
-            layer->setName(newName);
-        } else if (this->page) {
-            this->page->setBackgroundName(newName);
-        }
+auto LayerRenameUndoAction::repeat(const DocumentWrite& write) -> bool {
+    if (layer) {
+        layer->setName(newName);
+    } else if (this->page) {
+        this->page->setBackgroundName(newName);
     }
-    layerController->fireRebuildLayerMenu();
     return true;
 }
+
+void LayerRenameUndoAction::tell(Control*) { layerController->fireRebuildLayerMenu(); }

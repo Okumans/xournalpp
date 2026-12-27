@@ -24,7 +24,7 @@
 #include "UndoAction.h"     // for UndoAction
 
 class Control;
-class Document;
+class DocumentWrite;
 
 class TransformPagesUndoAction: public UndoAction {
 public:
@@ -34,8 +34,9 @@ public:
 
 public:
     /// Upon failure, the document is unchanged and getErrorMessage() tells why
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::vector<PageRef> getPages() override;
     std::string getText() override;
 
@@ -60,9 +61,9 @@ private:
         std::vector<std::pair<Element*, ElementGeometryPtr>> annotations{};
     };
 
-    bool apply(Control* control, bool forward);
+    bool apply(const DocumentWrite& write, bool forward);
     /// Transforms the PDF pages. Upon failure, the document is unchanged.
-    bool editPdf(Document& doc);
+    bool editPdf(const DocumentWrite& write);
     void transformAnnotations(Entry& entry);
 
     std::vector<Entry> pages;
@@ -70,4 +71,8 @@ private:
     bool performed = false;
     PdfEditRecord pdfEdit;
     std::string errorMessage;
+
+    // What the last takeBack() or repeat() has changed
+    bool pdfChanged = false;
+    std::vector<size_t> resized;  ///< the numbers of the pages
 };

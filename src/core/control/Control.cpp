@@ -162,35 +162,10 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
             xoj::events::AppEvents::Host{[this] { return this->isBlocked(); },
                                          [this](std::function<void()> fn) { this->runWhenUnblocked(std::move(fn)); },
                                          [this] { return this->win && this->win->getXournal()->hasActiveInput(); }});
-    this->undoRedo = new UndoRedoHandler(this);
+    this->doc = new Document(this);
+    this->doc->setShared();
+    this->undoRedo = new UndoRedoHandler(*this->doc, this);
     this->undoRedo->addUndoRedoListener(this);
-    this->boundArrows = this->undoRedo->addPostActionListener([this](const std::vector<PageRef>& pages) {
-        if (!this->doc) {
-            return;
-        }
-        for (const PageRef& page: pages) {
-            if (!page) {
-                continue;
-            }
-            Range changed;
-            {
-                std::unique_lock<Document> lock(*this->doc);
-                if (this->doc->indexOf(page) == npos) {
-                    continue;
-                }
-                for (Layer* layer: page->getLayers()) {
-                    if (!layer) {
-                        continue;
-                    }
-                    const xoj::shape::LayerBindingTargets targets(*layer);
-                    changed = changed.unite(xoj::shape::rerouteBindings(*layer, targets));
-                }
-            }
-            if (changed.isValid()) {
-                page->fireRangeChanged(changed);
-            }
-        }
-    });
     // Every change with an undo step is noted here, without a line in the step itself
     this->editNotes = this->undoRedo->addPostActionListener([this](const std::vector<PageRef>& pages) {
         for (const PageRef& page: pages) {
@@ -220,7 +195,6 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 
     this->scheduler = new XournalScheduler();
 
-    this->doc = new Document(this);
     this->documentEvents = std::make_unique<xoj::events::DocumentEventSource>(*this->events, *this->doc);
     this->documentEvents->registerListener(this);
 

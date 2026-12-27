@@ -21,8 +21,10 @@
 class EditRecorder::Operation {
 public:
     virtual ~Operation() = default;
-    virtual void redo() = 0;
-    virtual void undo() = 0;
+    /// What it has to know of the document before it is changed again. Not locked: drawing threads need not wait for it
+    virtual void prepare() {}
+    virtual void redo(const DocumentWrite& write) = 0;
+    virtual void undo(const DocumentWrite& write) = 0;
     virtual void tell() const = 0;
     /// What `tell` cannot wait for: the others name pages by their numbers. Told in the order the operations were done
     /// or undone, and to nobody who was not told of it before
@@ -47,6 +49,7 @@ public:
         PageRef page;
         Layer* layer;
         std::vector<Slot> slots;
+        Range shown{};  ///< the area which they covered before the last undo or redo, if they were there
     };
 
     /// @param removed with the positions before the change
@@ -54,14 +57,26 @@ public:
     ElementsOperation(Side removed, Side added, bool moves):
             removed(std::move(removed)), added(std::move(added)), moves(moves) {}
 
-    void redo() override { play(this->removed, this->added); }
-    void undo() override { play(this->added, this->removed); }
+    void prepare() override {
+        for (Side* side: {&this->removed, &this->added}) {
+            side->shown = {};
+            for (const Slot& s: side->slots) {
+                if (!s.held) {
+                    side->shown = side->shown.unite(Range(s.element->getBoundingBox()));
+                }
+            }
+        }
+    }
+
+    void redo(const DocumentWrite& write) override { play(write, this->removed, this->added); }
+    void undo(const DocumentWrite& write) override { play(write, this->added, this->removed); }
 
     void tell() const override {
         // All at once: a page has work with each call
         for (const Side* side: {&this->removed, &this->added}) {
             std::vector<const Element*> elements;
-            Range range;
+            // Where they are, and where they were: other parts of the same step may have moved them since
+            Range range = side->shown;
             elements.reserve(side->slots.size());
             for (const Slot& s: side->slots) {
                 elements.push_back(s.element);
@@ -83,14 +98,14 @@ public:
         return this->removed.slots.empty() && !this->added.slots.empty() && this->added.layer == &layer &&
                this->added.slots.back().pos + 1 == static_cast<Element::Index>(layer.getElementsView().size());
     }
-    void insertOnTop(ElementPtr element) {
+    void insertOnTop(const DocumentWrite& write, ElementPtr element) {
         this->added.slots.push_back({element.get(), this->added.slots.back().pos + 1, nullptr});
         this->added.layer->addElement(std::move(element));
     }
 
 private:
-    void play(Side& from, Side& to) {
-        takeOff(from);
+    void play(const DocumentWrite& write, Side& from, Side& to) {
+        takeOff(write, from);
         if (this->moves) {
             // The same objects go back, elsewhere
             std::unordered_map<const Element*, ElementPtr*> held;
@@ -102,10 +117,10 @@ private:
                 s.held = std::move(*held.at(s.element));
             }
         }
-        putOn(to);
+        putOn(write, to);
     }
 
-    static void takeOff(Side& side) {
+    static void takeOff(const DocumentWrite& write, Side& side) {
         InsertionOrderRef places;
         places.reserve(side.slots.size());
         for (const Slot& s: side.slots) {
@@ -121,7 +136,7 @@ private:
         }
     }
 
-    static void putOn(Side& side) {
+    static void putOn(const DocumentWrite& write, Side& side) {
         InsertionOrder order;
         order.reserve(side.slots.size());
         for (Slot& s: side.slots) {
@@ -151,8 +166,8 @@ public:
             to(to),
             visible(layer.isAnnotated()) {}
 
-    void redo() override { put(this->to); }
-    void undo() override { put(this->from); }
+    void redo(const DocumentWrite& write) override { put(write, this->to); }
+    void undo(const DocumentWrite& write) override { put(write, this->from); }
 
     void tell() const override {
         this->page->fireLayerListChanged();
@@ -164,7 +179,7 @@ public:
     auto getPages() const -> std::vector<PageRef> override { return {this->page}; }
 
 private:
-    void put(Layer::Index index) {
+    void put(const DocumentWrite& write, Layer::Index index) {
         if (!this->held) {
             this->page->removeLayer(&this->layer);
             this->held.reset(&this->layer);
@@ -187,8 +202,8 @@ class EditRecorder::UseLayerOperation: public Operation {
 public:
     UseLayerOperation(PageRef page, Layer::Index from, Layer::Index to): page(std::move(page)), from(from), to(to) {}
 
-    void redo() override { this->page->setSelectedLayerId(this->to); }
-    void undo() override { this->page->setSelectedLayerId(this->from); }
+    void redo(const DocumentWrite& write) override { this->page->setSelectedLayerId(this->to); }
+    void undo(const DocumentWrite& write) override { this->page->setSelectedLayerId(this->from); }
     void tell() const override { this->page->fireLayerInUseChanged(); }
     auto getPages() const -> std::vector<PageRef> override { return {this->page}; }
 
@@ -205,8 +220,8 @@ public:
     PagesOperation(Document& doc, std::vector<PagePlace> places, bool inserts):
             doc(doc), places(std::move(places)), inserts(inserts), present(!inserts), told(!inserts) {}
 
-    void redo() override { put(this->inserts); }
-    void undo() override { put(!this->inserts); }
+    void redo(const DocumentWrite& write) override { put(write, this->inserts); }
+    void undo(const DocumentWrite& write) override { put(write, !this->inserts); }
 
     void tell() const override {}
     void tellPageList() override {
@@ -238,7 +253,7 @@ public:
     }
 
 private:
-    void put(bool intoDocument) {
+    void put(const DocumentWrite& write, bool intoDocument) {
         intoDocument ? this->doc.insertPages(this->places) : this->doc.deletePages(this->places);
         this->present = intoDocument;
     }
@@ -263,8 +278,8 @@ public:
         }
     }
 
-    void redo() override { move(true); }
-    void undo() override { move(false); }
+    void redo(const DocumentWrite& write) override { move(write, true); }
+    void undo(const DocumentWrite& write) override { move(write, false); }
 
     void tell() const override {}
     void tellPageList() override {
@@ -282,7 +297,7 @@ public:
     auto getPages() const -> std::vector<PageRef> override { return {}; }
 
 private:
-    void move(bool there) {
+    void move(const DocumentWrite& write, bool there) {
         this->doc.movePages(there ? this->forward : this->back);
         this->moved = there;
     }
@@ -306,8 +321,8 @@ public:
             otherSize(size),
             resizes(size != sizeOf(*this->page)) {}
 
-    void redo() override { exchange(); }
-    void undo() override { exchange(); }
+    void redo(const DocumentWrite& write) override { exchange(write); }
+    void undo(const DocumentWrite& write) override { exchange(write); }
 
     void tell() const override {
         DocumentHandler* events = this->doc.getHandler();
@@ -321,7 +336,7 @@ public:
     auto getPages() const -> std::vector<PageRef> override { return {this->page}; }
 
 private:
-    void exchange() {
+    void exchange(const DocumentWrite& write) {
         PageBackground background = this->page->getBackground();
         const xoj::PageSize size = sizeOf(*this->page);
         this->page->setBackground(std::exchange(this->otherBackground, std::move(background)));
@@ -341,16 +356,22 @@ EditRecorder::Log::~Log() = default;
 EditRecorder::Log::Log(Log&&) noexcept = default;
 EditRecorder::Log& EditRecorder::Log::operator=(Log&&) noexcept = default;
 
-void EditRecorder::Log::undo() {
+void EditRecorder::Log::prepare() {
+    for (const auto& o: this->operations) {
+        o->prepare();
+    }
+}
+
+void EditRecorder::Log::undo(const DocumentWrite& write) {
     for (auto o = this->operations.rbegin(); o != this->operations.rend(); ++o) {
-        (*o)->undo();
+        (*o)->undo(write);
     }
     this->undone = true;
 }
 
-void EditRecorder::Log::redo() {
+void EditRecorder::Log::redo(const DocumentWrite& write) {
     for (const auto& o: this->operations) {
-        o->redo();
+        o->redo(write);
     }
     this->undone = false;
 }
@@ -400,16 +421,27 @@ public:
     Step(Document& doc, Log log, std::string text):
             UndoAction("EditUndoAction"), doc(doc), log(std::move(log)), text(std::move(text)) {}
 
-    bool undo(Control* control) override {
-        replay(control, &Log::undo);
-        this->undone = true;
+    void prepare(Control* control) override {
+        this->log.prepare();
+        // Its number may be another one afterwards
+        this->leadsToPage = control && this->log.changesPageList();
+        this->current = this->leadsToPage ? control->getCurrentPage() : nullptr;
+    }
+    bool takeBack(const DocumentWrite& write) override {
+        this->log.undo(write);
         return true;
     }
-
-    bool redo(Control* control) override {
-        replay(control, &Log::redo);
-        this->undone = false;
+    bool repeat(const DocumentWrite& write) override {
+        this->log.redo(write);
         return true;
+    }
+    void tell(Control* control) override {
+        this->log.tell(this->doc);
+        if (std::exchange(this->leadsToPage, false)) {
+            const PageRef page = this->log.getNewPage();
+            control->getPageController().showAfterUndoRedo(page ? page : this->current);
+            this->current = nullptr;
+        }
     }
 
     std::string getText() override { return this->text; }
@@ -428,23 +460,11 @@ public:
     }
 
 private:
-    void replay(Control* control, void (Log::*direction)()) {
-        const bool leadsToPage = control && this->log.changesPageList();
-        const PageRef current = leadsToPage ? control->getCurrentPage() : nullptr;
-        {
-            std::lock_guard lock(this->doc);
-            (this->log.*direction)();
-        }
-        this->log.tell(this->doc);
-        if (leadsToPage) {
-            PageRef page = this->log.getNewPage();
-            control->getPageController().showAfterUndoRedo(page ? page : current);
-        }
-    }
-
     Document& doc;
     Log log;
     std::string text;
+    bool leadsToPage = false;  ///< The step which runs changes the list of pages, in a window
+    PageRef current;           ///< The page which the user saw before it
 };
 
 EditRecorder::EditRecorder(Document& doc): doc(&doc) {}
@@ -452,19 +472,19 @@ EditRecorder::~EditRecorder() = default;
 EditRecorder::EditRecorder(EditRecorder&&) noexcept = default;
 EditRecorder& EditRecorder::operator=(EditRecorder&&) noexcept = default;
 
-EditRecorder::Together::Together(EditRecorder& recorder): recorder(recorder), lock(*recorder.doc) {
+EditRecorder::Together::Together(EditRecorder& recorder): recorder(recorder), write(*recorder.doc) {
     xoj_assert(!recorder.together);
-    recorder.together = true;
+    recorder.together = this;
 }
-EditRecorder::Together::~Together() { this->recorder.together = false; }
+EditRecorder::Together::~Together() { this->recorder.together = nullptr; }
 
-auto EditRecorder::lockUnlessTogether() -> std::unique_lock<Document> {
-    return this->together ? std::unique_lock<Document>() : std::unique_lock<Document>(*this->doc);
+template <class Change>
+void EditRecorder::locked(Change&& change) {
+    this->together ? change(this->together->getWrite()) : change(DocumentWrite(*this->doc));
 }
 
 void EditRecorder::apply(std::unique_ptr<Operation> operation) {
-    const auto lock = lockUnlessTogether();
-    operation->redo();
+    locked([&](const DocumentWrite& write) { operation->redo(write); });
     this->log.operations.push_back(std::move(operation));
 }
 
@@ -475,8 +495,7 @@ Element* EditRecorder::insert(const PageRef& page, Layer& layer, ElementPtr elem
         // One after the other: undone in one pass
         auto* last = dynamic_cast<ElementsOperation*>(this->log.operations.back().get());
         if (last && last->continuesWith(layer)) {
-            const auto lock = lockUnlessTogether();
-            last->insertOnTop(std::move(element));
+            locked([&](const DocumentWrite& write) { last->insertOnTop(write, std::move(element)); });
             return raw;
         }
     }
@@ -503,13 +522,13 @@ void EditRecorder::insert(const PageRef& page, Layer& layer, InsertionOrder elem
         return;
     }
     settlePositions(elements, layer.getElementsView().size());
-    ElementsOperation::Side added{page, &layer, {}};
+    ElementsOperation::Side added{page, &layer, {}, {}};
     added.slots.reserve(elements.size());
     for (auto& [e, pos]: elements) {
         Element* raw = e.get();
         added.slots.push_back({raw, pos, std::move(e)});
     }
-    apply(std::make_unique<ElementsOperation>(ElementsOperation::Side{page, &layer, {}}, std::move(added), false));
+    apply(std::make_unique<ElementsOperation>(ElementsOperation::Side{page, &layer, {}, {}}, std::move(added), false));
 }
 
 void EditRecorder::remove(const PageRef& page, Layer& layer, std::span<const Element* const> elements) {
@@ -531,8 +550,8 @@ void EditRecorder::replace(const PageRef& page, Layer& layer, std::vector<Replac
         wanted.emplace(replacements[i].old, i);
     }
 
-    ElementsOperation::Side removed{page, &layer, {}};
-    ElementsOperation::Side added{page, &layer, {}};
+    ElementsOperation::Side removed{page, &layer, {}, {}};
+    ElementsOperation::Side added{page, &layer, {}, {}};
     // Bottom to top, so that both lists come out ordered
     std::ptrdiff_t shift = 0;  // how much the replacements below have moved what follows
     const auto& elements = layer.getElements();
@@ -575,7 +594,7 @@ void EditRecorder::move(const PageRef& page, Layer& layer, const PageRef& target
     for (const auto& [e, pos]: places) {
         wanted.emplace(e, pos);
     }
-    ElementsOperation::Side from{page, &layer, {}};
+    ElementsOperation::Side from{page, &layer, {}, {}};
     const auto& elements = layer.getElements();
     for (size_t i = 0; i < elements.size(); ++i) {
         if (wanted.contains(elements[i].get())) {
@@ -600,7 +619,7 @@ void EditRecorder::move(const PageRef& page, Layer& layer, const PageRef& target
     }
     settlePositions(order, target.getElementsView().size() - (&layer == &target ? order.size() : 0));
 
-    ElementsOperation::Side to{targetPage, &target, {}};
+    ElementsOperation::Side to{targetPage, &target, {}, {}};
     to.slots.reserve(order.size());
     bool changes = &layer != &target;
     for (size_t i = 0; i < order.size(); ++i) {
@@ -731,17 +750,13 @@ void EditRecorder::tell() { this->log.tell(*this->doc); }
 
 void EditRecorder::rollback() {
     xoj_assert(!this->together);
-    {
-        std::lock_guard lock(*this->doc);
-        this->log.undo();
-    }
+    this->log.undo(DocumentWrite(*this->doc));
     this->log.tell(*this->doc);
     this->log = {};
 }
 
 void EditRecorder::takeBack() {
-    const auto lock = lockUnlessTogether();
-    this->log.undo();
+    locked([this](const DocumentWrite& write) { this->log.undo(write); });
     this->log = {};
 }
 

@@ -1,12 +1,13 @@
 #include "MissingPdfUndoAction.h"
 
-#include <mutex>    // for unique_lock
 #include <utility>  // for move
 
 #include "control/Control.h"  // for Control
 #include "gui/MainWindow.h"   // for MainWindow
 #include "gui/XournalView.h"  // for XournalView
 #include "model/Document.h"   // for Document
+#include "model/DocumentChangeType.h"  // for DOCUMENT_CHANGE_PDF_BOOKMARKS
+#include "model/DocumentWrite.h"       // for DocumentWrite
 #include "model/PageType.h"   // for PageTypeFormat
 #include "model/XojPage.h"    // for XojPage
 #include "undo/UndoAction.h"  // for UndoAction
@@ -17,56 +18,44 @@ MissingPdfUndoAction::MissingPdfUndoAction(const fs::path& oldFilepath, bool old
 
 MissingPdfUndoAction::~MissingPdfUndoAction() = default;
 
-auto MissingPdfUndoAction::undo(Control* control) -> bool {
-    Document* doc = control->getDocument();
+auto MissingPdfUndoAction::takeBack(const DocumentWrite& write) -> bool {
+    Document& doc = write.getDocument();
+    fs::path redoFilepath = doc.getPdfFilepath();
+    const bool redoAttachPdf = doc.isAttachPdf();
 
-    fs::path redoFilepath = doc->getPdfFilepath();
-    bool redoAttachPdf = doc->isAttachPdf();
-
-    {
-        std::unique_lock<Document> lock(*doc);
-        doc->resetPdf();
-        doc->setPdfAttributes(this->filepath, this->attachPdf);
-    }
-
-    control->getWindow()->getXournal()->recreatePdfCache();
-
-    for (size_t p = 0; p < doc->getPageCount(); p++) {
-        if (doc->getPage(p)->getBackgroundType().format == PageTypeFormat::Pdf) {
-            control->firePageChanged(p);
-        }
-    }
+    doc.resetPdf();
+    doc.setPdfAttributes(this->filepath, this->attachPdf);
 
     this->filepath = std::move(redoFilepath);
     this->attachPdf = redoAttachPdf;
-
+    this->read = false;
     return true;
 }
 
-auto MissingPdfUndoAction::redo(Control* control) -> bool {
-    Document* doc = control->getDocument();
+auto MissingPdfUndoAction::repeat(const DocumentWrite& write) -> bool {
+    Document& doc = write.getDocument();
+    fs::path undoFilepath = doc.getPdfFilepath();
+    const bool undoAttachPdf = doc.isAttachPdf();
 
-    fs::path undoFilepath;
-    bool undoAttachPdf = false;
-    {
-        std::unique_lock<Document> lock(*doc);
-        undoFilepath = doc->getPdfFilepath();
-        undoAttachPdf = doc->isAttachPdf();
+    this->read = doc.readPdf(write, this->filepath, false, this->attachPdf);
+
+    this->filepath = std::move(undoFilepath);
+    this->attachPdf = undoAttachPdf;
+    return true;
+}
+
+void MissingPdfUndoAction::tell(Control* control) {
+    if (this->read) {
+        control->fireDocumentChanged(DOCUMENT_CHANGE_PDF_BOOKMARKS);
     }
-
-    doc->readPdf(this->filepath, false, this->attachPdf);
     control->getWindow()->getXournal()->recreatePdfCache();
 
+    const Document* doc = control->getDocument();
     for (size_t p = 0; p < doc->getPageCount(); p++) {
         if (doc->getPage(p)->getBackgroundType().format == PageTypeFormat::Pdf) {
             control->firePageChanged(p);
         }
     }
-
-    this->filepath = std::move(undoFilepath);
-    this->attachPdf = undoAttachPdf;
-
-    return true;
 }
 
 auto MissingPdfUndoAction::getText() -> std::string { return _("Replace missing PDF"); }

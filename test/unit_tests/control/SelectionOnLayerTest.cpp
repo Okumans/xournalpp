@@ -209,10 +209,10 @@ TEST_F(SelectionOnLayer, itsOwnChangesOfTheOrder) {
     // Undo is a removal for the selection
     int told = 0;
     selection->setOnElementsGone([&] { ++told; });
-    moved->undo(nullptr);
+    moved->undo(document, nullptr);
     EXPECT_EQ(on(layer), "acebd");
     EXPECT_EQ(told, 1);
-    arranged->undo(nullptr);
+    arranged->undo(document, nullptr);
     EXPECT_EQ(on(layer), "abcde");
 }
 

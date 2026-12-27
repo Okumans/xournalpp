@@ -19,7 +19,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/files/DocumentOpener.h"
@@ -38,6 +37,7 @@
 #include "model/XojPage.h"
 #include "util/PathUtil.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 class ToolFixture {

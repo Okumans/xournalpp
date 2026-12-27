@@ -1,11 +1,8 @@
 #include "ShapeLabelUndoAction.h"
 
 #include <memory>   // for unique_ptr
-#include <mutex>    // for unique_lock
 #include <utility>  // for move
 
-#include "control/Control.h"  // for Control
-#include "model/Document.h"   // for Document
 #include "model/PageRef.h"    // for PageRef
 #include "model/Shape.h"      // for Shape
 #include "model/Text.h"       // for Text
@@ -37,22 +34,17 @@ void ShapeLabelUndoAction::put(Shape& shape, const Text* label, const ShapeGeome
     }
 }
 
-auto ShapeLabelUndoAction::apply(Control* control, const Text* label, const ShapeGeometry& geometry, bool undone)
-        -> bool {
-    Range range;
-    {
-        const std::unique_lock<Document> lock(*control->getDocument());
-        range = Range(shape->getBoundingBox());
-        put(*shape, label, geometry);
-        range = range.unite(Range(shape->getBoundingBox()));
-    }
-    this->page->fireRangeChanged(range);
-    this->undone = undone;
+auto ShapeLabelUndoAction::apply(const Text* label, const ShapeGeometry& geometry) -> bool {
+    this->changed = Range(shape->getBoundingBox());
+    put(*shape, label, geometry);
+    this->changed = this->changed.unite(Range(shape->getBoundingBox()));
     return true;
 }
 
-auto ShapeLabelUndoAction::undo(Control* control) -> bool { return apply(control, before.get(), beforeGeometry, true); }
+auto ShapeLabelUndoAction::takeBack(const DocumentWrite&) -> bool { return apply(before.get(), beforeGeometry); }
 
-auto ShapeLabelUndoAction::redo(Control* control) -> bool { return apply(control, after.get(), afterGeometry, false); }
+auto ShapeLabelUndoAction::repeat(const DocumentWrite&) -> bool { return apply(after.get(), afterGeometry); }
+
+void ShapeLabelUndoAction::tell(Control*) { this->page->fireRangeChanged(this->changed); }
 
 auto ShapeLabelUndoAction::getText() -> std::string { return _("Edit shape label"); }

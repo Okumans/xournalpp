@@ -24,7 +24,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/PrintHandler.h"
 #include "control/PrintPages.h"
@@ -42,6 +41,7 @@
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 

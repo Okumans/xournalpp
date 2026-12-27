@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../Onlooker.h"
 #include "../gui/SidebarGtkFixture.h"
 #include "../plugin/LuaApiFixture.h"
 #include "control/actions/ActionDatabase.h"
@@ -163,6 +164,18 @@ protected:
         EXPECT_EQ(cut(state()), cut(expected)) << when;
     }
 
+    /// Undoes or redoes a step. Whoever is told meanwhile sees the document as before the step or as after it: a save
+    /// or a render between two parts of it would take what never was there
+    void step(void (UndoRedoHandler::*direction)()) {
+        const std::string before = savedXml();
+        xoj::test::Onlooker onlooker(*control, [this] { return savedXml(); });
+        (control->getUndoRedoHandler()->*direction)();
+        const std::string after = savedXml();
+        for (const std::string& seen: onlooker.seen) {
+            EXPECT_TRUE(seen == before || seen == after) << (seen == "locked" ? seen : "half of the step was seen");
+        }
+    }
+
     void check(const Row& row) {
         SCOPED_TRACE(std::string(row.name) + ", " + std::to_string(row.pageCount) + " pages, current " +
                      std::to_string(row.current));
@@ -182,13 +195,13 @@ protected:
         }
         ASSERT_TRUE(undo->canUndo());
         const std::string text = undo->undoDescription();
-        undo->undo();
+        step(&UndoRedoHandler::undo);
         runMainLoop();
         expectState(row, row.undone, "undone");
         EXPECT_EQ(savedXml(), before);
         EXPECT_FALSE(undo->canUndo()) << "one step";
         ASSERT_TRUE(undo->canRedo());
-        undo->redo();
+        step(&UndoRedoHandler::redo);
         runMainLoop();
         expectState(row, row.redone, "redone");
         EXPECT_EQ(savedXml(), after);
@@ -916,13 +929,13 @@ void PaperCommandsGtk::check(std::vector<PaperRow> (PaperCommandsGtk::*rows)()) 
         std::string steps;
         while (undo->canUndo()) {
             steps += (steps.empty() ? "" : ", ") + undo->undoDescription();
-            undo->undo();
+            step(&UndoRedoHandler::undo);
             runMainLoop();
         }
         EXPECT_EQ(savedXml(), before);
         const size_t current = control->getCurrentPageNo();
         while (undo->canRedo()) {
-            undo->redo();
+            step(&UndoRedoHandler::redo);
             runMainLoop();
         }
         EXPECT_EQ(savedXml(), after);

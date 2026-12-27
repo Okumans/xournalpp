@@ -138,7 +138,7 @@ protected:
     fs::path dir;
     DocumentHandler handler;
     Document doc{&handler};
-    UndoRedoHandler undoRedo{nullptr};
+    UndoRedoHandler undoRedo{doc, nullptr};
     XournalScheduler scheduler;
     FakeDialogs dialogs;
     std::unique_ptr<Settings> settings;

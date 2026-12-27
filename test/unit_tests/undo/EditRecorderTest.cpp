@@ -278,19 +278,19 @@ TEST(EditRecorderTest, randomSequencesAreUndoneRedoneAndRolledBackExactly) {
 
         for (int round = 0; round < 2; ++round) {
             if (step2) {
-                ASSERT_TRUE(step2->undo(nullptr));
+                ASSERT_TRUE(step2->undo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), middle);
             if (step1) {
-                ASSERT_TRUE(step1->undo(nullptr));
+                ASSERT_TRUE(step1->undo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), start);
             if (step1) {
-                ASSERT_TRUE(step1->redo(nullptr));
+                ASSERT_TRUE(step1->redo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), middle);
             if (step2) {
-                ASSERT_TRUE(step2->redo(nullptr));
+                ASSERT_TRUE(step2->redo(f.doc, nullptr));
             }
             ASSERT_EQ(f.state(), end);
         }
@@ -320,7 +320,7 @@ TEST(EditRecorderTest, undoRedoAndRollbackTellThePageWhatChanged) {
         if (!step) {
             continue;
         }
-        step->undo(nullptr);
+        step->undo(f.doc, nullptr);
         std::sort(log.elements.begin(), log.elements.end());
         std::vector<const Element*> changed;
         std::set_symmetric_difference(before.begin(), before.end(), after.begin(), after.end(),
@@ -345,7 +345,7 @@ TEST(EditRecorderTest, aStepNamesItsPagesAndRedrawsTheOnesAskedFor) {
     EXPECT_EQ(step->getPages(), (std::vector<PageRef>{f.pages[1], f.pages[0]}));
     EventLog first(f.pages[0]);
     EventLog second(f.pages[1]);
-    step->undo(nullptr);
+    step->undo(f.doc, nullptr);
     EXPECT_EQ(first.pages, 0);
     EXPECT_EQ(second.pages, 1);
 }
@@ -391,7 +391,7 @@ TEST(EditRecorderTest, layerChangesTellTheListAndTheLook) {
     edit.moveLayer(page, full, 2);
     edit.useLayer(page, 1);
     const auto moved = edit.finish("Move layer");
-    moved->undo(nullptr);
+    moved->undo(f.doc, nullptr);
     EXPECT_EQ(log.layerLists, 2);
     EXPECT_EQ(log.looks, 1);
     EXPECT_EQ(log.layersInUse, 1);
@@ -604,10 +604,10 @@ TEST(EditRecorderTest, randomSequencesOnPagesAreUndoneRedoneAndRolledBackExactly
             continue;
         }
         for (int round = 0; round < 2; ++round) {
-            ASSERT_TRUE(step->undo(nullptr));
+            ASSERT_TRUE(step->undo(f.doc, nullptr));
             ASSERT_EQ(f.state(), start);
             ASSERT_EQ(mirror.list, mirror.pages());
-            ASSERT_TRUE(step->redo(nullptr));
+            ASSERT_TRUE(step->redo(f.doc, nullptr));
             ASSERT_EQ(f.state(), end);
             ASSERT_EQ(mirror.list, mirror.pages());
         }
@@ -651,7 +651,7 @@ TEST(EditRecorderTest, aNewPaperIsToldWithTheNumberWhichThePageHasThen) {
     EXPECT_EQ(mirror.sizes, std::vector<size_t>{2});
     EXPECT_EQ(mirror.looks, std::vector<size_t>{2});
     const auto step = edit.finish("step");
-    step->undo(nullptr);
+    step->undo(f.doc, nullptr);
     EXPECT_EQ(mirror.sizes, (std::vector<size_t>{2, 0}));
     EXPECT_EQ(mirror.looks, (std::vector<size_t>{2, 0}));
 }
@@ -664,7 +664,7 @@ TEST(EditRecorderTest, aNewPaperOfAPageWhichIsGoneIsToldToNobody) {
     edit.setPageSize(page, {400, 500});
     edit.tell();
     const auto step = edit.finish("step");
-    EXPECT_TRUE(step->undo(nullptr));
+    EXPECT_TRUE(step->undo(f.doc, nullptr));
     EXPECT_TRUE(mirror.sizes.empty());
     ASSERT_TRUE(f.doc.try_lock());
     f.doc.unlock();

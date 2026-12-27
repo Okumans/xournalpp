@@ -35,6 +35,7 @@
 #include "util/utf8_view.h"                   // for utf8
 
 #include "BackgroundImage.h"  // for BackgroundImage
+#include "DocumentWrite.h"    // for DocumentWrite
 #include "ElementHolder.h"
 #include "Layer.h"
 #include "LinkDestination.h"  // for XojLinkDest, DOCUMENT_L...
@@ -417,9 +418,17 @@ static std::shared_ptr<const std::string> readPdfFileBytes(const fs::path& filen
 
 auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                        std::unique_ptr<std::string> data) -> bool {
-    GError* popplerError = nullptr;
+    if (!readPdf(DocumentWrite(*this), filename, initPages, attachToDocument, std::move(data))) {
+        return false;
+    }
+    this->handler->fireDocumentChanged(DOCUMENT_CHANGE_PDF_BOOKMARKS);
+    return true;
+}
 
-    lock();
+auto Document::readPdf(const DocumentWrite& write, const fs::path& filename, bool initPages, bool attachToDocument,
+                       std::unique_ptr<std::string> data) -> bool {
+    xoj_assert(write.covers(this));
+    GError* popplerError = nullptr;
 
     std::shared_ptr<const std::string> newBytes;
     if (data != nullptr) {
@@ -443,7 +452,6 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
         } else {
             lastError = FS(_F("Document not loaded! ({1}), {2}") % filename.u8string() % "");
         }
-        unlock();
         return false;
     }
 
@@ -472,11 +480,6 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
 
     buildContentsModel();
     updateIndexPageNumbers();
-
-    unlock();
-
-    this->handler->fireDocumentChanged(DOCUMENT_CHANGE_PDF_BOOKMARKS);
-
     return true;
 }
 

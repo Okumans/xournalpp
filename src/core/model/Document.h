@@ -43,6 +43,7 @@
 #include "filesystem.h"                // for path
 
 class DocumentHandler;
+class DocumentWrite;
 class ElementHolder;
 class Layer;
 class XojPdfBookmarkIterator;
@@ -62,7 +63,11 @@ public:
     enum DocumentType { XOPP, XOJ, PDF };
 
     void setPdfAttributes(const fs::path& filename, bool attachToDocument);
+    /// Locks the document, reads the PDF and tells the listeners
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
+                 std::unique_ptr<std::string> data = {});
+    /// The same with the lock which the caller has. Afterwards, without it, the caller tells that the bookmarks changed
+    bool readPdf(const DocumentWrite& write, const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
     /// @param filepath the PDF file the bytes stand for. Empty for a PDF which only exists within the document
     bool replacePdfBytes(std::shared_ptr<const std::string> bytes, const fs::path& filepath, bool attachToDocument);
@@ -199,6 +204,10 @@ public:
     xoj::util::CairoSurfaceSPtr getPreview() const;
     void setPreview(xoj::util::CairoSurfaceSPtr preview);
 
+    /// Other threads read this document from now on, see DocumentWrite::unshared()
+    void setShared() { this->shared = true; }
+    bool isShared() const { return this->shared; }
+
     void lock();
     void unlock();
     bool try_lock();
@@ -284,6 +293,7 @@ private:
      */
     mutable std::shared_mutex documentLock;
     std::atomic<std::thread::id> exclusiveOwner{};
+    bool shared = false;  ///< See setShared()
 };
 
 template <class InputIter>

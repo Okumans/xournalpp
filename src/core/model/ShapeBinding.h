@@ -115,6 +115,8 @@ bool reroute(Shape& linear, const BindingTargets& targets);
 /// reroute() for every linear shape on the layer; returns the union of the changed shapes' old and new extents. The
 /// caller holds the document lock.
 Range rerouteBindings(Layer& layer, const BindingTargets& targets);
+/// The same with the elements of the layer itself as targets
+Range rerouteBindings(Layer& layer);
 
 /// Clears every binding of `shapes` whose target is not in `targets` (dormant), e.g. before copying
 void dropDormant(const std::vector<Shape*>& shapes, const BindingTargets& targets);

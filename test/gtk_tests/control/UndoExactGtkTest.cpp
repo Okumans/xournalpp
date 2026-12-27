@@ -20,7 +20,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "../LatexControllerTestPeer.h"
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
@@ -61,6 +60,7 @@
 #include "util/serializing/ObjectOutputStream.h"
 #include "view/overlays/OverlayView.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 #include "config.h"
 #include "filesystem.h"

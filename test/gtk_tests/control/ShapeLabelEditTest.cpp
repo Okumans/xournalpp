@@ -12,7 +12,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "../PageViewTestPeer.h"
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
@@ -47,6 +46,7 @@
 #include "view/Repaintable.h"
 #include "view/overlays/TextEditionView.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 /// Reads the page view's pending rerender rectangles (a friend of XojPageView)

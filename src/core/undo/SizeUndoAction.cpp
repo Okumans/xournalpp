@@ -1,11 +1,8 @@
 #include "SizeUndoAction.h"
 
 #include <memory>   // for allocator, __shared_ptr_access, __share...
-#include <mutex>    // for unique_lock
 #include <utility>  // for move
 
-#include "control/Control.h"
-#include "model/Document.h"
 #include "model/Point.h"      // for Point
 #include "model/Stroke.h"     // for Stroke
 #include "model/XojPage.h"    // for XojPage
@@ -44,7 +41,9 @@ SizeUndoAction::SizeUndoAction(const PageRef& page, Layer* layer): UndoAction("S
 }
 
 SizeUndoAction::~SizeUndoAction() {
-    for (SizeUndoActionEntry* e: this->data) { delete e; }
+    for (SizeUndoActionEntry* e: this->data) {
+        delete e;
+    }
     this->data.clear();
 }
 
@@ -66,54 +65,38 @@ void SizeUndoAction::addStroke(Stroke* s, double originalWidth, double newWidth,
                                                  std::move(newPressure), pressureCount));
 }
 
-auto SizeUndoAction::undo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
-    Document* doc = control->getDocument();
+auto SizeUndoAction::takeBack(const DocumentWrite&) -> bool {
     Range range;
-    {
-        std::unique_lock<Document> lock(*doc);
+    for (SizeUndoActionEntry* e: this->data) {
+        range = range.unite(Range(e->s->getBoundingBox()));
 
-        for (SizeUndoActionEntry* e: this->data) {
-            range = range.unite(Range(e->s->getBoundingBox()));
+        e->s->setWidth(e->originalWidth);
+        e->s->setPressure(e->originalPressure);
 
-            e->s->setWidth(e->originalWidth);
-            e->s->setPressure(e->originalPressure);
-
-            range = range.unite(Range(e->s->getBoundingBox()));
-        }
+        range = range.unite(Range(e->s->getBoundingBox()));
     }
-
-    this->page->fireRangeChanged(range);
-
+    this->changed = range;
     return true;
 }
 
-auto SizeUndoAction::redo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
-    Document* doc = control->getDocument();
+auto SizeUndoAction::repeat(const DocumentWrite&) -> bool {
     Range range;
-    {
-        std::unique_lock<Document> lock(*doc);
+    for (SizeUndoActionEntry* e: this->data) {
+        range = range.unite(Range(e->s->getBoundingBox()));
 
-        for (SizeUndoActionEntry* e: this->data) {
-            range = range.unite(Range(e->s->getBoundingBox()));
+        e->s->setWidth(e->newWidth);
+        e->s->setPressure(e->newPressure);
 
-            e->s->setWidth(e->newWidth);
-            e->s->setPressure(e->newPressure);
-
-            range = range.unite(Range(e->s->getBoundingBox()));
-        }
+        range = range.unite(Range(e->s->getBoundingBox()));
     }
-
-    this->page->fireRangeChanged(range);
-
+    this->changed = range;
     return true;
+}
+
+void SizeUndoAction::tell(Control*) {
+    if (!this->data.empty()) {
+        this->page->fireRangeChanged(this->changed);
+    }
 }
 
 auto SizeUndoAction::getText() -> std::string { return _("Change stroke width"); }

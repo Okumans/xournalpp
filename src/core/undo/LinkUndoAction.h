@@ -16,18 +16,21 @@
 
 #include "model/LinkTarget.h"  // for LinkTargetPtr
 #include "model/PageRef.h"     // for PageRef
+#include "util/Range.h"        // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
 class Control;
+class DocumentWrite;
 class Element;
 
 class LinkUndoAction: public UndoAction {
 public:
     explicit LinkUndoAction(const PageRef& page);
 
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     void add(Element* element, LinkTargetPtr before, LinkTargetPtr after);
@@ -39,7 +42,8 @@ private:
         LinkTargetPtr before;
         LinkTargetPtr after;
     };
-    bool apply(Control* control, bool useAfter);
+    bool apply(bool useAfter);
 
     std::vector<Entry> entries;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

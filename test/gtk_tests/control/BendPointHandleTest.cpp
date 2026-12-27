@@ -9,7 +9,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentOpener.h"
@@ -32,6 +31,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/Point.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {

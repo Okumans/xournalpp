@@ -136,12 +136,12 @@ TEST(Ids, theRecorderHandsAnIdOnWhenItIsTold) {
     auto replaced = edit.finish("replace");
 
     // Whatever undo and redo exchange
-    replaced->undo(nullptr);
+    replaced->undo(doc, nullptr);
     EXPECT_EQ(id(), original);
-    changed->undo(nullptr);
+    changed->undo(doc, nullptr);
     EXPECT_EQ(id(), original);
-    changed->redo(nullptr);
-    replaced->redo(nullptr);
+    changed->redo(doc, nullptr);
+    replaced->redo(doc, nullptr);
     EXPECT_EQ(id(), other);
 }
 

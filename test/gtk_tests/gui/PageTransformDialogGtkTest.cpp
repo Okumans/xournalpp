@@ -19,7 +19,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "../control/ToolFixture.h"
 #include "control/Control.h"
 #include "control/pages/PageController.h"
@@ -33,6 +32,7 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "SpeedLimit.h"
 #include "config-features.h"
 

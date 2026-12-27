@@ -75,7 +75,7 @@ protected:
 
     DocumentHandler events;
     Document doc{&events};
-    UndoRedoHandler undoRedo{nullptr};
+    UndoRedoHandler undoRedo{doc, nullptr};
     FakeNavigation view;
     PageController pages{doc, undoRedo, events, view};
 };

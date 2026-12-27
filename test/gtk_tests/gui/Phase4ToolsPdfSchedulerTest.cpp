@@ -11,7 +11,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
@@ -48,6 +47,7 @@
 #include "view/overlays/StrokeToolFilledHighlighterView.h"
 #include "view/overlays/StrokeToolFilledView.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 struct TextEditorTestPeer {
