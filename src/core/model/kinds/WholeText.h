@@ -25,6 +25,8 @@ PropertyValue attribute(const Text& t, Text::InlineAttribute attribute);
 /// Opaque
 PropertyValue color(const Text& t);
 PropertyValue highlight(const Text& t);
+/// Of the words which are highlighted, or None
+PropertyValue highlightOpacity(const Text& t);
 
 bool setText(Text& t, const PropertyValue& value);
 bool setFont(Text& t, const PropertyValue& value);
@@ -36,6 +38,8 @@ bool setItalic(Text& t, const PropertyValue& value);
 bool setAttribute(Text& t, Text::InlineAttribute attribute, const PropertyValue& value);
 bool setColor(Text& t, const PropertyValue& value);
 bool setHighlight(Text& t, const PropertyValue& value);
+/// Refused if no word is highlighted, and for 0: that is no highlight
+bool setHighlightOpacity(Text& t, const PropertyValue& value);
 bool setAlignment(Text& t, const PropertyValue& value);
 bool setJustify(Text& t, const PropertyValue& value);
 

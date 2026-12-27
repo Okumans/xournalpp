@@ -133,7 +133,7 @@ Common common(const Elements& elements, std::string_view name, OfferOf offer, Re
     return result;
 }
 
-PropertyValue valueOf(const Property& p, const Element& e) { return p.get(e); }
+PropertyValue valueOf(const Property& p, const Element& e) { return xoj::kinds::shownValue(p, e); }
 
 PropertyValue opaqueColorOf(const Property& p, const Element& e) {
     PropertyValue value = p.get(e);

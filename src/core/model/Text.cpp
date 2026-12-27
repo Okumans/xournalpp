@@ -181,6 +181,52 @@ void Text::setText(std::string text) {
     sizeCalculated = false;
 }
 
+size_t Text::replaceWords(const std::string& search, const std::string& replacement) {
+    std::vector<size_t> found;
+    if (!search.empty()) {
+        for (size_t at = this->text.find(search); at != std::string::npos;
+             at = this->text.find(search, at + search.size())) {
+            found.push_back(at);
+        }
+    }
+    if (found.empty()) {
+        return 0;
+    }
+
+    std::string words;
+    std::vector<StyleRun> runs;
+    size_t next = 0;  // the first run which does not end before what is copied now
+    /// Adds a run for those parts of [start, end) of the old text which have one. They go to the end of the new text
+    const auto copyRuns = [&](size_t start, size_t end) {
+        while (next < this->styleRuns.size() && this->styleRuns[next].end <= start) {
+            ++next;
+        }
+        for (size_t i = next; i < this->styleRuns.size() && this->styleRuns[i].start < end; ++i) {
+            StyleRun run = this->styleRuns[i];
+            run.start = words.size() + (std::max(run.start, start) - start);
+            run.end = words.size() + (std::min(run.end, end) - start);
+            runs.push_back(std::move(run));
+        }
+    };
+    size_t copied = 0;
+    for (const size_t at: found) {
+        copyRuns(copied, at);
+        words.append(this->text, copied, at - copied);
+        copyRuns(at, at + 1);
+        if (!runs.empty() && runs.back().start == words.size() && runs.back().end == words.size() + 1) {
+            runs.back().end = words.size() + replacement.size();
+        }
+        words += replacement;
+        copied = at + search.size();
+    }
+    copyRuns(copied, this->text.size());
+    words.append(this->text, copied);
+
+    this->text = std::move(words);
+    setStyleRuns(std::move(runs));
+    return found.size();
+}
+
 auto Text::getStyleRuns() const -> const std::vector<Text::StyleRun>& { return this->styleRuns; }
 
 void Text::setStyleRuns(std::vector<StyleRun> runs) {

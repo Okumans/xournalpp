@@ -36,7 +36,11 @@ struct ApiReg {
     const char* name;
     lua_CFunction func;
     Permission permission = Permission::NONE;
+    /// Whether it can be called while a function given to xoj.document.edit() runs. Not what changes the document in
+    /// another way, runs commands or opens and writes files
+    enum class InEdit : bool { NO, YES } inEdit = InEdit::YES;
 };
+constexpr auto NOT_IN_EDIT = ApiReg::InEdit::NO;
 
 extern const ApiReg actionsFunctions[];
 extern const ApiReg dialogsFunctions[];
@@ -75,6 +79,14 @@ extern const ApiReg toastFunctions[];
 void pushTimer(lua_State* L, int id);
 /// Pushes the table which onDone of a process gets
 void pushProcessResult(lua_State* L, const BackgroundProcess::Result& result);
+/// The module xoj.document
+extern const ApiReg documentFunctions[];
+/// What can be called on a page, a layer and an element
+extern const ApiReg pageMethods[];
+extern const ApiReg layerMethods[];
+extern const ApiReg elementMethods[];
+/// Makes the metatables of the three, and pushes the constant MIXED
+void openDocumentHandles(lua_State* L);
 /// The module xoj.settings
 extern const ApiReg settingsFunctions[];
 /**

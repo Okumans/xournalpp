@@ -37,9 +37,8 @@ TEST_F(PropertyUndoActionTest, everyPropertyGoesBackAndForth) {
     forEachProperty([&](Element& e, const Property& p) {
         PropertyUndoAction step(page);
         const std::string before = bytesOf(e);
-        const bool noFill =
-                p.name == name::FILL_OPACITY && kindOf(e).find(name::FILL) && p.get(e) == PropertyValue(None{});
-        ASSERT_EQ(step.set(e, p, anotherValue(p)), p.set && !noFill);
+        const bool canBeSet = p.set && !isOpacityOfNothing(p, e);
+        ASSERT_EQ(step.set(e, p, anotherValue(p)), canBeSet);
         const std::string after = bytesOf(e);
         EXPECT_EQ(step.empty(), before == after);
         if (step.empty()) {

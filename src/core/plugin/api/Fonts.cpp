@@ -325,6 +325,9 @@ static int applib_setFont(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::fontsFunctions[] = {
-        {"getFonts", applib_getFonts}, {"getFont", applib_getFont}, {"setFont", applib_setFont}, {nullptr, nullptr}};
+        {"getFonts", applib_getFonts},
+        {"getFont", applib_getFont},
+        {"setFont", applib_setFont, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {nullptr, nullptr}};
 
 #endif

@@ -1005,7 +1005,7 @@ void changeSomething(Editor& ed, xoj::edit::Transaction& t, Random& r) {
         return stroke;
     };
     const bool changesElement = r.below(3) != 0;
-    switch (changesElement ? r.below(5) : 5 + r.below(9)) {
+    switch (changesElement ? r.below(6) : 6 + r.below(9)) {
         case 0:
         case 1:
             if (Element* e = t.change(element)) {
@@ -1027,24 +1027,32 @@ void changeSomething(Editor& ed, xoj::edit::Transaction& t, Random& r) {
             t.insert(layer, newStroke(), r.coin() ? pos : xoj::edit::Transaction::ON_TOP);
             break;
         }
-        case 5:
+        case 5: {
+            // To another layer of any page, or to another place on its own
+            const auto to = t.getLayers(pages[r.index(pages.size())]);
+            const LayerId target = to[r.index(to.size())];
+            const auto pos = static_cast<Element::Index>(r.index(t.getElements(target).size() + 1));
+            t.move(element, target, r.coin() ? pos : xoj::edit::Transaction::ON_TOP);
+            break;
+        }
+        case 6:
             // Everything on the layer
             for (const Element* e: elements) {
                 t.change(e->getElementId())->move(3, 3);
             }
             break;
-        case 6:
+        case 7:
             if (layers.size() < 5) {
                 t.insertLayer(page, std::make_unique<Layer>(), r.index(layers.size() + 1));
             }
             break;
-        case 7:
+        case 8:
             t.removeLayer(layer);
             break;
-        case 8:
+        case 9:
             t.moveLayer(layer, r.index(layers.size()));
             break;
-        case 9:
+        case 10:
             if (pages.size() < 6) {
                 auto added = std::make_shared<XojPage>(400, 500, true);
                 added->addLayer(xoj::test::writeTo(*added), new Layer());
@@ -1052,13 +1060,13 @@ void changeSomething(Editor& ed, xoj::edit::Transaction& t, Random& r) {
                 t.insertPage(added, r.index(pages.size() + 1));
             }
             break;
-        case 10:
+        case 11:
             t.removePages({page});
             break;
-        case 11:
+        case 12:
             t.movePages({page}, r.index(pages.size() + 1));
             break;
-        case 12: {
+        case 13: {
             const double width = r.between(300, 800);
             const double height = r.between(300, 900);
             t.setPageSize(page, {width, height});

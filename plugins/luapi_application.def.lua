@@ -1093,6 +1093,76 @@ local Command = {}
 
 xoj.commands = {}
 
+---A page of the document. Its fields can be set inside of xoj.document.edit
+---@class Page
+---@field id integer read only. Two handles of the same page are equal by ==; use the id as the key of a table
+---@field number integer read only, the first one is 1
+---@field width number in points, 1/72 inch
+---@field height number in points
+---@field background string "plain", "ruled", "lined", "staves", "graph", "dotted", "isodotted", "isograph"; to read only "pdf" and "image"
+---@field backgroundColor integer 0xRRGGBB
+---@field pdfPage integer|nil read only, the number of the page of the PDF which it shows
+---@field layerInUse Layer|nil read only, the one which the user draws on; nil if it is the background
+---@field revision integer read only, another one after each change of the page
+local Page = {}
+
+---A layer of a page. Its fields can only be read
+---@class Layer
+---@field id integer see Page
+---@field number integer the lowest one is 1
+---@field page Page
+---@field name string "" if it has none
+---@field visible boolean
+local Layer = {}
+
+---An element on a page. Its fields can be set inside of xoj.document.edit. Which ones there are depends on its kind; the others are nil. false is "none", and xoj.document.MIXED is there when the words of a text differ
+---@class Element
+---@field id integer read only, see Page
+---@field kind string read only: "stroke", "shape", "text", "formula", "image", "link"
+---@field page Page read only
+---@field layer Layer read only, see Element:moveTo
+---@field x number the left side of its box. Setting it moves the element
+---@field y number the upper side
+---@field width number read only, of its box, without the thickness of its line
+---@field height number read only
+---@field color integer|nil of the line, 0xRRGGBB. An opacity is a property of its own
+---@field lineWidth number|nil in points
+---@field lineStyle string|nil "plain", "dash", "dashdot", "dot", or dashes of your own such as "cust: 6 3"
+---@field fill integer|false|nil a color of its own for a shape. false: not filled
+---@field fillOpacity number|false|nil above 0, up to 1
+---@field opacity number|nil of a shape, above 0, up to 1
+---@field corners string|nil of a shape: "sharp", "round"
+---@field pathMode string|nil of a line or arrow: "sharp", "curved"
+---@field startHead string|nil of a line or arrow: "none", "arrow", "triangle", "dot", ...
+---@field endHead string|nil see startHead
+---@field tool string|nil read only, what a stroke was drawn with: "pen", "highlighter", "eraser"
+---@field shape string|nil read only: "rectangle", "diamond", "ellipse", "line", "arrow"
+---@field points {x:number, y:number, pressure:number|nil}[]|nil a copy: set it as a whole
+---@field text string|nil new words have one look
+---@field font {name:string, size:number}|nil of the words without one of their own. A copy: set it as a whole
+---@field textFont {name:string, size:number}|userdata|nil of all words
+---@field fontFamily string|userdata|nil
+---@field fontSize number|userdata|nil
+---@field bold boolean|userdata|nil
+---@field italic boolean|userdata|nil
+---@field underline boolean|userdata|nil
+---@field strikethrough boolean|userdata|nil
+---@field superscript boolean|userdata|nil
+---@field subscript boolean|userdata|nil
+---@field textColor integer|userdata|nil of the words, also of the label of a shape
+---@field textHighlight integer|false|userdata|nil
+---@field textHighlightOpacity number|false|userdata|nil false: no word is highlighted
+---@field textAlignment string|nil "left", "center", "right"
+---@field justify boolean|nil
+local Element = {}
+
+---Reads and changes the open document
+xoj.document = {}
+
+---The value of a property for which the words of a text differ. It cannot be set.
+---@type userdata
+xoj.document.MIXED = nil
+
 ---A subscription to an event, see xoj.events.on
 ---@class Subscription
 local Subscription = {}
@@ -1150,6 +1220,156 @@ function Command:setEnabled(enabled) end
 --- Example: focus:setLabel("Leave focus mode")
 function Command:setLabel(label) end
 
+--- Whether the element is in the document, see Page:exists.
+--- 
+--- @return boolean
+--- 
+--- Example: if e:exists() then print(e.kind) end
+function Element:exists() end
+
+--- Moves the element on its page. Only inside of xoj.document.edit.
+--- 
+--- @param dx number to the right, in points
+--- @param dy number down
+--- 
+--- Example: e:move(0, 20)
+function Element:move(dx, dy) end
+
+--- Takes the element to a layer of any page, or to another place on its own. It stays the same element, and where it was
+--- on the page. Only inside of xoj.document.edit.
+--- 
+--- @param layer Layer
+--- @param position integer|nil its place there, 1 is the lowest. Default: on top
+--- 
+--- Example: e:moveTo(e.layer, 1)
+function Element:moveTo(layer, position) end
+
+--- The place of the element on its layer.
+--- 
+--- @return integer 1 is the lowest
+--- 
+--- Example: print(e:position())
+function Element:position() end
+
+--- All properties which the element has, by their names.
+--- 
+--- @return table<string, any>
+--- 
+--- Example: for name, value in pairs(e:properties()) do print(name, value) end
+function Element:properties() end
+
+--- Deletes the element. Only inside of xoj.document.edit.
+--- 
+--- Example: e:remove()
+function Element:remove() end
+
+--- Puts other words in the place of some, wherever they are found in a text or in the label of a shape. The new ones
+--- look like the first letter which they replace, and all others stay as they are, links too. If no word is left, the
+--- text or the label is removed. Only inside of xoj.document.edit.
+--- 
+--- @param old string as it is written, no pattern
+--- @param new string
+--- @return integer how often it was found. 0 also for elements which have no words, or whose words cannot be changed
+--- 
+--- Example: local n = e:replaceText("colour", "color")
+function Element:replaceText(old, new) end
+
+--- The elements of the layer, the lowest one first.
+--- 
+--- @param options {kind:string}|nil only elements of this kind
+--- @return Element[]
+--- 
+--- Example: print(#layer:elements{ kind = "image" })
+function Layer:elements(options) end
+
+--- Whether the layer is in the document, see Page:exists.
+--- 
+--- @return boolean
+--- 
+--- Example: if layer:exists() then print(layer.name) end
+function Layer:exists() end
+
+--- Makes a new element. Only inside of xoj.document.edit.
+--- 
+--- Beside the kind the table has the properties of the element. Needed are
+---  - for a "stroke": points. `tool` is "pen" (default), "highlighter" or "eraser"
+---  - for a "text": text. `x` and `y` are its upper left corner
+---  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
+---    "arrow" points
+--- Images and formulas cannot be made in this way.
+--- 
+--- @param element table
+--- @param position integer|nil its place, 1 is the lowest. Default: on top
+--- @return Element
+--- 
+--- Example:
+--- layer:insert{ kind = "text", text = "Title", x = 50, y = 50, font = { name = "Sans", size = 24 } }
+function Layer:insert(element, position) end
+
+--- Moves the layer on its page. Only inside of xoj.document.edit.
+--- 
+--- @param number integer the number which it gets, 1 is the lowest
+--- 
+--- Example: layer:move(1)
+function Layer:move(number) end
+
+--- Deletes the layer with its elements. An empty one takes the place of the last one. Only inside of xoj.document.edit.
+--- 
+--- Example: layer:remove()
+function Layer:remove() end
+
+--- The elements of the page, the lowest one first.
+--- 
+--- @param options {kind:string, layer:Layer|integer}|nil only elements of this kind, or on this layer
+--- @return Element[]
+--- 
+--- Example: for _, e in ipairs(page:elements{ kind = "stroke", layer = 1 }) do print(e.lineWidth) end
+function Page:elements(options) end
+
+--- Whether the page is in the document. It is not after it was deleted or another document was opened, and is again when
+--- undo brings it back. All other functions and fields raise an error while it is not.
+--- 
+--- @return boolean
+--- 
+--- Example: if page:exists() then print(page.number) end
+function Page:exists() end
+
+--- Inserts an empty layer. The one in use stays in use. Only inside of xoj.document.edit.
+--- 
+--- @param number integer|nil the number which it gets, default: on top of the others
+--- @param options {name:string}|nil
+--- @return Layer
+--- 
+--- Example: local layer = page:insertLayer(nil, { name = "Notes" })
+function Page:insertLayer(number, options) end
+
+--- The layer with this number.
+--- 
+--- @param number integer the lowest one is 1
+--- @return Layer|nil nil if there is none
+--- 
+--- Example: local lowest = page:layer(1)
+function Page:layer(number) end
+
+--- The layers of the page, the lowest one first.
+--- 
+--- @return Layer[]
+--- 
+--- Example: for _, layer in ipairs(page:layers()) do print(layer.name) end
+function Page:layers() end
+
+--- Moves the page. Only inside of xoj.document.edit.
+--- 
+--- @param number integer the number which it gets
+--- 
+--- Example: page:move(1)
+function Page:move(number) end
+
+--- Deletes the page. The last one cannot be deleted. Only inside of xoj.document.edit.
+--- 
+--- Example: if #page:elements() == 0 then page:remove() end
+function Page:remove() end
+
 --- Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the
 --- program has ended, does nothing.
 --- 
@@ -1198,6 +1418,94 @@ function xoj.commands.add(opts) end
 --- 
 --- Example: xoj.commands.run("zoom-in")
 function xoj.commands.run(id) end
+
+--- The page which the user is on.
+--- 
+--- @return Page
+--- 
+--- Example: print(xoj.document.currentPage().number)
+function xoj.document.currentPage() end
+
+--- Changes the document. All that the function changes is one undo step. If it raises an error, runs out of time or
+--- returns false, nothing has happened, and the error goes on to the caller.
+--- 
+--- The function sees its own changes at once, all others only when it has returned. The functions of xoj.document are
+--- the same inside and outside. Not inside: another edit, commands and actions, and the functions of app which change
+--- the document or open or export a file.
+--- 
+--- Outside of a command which the user has chosen (in an event, a timer, or at the end of a process) this needs the
+--- permission "edit".
+--- 
+--- @param text string what the undo menu says, such as "Replace text"
+--- @param run function gets nothing
+--- @return boolean|nil true if the document has changed; false if the function returned false or has changed nothing;
+--- nil and a reason if it cannot be changed now
+--- @return string|nil "busy": the user is changing it, or writes in a text which would be changed; try again later.
+--- "changed": somebody else changed it while the function ran
+--- 
+--- Example:
+--- xoj.document.edit("Replace text", function()
+---     for _, e in ipairs(xoj.document.elements()) do e:replaceText("colour", "color") end
+--- end)
+function xoj.document.edit(text, run) end
+
+--- The elements of all pages and layers, the lowest ones of the first page first.
+--- 
+--- @param options {kind:string}|nil only elements of this kind: "stroke", "shape", "text", "formula", "image", "link"
+--- @return Element[]
+--- 
+--- Example: for _, e in ipairs(xoj.document.elements{ kind = "text" }) do print(e.text) end
+function xoj.document.elements(options) end
+
+--- Inserts an empty page, with one layer. Only inside of xoj.document.edit.
+--- 
+--- What is left out is as on the page before it. If that shows a page of a PDF or a picture, the new one is plain.
+--- 
+--- @param number integer|nil the number which it gets, default: after the last one
+--- @param options {width:number, height:number, background:string, backgroundColor:integer}|nil
+--- @return Page
+--- 
+--- Example: local page = xoj.document.insertPage(1, { background = "graph" })
+function xoj.document.insertPage(number, options) end
+
+--- The page with this number.
+--- 
+--- @param number integer the first one is 1
+--- @return Page|nil nil if there is none
+--- 
+--- Example: local first = xoj.document.page(1)
+function xoj.document.page(number) end
+
+--- How many pages there are.
+--- 
+--- @return integer
+--- 
+--- Example: print(xoj.document.pageCount())
+function xoj.document.pageCount() end
+
+--- All pages, the first one first.
+--- 
+--- @return Page[]
+--- 
+--- Example: for _, page in ipairs(xoj.document.pages()) do print(page.number, page.width) end
+function xoj.document.pages() end
+
+--- Selects these elements and no others. All of them must be on one layer, which is in use on its page. Not inside of
+--- xoj.document.edit. Outside of a command which the user has chosen this needs the permission "edit".
+--- 
+--- @param elements Element[] an empty table ends the selection
+--- @return boolean|nil true, or nil and "busy" while the user does something with the elements or writes a text
+--- @return string|nil
+--- 
+--- Example: xoj.document.select(page.layerInUse:elements{ kind = "text" })
+function xoj.document.select(elements) end
+
+--- What the user has selected, the lowest one first. An empty table if nothing is.
+--- 
+--- @return Element[]
+--- 
+--- Example: for _, e in ipairs(xoj.document.selection()) do print(e.kind) end
+function xoj.document.selection() end
 
 --- Calls a function after something changed. The changes are collected and told once, when the application is idle,
 --- never in the middle of an edit, a gesture or a job. All that happens in one delivery comes in this order:

@@ -248,7 +248,9 @@ static int applib_commandRemove(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::commandsFunctions[] = {
-        {"add", applib_commandsAdd}, {"run", applib_commandsRun}, {nullptr, nullptr}};
+        {"add", applib_commandsAdd},
+        {"run", applib_commandsRun, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {nullptr, nullptr}};
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::commandMethods[] = {{"setLabel", applib_commandSetLabel},
                                                                      {"setEnabled", applib_commandSetEnabled},

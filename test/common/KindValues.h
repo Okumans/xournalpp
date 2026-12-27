@@ -49,7 +49,7 @@ inline PropertyValue anotherValue(const Property& p) {
     if (p.name == name::TEXT_ALIGNMENT) {
         return "right";
     }
-    if (p.name == name::OPACITY || p.name == name::FILL_OPACITY) {
+    if (p.name == name::OPACITY || p.name == name::FILL_OPACITY || p.name == name::TEXT_HIGHLIGHT_OPACITY) {
         return 0.25;
     }
     switch (p.type) {
@@ -69,6 +69,12 @@ inline PropertyValue anotherValue(const Property& p) {
             return std::vector<Point>{{1, 2}, {3, 4}, {50, 60}};
     }
     return None{};
+}
+
+/// The opacity of something which `e` does not have: it cannot be set
+inline bool isOpacityOfNothing(const Property& p, const Element& e) {
+    return ((p.name == name::FILL_OPACITY && kindOf(e).find(name::FILL)) || p.name == name::TEXT_HIGHLIGHT_OPACITY) &&
+           p.get(e) == PropertyValue(None{});
 }
 
 template <class F>

@@ -21,6 +21,8 @@
 
 Layer::Layer() = default;
 
+Layer::Layer(std::string name): name(std::move(name)) {}
+
 Layer::~Layer() { dismissWatchers(); }
 
 void Layer::check(const DocumentWrite& write) const {

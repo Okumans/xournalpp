@@ -52,6 +52,10 @@ namespace xoj::events {
 struct ChangeSet;
 enum class Event : size_t;
 }  // namespace xoj::events
+namespace xoj::plugin {
+class DocumentWindow;
+class ScriptDocument;
+}  // namespace xoj::plugin
 struct CommandSpec;
 
 /// What a callback of a plugin gets: nothing, a mode or button, a file path, or whether a switch is on
@@ -311,6 +315,9 @@ private:
 
     xoj::util::AliveFlag aliveFlag;
     Control* control;                                      ///< The main controller
+    /// What xoj.document works with. Before `lua`, which uses it until it is closed
+    std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
+    std::unique_ptr<xoj::plugin::ScriptDocument> document;
     ScriptClock clock;                                     ///< Before `lua`, which uses it until it is closed
     std::unique_ptr<lua_State, LuaDeleter> lua{};          ///< Lua engine
     struct PostponedCall {

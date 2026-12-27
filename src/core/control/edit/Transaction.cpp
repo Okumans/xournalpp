@@ -42,9 +42,23 @@ struct Transaction::StagedLayer {
 };
 
 struct Transaction::Item {
-    StagedLayer* layer = nullptr;
+    StagedLayer* layer = nullptr;       ///< Where it will be
     const Element* original = nullptr;  ///< On its layer now. nullptr: it is new
     ElementPtr changed;                 ///< The copy or the new element. nullptr: it is removed
+    /// If it is moved, where the original is. Then this goes, and the copy comes as a new one does, with the same id
+    StagedLayer* from = nullptr;
+
+    /// `changed` stands in the order of the layer itself
+    bool isPutThere() const { return !original || from; }
+    /// The layer which has the original
+    StagedLayer* source() const { return from ? from : layer; }
+    /// The copy is given up, and the original is removed
+    void removeOriginal() {
+        layer = source();
+        from = nullptr;
+        changed.reset();
+        layer->hasRemoved = true;
+    }
 };
 
 static auto bytesOf(const Element& element) -> std::string {
@@ -160,9 +174,16 @@ auto Transaction::locate(ElementId id) -> Place {
     return it == this->table->end() || isGone(*it->second.layer) ? Place{} : it->second;
 }
 
-auto Transaction::shownFor(const Element* element) const -> const Element* {
+auto Transaction::shownFor(const StagedLayer& layer, const Element* element) const -> const Element* {
     const auto it = this->items.find(element->getElementId());
-    return it == this->items.end() ? element : it->second.changed.get();
+    if (it == this->items.end()) {
+        return element;
+    }
+    const Item& item = it->second;
+    if (item.from && (item.layer != &layer || element == item.original)) {
+        return nullptr;  // It has left this place
+    }
+    return item.changed.get();
 }
 
 auto Transaction::find(ElementId id) -> const Element* {
@@ -195,7 +216,7 @@ auto Transaction::getElements(LayerId id) -> std::vector<const Element*> {
     }
     if (layer->touched) {
         for (const Element*& e: elements) {
-            e = shownFor(e);
+            e = shownFor(*layer, e);
         }
         std::erase(elements, nullptr);
     }
@@ -230,9 +251,43 @@ auto Transaction::orderOf(StagedLayer& layer) -> std::vector<const Element*>& {
         layer.order = layer.layer->getElementsView().clone();
     }
     if (std::exchange(layer.hasRemoved, false)) {
-        std::erase_if(*layer.order, [this](const Element* e) { return !shownFor(e); });
+        std::erase_if(*layer.order, [&](const Element* e) { return !shownFor(layer, e); });
     }
     return *layer.order;
+}
+
+void Transaction::putInOrder(StagedLayer& layer, const Element* element, Element::Index pos) {
+    if (pos == ON_TOP) {
+        if (!layer.order) {
+            layer.order = layer.layer->getElementsView().clone();
+        }
+        layer.order->push_back(element);
+    } else {
+        auto& order = orderOf(layer);
+        order.insert(order.begin() + std::min(pos, static_cast<Element::Index>(order.size())), element);
+    }
+    layer.touched = true;
+}
+
+bool Transaction::isAt(StagedLayer& layer, const Element* element, Element::Index pos) {
+    if (pos != ON_TOP) {
+        const auto& order = orderOf(layer);
+        return order[std::min(static_cast<size_t>(pos), order.size() - 1)] == element;
+    }
+    if (!layer.order) {
+        return layer.layer->getElementsView().back() == element;
+    }
+    const auto top = std::find_if(layer.order->rbegin(), layer.order->rend(),
+                                  [&](const Element* e) { return shownFor(layer, e) != nullptr; });
+    return *top == element;
+}
+
+void Transaction::takeOut(StagedLayer& from, const Element* original, const StagedLayer* to, Element::Index pos) {
+    if (&from == to && pos != ON_TOP) {
+        std::erase(orderOf(from), original);  // It would be asked for at once, and look at all of them
+    } else {
+        from.hasRemoved = true;
+    }
 }
 
 auto Transaction::insert(LayerId id, ElementPtr element, Element::Index pos) -> ElementId {
@@ -246,16 +301,7 @@ auto Transaction::insert(LayerId id, ElementPtr element, Element::Index pos) -> 
         return ElementId::NONE;
     }
     const ElementId name = element->getElementId();
-    if (pos == ON_TOP) {
-        if (!layer->order) {
-            layer->order = layer->layer->getElementsView().clone();
-        }
-        layer->order->push_back(element.get());
-    } else {
-        auto& order = orderOf(*layer);
-        order.insert(order.begin() + std::min(pos, static_cast<Element::Index>(order.size())), element.get());
-    }
-    layer->touched = true;
+    putInOrder(*layer, element.get(), pos);
     this->items.emplace(name, Item{layer, nullptr, std::move(element)});
     return name;
 }
@@ -269,11 +315,12 @@ bool Transaction::remove(ElementId id) {
         if (!allows(isGone(*item.layer) || !item.changed ? Refusal::GONE : Refusal::NONE)) {
             return false;
         }
-        if (item.original) {
-            item.changed.reset();
-            item.layer->hasRemoved = true;
-        } else {
+        if (item.isPutThere()) {
             std::erase(*item.layer->order, item.changed.get());
+        }
+        if (item.original) {
+            item.removeOriginal();
+        } else {
             this->items.erase(it);
         }
         return true;
@@ -288,6 +335,72 @@ bool Transaction::remove(ElementId id) {
     place.layer->hasRemoved = true;
     this->items.emplace(id, Item{place.layer, place.element, nullptr});
     return true;
+}
+
+bool Transaction::move(ElementId id, LayerId layerId, Element::Index pos) {
+    if (!allows(document())) {
+        return false;
+    }
+    StagedLayer* target = findLayer(layerId);
+    if (!allows(!target ? Refusal::GONE : pos < 0 ? Refusal::NOT_POSSIBLE : Refusal::NONE)) {
+        return false;
+    }
+    if (const auto it = this->items.find(id); it != this->items.end()) {
+        Item& item = it->second;
+        if (!allows(isGone(*item.layer) || !item.changed ? Refusal::GONE : Refusal::NONE)) {
+            return false;
+        }
+        if (item.isPutThere()) {
+            std::erase(*item.layer->order, item.changed.get());
+        } else {
+            takeOut(*item.layer, item.original, target, pos);
+            item.from = item.layer;
+        }
+        item.layer = target;
+        putInOrder(*target, item.changed.get(), pos);
+        return true;
+    }
+    const Place place = locate(id);
+    if (!allows(!place.element                                  ? Refusal::GONE :
+                this->openText && this->openText->element == id ? Refusal::BUSY :
+                                                                  Refusal::NONE)) {
+        return false;
+    }
+    if (place.layer == target && isAt(*target, place.element, pos)) {
+        return true;
+    }
+    place.layer->touched = true;
+    takeOut(*place.layer, place.element, target, pos);
+    const auto& item = this->items.emplace(id, Item{target, place.element, place.element->cloneWithId(), place.layer})
+                               .first->second;
+    putInOrder(*target, item.changed.get(), pos);
+    return true;
+}
+
+auto Transaction::getLayerOf(ElementId id) -> LayerId {
+    if (!allows(document())) {
+        return LayerId::NONE;
+    }
+    if (const auto it = this->items.find(id); it != this->items.end()) {
+        return isGone(*it->second.layer) || !it->second.changed ? LayerId::NONE : it->second.layer->id;
+    }
+    const Place place = locate(id);
+    return place.layer ? place.layer->id : LayerId::NONE;
+}
+
+auto Transaction::getPageOf(LayerId id) const -> PageId {
+    const StagedLayer* layer = findLayer(id);
+    return layer ? layer->page->page->getId() : PageId::NONE;
+}
+
+auto Transaction::getPage(PageId id) const -> const XojPage* {
+    const StagedPage* page = findPage(id);
+    return page ? page->page.get() : nullptr;
+}
+
+auto Transaction::getLayer(LayerId id) -> const Layer* {
+    const StagedLayer* layer = allows(document()) ? findLayer(id) : nullptr;
+    return layer ? layer->layer : nullptr;
 }
 
 auto Transaction::getPages() const -> std::vector<PageId> {
@@ -515,9 +628,18 @@ bool Transaction::changesPaper(const StagedPage& page) {
 }
 
 bool Transaction::reduce() {
+    for (auto& [_, item]: this->items) {
+        if (item.from && isGone(*item.layer)) {
+            item.removeOriginal();
+        } else if (item.from && isGone(*item.from)) {
+            // The original goes with its layer
+            item.original = nullptr;
+            item.from = nullptr;
+        }
+    }
     std::erase_if(this->items, [](const auto& entry) {
         const Item& item = entry.second;
-        return isGone(*item.layer) || (item.original && item.changed && isSame(*item.original, *item.changed));
+        return isGone(*item.layer) || (!item.isPutThere() && item.changed && isSame(*item.original, *item.changed));
     });
     if (!changesStructure()) {
         this->structure.clear();
@@ -547,6 +669,7 @@ auto Transaction::getPagesOfElements() const -> std::vector<PageRef> {
     std::unordered_set<PageRef> all;
     for (const auto& [_, item]: this->items) {
         all.insert(item.layer->page->page);
+        all.insert(item.source()->page->page);
     }
     return {all.begin(), all.end()};
 }
@@ -558,7 +681,7 @@ void Transaction::apply(EditRecorder& edit) {
     std::unordered_map<StagedLayer*, std::vector<EditRecorder::Replacement>> replacements;
     std::unordered_set<StagedLayer*> growing;
     for (const auto& [_, item]: this->items) {
-        if (!item.original && growing.insert(item.layer).second) {
+        if (item.isPutThere() && growing.insert(item.layer).second) {
             orderOf(*item.layer);  // As long as the items say what is removed
         }
     }
@@ -566,10 +689,18 @@ void Transaction::apply(EditRecorder& edit) {
         if (!item.original) {
             continue;
         }
-        auto& r = replacements[item.layer].emplace_back(EditRecorder::Replacement{item.original, {}});
-        if (item.changed) {
+        auto& r = replacements[item.source()].emplace_back(EditRecorder::Replacement{item.original, {}});
+        if (item.changed && !item.from) {
             r.by.push_back(std::move(item.changed));
             r.identity = EditRecorder::Identity::SAME;
+        }
+    }
+    // On all pages, before something comes: what is moved must not be there twice
+    for (StagedPage* page: this->pages) {
+        for (StagedLayer* layer: page->layers) {
+            if (const auto it = replacements.find(layer); it != replacements.end()) {
+                edit.replace(page->page, *layer->layer, std::move(it->second));
+            }
         }
     }
     for (StagedPage* page: this->pages) {
@@ -584,14 +715,11 @@ void Transaction::apply(EditRecorder& edit) {
                 Element::Index pos = 0;
                 for (const Element* e: *layer->order) {
                     const auto it = this->items.find(e->getElementId());
-                    if (it != this->items.end() && !it->second.original) {
+                    if (it != this->items.end() && it->second.isPutThere()) {
                         added.emplace_back(std::move(it->second.changed), pos);
                     }
                     ++pos;
                 }
-            }
-            if (const auto it = replacements.find(layer); it != replacements.end()) {
-                edit.replace(page->page, *layer->layer, std::move(it->second));
             }
             edit.insert(page->page, *layer->layer, std::move(added));
         }
