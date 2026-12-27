@@ -6,11 +6,14 @@
  * @license GNU GPLv2 or later
  */
 
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
+#include <cairo-pdf.h>
 #include <gtest/gtest.h>
 
 #include "control/pages/PageController.h"
@@ -132,6 +135,40 @@ TEST_F(PageControllerTest, appendingPdfPagesWithoutAPdfSaysSo) {
     EXPECT_EQ(doc.getPageCount(), 3U);
 }
 
+// The user is taken to the new page: Delete would remove a selection which is out of sight
+TEST_F(PageControllerTest, pagesOfThePdfEndTheSelectionAndAreOneStep) {
+    const auto pdf = std::filesystem::temp_directory_path() / "xopp-page-controller.pdf";
+    cairo_surface_t* surface = cairo_pdf_surface_create(pdf.string().c_str(), 300, 200);
+    cairo_t* cr = cairo_create(surface);
+    for (int i = 0; i < 3; ++i) {
+        cairo_show_page(cr);
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+    ASSERT_TRUE(doc.readPdf(pdf, false, false));
+    std::error_code ignored;  // Windows keeps a file which is open
+    std::filesystem::remove(pdf, ignored);
+    ASSERT_EQ(doc.getPdfPageCount(), 3U);
+    ASSERT_EQ(widths(), (std::vector<int>{100, 110, 120}));
+
+    pages.insertPageOfPdf(0, 1);
+    EXPECT_EQ(widths(), (std::vector<int>{100, 300, 110, 120}));
+    EXPECT_EQ(view.selectionEnded, 1);
+    EXPECT_EQ(view.current, 1U);
+
+    undoRedo.clearContents();
+    pages.appendNewPdfPages();
+    EXPECT_EQ(widths(), (std::vector<int>{100, 300, 110, 120, 300, 300}));
+    EXPECT_EQ(doc.getPage(4)->getPdfPageNr(), 1U);
+    EXPECT_EQ(doc.getPage(5)->getPdfPageNr(), 2U);
+    EXPECT_EQ(view.selectionEnded, 2);
+    EXPECT_EQ(view.current, 4U);
+    undoRedo.undo();
+    EXPECT_EQ(widths(), (std::vector<int>{100, 300, 110, 120}));
+    EXPECT_FALSE(undoRedo.canUndo());
+    EXPECT_TRUE(view.errors.empty());
+}
+
 // Undo and redo announce the change of the list of pages, and nobody else has to think of the actions
 TEST_F(PageControllerTest, thePageActionsFollowTheNumberOfPages) {
     doc.deletePage(2);
@@ -167,11 +204,11 @@ TEST_F(PageControllerTest, aPdfPageWhichDoesNotExistChangesNothing) {
 }
 
 TEST_F(PageControllerTest, theSameSizeForAllPagesIsNoStep) {
-    pages.setPageSize({doc.getPage(0)}, {100, 200}, "size");
+    pages.setPageSize({doc.getPage(0)}, {100, 200});
     EXPECT_FALSE(undoRedo.canUndo());
-    pages.setPageSize({doc.getPage(0), doc.getPage(1)}, {100, 200}, "size");
+    pages.setPageSize({doc.getPage(0), doc.getPage(1)}, {100, 200});
     EXPECT_EQ(widths(), (std::vector<int>{100, 100, 120}));
-    EXPECT_TRUE(undoRedo.canUndo());
+    EXPECT_NE(undoRedo.undoDescription().find("Page size changed"), std::string::npos);
 }
 
 }  // namespace

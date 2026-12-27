@@ -59,7 +59,7 @@ public:
     /// Inserts the given pages (0-based) of a PDF file at the given position. Returns an error message, empty upon
     /// success.
     std::string insertPdfPages(const fs::path& file, const std::vector<size_t>& pdfPages, size_t position);
-    /// Appends the pages of the PDF after the last one which the document shows
+    /// Appends the pages of the PDF after the last one which the document shows, as one undo step, and shows the first
     void appendNewPdfPages();
 
     void duplicatePages(const std::vector<size_t>& pages);
@@ -88,7 +88,7 @@ public:
     void setBackground(const std::vector<PageRef>& pages, const PageBackground& background);
     void setBackgroundColor(const PageRef& page, Color color);
     /// The content stays where it is, see transformPages() for the other ways
-    void setPageSize(const std::vector<PageRef>& pages, xoj::PageSize size, std::string stepName);
+    void setPageSize(const std::vector<PageRef>& pages, xoj::PageSize size);
 
     /// The size which comes with a picture or a PDF page. nullopt for paper, or if there is no such PDF page
     std::optional<xoj::PageSize> sizeOf(const PageBackground& background) const;

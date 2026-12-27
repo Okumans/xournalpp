@@ -755,14 +755,14 @@ auto PaperCommandsGtk::sizesAndColors() -> std::vector<PaperRow> {
     const auto transformAll = [this](xoj::PageChange change) { commands().transformPages({0, 1, 2}, change); };
     return {
             {"size", [=, this] { papers().changePageSize({control->getCurrentPage()}, PaperSize(400, 500)); },
-             "plain 400x500, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page background changed"},
+             "plain 400x500, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page size changed"},
             {"the same size", [=, this] { papers().changePageSize({control->getCurrentPage()}, PaperSize(100, 200)); },
              "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", ""},
             {"size of all pages", [=, this] { papers().applyPageSizeToAllPages(PaperSize(400, 500)); },
-             "plain 400x500, :image30 400x500, :pdf1 400x500, @0 c", "Undo: Page background changed"},
+             "plain 400x500, :image30 400x500, :pdf1 400x500, @0 c", "Undo: Page size changed"},
             {"size of all pages, the first one has it",
              [=, this] { papers().applyPageSizeToAllPages(PaperSize(100, 200)); },
-             "plain 100x200, :image30 100x200, :pdf1 100x200, @0 c", "Undo: Page background changed"},
+             "plain 100x200, :image30 100x200, :pdf1 100x200, @0 c", "Undo: Page size changed"},
             {"resize all, with the content",
              [=] {
                  xoj::PageChange c;

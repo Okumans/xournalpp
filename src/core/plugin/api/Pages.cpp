@@ -380,7 +380,7 @@ static int applib_setPageSize(lua_State* L) {
     }
 
     if (width > 0 && height > 0) {
-        control->getPageController().setPageSize({page}, {width, height}, _("Page size changed"));
+        control->getPageController().setPageSize({page}, {width, height});
     }
 
     return 0;

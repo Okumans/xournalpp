@@ -68,7 +68,7 @@ void PageBackgroundChangeController::applyBackgroundToAllPages(const PageType& p
 }
 
 void PageBackgroundChangeController::changePageSize(const std::vector<PageRef>& changed, const PaperSize& pageSize) {
-    pages.setPageSize(changed, {pageSize.width, pageSize.height}, _("Page background changed"));
+    pages.setPageSize(changed, {pageSize.width, pageSize.height});
 }
 
 void PageBackgroundChangeController::applyPageSizeToAllPages(const PaperSize& paperSize) {

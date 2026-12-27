@@ -313,6 +313,8 @@ Changes of the Okumans/xournalpp fork:
   to do
 * The selection stays when the background, the color or the size of pages changes,
   and giving a page the background or the size it has adds no undo step
+* "Append New PDF Pages" is one undo step and shows the first of the new pages;
+  the undo step of a new page size is called "Page size changed"
 
 ## 1.3.8
 

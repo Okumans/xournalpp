@@ -283,40 +283,41 @@ auto PageController::insertPdfPages(const fs::path& file, const std::vector<size
 }
 
 void PageController::appendNewPdfPages() {
-    startCommand(Selection::STAYS);
-    size_t pageCount = 0;
-    std::vector<std::pair<size_t, XojPdfPageSPtr>> newPdfPages;
+    startCommand(Selection::ENDS);
+    size_t position = 0;
+    std::vector<PageRef> pages;
     {
         auto lock = std::shared_lock(doc);
-        pageCount = doc.getPageCount();
+        position = doc.getPageCount();
         const size_t pdfPageCount = doc.getPdfPageCount();
 
         // Pages may have been moved or inserted in any order: the new ones come after the highest one shown anywhere
         size_t next = 0;
-        for (size_t i = 0; i < pageCount; ++i) {
+        for (size_t i = 0; i < position; ++i) {
             const auto page = doc.getPage(i);
             if (page->getBackgroundType().isPdfPage() && page->getPdfPageNr() < pdfPageCount) {
                 next = std::max(next, page->getPdfPageNr() + 1);
             }
         }
         for (; next < pdfPageCount; ++next) {
-            newPdfPages.emplace_back(next, doc.getPdfPage(next));
+            if (const XojPdfPageSPtr pdf = doc.getPdfPage(next)) {
+                pages.push_back(newPageOfPdf(next, *pdf));
+            } else {
+                g_warning("PageController::appendNewPdfPages(): PDF page %zu cannot be read", next);
+            }
         }
     }
 
-    if (newPdfPages.empty()) {
+    if (pages.empty()) {
         string msg = FS(_F("No pdf pages available to append. You may need to reopen the document first."));
         view.showError(msg);
         return;
     }
-    for (const auto& [pdfPageNr, pdf]: newPdfPages) {
-        if (pdf) {
-            insertPage(newPageOfPdf(pdfPageNr, *pdf), pageCount++);
-        } else {
-            string msg = FS(_F("Unable to retrieve pdf page."));  // should not happen
-            view.showError(msg);
-        }
-    }
+    EditRecorder edit(doc);
+    edit.insertPages(pages, position);
+    finishCommand(edit, _("Page inserted"));
+    view.updateCursor();
+    showPage(position);
 }
 
 void PageController::insertPage(const PageRef& page, size_t position, bool shouldScrollToPage) {
@@ -345,7 +346,7 @@ void PageController::updateBackgroundSizeButton() {
 }
 
 void PageController::insertPageOfPdf(size_t pdfPage, size_t position) {
-    startCommand(Selection::STAYS);
+    startCommand(Selection::ENDS);
     doc.lock_shared();
     XojPdfPageSPtr pdf = doc.getPdfPage(pdfPage);
     doc.unlock_shared();
@@ -399,7 +400,7 @@ void PageController::setBackgroundColor(const PageRef& page, Color color) {
     finishCommand(edit, _("Page color changed"));
 }
 
-void PageController::setPageSize(const std::vector<PageRef>& pages, xoj::PageSize size, std::string stepName) {
+void PageController::setPageSize(const std::vector<PageRef>& pages, xoj::PageSize size) {
     startCommand(Selection::STAYS);
     EditRecorder edit(doc);
     {
@@ -408,7 +409,7 @@ void PageController::setPageSize(const std::vector<PageRef>& pages, xoj::PageSiz
             edit.setPageSize(page, size);
         }
     }
-    finishCommand(edit, std::move(stepName));
+    finishCommand(edit, _("Page size changed"));
 }
 
 auto PageController::pagesAt(const std::vector<size_t>& numbers) const -> std::vector<PageRef> {
