@@ -291,7 +291,8 @@ Changes of the Okumans/xournalpp fork:
 * A selected text, link or formula stays selected when undo or redo takes back or
   repeats a change of its content
 * Commands which change nothing add no undo step, such as "Bring to front" for what
-  is in front already, or "Delete layer" for the only layer when it is empty
+  is in front already, a color or a width which the selected elements have already,
+  or "Delete layer" for the only layer when it is empty
 * Plugins can keep their own settings with `xoj.settings` (`get`, `set`,
   `remove`, `names`): texts, numbers, true and false, and tables of these, up to
   32 levels, 64 KB for a value and 1 MB for a plugin. They are kept in

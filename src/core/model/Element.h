@@ -39,7 +39,16 @@ template <class T>
 struct Point;
 };
 
-enum ElementType { ELEMENT_STROKE = 1, ELEMENT_IMAGE, ELEMENT_TEXIMAGE, ELEMENT_TEXT, ELEMENT_LINK, ELEMENT_SHAPE };
+/// A new kind also needs a line in kinds/ElementKind.cpp. (With a fixed type any number is a valid one: a kind which is
+/// registered while the program runs has its own.)
+enum ElementType : int {
+    ELEMENT_STROKE = 1,
+    ELEMENT_IMAGE,
+    ELEMENT_TEXIMAGE,
+    ELEMENT_TEXT,
+    ELEMENT_LINK,
+    ELEMENT_SHAPE
+};
 
 class ShapeContainer {
 public:

@@ -16,18 +16,20 @@
 #include "control/stylebar/StyleBarProvider.h"  // for StyleBarProvider
 #include "control/stylebar/StyleBarSource.h"    // for StyleBarSource
 
-class Control;
-
 namespace xoj::stylebar {
+
+struct StyleContext;
 
 class StyleBarController: public StyleBarSource {
 public:
-    /// With the providers of the application, by priority: TextEditorStyleProvider, SelectionStyleProvider,
-    /// ToolStyleProvider
-    explicit StyleBarController(Control* control);
-    /// With the given providers, by priority (for tests)
+    /// Hidden, until there are providers
+    StyleBarController();
+    /// With the given providers, by priority
     explicit StyleBarController(std::vector<std::unique_ptr<StyleBarProvider>> providers);
     ~StyleBarController() override;
+
+    /// Those of the application, by priority: TextEditorStyleProvider, SelectionStyleProvider, ToolStyleProvider
+    void addProviders(const StyleContext& context);
 
     /// The state of the first active provider; Hidden if none is
     StyleBarState state() const override;

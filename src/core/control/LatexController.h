@@ -33,7 +33,10 @@
 #include "filesystem.h"  // for path
 
 class Control;
+class Element;
 class TexImage;
+class ToolUi;
+class UndoRedoHandler;
 class Document;
 class XojPageView;
 class Layer;
@@ -58,12 +61,21 @@ public:
      */
     static void insertLatex(PageRef page, Control* ctrl, double x, double y);
 
+    /// What recoloring needs. `alive` says whether the others are still there
+    struct RecolorContext {
+        xoj::util::AliveToken alive;
+        Document& doc;
+        UndoRedoHandler& undoRedo;
+        const LatexSettings& settings;
+        /// Shows the result and the errors
+        ToolUi& ui;
+    };
     /**
-     * Asynchronously re-render the given TexImage elements in `newColor`, keeping each element's latest
+     * Asynchronously re-render the formulas of the given elements in `newColor`, keeping each element's latest
      * transformation matrix and recording a single combined TexRecolorUndoAction on completion.
      */
-    static void recolorTexImages(Control* control, PageRef page, Layer* layer, std::vector<TexImage*> targets,
-                                 Color newColor, xoj::util::GObjectSPtr<GCancellable> cancellable);
+    static void recolor(const RecolorContext& context, PageRef page, const std::vector<const Element*>& elements,
+                        Color newColor, xoj::util::GObjectSPtr<GCancellable> cancellable);
 
 private:
     /**

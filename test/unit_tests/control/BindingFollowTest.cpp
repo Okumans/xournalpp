@@ -32,9 +32,9 @@
 #include "undo/GeometryUndoAction.h"
 #include "undo/GroupUndoAction.h"
 #include "undo/MoveUndoAction.h"
+#include "undo/PropertyUndoAction.h"
 #include "undo/ShapeBindingUndoAction.h"
 #include "undo/ShapeLabelUndoAction.h"
-#include "undo/ShapeStyleUndoAction.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/OutputStream.h"
 #include "util/Point.h"
@@ -161,12 +161,8 @@ struct Fixture {
                 break;
             }
             case Op::WidthB: {
-                xoj::stylebar::ShapeLook before{boxB->getColor(), boxB->getStyle()};
-                xoj::stylebar::ShapeLook after = before;
-                after.style.width = before.style.width + 6.0;
-                boxB->setStyle(after.style);
-                auto act = std::make_unique<ShapeStyleUndoAction>(page, layer);
-                act->add(boxB, std::move(before), std::move(after));
+                auto act = std::make_unique<PropertyUndoAction>(page);
+                act->set(*boxB, xoj::kinds::name::LINE_WIDTH, boxB->getStyle().width + 6.0);
                 undo->addUndoAction(std::move(act));
                 break;
             }

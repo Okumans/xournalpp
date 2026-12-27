@@ -10,14 +10,14 @@
 
 #include "control/stylebar/StyleBarModel.h"     // for StyleBarState, StyleEdit
 #include "control/stylebar/StyleBarProvider.h"  // for StyleBarProvider
+#include "control/stylebar/StyleContext.h"      // for StyleContext
 
-class Control;
 
 namespace xoj::stylebar {
 
 class ToolStyleProvider: public StyleBarProvider {
 public:
-    explicit ToolStyleProvider(Control* control);
+    explicit ToolStyleProvider(const StyleContext& context);
 
     /// True only when the toolbar-selected tool has a style bar (Shape, Pen, Highlighter, Eraser, Text)
     bool isActive() const override;
@@ -25,7 +25,7 @@ public:
     void apply(const StyleEdit& edit) override;
 
 private:
-    Control* control;
+    StyleContext context;
 };
 
 }  // namespace xoj::stylebar

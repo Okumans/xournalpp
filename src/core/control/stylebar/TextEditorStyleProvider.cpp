@@ -2,9 +2,9 @@
 
 #include <functional>  // for hash
 
-#include "control/Control.h"           // for Control
 #include "control/ToolHandler.h"       // for ToolHandler
 #include "control/tools/TextEditor.h"  // for TextEditor
+#include "control/toolstyle/ToolUi.h"  // for ToolUi
 #include "model/Text.h"                // for Text
 
 namespace xoj::stylebar {
@@ -16,9 +16,6 @@ StyleBarState makeEditorState(const EditorContext& editor) {
     s.count = 1;
     s.labelEditorOpen = editor.isLabel;
     s.isLinearLabel = editor.isLinearLabel;
-    s.hasText = !editor.isLabel;
-    s.hasShapes = editor.isLabel;
-    s.shapeCount = editor.isLabel ? 1 : 0;
     s.hasLabel = editor.isLabel;
 
     s.showFont = true;
@@ -52,18 +49,18 @@ StyleBarState makeEditorState(const EditorContext& editor) {
     return s;
 }
 
-TextEditorStyleProvider::TextEditorStyleProvider(Control* control): control(control) {}
+TextEditorStyleProvider::TextEditorStyleProvider(const StyleContext& context): context(context) {}
 
-bool TextEditorStyleProvider::isActive() const { return control->getTextEditor() != nullptr; }
+bool TextEditorStyleProvider::isActive() const { return context.ui.textEditor() != nullptr; }
 
 StyleBarState TextEditorStyleProvider::state() const {
-    const TextEditor* te = control->getTextEditor();
+    const TextEditor* te = context.ui.textEditor();
     if (!te) {
         return StyleBarState{};
     }
     EditorContext ctx;
     ctx.format = te->getFormatState();
-    ctx.lastHighlight = control->getToolHandler()->getTextHighlightColor();
+    ctx.lastHighlight = context.tools.getTextHighlightColor();
     ctx.isLabel = te->getLabelShape() != nullptr;
     ctx.isLinearLabel = te->isLinearLabel();
     ctx.editorKey = std::hash<const TextEditor*>{}(te);
@@ -71,7 +68,7 @@ StyleBarState TextEditorStyleProvider::state() const {
 }
 
 void TextEditorStyleProvider::apply(const StyleEdit& edit) {
-    TextEditor* te = control->getTextEditor();
+    TextEditor* te = context.ui.textEditor();
     if (!te) {
         return;
     }
@@ -119,7 +116,7 @@ void TextEditorStyleProvider::apply(const StyleEdit& edit) {
     }
     if (edit.textHighlight) {
         if (*edit.textHighlight) {
-            control->getToolHandler()->setTextHighlightColor(**edit.textHighlight);
+            context.tools.setTextHighlightColor(**edit.textHighlight);
         }
         te->setHighlight(*edit.textHighlight);
     }

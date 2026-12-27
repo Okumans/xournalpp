@@ -480,17 +480,18 @@ void Stroke::setSecondToLastPressure(double pressure) {
 }
 
 void Stroke::setPressure(const std::vector<double>& pressure) {
-    // The last pressure is not used - as there is no line drawn from this point
-    if (readPoints().size() - 1 != pressure.size()) {
-        g_warning("invalid pressure point count: %s, expected %s", std::to_string(pressure.size()).data(),
-                  std::to_string(readPoints().size() - 1).data());
+    // The last pressure is not used, as there is no line drawn from this point: it may be left out
+    const size_t count = readPoints().size();
+    if (pressure.size() != count && pressure.size() + 1 != count) {
+        g_warning("invalid pressure point count: %zu, expected %zu", pressure.size(), count - 1);
     }
 
     auto& pts = editPoints();
-    auto max_size = std::min(pressure.size(), pts.size() - 1);
-    for (size_t i = 0U; i != max_size; ++i) {
+    const size_t given = std::min(pressure.size(), pts.size());
+    for (size_t i = 0U; i != given; ++i) {
         pts[i].z = pressure[i];
     }
+    this->sizeCalculated = false;
 }
 
 /**

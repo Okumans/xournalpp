@@ -34,8 +34,7 @@
 #include "model/TextAlignment.h"
 #include "model/XojPage.h"
 #include "pdf/base/XojPdfPage.h"
-#include "undo/ColorUndoAction.h"
-#include "undo/FontUndoAction.h"
+#include "undo/PropertyUndoAction.h"
 #include "util/Color.h"
 #include "util/Matrix.h"
 #include "util/Point.h"
@@ -111,11 +110,9 @@ TEST(PhaseC3ModelUndoTest, PolymorphicSetColorAndStyleRunUndoRedo) {
     layer->addElement(DocumentWrite(*ctrl->getDocument()), std::move(text));
 
     // 1. Polymorphic Element::setColor must invoke Text::setColor() and normalize style runs.
-    // 2. ColorUndoAction must preserve stripped inline color runs across undo/redo.
-    ColorUndoAction colorUndo(page, layer);
-    Element* asElem = textPtr;
-    colorUndo.addStroke(asElem, Color(0x000000U), Color(0xFF0000U));
-    asElem->setColor(Color(0xFF0000U));
+    // 2. The undo step must preserve stripped inline color runs across undo/redo.
+    PropertyUndoAction colorUndo(page);
+    ASSERT_TRUE(colorUndo.set(*textPtr, xoj::kinds::name::COLOR, Color(0xFF0000U)));
 
     EXPECT_EQ(textPtr->getColor(), Color(0xFF0000U));
     ASSERT_EQ(textPtr->getStyleRuns().size(), 1u);  // [6, 11) stripped because inline color == base color
@@ -130,18 +127,16 @@ TEST(PhaseC3ModelUndoTest, PolymorphicSetColorAndStyleRunUndoRedo) {
     EXPECT_EQ(textPtr->getColor(), Color(0xFF0000U));
     EXPECT_EQ(textPtr->getStyleRuns().size(), 1u);
 
-    // 3. FontUndoAction must restore inline font runs normalized away by Text::setFont().
-    FontUndoAction fontUndo(page, layer);
-    fontUndo.addStroke(textPtr, baseFont, boldFont);
-    textPtr->setFont(boldFont);
+    // 3. It must restore inline font runs normalized away by Text::setFont().
+    PropertyUndoAction fontUndo(page);
+    ASSERT_TRUE(fontUndo.set(*textPtr, xoj::kinds::name::FONT, boldFont));
     // [0, 5) keeps UNDERLINE; let's also test a plain bold run with no other attrs:
     ASSERT_TRUE(fontUndo.undo(ctrl.get()));
 
     // Now test a plain bold run without UNDERLINE so setFont(boldFont) strips it completely.
     textPtr->setStyleRuns({Text::StyleRun{0, 5, boldFont, std::nullopt, 0}});
-    FontUndoAction fontUndoPlain(page, layer);
-    fontUndoPlain.addStroke(textPtr, baseFont, boldFont);
-    textPtr->setFont(boldFont);
+    PropertyUndoAction fontUndoPlain(page);
+    ASSERT_TRUE(fontUndoPlain.set(*textPtr, xoj::kinds::name::FONT, boldFont));
     EXPECT_TRUE(textPtr->getStyleRuns().empty());
 
     ASSERT_TRUE(fontUndoPlain.undo(ctrl.get()));

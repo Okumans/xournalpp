@@ -4,9 +4,12 @@
 
 #include "control/Control.h"                      // for Control
 #include "control/LatexController.h"              // for LatexController
+#include "control/UndoRedoController.h"           // for UndoRedoController
 #include "control/actions/ActionDatabase.h"       // for ActionDatabase
+#include "control/settings/Settings.h"            // for Settings
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/tools/EditSelection.h"          // for SelectionFactory
+#include "util/XojMsgBox.h"                       // for XojMsgBox
 
 #include "MainWindow.h"       // for MainWindow
 #include "StatusLine.h"       // for StatusLine
@@ -95,7 +98,22 @@ void WindowToolUi::resetShapeRecognizers() {
     }
 }
 
-void WindowToolUi::recolorTexImages(const PageRef& page, Layer* layer, std::vector<TexImage*> images, Color color,
-                                    xoj::util::GObjectSPtr<GCancellable> cancellable) {
-    LatexController::recolorTexImages(&control, page, layer, std::move(images), color, std::move(cancellable));
+void WindowToolUi::reorderSelection(xoj::stylebar::OrderChange change) {
+    control.reorderSelection(static_cast<EditSelection::OrderChange>(change));
+}
+
+void WindowToolUi::reselect() { UndoRedoController::reselect(&control); }
+
+void WindowToolUi::recolorLater(const PageRef& page, std::vector<const Element*> elements, Color color,
+                                xoj::util::GObjectSPtr<GCancellable> cancellable) {
+    LatexController::recolor({.alive = control.getAliveToken(),
+                              .doc = *control.getDocument(),
+                              .undoRedo = *control.getUndoRedoHandler(),
+                              .settings = control.getSettings()->latexSettings,
+                              .ui = *this},
+                             page, elements, color, std::move(cancellable));
+}
+
+void WindowToolUi::showError(const std::string& message) {
+    XojMsgBox::showErrorToUser(control.getGtkWindow(), message);
 }

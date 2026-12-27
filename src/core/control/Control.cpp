@@ -59,6 +59,7 @@
 #include "control/settings/ThemePreset.h"
 #include "control/settings/ViewModes.h"           // for ViewM..
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/stylebar/StyleContext.h"        // for StyleContext
 #include "control/tools/EditSelectionContents.h"  // for SelectedElement
 #include "control/tools/TextEditor.h"             // for Text...
 #include "control/toolstyle/StyleController.h"    // for StyleController
@@ -154,7 +155,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     // Before any widget is made, so that every font list offers the shipped fonts from the start
     xoj::fonts::fontMap();
 
-    this->styleBarController = std::make_unique<xoj::stylebar::StyleBarController>(this);
+    this->styleBarController = std::make_unique<xoj::stylebar::StyleBarController>();
     this->events = std::make_unique<xoj::events::AppEvents>(
             xoj::events::AppEvents::Host{[this] { return this->isBlocked(); },
                                          [this](std::function<void()> fn) { this->runWhenUnblocked(std::move(fn)); },
@@ -237,6 +238,8 @@ void Control::createToolClasses() {
     this->toolController = std::make_unique<ToolController>(*this->toolHandler, *this->settings, *this->events,
                                                             *this->styleController, *this->toolUi);
     this->toolHandler->setListeners(*this->toolController, *this->styleController);
+    this->styleBarController->addProviders(
+            {*this->toolHandler, *this->settings, *this->styleController, *this->toolController, *this->toolUi});
     this->styleDialogs = std::make_unique<StyleDialogs>(
             StyleDialogs::Host{[this] { return this->win; }, [this] { return this->actionDB.get(); }},
             this->gladeSearchPath, *this->toolHandler, *this->settings, *this->styleController);

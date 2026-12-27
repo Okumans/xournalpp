@@ -23,10 +23,12 @@ private:
 };
 }  // namespace
 
-StyleBarController::StyleBarController(Control* control) {
-    providers.push_back(std::make_unique<TextEditorStyleProvider>(control));
-    providers.push_back(std::make_unique<SelectionStyleProvider>(control));
-    providers.push_back(std::make_unique<ToolStyleProvider>(control));
+StyleBarController::StyleBarController() = default;
+
+void StyleBarController::addProviders(const StyleContext& context) {
+    providers.push_back(std::make_unique<TextEditorStyleProvider>(context));
+    providers.push_back(std::make_unique<SelectionStyleProvider>(context));
+    providers.push_back(std::make_unique<ToolStyleProvider>(context));
 }
 
 StyleBarController::StyleBarController(std::vector<std::unique_ptr<StyleBarProvider>> providers):

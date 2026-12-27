@@ -213,19 +213,6 @@ public:
     /// the frame, it is the link they all have.
     LinkTargetPtr getLinkAt(double x, double y) const;
 
-    /**
-     * Whole-box formatting of all the text boxes of the selection, one undo action for all of them (or nullptr if
-     * there is none, or if nothing changes). Same convention as setFont: the caller adds the undo action.
-     * Superscript and subscript exclude each other.
-     */
-    UndoActionPtr setTextAlignment(TextAlignment::Value alignment);
-    UndoActionPtr setTextJustify(bool justify);
-    UndoActionPtr setTextBold(bool bold);
-    UndoActionPtr setTextItalic(bool italic);
-    UndoActionPtr setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled);
-    UndoActionPtr setTextFontFamily(const std::string& family);
-    UndoActionPtr setTextFontSize(double size);
-
 public:
     /// See EditSelectionContents
     void setElements(const std::vector<SelectedElement>& elements);

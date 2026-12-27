@@ -5,11 +5,10 @@
 #include <vector>        // for vector
 
 #include "model/Document.h"                  // for Document
-#include "model/Element.h"                   // for Element, ELEMENT_TEXT
+#include "model/Element.h"                   // for Element
 #include "model/Layer.h"                     // for Layer
-#include "model/Shape.h"                     // for Shape
-#include "model/Text.h"                      // for Text
 #include "model/XojPage.h"                   // for XojPage
+#include "model/kinds/ElementKind.h"         // for kindOf
 #include "view/overlays/SearchResultView.h"  // for SEARCH_CHANGED_NOTIFICATION
 
 SearchControl::SearchControl(const PageRef& page, Document* doc):
@@ -54,18 +53,8 @@ void SearchControl::find() {
         }
 
         for (auto&& e: l->getElementsView()) {
-            const Text* t = nullptr;
-            if (e->getType() == ELEMENT_TEXT) {
-                t = dynamic_cast<const Text*>(e);
-            } else if (e->getType() == ELEMENT_SHAPE) {
-                // The label sits in the shape's coordinates: findText() maps its matches through the label's
-                // transformation, rotation included, and returns the axis-aligned box of each one
-                t = dynamic_cast<const Shape*>(e)->getLabel();
-            }
-            if (t) {
-                std::vector<XojPdfRectangle> textResult = t->findText(this->currentText);
-                this->results.insert(this->results.end(), textResult.begin(), textResult.end());
-            }
+            const auto found = xoj::kinds::kindOf(*e).findText(*e, this->currentText);
+            this->results.insert(this->results.end(), found.begin(), found.end());
         }
     }
 }

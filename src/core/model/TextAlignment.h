@@ -11,6 +11,8 @@
 #pragma once
 
 #include <array>
+#include <optional>
+#include <string_view>
 
 #include <glib.h>  // for g_warning
 #include <pango/pango.h>
@@ -25,6 +27,15 @@ public:
 
     static auto alignmentToString(const TextAlignment align) -> std::string_view {
         return char_cast(NAMES.at(static_cast<size_t>(align)));
+    }
+
+    static auto fromString(std::string_view s) -> std::optional<Value> {
+        for (const Value v: allAlignments) {
+            if (s == alignmentToString(v)) {
+                return v;
+            }
+        }
+        return std::nullopt;
     }
 
     constexpr TextAlignment(Value v): value(v) {}

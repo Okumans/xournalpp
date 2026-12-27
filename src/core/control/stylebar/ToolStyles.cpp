@@ -3,21 +3,21 @@
 #include <cstdint>    // for uint32_t, uint8_t
 #include <optional>   // for optional
 
-#include "control/Control.h"                    // for Control
 #include "control/ShapeToolKind.h"              // for getShapeToolKindSpec
 #include "control/Tool.h"                       // for Tool
 #include "control/ToolEnums.h"                  // for ToolType, TOOL_SHAPE, TOOL_PEN, ...
 #include "control/ToolHandler.h"                // for ToolHandler
-#include "control/actions/ActionDatabase.h"     // for ActionDatabase
 #include "control/settings/Settings.h"          // for Settings
 #include "control/toolstyle/StyleController.h"  // for StyleController
 #include "control/toolstyle/ToolController.h"   // for ToolController
+#include "control/toolstyle/ToolUi.h"           // for ToolUi
 #include "model/Font.h"                         // for XojFont
 #include "model/ShapeTypes.h"                   // for isClosedKind, ArrowHead
 #include "model/Text.h"                         // for Text
 #include "model/TextAlignment.h"                // for TextAlignment
 
 #include "StyleBarModel.h"
+#include "StyleContext.h"
 #include "ToolStyle.h"
 
 namespace xoj::stylebar {
@@ -57,13 +57,11 @@ DrawingType normalizeDrawingMode(DrawingType dt) {
 
 class ShapeStyleOptions final: public ToolStyle {
 public:
-    void state(StyleBarState& s, Control& control, const Tool& tool) const override {
-        ToolHandler* tools = control.getToolHandler();
-        const ShapeToolKindSpec& kind = getShapeToolKindSpec(tools->getToolbarShapeKind());
-        const ShapeStyle style = tools->toolbarShapeStyle();
+    void state(StyleBarState& s, const StyleContext& context, const Tool& tool) const override {
+        ToolHandler& tools = context.tools;
+        const ShapeToolKindSpec& kind = getShapeToolKindSpec(tools.getToolbarShapeKind());
+        const ShapeStyle style = tools.toolbarShapeStyle();
 
-        s.hasShapes = true;
-        s.shapeCount = 1;
         s.allClosed = isClosedKind(kind.shape);
         s.allCornered = kind.shape == ShapeKind::Rectangle || kind.shape == ShapeKind::Diamond;
         s.allLinear = !isClosedKind(kind.shape);
@@ -89,24 +87,24 @@ public:
         s.pathMode = style.pathMode;
         s.startHead = style.startHead;
         s.endHead = style.endHead;
-        s.toolHeadStyle = tools->getToolbarShapeHeadStyle();
+        s.toolHeadStyle = tools.getToolbarShapeHeadStyle();
         s.opacity = style.opacity;
         s.toolFillAlpha = static_cast<uint8_t>(std::clamp(tool.getFillAlpha(), 0, 255));
     }
 
-    void apply(const StyleEdit& edit, Control& control, Tool& tool) const override {
-        ToolHandler* tools = control.getToolHandler();
+    void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const override {
+        ToolHandler& tools = context.tools;
         StyleEdit shapeEdit = edit;
         if (!shapeEdit.width && shapeEdit.toolSize) {
             shapeEdit.width = tool.getThickness(*shapeEdit.toolSize);
         }
-        tools->applyShapeStyleEdit(shapeEdit);
+        tools.applyShapeStyleEdit(shapeEdit);
     }
 };
 
 class PenStyleOptions final: public ToolStyle {
 public:
-    void state(StyleBarState& s, Control&, const Tool& tool) const override {
+    void state(StyleBarState& s, const StyleContext&, const Tool& tool) const override {
         s.showStroke = true;
         s.fillMode = FillMode::StrokeToggle;
         s.showWidth = true;
@@ -124,38 +122,38 @@ public:
         s.drawingType = normalizeDrawingMode(tool.getDrawingType());
     }
 
-    void apply(const StyleEdit& edit, Control& control, Tool& tool) const override {
-        ToolHandler* tools = control.getToolHandler();
+    void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const override {
+        ToolHandler& tools = context.tools;
         if (edit.color) {
             Color color = *edit.color;
             color.alpha = tool.getColor().alpha;
             tool.setColor(color);
-            control.getStyleController().toolColorChanged();
+            context.style.toolColorChanged();
         }
         if (edit.strokeFill) {
-            tools->setPenFillEnabled(*edit.strokeFill);
+            tools.setPenFillEnabled(*edit.strokeFill);
         }
         if (edit.strokeFillAlpha) {
-            tools->setPenFill(static_cast<int>(*edit.strokeFillAlpha));
-            control.getStyleController().toolFillChanged();
+            tools.setPenFill(static_cast<int>(*edit.strokeFillAlpha));
+            context.style.toolFillChanged();
         }
         if (auto size = resolveToolSize(edit, tool)) {
             tool.setSize(*size);
-            control.getStyleController().toolSizeChanged();
+            context.style.toolSizeChanged();
         }
         if (edit.lineStyle) {
             tool.setLineStyle(*edit.lineStyle);
-            control.getStyleController().toolLineStyleChanged();
+            context.style.toolLineStyleChanged();
         }
         if (edit.drawingType) {
-            control.getToolController().setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
+            context.toolController.setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
         }
     }
 };
 
 class HighlighterStyleOptions final: public ToolStyle {
 public:
-    void state(StyleBarState& s, Control&, const Tool& tool) const override {
+    void state(StyleBarState& s, const StyleContext&, const Tool& tool) const override {
         s.showStroke = true;
         s.fillMode = FillMode::StrokeToggle;
         s.showWidth = true;
@@ -171,34 +169,34 @@ public:
         s.drawingType = normalizeDrawingMode(tool.getDrawingType());
     }
 
-    void apply(const StyleEdit& edit, Control& control, Tool& tool) const override {
-        ToolHandler* tools = control.getToolHandler();
+    void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const override {
+        ToolHandler& tools = context.tools;
         if (edit.color) {
             Color color = *edit.color;
             color.alpha = tool.getColor().alpha;
             tool.setColor(color);
-            control.getStyleController().toolColorChanged();
+            context.style.toolColorChanged();
         }
         if (edit.strokeFill) {
-            tools->setHighlighterFillEnabled(*edit.strokeFill);
+            tools.setHighlighterFillEnabled(*edit.strokeFill);
         }
         if (edit.strokeFillAlpha) {
-            tools->setHighlighterFill(static_cast<int>(*edit.strokeFillAlpha));
-            control.getStyleController().toolFillChanged();
+            tools.setHighlighterFill(static_cast<int>(*edit.strokeFillAlpha));
+            context.style.toolFillChanged();
         }
         if (auto size = resolveToolSize(edit, tool)) {
             tool.setSize(*size);
-            control.getStyleController().toolSizeChanged();
+            context.style.toolSizeChanged();
         }
         if (edit.drawingType) {
-            control.getToolController().setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
+            context.toolController.setToolDrawingType(normalizeDrawingMode(*edit.drawingType));
         }
     }
 };
 
 class EraserStyleOptions final: public ToolStyle {
 public:
-    void state(StyleBarState& s, Control&, const Tool& tool) const override {
+    void state(StyleBarState& s, const StyleContext&, const Tool& tool) const override {
         s.showEraserMode = true;
         s.showWidth = true;
 
@@ -208,24 +206,24 @@ public:
         s.width = tool.getThickness(tool.getSize());
     }
 
-    void apply(const StyleEdit& edit, Control& control, Tool& tool) const override {
-        ToolHandler* tools = control.getToolHandler();
+    void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const override {
+        ToolHandler& tools = context.tools;
         if (edit.eraserType) {
-            tools->setEraserType(*edit.eraserType);
+            tools.setEraserType(*edit.eraserType);
         }
         if (auto size = resolveToolSize(edit, tool)) {
             tool.setSize(*size);
-            control.getStyleController().toolSizeChanged();
+            context.style.toolSizeChanged();
         }
     }
 };
 
 class TextStyleOptions final: public ToolStyle {
 public:
-    void state(StyleBarState& s, Control& control, const Tool& tool) const override {
-        ToolHandler* tools = control.getToolHandler();
-        const XojFont font = control.getSettings()->getFont();
-        const uint32_t attrs = tools->getTextDefaultAttributes();
+    void state(StyleBarState& s, const StyleContext& context, const Tool& tool) const override {
+        ToolHandler& tools = context.tools;
+        const XojFont font = context.settings.getFont();
+        const uint32_t attrs = tools.getTextDefaultAttributes();
 
         s.showFont = true;
         s.showFontFamily = true;
@@ -236,8 +234,8 @@ public:
 
         s.fontFamily = Text::familyOf(font);
         s.fontSize = font.getSize();
-        s.textBold = tools->getTextDefaultBold();
-        s.textItalic = tools->getTextDefaultItalic();
+        s.textBold = tools.getTextDefaultBold();
+        s.textItalic = tools.getTextDefaultItalic();
         s.textUnderline = (attrs & Text::UNDERLINE) != 0;
         s.textStrikethrough = (attrs & Text::STRIKETHROUGH) != 0;
         s.textSuperscript = (attrs & Text::SUPERSCRIPT) != 0;
@@ -248,12 +246,12 @@ public:
         s.textJustify = tool.getTextJustify();
     }
 
-    void apply(const StyleEdit& edit, Control& control, Tool& tool) const override {
-        ToolHandler* tools = control.getToolHandler();
+    void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const override {
+        ToolHandler& tools = context.tools;
         if (edit.font) {
-            control.getStyleController().fontChanged(*edit.font);
+            context.style.fontChanged(*edit.font);
         } else if (edit.fontFamily || edit.fontSize || edit.fontSizeDelta) {
-            XojFont font = control.getSettings()->getFont();
+            XojFont font = context.settings.getFont();
             if (edit.fontFamily && !edit.fontFamily->empty()) {
                 font = Text::withFamily(font, *edit.fontFamily);
             }
@@ -263,63 +261,63 @@ public:
             if (edit.fontSizeDelta) {
                 font = Text::withSize(font, std::max(1.0, font.getSize() + *edit.fontSizeDelta));
             }
-            control.getStyleController().fontChanged(font);
+            context.style.fontChanged(font);
         }
 
         bool defaultsChanged = false;
         if (edit.bold) {
-            tools->setTextDefaultBold(*edit.bold);
+            tools.setTextDefaultBold(*edit.bold);
             defaultsChanged = true;
         }
         if (edit.italic) {
-            tools->setTextDefaultItalic(*edit.italic);
+            tools.setTextDefaultItalic(*edit.italic);
             defaultsChanged = true;
         }
         if (edit.underline) {
-            tools->setTextDefaultAttribute(Text::UNDERLINE, *edit.underline);
+            tools.setTextDefaultAttribute(Text::UNDERLINE, *edit.underline);
             defaultsChanged = true;
         }
         if (edit.strikethrough) {
-            tools->setTextDefaultAttribute(Text::STRIKETHROUGH, *edit.strikethrough);
+            tools.setTextDefaultAttribute(Text::STRIKETHROUGH, *edit.strikethrough);
             defaultsChanged = true;
         }
         // Apply disabling script edits before enabling ones (mutual exclusion)
         if (edit.superscript && !*edit.superscript) {
-            tools->setTextDefaultAttribute(Text::SUPERSCRIPT, false);
+            tools.setTextDefaultAttribute(Text::SUPERSCRIPT, false);
             defaultsChanged = true;
         }
         if (edit.subscript && !*edit.subscript) {
-            tools->setTextDefaultAttribute(Text::SUBSCRIPT, false);
+            tools.setTextDefaultAttribute(Text::SUBSCRIPT, false);
             defaultsChanged = true;
         }
         if (edit.superscript && *edit.superscript) {
-            tools->setTextDefaultAttribute(Text::SUPERSCRIPT, true);
+            tools.setTextDefaultAttribute(Text::SUPERSCRIPT, true);
             defaultsChanged = true;
         }
         if (edit.subscript && *edit.subscript) {
-            tools->setTextDefaultAttribute(Text::SUBSCRIPT, true);
+            tools.setTextDefaultAttribute(Text::SUBSCRIPT, true);
             defaultsChanged = true;
         }
         if (defaultsChanged) {
-            control.getStyleController().syncTextDefaultActions();
+            context.style.syncTextDefaultActions();
         }
 
         if (edit.textColor) {
             Color color = *edit.textColor;
             color.alpha = 0xff;
             tool.setColor(color);
-            control.getStyleController().toolColorChanged();
+            context.style.toolColorChanged();
         }
         if (edit.textAlignment) {
-            tools->setTextAlignment(*edit.textAlignment);
-            if (auto* db = control.getActionDatabase()) {
-                db->setActionState(Action::TEXT_ALIGNMENT, *edit.textAlignment);
+            tools.setTextAlignment(*edit.textAlignment);
+            if (context.ui.hasActions()) {
+                context.ui.setActionState(Action::TEXT_ALIGNMENT, *edit.textAlignment);
             }
         }
         if (edit.textJustify) {
-            tools->setTextJustify(*edit.textJustify);
-            if (auto* db = control.getActionDatabase()) {
-                db->setActionState(Action::TEXT_JUSTIFY, *edit.textJustify);
+            tools.setTextJustify(*edit.textJustify);
+            if (context.ui.hasActions()) {
+                context.ui.setActionState(Action::TEXT_JUSTIFY, *edit.textJustify);
             }
         }
     }
@@ -327,19 +325,19 @@ public:
 
 class LatexStyleOptions final: public ToolStyle {
 public:
-    void state(StyleBarState& s, Control&, const Tool& tool) const override {
+    void state(StyleBarState& s, const StyleContext&, const Tool& tool) const override {
         s.showStroke = true;
         s.colorOnlyLabel = true;
         s.color = tool.getColor();
         s.color->alpha = 0xff;
     }
 
-    void apply(const StyleEdit& edit, Control& control, Tool& tool) const override {
+    void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const override {
         if (edit.color) {
             Color color = *edit.color;
             color.alpha = 0xff;
             tool.setColor(color);
-            control.getStyleController().toolColorChanged();
+            context.style.toolColorChanged();
         }
     }
 };

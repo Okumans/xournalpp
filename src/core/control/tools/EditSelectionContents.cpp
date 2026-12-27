@@ -17,7 +17,7 @@
 
 #include "control/Control.h"                      // for Control
 #include "control/settings/Settings.h"            // for Settings
-#include "control/stylebar/StyleBarModel.h"       // for StyleEdit, applyEdit
+#include "control/stylebar/StyleEditProperties.h"  // for StyleEditProperties
 #include "control/tools/CursorSelectionType.h"    // for CURSOR_SELECTION_TO...
 #include "control/tools/SelectionTransform.h"     // for SelectionTransform
 #include "gui/MediaAnimationController.h"         // for MediaAnimationController
@@ -31,25 +31,19 @@
 #include "model/Shape.h"                          // for Shape
 #include "model/ShapeBinding.h"                   // for bindTargetGeometry
 #include "model/ShapeIds.h"                       // for remapIds
-#include "model/ShapeLabelLayout.h"               // for sameLabel
 #include "model/Stroke.h"                         // for Stroke, StrokeTool...
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
+#include "model/kinds/ElementKind.h"              // for PropertyLookup, kindOf
 #include "undo/BoundArrows.h"                     // for ChangeInPlace
-#include "undo/ColorUndoAction.h"                 // for ColorUndoAction
 #include "undo/EditRecorder.h"                    // for EditRecorder
-#include "undo/FillUndoAction.h"                  // for FillUndoAction
-#include "undo/FontUndoAction.h"                  // for FontUndoAction
 #include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
 #include "undo/GroupUndoAction.h"                 // for GroupUndoAction
-#include "undo/LineStyleUndoAction.h"             // for LineStyleUndoAction
 #include "undo/LinkUndoAction.h"                  // for LinkUndoAction
 #include "undo/MoveUndoAction.h"                  // for MoveUndoAction
+#include "undo/PropertyUndoAction.h"              // for PropertyUndoAction
 #include "undo/ShapeBindingUndoAction.h"          // for ShapeBindingUndoAction
 #include "undo/ShapeLabelUndoAction.h"            // for ShapeLabelUndoAction
-#include "undo/ShapeStyleUndoAction.h"            // for ShapeStyleUndoAction
-#include "undo/SizeUndoAction.h"                  // for SizeUndoAction
-#include "undo/TextStyleUndoAction.h"             // for TextStyleUndoAction
 #include "util/Assert.h"                          // for xoj_assert
 #include "util/glib_casts.h"                      // for wrap_v
 #include "util/i18n.h"                            // for _
@@ -306,277 +300,15 @@ void EditSelectionContents::repaintAfterChange() {
     }
 }
 
-/**
- * Sets the tool size for pen or eraser, returs an undo action
- * (or nullptr if nothing is done)
- */
-auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
-                                    double thicknessShape) -> UndoActionPtr {
-    auto undo = std::make_unique<SizeUndoAction>(this->sourcePage, this->sourceLayer);
-    auto shapeUndo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
-
-    bool found = false;
-    bool foundShape = false;
-
-    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
-    for (Element* e: this->selected) {
-        if (e->getType() == ELEMENT_STROKE) {
-            auto* s = dynamic_cast<Stroke*>(e);
-            StrokeTool tool = s->getToolType();
-
-            double originalWidth = s->getWidth();
-
-            size_t pointCount = s->getPointCount();
-            vector<double> originalPressure = SizeUndoAction::getPressure(s);
-
-            if (tool == StrokeTool::PEN) {
-                s->setWidth(thicknessPen);
-            } else if (tool == StrokeTool::HIGHLIGHTER) {
-                s->setWidth(thicknessHighlighter);
-            } else if (tool == StrokeTool::ERASER) {
-                s->setWidth(thicknessEraser);
-            }
-
-            // scale the stroke
-            double factor = s->getWidth() / originalWidth;
-            s->scalePressure(factor);
-
-            // save the new pressure
-            vector<double> newPressure = SizeUndoAction::getPressure(s);
-
-            undo->addStroke(s, originalWidth, s->getWidth(), originalPressure, newPressure, pointCount);
-            found = true;
-        } else if (e->getType() == ELEMENT_SHAPE) {
-            auto* sh = static_cast<Shape*>(e);
-            xoj::stylebar::ShapeLook before{sh->getColor(), sh->getStyle()};
-            xoj::stylebar::ShapeLook after = before;
-            after.style.width = thicknessShape;
-            if (after == before) {
-                continue;
-            }
-            sh->setStyle(after.style);
-            shapeUndo->add(sh, std::move(before), std::move(after));
-            foundShape = true;
+template <class Change>
+auto EditSelectionContents::changeElements(Change change) -> std::unique_ptr<PropertyUndoAction> {
+    auto undo = std::make_unique<PropertyUndoAction>(this->sourcePage);
+    {
+        Lock lock(this->xournal, this->sourcePage);
+        for (Element* e: this->selected) {
+            change(*undo, *e);
         }
     }
-    lock.reset();
-
-    if (found || foundShape) {
-        repaintAfterChange();
-        return combineUndoActions(found ? UndoActionPtr(std::move(undo)) : nullptr,
-                                  foundShape ? UndoActionPtr(std::move(shapeUndo)) : nullptr);
-    }
-
-    return nullptr;
-}
-
-/**
- * Fills the stroke, return an undo action
- * (Or nullptr if nothing done, e.g. because there is only an image)
- */
-auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alphaShape) -> UndoActionPtr {
-    auto undo = std::make_unique<FillUndoAction>(this->sourcePage, this->sourceLayer);
-    auto shapeUndo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
-
-    bool found = false;
-    bool foundShape = false;
-
-    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
-    for (Element* e: this->selected) {
-        if (e->getType() == ELEMENT_STROKE) {
-            auto* s = dynamic_cast<Stroke*>(e);
-            StrokeTool tool = s->getToolType();
-            int newFill = 128;
-
-            if (tool == StrokeTool::PEN) {
-                newFill = alphaPen;
-            } else if (tool == StrokeTool::HIGHLIGHTER) {
-                newFill = alphaHighligther;
-            } else {
-                continue;
-            }
-
-            if (newFill == s->getFill()) {
-                continue;
-            }
-
-            const int originalFill = s->getFill();  // -1: none, else the alpha
-            s->setFill(newFill);
-
-            undo->addStroke(s, originalFill, newFill);
-            found = true;
-        } else if (e->getType() == ELEMENT_SHAPE) {
-            auto* sh = static_cast<Shape*>(e);
-            xoj::stylebar::ShapeLook before{sh->getColor(), sh->getStyle()};
-            xoj::stylebar::ShapeLook after = before;
-            if (alphaShape >= 0) {
-                Color fill = sh->getColor();
-                fill.alpha = static_cast<uint8_t>(std::min(alphaShape, 255));
-                after.style.fill = fill;
-            } else {
-                after.style.fill = std::nullopt;
-            }
-            if (after == before) {
-                continue;
-            }
-            sh->setStyle(after.style);
-            shapeUndo->add(sh, std::move(before), std::move(after));
-            foundShape = true;
-        }
-    }
-    lock.reset();
-
-    if (found || foundShape) {
-        repaintAfterChange();
-        return combineUndoActions(found ? UndoActionPtr(std::move(undo)) : nullptr,
-                                  foundShape ? UndoActionPtr(std::move(shapeUndo)) : nullptr);
-    }
-
-    return nullptr;
-}
-
-/**
- * Sets the font of all containing text elements, return an undo action
- * (or nullptr if there are no Text elements)
- */
-auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
-    auto undo = std::make_unique<FontUndoAction>(this->sourcePage, this->sourceLayer);
-    bool foundOne = false;
-
-    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
-    for (Element* e: this->selected) {
-        if (e->getType() == ELEMENT_TEXT) {
-            Text* t = dynamic_cast<Text*>(e);
-            undo->addStroke(t, t->getFont(), font);
-            t->setFont(font);
-            foundOne = true;
-        }
-    }
-    lock.reset();
-
-    if (foundOne) {
-        repaintAfterChange();
-        return undo;
-    }
-
-    return nullptr;
-}
-
-/**
- * Set the line style of all strokes, return an undo action
- * (Or nullptr if nothing done)
- */
-auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
-    auto undo = std::make_unique<LineStyleUndoAction>(this->sourcePage, this->sourceLayer);
-    auto shapeUndo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
-
-    bool found = false;
-    bool foundShape = false;
-
-    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
-    for (Element* e: this->selected) {
-        if (e->getType() == ELEMENT_STROKE) {
-            auto s = static_cast<Stroke*>(e);
-            auto lastLineStyle = s->getLineStyle();
-            s->setLineStyle(style);
-            undo->addStroke(s, lastLineStyle, s->getLineStyle());
-
-            found = true;
-        } else if (e->getType() == ELEMENT_SHAPE) {
-            auto* sh = static_cast<Shape*>(e);
-            xoj::stylebar::ShapeLook before{sh->getColor(), sh->getStyle()};
-            xoj::stylebar::ShapeLook after = before;
-            after.style.lineStyle = style;
-            if (after == before) {
-                continue;
-            }
-            sh->setStyle(after.style);
-            shapeUndo->add(sh, std::move(before), std::move(after));
-            foundShape = true;
-        }
-    }
-    lock.reset();
-
-    if (found || foundShape) {
-        repaintAfterChange();
-        return combineUndoActions(found ? UndoActionPtr(std::move(undo)) : nullptr,
-                                  foundShape ? UndoActionPtr(std::move(shapeUndo)) : nullptr);
-    }
-
-    return nullptr;
-}
-
-namespace {
-/// Applies the shape fields of the edit to a shape, recording the undo. @return whether the shape changed
-bool applyEditToShape(Shape* sh, const xoj::stylebar::StyleEdit& edit, ShapeStyleUndoAction& undo) {
-    xoj::stylebar::ShapeLook before{sh->getColor(), sh->getStyle()};
-    xoj::stylebar::ShapeLook after = xoj::stylebar::applyEdit(sh->getKind(), before, edit);
-
-    // The label look is changed on a copy that goes back through setLabel (which regrows the box): only for a
-    // label whose look really changes, because setLabel commits the frame height as the unfitted one
-    std::optional<ShapeStyleUndoAction::LabelChange> labelChange;
-    std::unique_ptr<Text> newLabel;
-    if (edit.touchesLabel() && sh->getLabel()) {
-        newLabel = sh->getLabel()->cloneText();
-        xoj::stylebar::applyLabelEdit(sh->getKind(), *newLabel, edit);
-        if (xoj::shape::sameLabel(sh->getLabel(), newLabel.get())) {
-            newLabel.reset();
-        }
-    }
-    if (after == before && !newLabel) {
-        return false;
-    }
-
-    sh->setColor(after.color);
-    sh->setStyle(after.style);
-    if (newLabel) {
-        ShapeStyleUndoAction::LabelChange change;
-        change.before = sh->getLabel()->cloneText();
-        change.beforeGeometry = sh->getGeometry();
-        sh->setLabel(std::move(newLabel));
-        change.after = sh->getLabel()->cloneText();
-        change.afterGeometry = sh->getGeometry();
-        const auto& f0 = change.beforeGeometry.frame;
-        const auto& f1 = change.afterGeometry.frame;
-        if (sh->isClosed() && f0.centre == f1.centre && f0.width == f1.width && f0.height == f1.height &&
-            f0.angle == f1.angle) {
-            change.afterGeometry = change.beforeGeometry;
-        }
-        labelChange = std::move(change);
-    }
-    if (labelChange) {
-        undo.add(sh, std::move(before), std::move(after), std::move(*labelChange));
-    } else {
-        undo.add(sh, std::move(before), std::move(after));
-    }
-    return true;
-}
-
-bool sameLook(const TextStyleUndoAction::Look& a, const TextStyleUndoAction::Look& b) {
-    return a.font == b.font && a.color == b.color && a.align == b.align && a.justify == b.justify && a.runs == b.runs;
-}
-
-bool applyEditToText(Text* t, const xoj::stylebar::StyleEdit& edit, TextStyleUndoAction& undo) {
-    auto before = TextStyleUndoAction::Look::of(*t);
-    xoj::stylebar::applyTextEdit(*t, edit);
-    auto after = TextStyleUndoAction::Look::of(*t);
-    if (sameLook(before, after)) {
-        return false;
-    }
-    undo.add(t, std::move(before), std::move(after));
-    return true;
-}
-}  // namespace
-
-auto EditSelectionContents::applyTextStyleEdit(const xoj::stylebar::StyleEdit& edit) -> UndoActionPtr {
-    auto undo = std::make_unique<TextStyleUndoAction>(this->sourcePage, this->sourceLayer);
-    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
-    for (Element* e: this->selected) {
-        if (e->getType() == ELEMENT_TEXT) {
-            applyEditToText(static_cast<Text*>(e), edit, *undo);
-        }
-    }
-    lock.reset();
     if (undo->empty()) {
         return nullptr;
     }
@@ -584,59 +316,74 @@ auto EditSelectionContents::applyTextStyleEdit(const xoj::stylebar::StyleEdit& e
     return undo;
 }
 
-auto EditSelectionContents::setTextAlignment(TextAlignment::Value alignment) -> UndoActionPtr {
-    xoj::stylebar::StyleEdit edit;
-    edit.textAlignment = alignment;
-    return applyTextStyleEdit(edit);
+auto EditSelectionContents::setProperty(std::string_view name, const xoj::kinds::PropertyValue& value)
+        -> std::unique_ptr<PropertyUndoAction> {
+    return changeElements([&, lookup = xoj::kinds::PropertyLookup(name)](PropertyUndoAction& undo, Element& e) mutable {
+        if (const auto* p = lookup.in(e)) {
+            undo.set(e, *p, value);
+        }
+    });
 }
 
-auto EditSelectionContents::setTextJustify(bool justify) -> UndoActionPtr {
-    xoj::stylebar::StyleEdit edit;
-    edit.textJustify = justify;
-    return applyTextStyleEdit(edit);
+auto EditSelectionContents::setSize(double thicknessPen, double thicknessHighlighter, double thicknessEraser,
+                                    double thicknessShape) -> UndoActionPtr {
+    return changeElements([&, lookup = xoj::kinds::PropertyLookup(xoj::kinds::name::LINE_WIDTH)](
+                                  PropertyUndoAction& undo, Element& e) mutable {
+        if (const auto* p = lookup.in(e)) {
+            const std::string_view tool = xoj::kinds::kindOf(e).styleTool(e);
+            undo.set(e, *p,
+                     tool == "highlighter" ? thicknessHighlighter :
+                     tool == "eraser"      ? thicknessEraser :
+                     tool == "shape"       ? thicknessShape :
+                                             thicknessPen);
+        }
+    });
 }
 
-auto EditSelectionContents::setTextBold(bool bold) -> UndoActionPtr {
-    xoj::stylebar::StyleEdit edit;
-    edit.bold = bold;
-    return applyTextStyleEdit(edit);
+auto EditSelectionContents::setFill(int alphaPen, int alphaHighligther, int alphaShape) -> UndoActionPtr {
+    namespace name = xoj::kinds::name;
+    return changeElements(
+            [&, fill = xoj::kinds::PropertyLookup(name::FILL),
+             opacity = xoj::kinds::PropertyLookup(name::FILL_OPACITY)](PropertyUndoAction& undo, Element& e) mutable {
+                using xoj::kinds::None;
+                using xoj::kinds::PropertyValue;
+                const std::string_view tool = xoj::kinds::kindOf(e).styleTool(e);
+                const int alpha = tool == "highlighter" ? alphaHighligther : tool == "shape" ? alphaShape : alphaPen;
+                if (const auto* p = fill.in(e)) {
+                    // As the fill of a stroke: in the color of the line
+                    Color c = e.getColor();
+                    c.alpha = static_cast<uint8_t>(std::clamp(alpha, 0, 255));
+                    undo.set(e, *p, alpha >= 0 ? PropertyValue(c) : PropertyValue(None{}));
+                } else if (const auto* q = opacity.in(e)) {
+                    undo.set(e, *q, alpha >= 0 ? PropertyValue(std::min(alpha, 255) / 255.0) : PropertyValue(None{}));
+                }
+            });
 }
 
-auto EditSelectionContents::setTextItalic(bool italic) -> UndoActionPtr {
-    xoj::stylebar::StyleEdit edit;
-    edit.italic = italic;
-    return applyTextStyleEdit(edit);
+auto EditSelectionContents::setFont(const XojFont& font) -> UndoActionPtr {
+    return setProperty(xoj::kinds::name::FONT, font);
 }
 
-auto EditSelectionContents::setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled) -> UndoActionPtr {
-    xoj::stylebar::StyleEdit edit;
-    switch (attribute) {
-        case Text::UNDERLINE:
-            edit.underline = enabled;
-            break;
-        case Text::STRIKETHROUGH:
-            edit.strikethrough = enabled;
-            break;
-        case Text::SUPERSCRIPT:
-            edit.superscript = enabled;
-            break;
-        case Text::SUBSCRIPT:
-            edit.subscript = enabled;
-            break;
+auto EditSelectionContents::setLineStyle(LineStyle style) -> UndoActionPtr {
+    return setProperty(xoj::kinds::name::LINE_STYLE, style);
+}
+
+auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
+    auto undo = setProperty(xoj::kinds::name::COLOR, color);
+    if (undo) {
+        undo->setText(_("Change color"));
     }
-    return applyTextStyleEdit(edit);
+    return undo;
 }
 
-auto EditSelectionContents::setTextFontFamily(const std::string& family) -> UndoActionPtr {
-    xoj::stylebar::StyleEdit edit;
-    edit.fontFamily = family;
-    return applyTextStyleEdit(edit);
-}
-
-auto EditSelectionContents::setTextFontSize(double size) -> UndoActionPtr {
-    xoj::stylebar::StyleEdit edit;
-    edit.fontSize = size;
-    return applyTextStyleEdit(edit);
+auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
+                                           const xoj::stylebar::StyleApplyContext& ctx) -> UndoActionPtr {
+    xoj::stylebar::StyleEditProperties properties(edit, ctx);
+    auto undo = changeElements([&](PropertyUndoAction& undo, Element& e) { properties.apply(e, undo); });
+    if (undo) {
+        undo->nameAfter("shape");
+    }
+    return undo;
 }
 
 auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
@@ -654,163 +401,6 @@ auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPt
     }
     repaintAfterChange();
     return action;
-}
-
-auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
-                                           const xoj::stylebar::StyleApplyContext& ctx) -> UndoActionPtr {
-    using xoj::stylebar::StyleEdit;
-    auto shapeUndo = std::make_unique<ShapeStyleUndoAction>(this->sourcePage, this->sourceLayer);
-    auto colorUndo = std::make_unique<ColorUndoAction>(this->sourcePage, this->sourceLayer);
-    auto sizeUndo = std::make_unique<SizeUndoAction>(this->sourcePage, this->sourceLayer);
-    auto fillUndo = std::make_unique<FillUndoAction>(this->sourcePage, this->sourceLayer);
-    auto lineStyleUndo = std::make_unique<LineStyleUndoAction>(this->sourcePage, this->sourceLayer);
-    auto textUndo = std::make_unique<TextStyleUndoAction>(this->sourcePage, this->sourceLayer);
-    bool foundColor = false;
-    bool foundSize = false;
-    bool foundFill = false;
-    bool foundLineStyle = false;
-
-    // A text takes the stroke colour as its text colour
-    StyleEdit textEdit = edit;
-    if (!textEdit.textColor && edit.color) {
-        textEdit.textColor = edit.color;
-    }
-
-    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
-    for (Element* e: this->selected) {
-        switch (e->getType()) {
-            case ELEMENT_SHAPE: {
-                StyleEdit shapeEdit = edit;
-                if (ctx.widths) {
-                    shapeEdit.width = ctx.widths->shape;
-                }
-                applyEditToShape(static_cast<Shape*>(e), shapeEdit, *shapeUndo);
-                break;
-            }
-            case ELEMENT_TEXT:
-                applyEditToText(static_cast<Text*>(e), textEdit, *textUndo);
-                break;
-            case ELEMENT_STROKE: {
-                auto* s = static_cast<Stroke*>(e);
-                const StrokeTool tool = s->getToolType();
-                const bool drawn = tool == StrokeTool::PEN || tool == StrokeTool::HIGHLIGHTER;
-
-                if (edit.color) {
-                    Color c = *edit.color;
-                    c.alpha = s->getColor().alpha;  // The highlighter keeps its transparency
-                    if (c != s->getColor()) {
-                        colorUndo->addStroke(s, s->getColor(), c);
-                        s->setColor(c);
-                        foundColor = true;
-                    }
-                }
-                if (drawn && (edit.strokeFill || edit.strokeFillAlpha)) {
-                    const int oldFill = s->getFill();
-                    const bool wasOn = oldFill != -1;
-                    const bool on = edit.strokeFill.value_or(wasOn);
-                    const int defaultAlpha = tool == StrokeTool::PEN ? ctx.penFillAlpha : ctx.highlighterFillAlpha;
-                    const int newFill = !on                  ? -1 :
-                                        edit.strokeFillAlpha ? *edit.strokeFillAlpha :
-                                        wasOn                ? oldFill :
-                                                               defaultAlpha;
-                    if (newFill != oldFill && (wasOn || edit.strokeFill)) {
-                        fillUndo->addStroke(s, oldFill, newFill);
-                        s->setFill(newFill);
-                        foundFill = true;
-                    }
-                }
-                std::optional<double> width = edit.width;
-                if (ctx.widths) {
-                    width = tool == StrokeTool::PEN         ? std::optional(ctx.widths->pen) :
-                            tool == StrokeTool::HIGHLIGHTER ? std::optional(ctx.widths->highlighter) :
-                                                              std::nullopt;
-                }
-                if (drawn && width && std::isfinite(*width) && *width > 0 && std::abs(*width - s->getWidth()) > 1e-9 &&
-                    s->getPointCount() >= 2) {
-                    const double originalWidth = s->getWidth();
-                    const size_t pointCount = s->getPointCount();
-                    std::vector<double> originalPressure = SizeUndoAction::getPressure(s);
-                    s->setWidth(*width);
-                    s->scalePressure(s->getWidth() / originalWidth);
-                    sizeUndo->addStroke(s, originalWidth, s->getWidth(), originalPressure,
-                                        SizeUndoAction::getPressure(s), pointCount);
-                    foundSize = true;
-                }
-                // The highlighter has no line style
-                if (tool == StrokeTool::PEN && edit.lineStyle && !(s->getLineStyle() == *edit.lineStyle)) {
-                    lineStyleUndo->addStroke(s, s->getLineStyle(), *edit.lineStyle);
-                    s->setLineStyle(*edit.lineStyle);
-                    foundLineStyle = true;
-                }
-                break;
-            }
-            default:
-                break;
-        }
-    }
-    lock.reset();
-
-    std::vector<UndoActionPtr> actions;
-    if (!shapeUndo->empty()) {
-        actions.push_back(std::move(shapeUndo));
-    }
-    if (foundColor) {
-        actions.push_back(std::move(colorUndo));
-    }
-    if (foundSize) {
-        actions.push_back(std::move(sizeUndo));
-    }
-    if (foundFill) {
-        actions.push_back(std::move(fillUndo));
-    }
-    if (foundLineStyle) {
-        actions.push_back(std::move(lineStyleUndo));
-    }
-    if (!textUndo->empty()) {
-        actions.push_back(std::move(textUndo));
-    }
-    if (actions.empty()) {
-        return nullptr;
-    }
-    repaintAfterChange();
-    if (actions.size() == 1) {
-        return std::move(actions.front());
-    }
-    auto group = std::make_unique<GroupUndoAction>();
-    for (auto& action: actions) {
-        group->addAction(std::move(action));
-    }
-    return group;
-}
-
-/**
- * Set the color of all elements, return an undo action
- * (Or nullptr if nothing done, e.g. because there is only an image)
- */
-auto EditSelectionContents::setColor(Color color) -> UndoActionPtr {
-    auto undo = std::make_unique<ColorUndoAction>(this->sourcePage, this->sourceLayer);
-
-    bool found = false;
-
-    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
-    for (Element* e: this->selected) {
-        if (e->getType() == ELEMENT_TEXT || e->getType() == ELEMENT_STROKE || e->getType() == ELEMENT_SHAPE) {
-            auto lastColor = e->getColor();
-            undo->addStroke(e, lastColor, color);
-            e->setColor(color);
-
-            found = true;
-        }
-    }
-    lock.reset();
-
-    if (found) {
-        repaintAfterChange();
-
-        return undo;
-    }
-
-    return nullptr;
 }
 
 /**

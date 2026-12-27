@@ -59,8 +59,11 @@ public:
     void endLinkAllPages() override { calls.emplace_back("endLink"); }
     void endSplineAllPages() override { calls.emplace_back("endSpline"); }
     void resetShapeRecognizers() override { calls.emplace_back("resetRecognizers"); }
-    void recolorTexImages(const PageRef&, Layer*, std::vector<TexImage*>, Color,
-                          xoj::util::GObjectSPtr<GCancellable>) override {
+    void reorderSelection(xoj::stylebar::OrderChange) override { calls.emplace_back("reorder"); }
+    void reselect() override { calls.emplace_back("reselect"); }
+    void showError(const std::string&) override { calls.emplace_back("error"); }
+    void recolorLater(const PageRef&, std::vector<const Element*>, Color,
+                      xoj::util::GObjectSPtr<GCancellable>) override {
         calls.emplace_back("recolor");
     }
 

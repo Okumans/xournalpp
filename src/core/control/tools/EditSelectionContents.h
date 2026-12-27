@@ -15,6 +15,7 @@
 #include <memory>         // for unique_ptr
 #include <span>           // for span
 #include <string>         // for string
+#include <string_view>    // for string_view
 #include <unordered_map>  // for unordered_map
 #include <utility>        // for pair
 #include <vector>         // for vector
@@ -30,8 +31,7 @@
 #include "model/ElementWatcher.h"            // for ElementWatcher
 #include "model/LinkTarget.h"                // for LinkTargetPtr
 #include "model/PageRef.h"                   // for PageRef
-#include "model/Text.h"                      // for Text::InlineAttribute
-#include "model/TextAlignment.h"             // for TextAlignment
+#include "model/kinds/ElementKind.h"         // for PropertyValue
 #include "undo/UndoAction.h"                 // for UndoAction (ptr only)
 #include "util/Color.h"                      // for Color
 #include "util/Matrix.h"                     // for Matrix
@@ -48,6 +48,7 @@
 class EditRecorder;
 class UndoRedoHandler;
 class Layer;
+class PropertyUndoAction;
 class XojPageView;
 class XournalView;
 class LineStyle;
@@ -78,6 +79,12 @@ public:
     ~EditSelectionContents() override;
 
 public:
+    /// Sets the property of all elements which have it, and leaves out the others. Nullptr if nothing changed
+    auto setProperty(std::string_view name, const xoj::kinds::PropertyValue& value)
+            -> std::unique_ptr<PropertyUndoAction>;
+
+    // These are commands of the menus and the palette. Each returns nullptr if nothing changed
+
     /**
      * Sets the line style for all strokes and shapes, returns an undo action (a single one for strokes and shapes)
      * (or nullptr if nothing is done)
@@ -118,19 +125,6 @@ public:
 
     /// Makes every element a link to `target`, or none of them (nullptr). Returns nullptr if nothing changed.
     UndoActionPtr setLink(const LinkTargetPtr& target);
-
-    /**
-     * Whole-box formatting of the text boxes of the selection (the other elements are untouched): one undo action for
-     * all the boxes, nullptr if there is no text box or nothing changes. Superscript and subscript exclude each other.
-     */
-    UndoActionPtr applyTextStyleEdit(const xoj::stylebar::StyleEdit& edit);
-    UndoActionPtr setTextAlignment(TextAlignment::Value alignment);
-    UndoActionPtr setTextJustify(bool justify);
-    UndoActionPtr setTextBold(bool bold);
-    UndoActionPtr setTextItalic(bool italic);
-    UndoActionPtr setTextInlineAttribute(Text::InlineAttribute attribute, bool enabled);
-    UndoActionPtr setTextFontFamily(const std::string& family);
-    UndoActionPtr setTextFontSize(double size);
 
 public:
     /// Selects these elements instead of the ones before, bottom first
@@ -245,6 +239,10 @@ public:
 
 private:
     class Lock;
+
+    /// Calls change(undo, element) for each of them, with the document locked. Nullptr if that changed nothing
+    template <class Change>
+    auto changeElements(Change change) -> std::unique_ptr<PropertyUndoAction>;
 
     /**
      * Delete our internal View buffer,

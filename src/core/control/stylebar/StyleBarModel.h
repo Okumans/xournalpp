@@ -14,6 +14,7 @@
 #include <iterator>     // for begin, end
 #include <optional>     // for optional
 #include <string>       // for string
+#include <string_view>  // for string_view
 #include <type_traits>  // for decay_t
 #include <vector>       // for vector
 
@@ -27,18 +28,7 @@
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "util/Color.h"           // for Color
 
-class Shape;
-class Text;
-
 namespace xoj::stylebar {
-
-/// The stroke colour and the style of a shape
-struct ShapeLook {
-    Color color;
-    ShapeStyle style;
-
-    bool operator==(const ShapeLook&) const = default;
-};
 
 /// nullopt = the elements differ
 template <class T>
@@ -159,29 +149,11 @@ struct StyleEdit {
     std::optional<bool> textJustify;
 
     std::optional<OrderChange> order;
-
-    /// Whether the edit changes the label of a shape (the rest of the edit then needs no label)
-    bool touchesLabel() const { return fontSize || textAlignment || textColor; }
 };
-
-/// Applies the edit to the look of a shape of the given kind. Fields that do not apply to the kind are skipped.
-/// The label fields are not part of the look: see applyLabelEdit.
-ShapeLook applyEdit(ShapeKind kind, ShapeLook look, const StyleEdit& edit);
-
-/// Applies the label fields (fontSize, textAlignment, textColor) of the edit to a label (a copy: the shape's own label
-/// is replaced through Shape::setLabel). Fields that do not apply to the kind are skipped. A size or colour edit covers
-/// the whole text, style runs included.
-void applyLabelEdit(ShapeKind kind, Text& label, const StyleEdit& edit);
 
 /// The part of an edit the bar may apply to a selection. While a shape label is being edited the label fields are
 /// dropped: the editor owns a copy of the label and writes it back when it ends, over any change made meanwhile.
 StyleEdit allowedSelectionEdit(StyleEdit edit, bool labelEditorOpen);
-
-/// Applies the text fields of the edit (fontFamily, font, fontSize, fontSizeDelta, bold, italic, underline,
-/// strikethrough, superscript, subscript, textColor, textHighlight, textAlignment, textJustify) to
-/// a whole text box: its base font and
-/// every style run. Fields that are not text fields are ignored.
-void applyTextEdit(Text& text, const StyleEdit& edit);
 
 /// What a selection needs to know about the tools to apply an edit
 struct StyleApplyContext {
@@ -189,6 +161,11 @@ struct StyleApplyContext {
         double pen = 0;
         double highlighter = 0;
         double shape = 0;
+
+        /// By the name of the tool, see ElementKind::styleTool. The pen for any other
+        double of(std::string_view tool) const {
+            return tool == "highlighter" ? highlighter : tool == "shape" ? shape : pen;
+        }
     };
     /// When engaged, replaces StyleEdit::width: the width each kind of element gets (tool size changes)
     std::optional<KindWidths> widths;
@@ -280,24 +257,13 @@ struct StyleBarState {
 
     // ---- Selection description
     size_t count = 0;
-    size_t shapeCount = 0;
-    bool hasShapes = false;
-    bool hasStrokes = false;
-    bool hasPenStrokes = false;
-    bool hasHighlighterStrokes = false;
-    bool hasText = false;
-    /// Every shape has a label (and there is at least one shape): only then the shape's text groups apply
+    /// Shapes which all have a label: only then the groups for the text of a shape apply
     bool hasLabel = false;
     /// A text editor is open on the label of a shape
     bool labelEditorOpen = false;
     /// The editor is on the label of a linear shape: centred, no alignment
     bool isLinearLabel = false;
 };
-
-/// A ShapeLook-like summary of shapes: fills count, shape flags, color, fill, width, lineStyle, corners, pathMode,
-/// heads, opacity and (when every shape has a label) fontSize, textAlignment, textColor. Nothing else is set.
-/// Count 0 gives every Mixed empty and every flag false.
-StyleBarState summarize(const std::vector<const Shape*>& shapes);
 
 /// The groups to show for a state, in display order. None for Hidden.
 std::vector<StyleGroup> visibleGroups(const StyleBarState& state);
