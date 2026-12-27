@@ -8,8 +8,11 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <vector>   // for vector
+#include <array>        // for array
+#include <cstddef>      // for size_t
+#include <optional>     // for optional
+#include <string_view>  // for string_view
+#include <vector>       // for vector
 
 #include "control/Tool.h"                       // for Tool
 #include "control/stylebar/StyleBarModel.h"     // for StyleBarState, StyleEdit
@@ -25,6 +28,9 @@ struct SelectionWidthTables {
     std::array<double, Tool::toolSizes> pen{};
     std::array<double, Tool::toolSizes> highlighter{};
     std::array<double, Tool::toolSizes> shape{};
+
+    /// By the name of the tool, see ElementKind::styleTool
+    auto find(std::string_view tool) const -> std::optional<std::array<double, Tool::toolSizes>>;
 };
 
 /// Pure state builder for a list of selected elements (no dependency on Control/MainWindow).

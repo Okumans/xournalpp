@@ -43,12 +43,12 @@
 #include "gui/scroll/ScrollHandling.h"                  // for ScrollHandling
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_layout
 #include "model/Document.h"                             // for Document
-#include "model/Element.h"                              // for Element, ELEMENT_STROKE
+#include "model/Element.h"                              // for Element
 #include "model/Image.h"                                // for Image
 #include "model/Layer.h"                                // for Layer
 #include "model/PageRef.h"                              // for PageRef
-#include "model/Stroke.h"                               // for Stroke, StrokeTool::E...
 #include "model/XojPage.h"                              // for XojPage
+#include "model/kinds/ElementKind.h"                    // for PropertyLookup, offerOf
 #include "undo/EditRecorder.h"                          // for EditRecorder
 #include "undo/ElementSteps.h"                          // for deleteText
 #include "undo/UndoRedoHandler.h"                       // for UndoRedoHandler
@@ -1318,47 +1318,32 @@ void XournalView::syncSelectionEditTools() {
         return;
     }
 
+    // A command is there if it changes at least one of the elements
+    namespace name = xoj::kinds::name;
+    using xoj::kinds::Offer;
     bool canChangeSize = false;
     bool canChangeColor = false;
     bool canChangeFill = false;
     bool canChangeLineStyle = false;
-
+    xoj::kinds::PropertyLookup color(name::COLOR), textColor(name::TEXT_COLOR), width(name::LINE_WIDTH),
+            fill(name::FILL), fillOpacity(name::FILL_OPACITY), lineStyle(name::LINE_STYLE);
     for (const Element* e: selection->getElementsView()) {
-        switch (e->getType()) {
-            case ELEMENT_TEXT:
-            case ELEMENT_TEXIMAGE:
-                canChangeColor = true;
-                continue;
-            case ELEMENT_SHAPE:
-                // A shape has a colour, a width, a fill and a line style
-                canChangeColor = true;
-                canChangeSize = true;
-                canChangeFill = true;
-                canChangeLineStyle = true;
-                break;
-            case ELEMENT_STROKE: {
-                canChangeSize = true;
-
-                const auto* s = dynamic_cast<const Stroke*>(e);
-                if (s->getToolType() == StrokeTool::PEN) {
-                    // can change everything, leave loop with break
-                    canChangeColor = true;
-                    canChangeFill = true;
-                    canChangeLineStyle = true;
-                    break;
-                }
-                if (s->getToolType() == StrokeTool::HIGHLIGHTER) {
-                    canChangeColor = true;
-                    canChangeFill = true;
-                }
-                continue;
-            }
-            default:
-                continue;
+        const auto offered = [e](xoj::kinds::PropertyLookup& lookup) {
+            const auto* p = lookup.in(*e);
+            return p && xoj::kinds::offerOf(*p, *e) == Offer::YES;
+        };
+        // Also what the style bar leaves out: the width of whiteout
+        const auto changeable = [e](xoj::kinds::PropertyLookup& lookup) {
+            const auto* p = lookup.in(*e);
+            return p && p->change != xoj::kinds::Change::NO;
+        };
+        canChangeColor = canChangeColor || offered(color) || offered(textColor);
+        canChangeSize = canChangeSize || changeable(width);
+        canChangeFill = canChangeFill || changeable(fill) || changeable(fillOpacity);
+        canChangeLineStyle = canChangeLineStyle || offered(lineStyle);
+        if (canChangeColor && canChangeSize && canChangeFill && canChangeLineStyle) {
+            break;
         }
-
-        // leave loop
-        break;
     }
 
     control->getToolHandler()->setSelectionEditTools(canChangeColor, canChangeSize, canChangeFill, canChangeLineStyle);

@@ -2,6 +2,7 @@
 
 #include <cstdint>  // for uint32_t
 #include <utility>  // for move
+#include <variant>  // for get
 #include <vector>   // for vector
 
 #include "control/settings/Settings.h"    // for Settings
@@ -10,11 +11,10 @@
 #include "model/Element.h"                // for Element
 #include "model/Font.h"                   // for XojFont
 #include "model/LineStyle.h"              // for LineStyle
-#include "model/Shape.h"                  // for Shape
-#include "model/Stroke.h"                 // for Stroke
 #include "model/StrokeStyle.h"            // for StrokeStyle
 #include "model/TexImage.h"               // for TexImage
 #include "model/Text.h"                   // for Text
+#include "model/kinds/ElementKind.h"      // for PropertyLookup, offerOf
 #include "undo/UndoAction.h"              // for UndoActionPtr
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
 #include "util/Stacktrace.h"              // for Stacktrace
@@ -117,39 +117,21 @@ auto StyleController::getLineStyleToSelect() const -> std::optional<string> {
         return style;
     }
 
-    bool isFirstPenStrokeElement = true;
-    std::optional<std::string> previous_style;
-
-    // Todo(cpp20) Replace with std::ranges::filter_view and for_first_then_for_each
+    // Of the elements for which the bar has this control: the highlighter has no line style
+    std::optional<std::string> common;
+    xoj::kinds::PropertyLookup lookup(xoj::kinds::name::LINE_STYLE);
     for (const Element* e: sel->getElementsView()) {
-        if (e->getType() == ELEMENT_STROKE) {
-            const auto* s = dynamic_cast<const Stroke*>(e);
-
-            if (s->getToolType().hasLineStyle()) {
-                style = StrokeStyle::formatStyle(s->getLineStyle());
-
-                if (isFirstPenStrokeElement) {
-                    previous_style = style;
-                    isFirstPenStrokeElement = false;
-                } else {
-                    if (style != previous_style) {
-                        return std::nullopt;
-                    }
-                }
-            }
-        } else if (e->getType() == ELEMENT_SHAPE) {
-            style = StrokeStyle::formatStyle(static_cast<const Shape*>(e)->getStyle().lineStyle);
-
-            if (isFirstPenStrokeElement) {
-                previous_style = style;
-                isFirstPenStrokeElement = false;
-            } else if (style != previous_style) {
-                return std::nullopt;
-            }
+        const auto* p = lookup.in(*e);
+        if (!p || xoj::kinds::offerOf(*p, *e) != xoj::kinds::Offer::YES) {
+            continue;
         }
+        const auto value = StrokeStyle::formatStyle(std::get<LineStyle>(p->get(*e)));
+        if (common && *common != value) {
+            return std::nullopt;
+        }
+        common = value;
     }
-
-    return style;
+    return common ? common : style;
 }
 
 void StyleController::toolColorChanged() {

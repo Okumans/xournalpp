@@ -1,9 +1,13 @@
 #include "SelectionStyleProvider.h"
 
 #include <algorithm>   // for all_of, clamp
+#include <cmath>       // for abs, lround
 #include <cstdint>     // for uint64_t, uint8_t
 #include <functional>  // for hash
 #include <optional>    // for optional
+#include <string>      // for string
+#include <utility>     // for move
+#include <variant>     // for get_if
 
 #include "control/Control.h"                    // for Control
 #include "control/ToolEnums.h"                  // for TOOL_PEN, TOOL_HIGHLIGHTER, TOOL_SHAPE, ToolSize
@@ -14,13 +18,18 @@
 #include "control/toolstyle/StyleController.h"  // for StyleController
 #include "gui/MainWindow.h"                     // for MainWindow
 #include "gui/XournalView.h"                    // for XournalView
-#include "model/Element.h"                      // for Element, ELEMENT_SHAPE, ELEMENT_STROKE, ELEMENT_TEXT
-#include "model/Shape.h"                        // for Shape
-#include "model/Stroke.h"                       // for Stroke, StrokeTool
-#include "model/TexImage.h"                     // for TexImage
-#include "model/Text.h"                         // for Text
+#include "model/Element.h"                      // for Element
+#include "model/ShapeTypes.h"                   // for shapeCornersFromString, ...
+#include "model/TextAlignment.h"                // for TextAlignment
+#include "model/kinds/ElementKind.h"            // for PropertyLookup, kindOf
 
 namespace xoj::stylebar {
+
+namespace name = xoj::kinds::name;
+using xoj::kinds::Change;
+using xoj::kinds::Offer;
+using xoj::kinds::Property;
+using xoj::kinds::PropertyValue;
 
 namespace {
 
@@ -71,276 +80,265 @@ SelectionWidthTables widthTablesOf(const ToolHandler* tools) {
     return tables;
 }
 
-bool supportsColor(const Element* e) {
-    const ElementType type = e->getType();
-    return type == ELEMENT_SHAPE || type == ELEMENT_STROKE || type == ELEMENT_TEXT || type == ELEMENT_TEXIMAGE;
-}
+/// What all elements say of one property. The elements which are left out (Offer::IGNORED) do not count
+struct Common {
+    /// The bar has a control for it: every other element offers it, and there is one
+    bool offered = false;
+    /// Nothing if they differ
+    std::optional<PropertyValue> value;
 
-/// Uniform value of a property of the style over every segment of every selected text box. The runs `get` is asked for
-/// have their color resolved and opaque.
-template <class Get>
-auto uniformTextProp(const std::vector<const Text*>& texts, Get get)
-        -> Mixed<std::decay_t<decltype(get(Text::StyleRun{}))>> {
-    std::vector<Text::StyleRun> segments;
-    for (const Text* t: texts) {
-        const auto add = [&](Text::StyleRun run) {
-            run.color = run.color.value_or(t->getColor());
-            run.color->alpha = 0xff;
-            segments.push_back(std::move(run));
-        };
-        const size_t length = t->getText().size();
-        size_t pos = 0;
-        for (const auto& run: t->getStyleRuns()) {
-            if (run.start > pos) {
-                add({.font = t->getFont()});
-            }
-            add(run);
-            pos = run.end;
+    template <class T>
+    Mixed<T> as() const {
+        const T* v = value ? std::get_if<T>(&*value) : nullptr;
+        return v ? Mixed<T>(*v) : std::nullopt;
+    }
+    /// Outer nullopt = they differ, inner nullopt = none
+    template <class T>
+    Mixed<std::optional<T>> asOptional() const {
+        if (value && std::holds_alternative<xoj::kinds::None>(*value)) {
+            return std::optional<T>();
         }
-        if (pos < length || length == 0) {
-            add({.font = t->getFont()});
+        const auto v = as<T>();
+        return v ? Mixed<std::optional<T>>(*v) : std::nullopt;
+    }
+    /// One of a few words
+    template <class Parse>
+    auto word(Parse parse) const -> decltype(parse(std::string_view())) {
+        const auto v = as<std::string>();
+        return v ? parse(*v) : std::nullopt;
+    }
+};
+
+using Elements = std::vector<const Element*>;
+
+/// @param offer what an element says of the control (it has the property)
+/// @param read the value to compare
+template <class OfferOf, class Read>
+Common common(const Elements& elements, std::string_view name, OfferOf offer, Read read) {
+    Common result;
+    bool differs = false;
+    xoj::kinds::PropertyLookup lookup(name);
+    for (const Element* e: elements) {
+        const Property* p = lookup.in(*e);
+        const Offer o = p ? offer(*p, *e) : Offer::NO;
+        if (o == Offer::NO) {
+            return {};
+        }
+        if (o == Offer::IGNORED) {
+            continue;
+        }
+        result.offered = true;
+        if (differs) {
+            continue;
+        }
+        PropertyValue value = read(*p, *e);
+        // The words of one text may differ already
+        if (std::holds_alternative<xoj::kinds::Mixed>(value) || (result.value && !(*result.value == value))) {
+            differs = true;
+        } else if (!result.value) {
+            result.value = std::move(value);
         }
     }
-    return uniform(segments, get);
+    if (differs) {
+        result.value.reset();
+    }
+    return result;
+}
+
+PropertyValue valueOf(const Property& p, const Element& e) { return p.get(e); }
+
+PropertyValue opaqueColorOf(const Property& p, const Element& e) {
+    PropertyValue value = p.get(e);
+    if (auto* c = std::get_if<Color>(&value)) {
+        c->alpha = 0xff;
+    }
+    return value;
+}
+
+Common common(const Elements& elements, std::string_view name) {
+    return common(elements, name, xoj::kinds::offerOf, valueOf);
+}
+
+/// Elements of different kinds: only what each of them has. Nobody is left out
+void showMixture(StyleBarState& s, const Elements& elements) {
+    const auto color = common(
+            elements, name::COLOR,
+            [](const Property& p, const Element&) { return p.change == Change::NO ? Offer::NO : Offer::YES; },
+            opaqueColorOf);
+    s.showStroke = color.offered;
+    s.color = color.as<Color>();
+
+    const auto offeredByAll = [](const Property& p, const Element& e) {
+        return xoj::kinds::offerOf(p, e) == Offer::YES ? Offer::YES : Offer::NO;
+    };
+    std::optional<double> first;
+    const auto width = common(elements, name::LINE_WIDTH, offeredByAll, [&](const Property& p, const Element& e) {
+        // Each kind computes its width in another way: a rounding error is no difference
+        PropertyValue value = p.get(e);
+        const double w = std::get<double>(value);
+        if (!first) {
+            first = w;
+        }
+        return std::abs(*first - w) > 1e-6 ? value : PropertyValue(*first);
+    });
+    s.showWidth = width.offered;
+    s.width = width.as<double>();
+
+    const auto lineStyle = common(elements, name::LINE_STYLE, offeredByAll, valueOf);
+    s.showLineStyle = lineStyle.offered;
+    s.lineStyle = lineStyle.as<LineStyle>();
+}
+
+void showFill(StyleBarState& s, const Elements& elements) {
+    if (const auto fill = common(elements, name::FILL); fill.offered) {
+        s.fillMode = FillMode::ShapeColor;
+        s.fill = fill.asOptional<Color>();
+        return;
+    }
+    // Without a color of its own: on or off, and the opacity of the first one which is on
+    const auto filled =
+            common(elements, name::FILL_OPACITY, xoj::kinds::offerOf, [&](const Property& p, const Element& e) {
+                const PropertyValue value = p.get(e);
+                const double* opacity = std::get_if<double>(&value);
+                return PropertyValue(opacity != nullptr);
+            });
+    if (!filled.offered) {
+        return;
+    }
+    s.fillMode = FillMode::StrokeToggle;
+    s.strokeFilled = filled.as<bool>();
+    xoj::kinds::PropertyLookup lookup(name::FILL_OPACITY);
+    for (const Element* e: elements) {
+        const Property* p = lookup.in(*e);
+        const PropertyValue value = p ? p->get(*e) : PropertyValue();
+        if (const double* opacity = std::get_if<double>(&value)) {
+            s.strokeFillAlpha = static_cast<uint8_t>(std::clamp<long>(std::lround(*opacity * 255), 0, 255));
+            break;
+        }
+    }
+}
+
+/// The sizes of the tool whose settings the elements take, if it is the same one
+std::optional<std::array<double, Tool::toolSizes>> commonWidthTable(const Elements& elements,
+                                                                    const SelectionWidthTables& tables) {
+    std::optional<std::string_view> tool;
+    xoj::kinds::PropertyLookup lookup(name::LINE_WIDTH);
+    for (const Element* e: elements) {
+        const auto& kind = xoj::kinds::kindOf(*e);
+        const Property* p = lookup.in(kind, *e);
+        if (!p || xoj::kinds::offerOf(*p, *e) != Offer::YES) {
+            continue;
+        }
+        if (const auto t = kind.styleTool(*e); !tool) {
+            tool = t;
+        } else if (*tool != t) {
+            return std::nullopt;
+        }
+    }
+    return tool ? tables.find(*tool) : std::nullopt;
+}
+
+void showOneKind(StyleBarState& s, const Elements& elements, const SelectionWidthTables& tables, bool labelEditorOpen) {
+    // Also of whiteout alone
+    const auto notRefused = [](const Property& p, const Element& e) {
+        return xoj::kinds::offerOf(p, e) == Offer::NO ? Offer::NO : Offer::YES;
+    };
+    const auto color = common(elements, name::COLOR, notRefused, opaqueColorOf);
+    s.showStroke = color.offered;
+    s.color = color.as<Color>();
+    showFill(s, elements);
+
+    const auto width = common(elements, name::LINE_WIDTH);
+    s.showWidth = width.offered;
+    s.width = width.as<double>();
+    // Nothing with a line, whose color it would be
+    s.colorOnlyLabel = s.showStroke && !xoj::kinds::kindOf(*elements.front()).find(name::LINE_WIDTH);
+    if (s.showWidth) {
+        s.widthTable = commonWidthTable(elements, tables);
+        if (s.widthTable && s.width) {
+            s.toolSize = matchToolSize(*s.width, *s.widthTable);
+        }
+    }
+    const auto lineStyle = common(elements, name::LINE_STYLE);
+    s.showLineStyle = lineStyle.offered;
+    s.lineStyle = lineStyle.as<LineStyle>();
+
+    const auto corners = common(elements, name::CORNERS);
+    s.allCornered = corners.offered;
+    s.corners = corners.word(shapeCornersFromString);
+    const auto path = common(elements, name::PATH_MODE);
+    s.allLinear = path.offered;
+    s.pathMode = path.word(pathModeFromString);
+    const auto startHead = common(elements, name::START_HEAD);
+    const auto endHead = common(elements, name::END_HEAD);
+    s.showHeads = startHead.offered && endHead.offered;
+    s.startHead = startHead.word(arrowHeadFromString);
+    s.endHead = endHead.word(arrowHeadFromString);
+    s.allClosed = s.fillMode == FillMode::ShapeColor;
+    const auto opacity = common(elements, name::OPACITY);
+    s.showOpacity = opacity.offered;
+    s.opacity = opacity.as<double>();
+
+    const auto family = common(elements, name::FONT_FAMILY);
+    s.showFontFamily = family.offered;
+    s.fontFamily = family.as<std::string>();
+    const auto size = common(elements, name::FONT_SIZE);
+    // Words, but no font to choose: the label of a shape
+    s.hasLabel = size.offered && !family.offered;
+    if (s.hasLabel && labelEditorOpen) {
+        // The editor has the label now
+        s.hasLabel = false;
+        return;
+    }
+    s.showFont = size.offered;
+    s.fontSize = size.as<double>();
+    const auto show = [&](std::string_view name, Mixed<bool>& value) {
+        const auto c = common(elements, name);
+        value = c.as<bool>();
+        return c.offered;
+    };
+    s.showTextStyle = show(name::BOLD, s.textBold);
+    show(name::ITALIC, s.textItalic);
+    show(name::UNDERLINE, s.textUnderline);
+    show(name::STRIKETHROUGH, s.textStrikethrough);
+    show(name::SUPERSCRIPT, s.textSuperscript);
+    show(name::SUBSCRIPT, s.textSubscript);
+    const auto textColor = common(elements, name::TEXT_COLOR);
+    s.showTextColor = textColor.offered;
+    s.textColor = textColor.as<Color>();
+    const auto highlight = common(elements, name::TEXT_HIGHLIGHT);
+    s.showTextHighlight = highlight.offered;
+    s.textHighlight = highlight.asOptional<Color>();
+    const auto alignment = common(elements, name::TEXT_ALIGNMENT);
+    s.showTextAlign = alignment.offered;
+    s.textAlignment = alignment.word(TextAlignment::fromString);
+    s.showTextJustify = show(name::JUSTIFY, s.textJustify);
 }
 
 }  // namespace
 
+auto SelectionWidthTables::find(std::string_view tool) const -> std::optional<std::array<double, Tool::toolSizes>> {
+    return tool == "pen"         ? std::optional(this->pen) :
+           tool == "highlighter" ? std::optional(this->highlighter) :
+           tool == "shape"       ? std::optional(this->shape) :
+                                   std::nullopt;
+}
+
 StyleBarState makeSelectionState(const std::vector<const Element*>& elements, const SelectionWidthTables& tables,
                                  bool labelEditorOpen, size_t targetKey) {
-    if (elements.empty()) {
-        return StyleBarState{};
-    }
-
-    std::vector<const Shape*> shapes;
-    std::vector<const Stroke*> strokes;
-    std::vector<const Stroke*> penStrokes;
-    std::vector<const Stroke*> highlighterStrokes;
-    std::vector<const Stroke*> drawnStrokes;
-    std::vector<const Text*> texts;
-    std::vector<const TexImage*> texImages;
-    bool hasOther = false;
-    bool allColorable = true;
-
-    for (const Element* e: elements) {
-        if (!supportsColor(e)) {
-            allColorable = false;
-        }
-        switch (e->getType()) {
-            case ELEMENT_SHAPE:
-                shapes.push_back(static_cast<const Shape*>(e));
-                break;
-            case ELEMENT_STROKE: {
-                const auto* stroke = static_cast<const Stroke*>(e);
-                strokes.push_back(stroke);
-                if (stroke->getToolType() == StrokeTool::PEN) {
-                    penStrokes.push_back(stroke);
-                    drawnStrokes.push_back(stroke);
-                } else if (stroke->getToolType() == StrokeTool::HIGHLIGHTER) {
-                    highlighterStrokes.push_back(stroke);
-                    drawnStrokes.push_back(stroke);
-                } else {
-                    hasOther = true;
-                }
-                break;
-            }
-            case ELEMENT_TEXT:
-                texts.push_back(static_cast<const Text*>(e));
-                break;
-            case ELEMENT_TEXIMAGE:
-                texImages.push_back(static_cast<const TexImage*>(e));
-                break;
-            default:
-                hasOther = true;
-                break;
-        }
-    }
-
-    const bool hasShapes = !shapes.empty();
-    const bool hasStrokes = !strokes.empty();
-    const bool hasPenStrokes = !penStrokes.empty();
-    const bool hasHighlighterStrokes = !highlighterStrokes.empty();
-    const bool hasText = !texts.empty();
-    const bool hasTexImages = !texImages.empty();
-
-    const bool shapesOnly = hasShapes && !hasStrokes && !hasText && !hasTexImages && !hasOther;
-    const bool strokesOnly = hasStrokes && !hasShapes && !hasText && !hasTexImages && !hasOther;
-    const bool textOnly = hasText && !hasShapes && !hasStrokes && !hasTexImages && !hasOther;
-    const bool texImagesOnly = hasTexImages && !hasShapes && !hasStrokes && !hasText && !hasOther;
-    const bool shapesAndStrokes =
-            hasShapes && hasStrokes && !hasText && !hasTexImages && !hasOther && !drawnStrokes.empty();
-
     StyleBarState s;
-    if (shapesOnly) {
-        s = summarize(shapes);
-        if (labelEditorOpen) {
-            s.hasLabel = false;
-        }
-        s.showStroke = true;
-        if (s.allClosed) {
-            s.fillMode = FillMode::ShapeColor;
-        }
-        s.showWidth = true;
-        s.showLineStyle = true;
-        s.showOpacity = true;
-        s.widthTable = tables.shape;
-        if (s.width) {
-            s.toolSize = matchToolSize(*s.width, tables.shape);
-        }
-        if (s.hasLabel) {
-            s.showFont = true;
-            s.showFontFamily = false;
-            s.showTextStyle = false;
-            s.showTextColor = true;
-            s.showTextAlign = s.allClosed;
-            s.showTextJustify = false;
-        }
-    } else if (strokesOnly) {
-        if (!drawnStrokes.empty()) {
-            s.showStroke = true;
-            s.color = uniform(drawnStrokes, [](const Stroke* st) {
-                Color c = st->getColor();
-                c.alpha = 0xff;
-                return c;
-            });
-            s.fillMode = FillMode::StrokeToggle;
-            s.strokeFilled = uniform(drawnStrokes, [](const Stroke* st) { return st->getFill() != -1; });
-            for (const Stroke* st: drawnStrokes) {
-                if (st->getFill() != -1) {
-                    s.strokeFillAlpha = static_cast<uint8_t>(std::clamp(st->getFill(), 0, 255));
-                    break;
-                }
-            }
-            s.showWidth = true;
-            s.width = uniform(drawnStrokes, [](const Stroke* st) { return st->getWidth(); });
-            if (hasPenStrokes && !hasHighlighterStrokes) {
-                s.widthTable = tables.pen;
-            } else if (hasHighlighterStrokes && !hasPenStrokes) {
-                s.widthTable = tables.highlighter;
-            }
-            if (s.widthTable && s.width) {
-                s.toolSize = matchToolSize(*s.width, *s.widthTable);
-            }
-            if (hasPenStrokes) {
-                s.showLineStyle = true;
-                s.lineStyle = uniform(penStrokes, [](const Stroke* st) { return st->getLineStyle(); });
-            }
-        }
-    } else if (textOnly) {
-        s.showFont = true;
-        s.showFontFamily = true;
-        s.showTextStyle = true;
-        s.showTextColor = true;
-        s.showTextHighlight = true;
-        s.showTextAlign = true;
-        s.showTextJustify = true;
-
-        using Run = Text::StyleRun;
-        const auto has = [&texts](Text::InlineAttribute attribute) {
-            return uniformTextProp(texts, [attribute](const Run& r) { return (r.attributes & attribute) != 0; });
-        };
-        s.fontFamily = uniformTextProp(texts, [](const Run& r) { return Text::familyOf(r.font); });
-        s.fontSize = uniformTextProp(texts, [](const Run& r) { return r.font.getSize(); });
-        s.textBold = uniformTextProp(texts, [](const Run& r) { return Text::isBold(r.font); });
-        s.textItalic = uniformTextProp(texts, [](const Run& r) { return Text::isItalic(r.font); });
-        s.textUnderline = has(Text::UNDERLINE);
-        s.textStrikethrough = has(Text::STRIKETHROUGH);
-        s.textSuperscript = has(Text::SUPERSCRIPT);
-        s.textSubscript = has(Text::SUBSCRIPT);
-        s.textColor = uniformTextProp(texts, [](const Run& r) { return *r.color; });
-        s.textHighlight = uniformTextProp(texts, [](const Run& r) { return r.highlight; });
-        s.textAlignment =
-                uniform(texts, [](const Text* t) { return static_cast<TextAlignment::Value>(t->getAlign()); });
-        s.textJustify = uniform(texts, [](const Text* t) { return t->getJustify(); });
-    } else if (texImagesOnly) {
-        s.showStroke = true;
-        s.colorOnlyLabel = true;
-        s.color = uniform(texImages, [](const TexImage* img) {
-            Color c = img->getColor();
-            c.alpha = 0xff;
-            return c;
-        });
-    } else if (shapesAndStrokes) {
-        s.showStroke = true;
-        s.showWidth = true;
-        if (!hasHighlighterStrokes) {
-            s.showLineStyle = true;
-        }
-
-        // Uniform colour across all shapes + drawn strokes
-        std::optional<Color> firstColor;
-        bool colorSame = true;
-        std::optional<double> firstWidth;
-        bool widthSame = true;
-        auto checkColor = [&](Color c) {
-            c.alpha = 0xff;
-            if (!firstColor) {
-                firstColor = c;
-            } else if (*firstColor != c) {
-                colorSame = false;
-            }
-        };
-        auto checkWidth = [&](double w) {
-            if (!firstWidth) {
-                firstWidth = w;
-            } else if (std::abs(*firstWidth - w) > 1e-6) {
-                widthSame = false;
-            }
-        };
-        for (const Shape* sh: shapes) {
-            checkColor(sh->getColor());
-            checkWidth(sh->getStyle().width);
-        }
-        for (const Stroke* st: drawnStrokes) {
-            checkColor(st->getColor());
-            checkWidth(st->getWidth());
-        }
-        if (colorSame) {
-            s.color = firstColor;
-        }
-        if (widthSame) {
-            s.width = firstWidth;
-        }
-        if (s.showLineStyle) {
-            std::optional<LineStyle> firstStyle;
-            bool styleSame = true;
-            auto checkStyle = [&](const LineStyle& ls) {
-                if (!firstStyle) {
-                    firstStyle = ls;
-                } else if (!(*firstStyle == ls)) {
-                    styleSame = false;
-                }
-            };
-            for (const Shape* sh: shapes) {
-                checkStyle(sh->getStyle().lineStyle);
-            }
-            for (const Stroke* st: penStrokes) {
-                checkStyle(st->getLineStyle());
-            }
-            if (styleSame) {
-                s.lineStyle = firstStyle;
-            }
-        }
-    } else {
-        if (allColorable) {
-            s.showStroke = true;
-            s.color = uniform(elements, [](const Element* e) {
-                Color c = e->getColor();
-                c.alpha = 0xff;
-                return c;
-            });
-        }
+    if (elements.empty()) {
+        return s;
     }
-
+    const auto& kind = xoj::kinds::kindOf(*elements.front());
+    if (std::ranges::all_of(elements, [&](const Element* e) { return &xoj::kinds::kindOf(*e) == &kind; })) {
+        showOneKind(s, elements, tables, labelEditorOpen);
+    } else {
+        showMixture(s, elements);
+    }
     s.kind = ContextKind::Selection;
     s.targetKey = targetKey;
     s.count = elements.size();
-    s.shapeCount = shapes.size();
-    s.hasShapes = hasShapes;
-    s.hasStrokes = hasStrokes;
-    s.hasPenStrokes = hasPenStrokes;
-    s.hasHighlighterStrokes = hasHighlighterStrokes;
-    s.hasText = hasText;
     s.labelEditorOpen = labelEditorOpen;
     s.canLink = true;
     s.link = xoj::commonLink(elements);
@@ -404,17 +402,13 @@ void SelectionStyleProvider::apply(const StyleEdit& edit) {
         }
     }
 
-    const bool hasTexImage =
-            allowed.color && std::any_of(selection->getElementsView().begin(), selection->getElementsView().end(),
-                                         [](const Element* e) { return e->getType() == ELEMENT_TEXIMAGE; });
-
     if (selection->applyStyleEdit(allowed, ctx)) {
         // Shapes or text boxes may have grown: rebuild the selection so its frame contains them
         UndoRedoController::reselect(control);
         selection = currentSelection(control);
     }
 
-    if (hasTexImage && selection && allowed.color) {
+    if (selection && allowed.color) {
         control->getStyleController().recolorSelectedTexImages(*allowed.color);
     }
 }

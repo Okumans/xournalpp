@@ -124,24 +124,24 @@ const ElementInteraction& interactionFor(const Element& e) {
     static const LinkInteraction link;
     static const ElementInteraction fallback;
 
-    // The registry: one entry per element type, the one place that switches on it. A new element type adds an
-    // implementation and a case here; a new shape kind adds an entry to SHAPE_TABLE.
-    switch (e.getType()) {
-        case ELEMENT_STROKE:
-            return stroke;
-        case ELEMENT_IMAGE:
-            return image;
-        case ELEMENT_TEXIMAGE:
-            return texImage;
-        case ELEMENT_TEXT:
-            return text;
-        case ELEMENT_LINK:
-            return link;
-        case ELEMENT_SHAPE:
-            return interactionFor(static_cast<const Shape&>(e).getKind());
+    // By the type of the element. A new shape kind adds an entry to SHAPE_TABLE instead
+    static constexpr auto BY_TYPE = [] {
+        std::array<const ElementInteraction*, ELEMENT_SHAPE + 1> table{};
+        table[ELEMENT_STROKE] = &stroke;
+        table[ELEMENT_IMAGE] = &image;
+        table[ELEMENT_TEXIMAGE] = &texImage;
+        table[ELEMENT_TEXT] = &text;
+        table[ELEMENT_LINK] = &link;
+        return table;
+    }();
+
+    if (e.getType() == ELEMENT_SHAPE) {
+        return interactionFor(static_cast<const Shape&>(e).getKind());
     }
-    xoj_assert_message(false, "interactionFor: unknown element type");
-    return fallback;
+    // Any other kind behaves as every element with a frame does
+    const auto type = static_cast<std::size_t>(e.getType());
+    const ElementInteraction* own = type < BY_TYPE.size() ? BY_TYPE[type] : nullptr;
+    return own ? *own : fallback;
 }
 
 }  // namespace xoj::interaction
