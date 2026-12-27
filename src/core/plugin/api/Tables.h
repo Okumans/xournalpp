@@ -87,6 +87,8 @@ extern const ApiReg layerMethods[];
 extern const ApiReg elementMethods[];
 /// Makes the metatables of the three, and pushes the constant MIXED
 void openDocumentHandles(lua_State* L);
+/// Gives the table on top of the stack, xoj.document, the fields which are no functions
+void openDocumentFields(lua_State* L);
 /// The module xoj.settings
 extern const ApiReg settingsFunctions[];
 /**

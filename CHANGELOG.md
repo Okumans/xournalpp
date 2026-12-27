@@ -317,6 +317,15 @@ Changes of the Okumans/xournalpp fork:
   is one undo step, and nothing has happened if it fails. `e:replaceText(old, new)`
   keeps the colors, styles and links of the words. Outside of a command of the
   user, edits need the permission `edit`
+* For plugin authors: the field `data` of an element, a layer, a page and of
+  `xoj.document` keeps a value of the plugin in the document's file, such as
+  `e.data = { tag = "exam" }`. It is set in `xoj.document.edit`, goes with copies,
+  undo and redo, and is for the same plugin only.
+  `xoj.document.elements{ hasData = true }` finds what has some. A value can have
+  64 KiB, and those of a plugin 1 MiB in one document
+* Only a document with data of plugins gets the file format number 8; all others
+  stay at 7. Older versions ask before they open it. An export as `.xoj` leaves the
+  data out
 * After undo or redo takes pages away, "Delete Page", the commands to move pages
   and those for the next and the last page are off where there is nothing for them
   to do

@@ -28,7 +28,7 @@
 #include "DocumentReplacer.h"    // for DocumentReplacer
 #include "FileDialogs.h"         // for FileDialogs
 #include "MissingPdfQuestion.h"  // for MissingPdfQuestion
-#include "config.h"              // for FILE_FORMAT_VERSION
+#include "config.h"              // for FILE_FORMAT_VERSION_WITH_PLUGIN_DATA
 
 DocumentOpener::DocumentOpener(const Settings& settings, DocumentCloser& closer, DocumentReplacer& replacer,
                                MissingPdfQuestion& missingPdfQuestion, FileDialogs& dialogs, Host host):
@@ -235,7 +235,7 @@ void DocumentOpener::openXoppFile(fs::path filepath, int scrollToPage, std::func
         }
     };
 
-    if (fileVersion > FILE_FORMAT_VERSION) {
+    if (fileVersion > FILE_FORMAT_VERSION_WITH_PLUGIN_DATA) {
         enum { YES = 1, NO };
         std::vector<XojMsgBox::Button> buttons = {{_("Yes"), YES}, {_("No"), NO}};
         dialogs->ask(_("File version mismatch"),

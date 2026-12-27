@@ -118,7 +118,7 @@ protected:
     virtual void visitLayer(XmlNode* page, const Layer* l, const Document* doc);
     /// Whether the file keeps what the loaded one said that this version does not understand (see xoj::Extras)
     virtual bool allowExtras() const;
-    void writeExtras(XmlNode* node, const xoj::Extras& extras) const;
+    void writeExtras(XmlNode* node, const xoj::Extras& extras);
     /// Writes the tag(s) of an element, without its link
     void visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages);
     /// Whether any element can have the address of a link, not only the element made for it
@@ -163,6 +163,8 @@ protected:
     PdfStorage pdfStorage = PdfStorage::NONE;
     /// The file is a ZIP holding its attachments (a PDF, recordings), not gzipped XML with files next to it
     bool zipContainer = false;
+    /// Something in the file has data of a plugin
+    bool hasPluginData = false;
     /// The PDF bytes to write: only the referenced pages. Empty (with errorMessage set) upon failure.
     auto getPrunedPdf() -> std::shared_ptr<const std::string>;
     /// Writes the attached images, and the PDF for PdfStorage::SIDECAR, next to the target, and names them in the XML

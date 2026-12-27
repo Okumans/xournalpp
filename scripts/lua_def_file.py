@@ -15,6 +15,9 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
 
 # The fields of the handles of xoj.document: name -> (type, what it is). The names are checked against the sources
 COLOR = "integer"
+DATA = ("what this plugin keeps on it, saved in the file and copied with it: a table, text, number or boolean, as in "
+        "xoj.settings.set; nil if there is nothing. Other plugins do not see it. A copy: e.data.x = 1 changes nothing, "
+        "set it as a whole, or to nil. An error if what is stored is broken")
 HANDLE_FIELDS = {
     "Page": ("A page of the document. Its fields can be set inside of xoj.document.edit", {
         "id": ("integer", "read only. Two handles of the same page are equal by ==; use the id as the key of a table"),
@@ -27,13 +30,15 @@ HANDLE_FIELDS = {
         "pdfPage": ("integer|nil", "read only, the number of the page of the PDF which it shows"),
         "layerInUse": ("Layer|nil", "read only, the one which the user draws on; nil if it is the background"),
         "revision": ("integer", "read only, another one after each change of the page"),
+        "data": ("any", DATA),
     }),
-    "Layer": ("A layer of a page. Its fields can only be read", {
+    "Layer": ("A layer of a page. Its fields can only be read, but for data", {
         "id": ("integer", "see Page"),
         "number": ("integer", "the lowest one is 1"),
         "page": ("Page", ""),
         "name": ("string", "\"\" if it has none"),
         "visible": ("boolean", ""),
+        "data": ("any", DATA),
     }),
     "Element": ("An element on a page. Its fields can be set inside of xoj.document.edit. Which ones there are depends "
                 "on its kind; the others are nil. false is \"none\", and xoj.document.MIXED is there when the words of "
@@ -46,6 +51,7 @@ HANDLE_FIELDS = {
         "y": ("number", "the upper side"),
         "width": ("number", "read only, of its box, without the thickness of its line"),
         "height": ("number", "read only"),
+        "data": ("any", DATA),
     }),
 }
 # The properties of elements, see src/core/model/kinds/ElementKind.h
@@ -366,6 +372,11 @@ if __name__ == "__main__":
         print("---The value of a property for which the words of a text differ. It cannot be set.", file=f_out)
         print("---@type userdata", file=f_out)
         print("xoj.document.MIXED = nil\n", file=f_out)
+        print("---What this plugin keeps in the document, saved in the file: see Element.data. It is known by the id of the", file=f_out)
+        print("---plugin: give it one with \"id=\" in plugin.ini. One value may take 64 KB, and all data of a plugin in a", file=f_out)
+        print("---document 1 MB. Set it inside of xoj.document.edit.", file=f_out)
+        print("---@type any", file=f_out)
+        print("xoj.document.data = nil\n", file=f_out)
         print("---A subscription to an event, see xoj.events.on", file=f_out)
         print("---@class Subscription", file=f_out)
         print("local Subscription = {}\n", file=f_out)

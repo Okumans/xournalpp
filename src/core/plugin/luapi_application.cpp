@@ -183,6 +183,7 @@ int luaopen_xoj(lua_State* L) {
     addHandleMethods(L, "xoj.Element", "Element:", xoj::plugin::api::elementMethods);
     xoj::plugin::api::openDocumentHandles(L);
     lua_setfield(L, -2, "MIXED");
+    xoj::plugin::api::openDocumentFields(L);
     lua_setfield(L, -2, "document");
 
     lua_newtable(L);

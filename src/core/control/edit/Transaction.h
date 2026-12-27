@@ -19,6 +19,7 @@
 #include <vector>         // for vector
 
 #include "model/Element.h"         // for Element, Element::Index, ElementPtr
+#include "model/Extras.h"          // for Extras
 #include "model/Ids.h"             // for ElementId, LayerId, PageId
 #include "model/Layer.h"           // for Layer, Layer::Index
 #include "model/PageBackground.h"  // for PageBackground
@@ -115,6 +116,16 @@ public:
     bool setBackground(PageId page, PageBackground background);
     bool setPageSize(PageId page, xoj::PageSize size);
 
+    // What plugins and later versions keep on them, see xoj::Extras. That of an element is part of it: change() it
+
+    /// nullptr if it is gone
+    const xoj::Extras* getExtras(PageId page) const;
+    const xoj::Extras* getExtras(LayerId layer) const;
+    const xoj::Extras& getDocumentExtras() const;
+    bool setExtras(PageId page, xoj::Extras extras);
+    bool setExtras(LayerId layer, xoj::Extras extras);
+    bool setDocumentExtras(xoj::Extras extras);
+
     /// The layer which the user draws on stays in use
     LayerId insertLayer(PageId page, std::unique_ptr<Layer> layer, Layer::Index index);
     /// An empty layer takes the place of the last one
@@ -183,6 +194,8 @@ private:
     /// The pages and layers are others than those in the document, or in another order
     bool changesStructure() const;
     static bool changesPaper(const StagedPage& page);
+    /// Of this page, or of a layer on it
+    static bool changesExtras(const StagedPage& page);
 
     Document& doc;
     const uint64_t documentVersion;
@@ -194,6 +207,7 @@ private:
     std::vector<StagedPage*> pages;
     std::unordered_map<PageId, StagedPage*> pagesById;
     std::unordered_map<LayerId, std::unique_ptr<StagedLayer>> layers;
+    std::optional<xoj::Extras> documentExtras;  ///< If they were set
     std::unordered_map<ElementId, Item> items;  ///< What is changed, inserted or removed
 
     /// The first few elements are looked for one after the other. Whoever asks for more gets a table

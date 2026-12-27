@@ -160,6 +160,7 @@ private:
 
     size_t extrasSize = 0;  ///< names and values kept so far
     bool extrasDropped = false;
+    bool extrasRepeated = false;
 
     size_t tempTimestamp = 0;
     fs::path tempFilename;

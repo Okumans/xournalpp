@@ -18,6 +18,7 @@
 #include "model/DocumentWrite.h"             // for DocumentWrite
 #include "model/Element.h"                   // for Element, Element::Index, ElementPtr
 #include "model/ElementInsertionPosition.h"  // for InsertionOrder, InsertionOrderRef
+#include "model/Extras.h"                    // for Extras
 #include "model/Layer.h"                     // for Layer, Layer::Index
 #include "model/PageBackground.h"            // for PageBackground
 #include "model/PageRef.h"                   // for PageRef
@@ -132,6 +133,12 @@ public:
     /// Both at once, for a background which comes with a size
     void setBackground(const PageRef& page, PageBackground background, xoj::PageSize size);
 
+    // What plugins and later versions keep, see xoj::Extras. That of an element comes with it: replace() it
+
+    void setExtras(const PageRef& page, xoj::Extras extras);
+    void setExtras(const PageRef& page, Layer& layer, xoj::Extras extras);
+    void setDocumentExtras(xoj::Extras extras);
+
     /// Undo and redo redraw this page as a whole, besides telling about the elements
     void changesWholePage(const PageRef& page);
 
@@ -161,6 +168,7 @@ private:
     class PagesOperation;
     class MovePagesOperation;
     class PaperOperation;
+    class ExtrasOperation;
     class Step;
 
     struct Log {
