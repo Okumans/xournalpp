@@ -162,6 +162,68 @@ std::optional<fs::path> searchLuaPath(const std::string& name, const std::string
     return std::nullopt;
 }
 
+/// Catches C++ exceptions so none crosses the C frames of Lua, while preserving any closure upvalues of `Fn`.
+template <lua_CFunction Fn>
+int guardedStdlib(lua_State* L) {
+    try {
+        return Fn(L);
+    } catch (const std::exception& e) {
+        lua_pushstring(L, e.what());
+    }
+    return lua_error(L);  // Outside the handler: it does not return
+}
+
+enum class ScriptFileResult {
+    READY,    ///< Resolved path (or nil for stdin) pushed onto top of Lua stack
+    MISSING,  ///< File does not exist inside the plugin folder; `filenameOut` is the original Lua string
+};
+
+/// Validates arg 1 of loadfile()/dofile(), enforces the `files` permission, and pushes the load target on `L`.
+ScriptFileResult resolveScriptFileArg(lua_State* L, const char* funcName, const char* noFilenameWhat,
+                                      const char* outsideWhat, const char*& filenameOut) {
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    const bool hasFiles = plugin->hasPermission(Permission::FILES);
+    const int nargs = lua_gettop(L);
+
+    size_t nameLen = 0;
+    const char* filename = nullptr;
+    if (nargs >= 1 && !lua_isnil(L, 1)) {
+        filename = luaL_checklstring(L, 1, &nameLen);
+        if (std::strlen(filename) != nameLen) {
+            luaL_error(L, "%s: filename contains a zero byte", funcName);
+        }
+    }
+    if (!filename && !hasFiles) {
+        raisePermissionError(L, Permission::FILES, noFilenameWhat);
+    }
+    filenameOut = filename;
+
+    bool outside = false;
+    bool missing = false;
+    {  // Destroy C++ objects before lua_error / luaL_loadfilex
+        if (filename && !hasFiles) {
+            PathCheck check = PathCheck::MISSING;
+            auto resolved = resolveInsidePluginFolder(plugin->getPath(), Util::fromGFilename(filename), &check, true);
+            if (resolved) {
+                const std::string resolvedStr = Util::toGFilename(*resolved).c_str();
+                lua_pushlstring(L, resolvedStr.data(), resolvedStr.size());
+            } else if (check == PathCheck::OUTSIDE) {
+                outside = true;
+            } else {
+                missing = true;
+            }
+        } else if (filename) {
+            lua_pushlstring(L, filename, nameLen);
+        } else {
+            lua_pushnil(L);
+        }
+    }
+    if (outside) {
+        raisePermissionError(L, Permission::FILES, outsideWhat);
+    }
+    return missing ? ScriptFileResult::MISSING : ScriptFileResult::READY;
+}
+
 /// Replaces _G.load when the plugin does not have `everything`: forces text-only mode ("t").
 int restrictedLoad(lua_State* L) {
     const int nargs = lua_gettop(L);
@@ -196,21 +258,10 @@ int restrictedLoad(lua_State* L) {
 
 /// Replaces _G.loadfile when the plugin does not have `everything`.
 int restrictedLoadfile(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    const bool hasFiles = plugin->hasPermission(Permission::FILES);
     const int nargs = lua_gettop(L);
-
-    size_t nameLen = 0;
     const char* filename = nullptr;
-    if (nargs >= 1 && !lua_isnil(L, 1)) {
-        filename = luaL_checklstring(L, 1, &nameLen);
-        if (std::strlen(filename) != nameLen) {
-            return luaL_error(L, "loadfile: filename contains a zero byte");
-        }
-    }
-    if (!filename && !hasFiles) {
-        raisePermissionError(L, Permission::FILES, "loadfile() without a filename");
-    }
+    const auto fileResult = resolveScriptFileArg(L, "loadfile", "loadfile() without a filename",
+                                                 "loadfile() outside the plugin's folder", filename);
 
     const char* mode = nullptr;
     if (nargs >= 2 && !lua_isnil(L, 2)) {
@@ -219,30 +270,7 @@ int restrictedLoadfile(lua_State* L) {
     const char* effectiveMode = (mode && std::strchr(mode, 't') == nullptr) ? "" : "t";
     const bool hasEnv = nargs >= 3;
 
-    bool outside = false;
-    bool missing = false;
-    {  // Destroy C++ objects before lua_error / luaL_loadfilex
-        if (filename && !hasFiles) {
-            PathCheck check = PathCheck::MISSING;
-            auto resolved = resolveInsidePluginFolder(plugin->getPath(), Util::fromGFilename(filename), &check, true);
-            if (resolved) {
-                const std::string resolvedStr = Util::toGFilename(*resolved).c_str();
-                lua_pushlstring(L, resolvedStr.data(), resolvedStr.size());
-            } else if (check == PathCheck::OUTSIDE) {
-                outside = true;
-            } else {
-                missing = true;
-            }
-        } else if (filename) {
-            lua_pushlstring(L, filename, nameLen);
-        } else {
-            lua_pushnil(L);
-        }
-    }
-    if (outside) {
-        raisePermissionError(L, Permission::FILES, "loadfile() outside the plugin's folder");
-    }
-    if (missing) {
+    if (fileResult == ScriptFileResult::MISSING) {
         lua_pushnil(L);
         lua_pushfstring(L, "cannot open %s: No such file or directory", filename);
         return 2;
@@ -266,46 +294,9 @@ int restrictedLoadfile(lua_State* L) {
 
 /// Replaces _G.dofile when the plugin does not have `everything`.
 int restrictedDofile(lua_State* L) {
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    const bool hasFiles = plugin->hasPermission(Permission::FILES);
-    const int nargs = lua_gettop(L);
-
-    size_t nameLen = 0;
     const char* filename = nullptr;
-    if (nargs >= 1 && !lua_isnil(L, 1)) {
-        filename = luaL_checklstring(L, 1, &nameLen);
-        if (std::strlen(filename) != nameLen) {
-            return luaL_error(L, "dofile: filename contains a zero byte");
-        }
-    }
-    if (!filename && !hasFiles) {
-        raisePermissionError(L, Permission::FILES, "dofile() without a filename");
-    }
-
-    bool outside = false;
-    bool missing = false;
-    {
-        if (filename && !hasFiles) {
-            PathCheck check = PathCheck::MISSING;
-            auto resolved = resolveInsidePluginFolder(plugin->getPath(), Util::fromGFilename(filename), &check, true);
-            if (resolved) {
-                const std::string resolvedStr = Util::toGFilename(*resolved).c_str();
-                lua_pushlstring(L, resolvedStr.data(), resolvedStr.size());
-            } else if (check == PathCheck::OUTSIDE) {
-                outside = true;
-            } else {
-                missing = true;
-            }
-        } else if (filename) {
-            lua_pushlstring(L, filename, nameLen);
-        } else {
-            lua_pushnil(L);
-        }
-    }
-    if (outside) {
-        raisePermissionError(L, Permission::FILES, "dofile() outside the plugin's folder");
-    }
-    if (missing) {
+    if (resolveScriptFileArg(L, "dofile", "dofile() without a filename", "dofile() outside the plugin's folder",
+                             filename) == ScriptFileResult::MISSING) {
         return luaL_error(L, "cannot open %s: No such file or directory", filename);
     }
 
@@ -698,7 +689,7 @@ void openRestrictedLibraries(lua_State* L, const Plugin& plugin) {
             lua_pushlstring(L, ownPath.data(), ownPath.size());
             lua_setfield(L, -2, "path");
 
-            lua_pushcfunction(L, restrictedSearchpath);
+            lua_pushcfunction(L, guardedStdlib<restrictedSearchpath>);
             lua_setfield(L, -2, "searchpath");
         }
 
@@ -724,7 +715,7 @@ void openRestrictedLibraries(lua_State* L, const Plugin& plugin) {
             lua_getfield(L, -1, "searchers");
             if (lua_istable(L, -1)) {
                 lua_pushvalue(L, -2);  // upvalue 1: package table
-                lua_pushcclosure(L, restrictedLuaSearcher, 1);
+                lua_pushcclosure(L, guardedStdlib<restrictedLuaSearcher>, 1);
                 lua_rawseti(L, -2, 2);
 
                 const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, -1));
@@ -744,16 +735,16 @@ void openRestrictedLibraries(lua_State* L, const Plugin& plugin) {
 
         lua_getfield(L, -1, "load");
         if (lua_isfunction(L, -1)) {
-            lua_pushcclosure(L, restrictedLoad, 1);
+            lua_pushcclosure(L, guardedStdlib<restrictedLoad>, 1);
             lua_setfield(L, -2, "load");
         } else {
             lua_pop(L, 1);
         }
 
-        lua_pushcfunction(L, restrictedLoadfile);
+        lua_pushcfunction(L, guardedStdlib<restrictedLoadfile>);
         lua_setfield(L, -2, "loadfile");
 
-        lua_pushcfunction(L, restrictedDofile);
+        lua_pushcfunction(L, guardedStdlib<restrictedDofile>);
         lua_setfield(L, -2, "dofile");
 
         lua_pop(L, 1);  // _G

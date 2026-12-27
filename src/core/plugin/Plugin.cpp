@@ -109,6 +109,26 @@ std::string errorMessage(lua_State* L) {
     return message;
 }
 
+/// Resolves plugin.ini's mainfile within `folder`; returns std::nullopt if empty or escaping the folder.
+std::optional<fs::path> resolveMainfile(const fs::path& folder, const std::string& mainfile, bool restrictSymlinks) {
+    if (mainfile.empty()) {
+        return std::nullopt;
+    }
+    if (restrictSymlinks) {
+        xoj::plugin::PathCheck check = xoj::plugin::PathCheck::OUTSIDE;
+        auto resolved =
+                xoj::plugin::resolveInsidePluginFolder(folder, Util::fromGFilename(mainfile.c_str()), &check, false);
+        if (check == xoj::plugin::PathCheck::OUTSIDE) {
+            return std::nullopt;
+        }
+        return resolved ? *resolved : (folder / mainfile);
+    }
+    if (mainfile.find("..") != std::string::npos) {
+        return std::nullopt;
+    }
+    return folder / mainfile;
+}
+
 }  // namespace
 
 Plugin::Plugin(Control* control, std::string name, fs::path path):
@@ -451,31 +471,15 @@ void Plugin::loadScript() {
     }
     started = true;
 
-    fs::path luafile;
-    if (!hasPermission(xoj::plugin::Permission::FILES)) {
-        xoj::plugin::PathCheck check = xoj::plugin::PathCheck::OUTSIDE;
-        auto resolved =
-                xoj::plugin::resolveInsidePluginFolder(path, Util::fromGFilename(mainfile.c_str()), &check, false);
-        if (mainfile.empty() || check == xoj::plugin::PathCheck::OUTSIDE) {
-            g_warning("Plugin \"%s\" contains unsupported path \"%s\"", name.c_str(), mainfile.c_str());
-            loadProblem =
-                    FS(_F("The plugin \"{1}\" was not loaded: its plugin.ini does not name a script in its folder.") %
-                       name);
-            this->valid = false;
-            return;
-        }
-        luafile = resolved ? *resolved : (path / mainfile);
-    } else {
-        if (mainfile.empty() || mainfile.find("..") != std::string::npos) {
-            g_warning("Plugin \"%s\" contains unsupported path \"%s\"", name.c_str(), mainfile.c_str());
-            loadProblem =
-                    FS(_F("The plugin \"{1}\" was not loaded: its plugin.ini does not name a script in its folder.") %
-                       name);
-            this->valid = false;
-            return;
-        }
-        luafile = path / mainfile;
+    const auto resolvedMain = resolveMainfile(path, mainfile, !hasPermission(xoj::plugin::Permission::FILES));
+    if (!resolvedMain) {
+        g_warning("Plugin \"%s\" contains unsupported path \"%s\"", name.c_str(), mainfile.c_str());
+        loadProblem = FS(_F("The plugin \"{1}\" was not loaded: its plugin.ini does not name a script in its folder.") %
+                         name);
+        this->valid = false;
+        return;
     }
+    const fs::path& luafile = *resolvedMain;
 
     if (!loadProblem.empty()) {
         reportError(loadProblem);

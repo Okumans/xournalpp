@@ -584,6 +584,66 @@ TEST(PluginPermissionsTest, pluginChoicesRoundTripsAllowedPermissionsIncludingEm
     EXPECT_TRUE(choices2.hasAdoptedPermissions());
 }
 
+TEST(PluginPermissionsTest, mainfileValidationAndRestrictedStdlibErrorPaths) {
+    xoj::test::TempDir root;
+    GladeSearchpath paths;
+    paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+    paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+    Control control(nullptr, &paths);
+
+    std::ofstream(root / "outside.lua") << "ran = true";
+
+    auto tryLoad = [&](const std::string& folderName, const std::string& iniBody) {
+        const fs::path plugDir = root / folderName;
+        fs::create_directories(plugDir / "sub");
+        std::ofstream(plugDir / "sub" / "ok.lua") << "ran = true";
+        std::ofstream(plugDir / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\n" << iniBody;
+        auto plugin = std::make_unique<Plugin>(&control, folderName, plugDir);
+        plugin->loadScript();
+        return plugin;
+    };
+
+    // Valid nested mainfile works with and without files permission
+    EXPECT_TRUE(tryLoad("ok_no_files", "mainfile=sub/ok.lua\npermissions=\n")->isValid());
+    EXPECT_TRUE(tryLoad("ok_with_files", "mainfile=sub/ok.lua\npermissions=files\n")->isValid());
+
+    // Empty and escaping mainfiles are rejected in both modes
+    EXPECT_FALSE(tryLoad("empty_no_files", "permissions=\n")->isValid());
+    EXPECT_FALSE(tryLoad("empty_with_files", "permissions=files\n")->isValid());
+    EXPECT_FALSE(tryLoad("dotdot_no_files", "mainfile=../outside.lua\npermissions=\n")->isValid());
+    EXPECT_FALSE(tryLoad("dotdot_with_files", "mainfile=../outside.lua\npermissions=files\n")->isValid());
+
+#ifndef _WIN32
+    {
+        const fs::path symPlug = root / "sym_main";
+        fs::create_directories(symPlug);
+        fs::create_symlink(root / "outside.lua", symPlug / "link.lua");
+        std::ofstream(symPlug / "plugin.ini")
+                << "[default]\nenabled=true\n\n[plugin]\nmainfile=link.lua\npermissions=\n";
+        Plugin p(&control, "sym_main", symPlug);
+        p.loadScript();
+        EXPECT_FALSE(p.isValid());
+    }
+#endif
+
+    // Restricted stdlib error paths (NUL bytes, missing files, bad package.path) return clean Lua errors
+    RestrictedPlugin rp("permissions=", R"LUA(
+        local ok1, e1 = pcall(loadfile, "a\0b.lua")
+        local ok2, e2 = pcall(dofile, "a\0b.lua")
+        local ok3, e3 = pcall(package.searchpath, "a\0b", "?.lua")
+        local fn4, e4 = loadfile("does_not_exist.lua")
+        local ok5, e5 = pcall(dofile, "does_not_exist.lua")
+        local savedPath = package.path
+        package.path = 123
+        local ok6, e6 = pcall(require, "anything")
+        package.path = savedPath
+        all_clean = (not ok1) and (not ok2) and (not ok3) and (fn4 == nil and type(e4) == "string") and
+                    (not ok5) and (not ok6)
+    )LUA");
+    ASSERT_TRUE(rp.plugin->isValid()) << rp.plugin->getLoadProblem();
+    EXPECT_TRUE(rp.getGlobalBool("all_clean"));
+}
+
 }  // namespace
 
 #endif
