@@ -17,12 +17,29 @@
 #include "control/commands/CommandRegistry.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
+#include "gui/Toast.h"
 #include "gui/dialog/PluginDialog.h"
 #include "util/PathUtil.h"
 #include "util/PopupWindowWrapper.h"
 #include "util/Util.h"
+#include "util/i18n.h"
 
 namespace {
+
+constexpr unsigned PERMISSION_TOAST_SECONDS = 6;
+
+std::string describeEscalation(const xoj::plugin::PermissionSet& requested, const xoj::plugin::PermissionSet& allowed,
+                               bool wasRunning) {
+    const auto added = requested.addedOver(allowed);
+    if (added.isEverything()) {
+        return wasRunning ? _("Stopped: it now asks for all permissions. Switch it on to allow this.") :
+                            _("Not started: it now asks for all permissions. Switch it on to allow this.");
+    }
+    return wasRunning ? FS(_F("Stopped: it now asks for more permissions ({1}). Switch it on to allow this.") %
+                           added.describeShort()) :
+                        FS(_F("Not started: it now asks for more permissions ({1}). Switch it on to allow this.") %
+                           added.describeShort());
+}
 
 /// The plugins of the folders in `path`, one for each, sorted by the name of the folder
 std::vector<std::unique_ptr<Plugin>> loadAvailablePluginsFrom(const fs::path& path, Control* control) {
@@ -90,22 +107,56 @@ PluginController::PluginController(Control* control): control(control) {
             }
             const std::string id = plugin->getId();
             const std::string name = plugin->getName();
-            slots.push_back(Slot{{id, {copy}}, {}, name, std::move(plugin)});
+            slots.push_back(Slot{{id, {copy}}, {}, name, std::move(plugin), isShipped});
         }
     }
     std::sort(slots.begin(), slots.end(), [](const Slot& a, const Slot& b) {
         return std::tie(a.name, a.identity.copies.front().path) < std::tie(b.name, b.identity.copies.front().path);
     });
 
+    bool needSave = false;
+    std::vector<std::string> escalated;
     for (size_t rank = 0; rank < slots.size(); ++rank) {
         Slot& slot = slots[rank];
         slot.choice = choices->read(slot.identity);
         slot.plugin->setRank(rank);
         slot.plugin->setHost(this);
+
+        if (slot.choice.on && !slot.shipped) {
+            const auto& requested = slot.plugin->getPermissions();
+            if (!slot.choice.allowedPermissions.has_value()) {
+                // First start of this version with the plugin already on: take what it lists now as allowed
+                slot.choice.allowedPermissions = requested.serialize();
+                needSave = true;
+            } else {
+                const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot.choice.allowedPermissions);
+                if (!requested.isSubsetOf(allowed)) {
+                    slot.choice.on = false;
+                    slot.permissionProblem = describeEscalation(requested, allowed, false);
+                    escalated.push_back(slot.name);
+                    needSave = true;
+                } else if (!requested.sameGrant(allowed)) {
+                    slot.choice.allowedPermissions = requested.serialize();
+                    needSave = true;
+                }
+            }
+        }
         slot.plugin->setEnabled(slot.choice.on);
+    }
+    if (needSave) {
+        save();
     }
     for (Slot& slot: slots) {
         slot.plugin->loadScript();
+    }
+    if (!escalated.empty()) {
+        std::string message;
+        if (escalated.size() == 1) {
+            message = FS(_F("\"{1}\" was not started: it asks for more permissions.") % escalated.front());
+        } else {
+            message = FS(_F("{1} plugins were not started: they ask for more permissions.") % escalated.size());
+        }
+        showPermissionToast(std::move(message));
     }
 }
 
@@ -173,6 +224,52 @@ bool PluginController::isRestartAdvised(const std::string& id) const {
     return slot && slot->restartAdvised;
 }
 
+bool PluginController::isShipped(const std::string& id) const {
+    const Slot* slot = slotOf(id);
+    return slot && slot->shipped;
+}
+
+const std::string& PluginController::getPermissionProblem(const std::string& id) const {
+    static const std::string empty;
+    const Slot* slot = slotOf(id);
+    return slot ? slot->permissionProblem : empty;
+}
+
+std::optional<xoj::plugin::PermissionSet> PluginController::permissionsNeedingApproval(const std::string& id) {
+    Slot* slot = slotOf(id);
+    if (!slot || slot->shipped) {
+        return std::nullopt;
+    }
+    if (!slot->plugin->isStarted()) {
+        const auto rank = static_cast<size_t>(slot - slots.data());
+        slot->plugin = makePlugin(*slot, rank);
+    }
+    const auto& requested = slot->plugin->getPermissions();
+    if (requested.isEmpty()) {
+        return std::nullopt;
+    }
+    if (slot->choice.allowedPermissions.has_value()) {
+        const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot->choice.allowedPermissions);
+        if (requested.isSubsetOf(allowed)) {
+            return std::nullopt;
+        }
+    }
+    return requested;
+}
+
+void PluginController::approveAndSetOn(const std::string& id, const xoj::plugin::PermissionSet& approved) {
+    Slot* slot = slotOf(id);
+    if (!slot) {
+        return;
+    }
+    slot->choice.allowedPermissions = approved.serialize();
+    slot->permissionProblem.clear();
+    slot->choice.on = true;
+    slot->reloadedByItself = false;
+    save();
+    apply(*slot);
+}
+
 void PluginController::save() {
     std::vector<std::pair<xoj::plugin::PluginIdentity, xoj::plugin::PluginChoice>> all;
     for (const Slot& slot: slots) {
@@ -220,6 +317,14 @@ std::unique_ptr<Plugin> PluginController::makePlugin(const Slot& slot, size_t ra
     return plugin;
 }
 
+void PluginController::showPermissionToast(std::string message) {
+    control->runWhenWindowIsShown(aliveFlag.bind([this, message = std::move(message)]() {
+        if (MainWindow* win = control->getWindow()) {
+            xoj::gui::showToast(win->getToastOverlay(), message, PERMISSION_TOAST_SECONDS);
+        }
+    }));
+}
+
 void PluginController::apply(Slot& slot) {
     if (slot.plugin->isRunning()) {
         return;  // scriptReturned() comes back to this
@@ -246,8 +351,33 @@ void PluginController::apply(Slot& slot) {
             retired.push_back(std::move(slot.plugin));
         }
         slot.plugin = makePlugin(slot, rank);
+    } else if (wanted) {
+        // Re-read plugin.ini in case the folder changed while the plugin was off
+        slot.plugin = makePlugin(slot, rank);
     }
     if (wanted) {
+        if (!slot.shipped) {
+            const auto& requested = slot.plugin->getPermissions();
+            if (slot.choice.allowedPermissions.has_value()) {
+                const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot.choice.allowedPermissions);
+                if (!requested.isSubsetOf(allowed)) {
+                    slot.choice.on = false;
+                    slot.permissionProblem = describeEscalation(requested, allowed, started);
+                    save();
+                    showPermissionToast(FS(_F("\"{1}\" was stopped: it asks for more permissions.") % slot.name));
+                    notify(slot.identity.id);
+                    return;
+                }
+                if (!requested.sameGrant(allowed)) {
+                    slot.choice.allowedPermissions = requested.serialize();
+                    save();
+                }
+            } else if (requested.isEmpty()) {
+                slot.choice.allowedPermissions = requested.serialize();
+                save();
+            }
+        }
+        slot.permissionProblem.clear();
         // Kept: a load which calls back finds the plugin in its place
         Plugin* plugin = slot.plugin.get();
         plugin->setEnabled(true);

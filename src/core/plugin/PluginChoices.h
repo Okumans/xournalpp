@@ -8,9 +8,10 @@
 
 #pragma once
 
-#include <string>   // for string
-#include <utility>  // for pair
-#include <vector>   // for vector
+#include <optional>  // for optional
+#include <string>    // for string
+#include <utility>   // for pair
+#include <vector>    // for vector
 
 #include "filesystem.h"  // for path
 
@@ -34,6 +35,8 @@ struct PluginIdentity {
 struct PluginChoice {
     bool on = false;
     bool buttonsHidden = false;
+    /// Serialized PermissionSet allowed by the user (or recorded on first start); empty string means none
+    std::optional<std::string> allowedPermissions;
 };
 
 /**

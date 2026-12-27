@@ -18,8 +18,10 @@
 #include <gtest/gtest.h>
 
 #include "control/Control.h"
+#include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "plugin/Plugin.h"
+#include "plugin/PluginChoices.h"
 #include "plugin/PluginPermissions.h"
 
 #include "TempDir.h"
@@ -522,6 +524,47 @@ TEST(PluginPermissionsTest, binaryMainfileRejectedWithoutEverythingAllowedWithEv
     RestrictedPlugin unrestricted("permissions=everything", binaryChunk);
     EXPECT_TRUE(unrestricted.plugin->isValid()) << unrestricted.plugin->getLoadProblem();
     EXPECT_TRUE(unrestricted.getGlobalBool("ran_binary"));
+}
+
+TEST(PluginPermissionsTest, pluginChoicesRoundTripsAllowedPermissionsIncludingEmpty) {
+    xoj::test::TempDir dir;
+    const fs::path settingsFile = dir / "settings.xml";
+    const xoj::plugin::PluginIdentity idA{"plugA", {{dir / "plugA", false}}};
+    const xoj::plugin::PluginIdentity idEmpty{"plugEmpty", {{dir / "plugEmpty", false}}};
+    const xoj::plugin::PluginIdentity idUnset{"plugUnset", {{dir / "plugUnset", false}}};
+
+    {
+        Settings s(settingsFile);
+        // Pre-populate an entry for an uninstalled plugin: write() must keep it
+        s.getCustomElement("plugins").child("permissions").setString("uninstalled", "files");
+        xoj::plugin::PluginChoices choices(s);
+        choices.write({
+                {idA, {true, false, std::string("files,processes")}},
+                {idEmpty, {true, false, std::string("")}},
+                {idUnset, {false, false, std::nullopt}},
+        });
+        s.save();
+        s.flush();
+    }
+
+    Settings reread(settingsFile);
+    ASSERT_TRUE(reread.load());
+    xoj::plugin::PluginChoices choices(reread);
+
+    const auto cA = choices.read(idA);
+    ASSERT_TRUE(cA.allowedPermissions.has_value());
+    EXPECT_EQ(*cA.allowedPermissions, "files,processes");
+
+    const auto cEmpty = choices.read(idEmpty);
+    ASSERT_TRUE(cEmpty.allowedPermissions.has_value());
+    EXPECT_EQ(*cEmpty.allowedPermissions, "");
+
+    const auto cUnset = choices.read(idUnset);
+    EXPECT_FALSE(cUnset.allowedPermissions.has_value());
+
+    std::string kept;
+    EXPECT_TRUE(reread.getCustomElement("plugins").child("permissions").getString("uninstalled", kept));
+    EXPECT_EQ(kept, "files");
 }
 
 }  // namespace
