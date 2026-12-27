@@ -40,6 +40,7 @@ public:
 
     // ToolChangeListener
     void toolChanged() override;
+    void toolRemoved(const xoj::canvastool::CanvasTool& tool, bool inUse) override;
 
 private:
     /// Ends what the present tool has going on before another one is selected

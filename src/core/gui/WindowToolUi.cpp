@@ -74,6 +74,12 @@ void WindowToolUi::cancelToolInput() {
     }
 }
 
+void WindowToolUi::dropGesturesOf(const xoj::canvastool::CanvasTool& tool) {
+    if (MainWindow* win = control.getWindow(); win && win->getXournal()) {
+        win->getXournal()->dropGesturesOf(tool);
+    }
+}
+
 void WindowToolUi::endTextAllPages() {
     if (MainWindow* win = control.getWindow()) {
         win->getXournal()->endTextAllPages();

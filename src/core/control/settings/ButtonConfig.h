@@ -61,7 +61,12 @@ public:
     void applyConfigToToolbarTool(ToolHandler* toolHandler) const;
 
 
+    /// The type of the button's tool if it is one of the application's; else TOOL_NONE
     ToolType getAction() const;
+    /// The tool of the button by its id, also while that tool is not there; empty: "don't change"
+    const std::string& getToolId() const;
+    /// A tool which is not one of the application's. `name` is shown while it is not there
+    void setTool(std::string id, std::string name);
     bool getDisableDrawing() const;
     void setDisableDrawing(bool disable);
     DrawingType getDrawingType() const;
@@ -69,7 +74,8 @@ public:
     std::optional<ShapeToolKind> getShapeKind() const;
 
 private:
-    ToolType action;
+    std::string toolId;
+    std::string toolName;
     std::optional<Color> color = std::nullopt;
     ToolSize size;
     EraserType eraserMode;

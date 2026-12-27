@@ -14,6 +14,7 @@
 
 #include "control/DeviceListHelper.h"       // for InputDevice, getDeviceList
 #include "control/ShapeToolKind.h"          // for ShapeToolKind, getShapeToolKindSpec
+#include "control/canvastool/CanvasTool.h"  // for CanvasTool
 #include "control/settings/ButtonConfig.h"  // for ButtonConfig
 #include "control/settings/Settings.h"      // for Settings
 #include "gui/Builder.h"
@@ -35,7 +36,9 @@ struct _XojToolItem {
     GObject parent_instance;
     gchar* iconName;
     gchar* label;
-    ToolType action;
+    gchar* toolId;    ///< empty: "don't change"
+    gchar* toolName;  ///< What it is called by its plugin, without any addition
+    bool gone;        ///< There is no tool with this id (now)
 };
 
 G_DEFINE_FINAL_TYPE(XojToolItem, xoj_tool_item, G_TYPE_OBJECT)
@@ -44,6 +47,8 @@ static void xoj_tool_item_finalize(GObject* obj) {
     auto* self = XOJ_TOOL_ITEM(obj);
     g_free(self->iconName);
     g_free(self->label);
+    g_free(self->toolId);
+    g_free(self->toolName);
     G_OBJECT_CLASS(xoj_tool_item_parent_class)->finalize(obj);
 }
 
@@ -54,15 +59,29 @@ static void xoj_tool_item_class_init(XojToolItemClass* klass) {
 static void xoj_tool_item_init(XojToolItem* self) {
     self->iconName = nullptr;
     self->label = nullptr;
-    self->action = TOOL_NONE;
+    self->toolId = nullptr;
+    self->toolName = nullptr;
+    self->gone = false;
 }
 
-static xoj::util::GObjectSPtr<XojToolItem> xoj_tool_item_new(const char* iconName, const char* label, ToolType action) {
+static xoj::util::GObjectSPtr<XojToolItem> xoj_tool_item_new(const char* iconName, const char* label,
+                                                             const char* toolId, const char* toolName, bool gone) {
     auto* item = XOJ_TOOL_ITEM(g_object_new(XOJ_TYPE_TOOL_ITEM, nullptr));
     item->iconName = g_strdup(iconName);
     item->label = g_strdup(label);
-    item->action = action;
+    item->toolId = g_strdup(toolId);
+    item->toolName = g_strdup(toolName);
+    item->gone = gone;
     return xoj::util::GObjectSPtr<XojToolItem>(item, xoj::util::adopt);
+}
+
+/// @param icon the name of an icon, or the path of an image
+static void showIcon(GtkImage* image, const char* icon) {
+    if (g_path_is_absolute(icon)) {
+        gtk_image_set_from_file(image, icon);
+    } else {
+        gtk_image_set_from_icon_name(image, icon);
+    }
 }
 
 static void setupToolListItem(GtkSignalListItemFactory*, GtkListItem* listItem, gpointer) {
@@ -80,7 +99,7 @@ static void bindToolListItem(GtkSignalListItemFactory*, GtkListItem* listItem, g
     GtkWidget* box = gtk_list_item_get_child(listItem);
     GtkWidget* icon = gtk_widget_get_first_child(box);
     GtkWidget* label = gtk_widget_get_next_sibling(icon);
-    gtk_image_set_from_icon_name(GTK_IMAGE(icon), item->iconName);
+    showIcon(GTK_IMAGE(icon), item->iconName);
     gtk_label_set_text(GTK_LABEL(label), item->label);
 }
 
@@ -125,8 +144,9 @@ std::string ButtonConfigGui::toolSizeToLabel(ToolSize size) {
 }
 
 ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* group, Settings* settings,
-                                 unsigned int button, bool withDevice, const char* title):
-        settings(settings), button(button), withDevice(withDevice), iconNameHelper(settings) {
+                                 xoj::canvastool::CanvasToolRegistry& tools, unsigned int button, bool withDevice,
+                                 const char* title):
+        settings(settings), tools(tools), button(button), withDevice(withDevice), iconNameHelper(settings) {
     Builder builder(gladeSearchPath, UI_FILE);
 
     this->cbDevice = builder.get("cbDevice");
@@ -153,38 +173,11 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
         adw_combo_row_set_model(ADW_COMBO_ROW(this->cbDevice), G_LIST_MODEL(devModel.get()));
     }
 
-    xoj::util::GObjectSPtr<GListStore> typeModel(g_list_store_new(XOJ_TYPE_TOOL_ITEM), xoj::util::adopt);
-
-    auto addTypeCB = [&](const char* icon, const char* name, ToolType action) {
-        auto item = xoj_tool_item_new(iconNameHelper.iconName(icon).c_str(), name, action);
-        g_list_store_append(typeModel.get(), item.get());
-    };
-
-    addTypeCB("transparent", _("Tool - don't change"), TOOL_NONE);
-    addTypeCB("tool-pencil", _("Pen"), TOOL_PEN);
-    addTypeCB("tool-eraser", _("Eraser"), TOOL_ERASER);
-    addTypeCB("tool-highlighter", _("Highlighter"), TOOL_HIGHLIGHTER);
-    addTypeCB("tool-text", _("Text"), TOOL_TEXT);
-    addTypeCB("draw-rect", _("Shape"), TOOL_SHAPE);
-    addTypeCB("tool-image", _("Insert image"), TOOL_IMAGE);
-    addTypeCB("laser-pointer", _("Laser Pointer - Pen"), TOOL_LASER_POINTER_PEN);
-    addTypeCB("laser-pointer", _("Laser Pointer - Highlighter"), TOOL_LASER_POINTER_HIGHLIGHTER);
-    addTypeCB("vertical-space", _("Vertical space"), TOOL_VERTICAL_SPACE);
-    addTypeCB("select-lasso", _("Select region"), TOOL_SELECT_REGION);
-    addTypeCB("select-rect", _("Select rectangle"), TOOL_SELECT_RECT);
-    addTypeCB("select-multilayer-lasso", _("Select multi layer region"), TOOL_SELECT_MULTILAYER_REGION);
-    addTypeCB("select-multilayer-rect", _("Select multi layer rect"), TOOL_SELECT_MULTILAYER_RECT);
-    addTypeCB("hand", _("Hand"), TOOL_HAND);
-    addTypeCB("select-pdf-text-ht", _("Select Text from pdf"), TOOL_SELECT_PDF_TEXT_LINEAR);
-    addTypeCB("select-pdf-text-area", _("Select Area Text from pdf"), TOOL_SELECT_PDF_TEXT_RECT);
-    addTypeCB("combo-selection", _("Smart Select"), TOOL_SMART_SELECT);
-
     this->cbTool = builder.get("cbTool");
     xoj::util::GObjectSPtr<GtkListItemFactory> factory(gtk_signal_list_item_factory_new(), xoj::util::adopt);
     g_signal_connect(factory.get(), "setup", G_CALLBACK(setupToolListItem), nullptr);
     g_signal_connect(factory.get(), "bind", G_CALLBACK(bindToolListItem), nullptr);
     adw_combo_row_set_factory(ADW_COMBO_ROW(this->cbTool), factory.get());
-    adw_combo_row_set_model(ADW_COMBO_ROW(this->cbTool), G_LIST_MODEL(typeModel.get()));
     g_signal_connect(cbTool, "notify::selected", G_CALLBACK(&cbSelectCallback), this);
 
     this->cbThickness = builder.get("cbThickness");
@@ -273,22 +266,81 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
     }
 
     loadSettings();
+    this->listening = tools.listen(*this);
 }
+
+void ButtonConfigGui::listTools(const std::string& selectedId, const std::string& name) {
+    xoj::util::GObjectSPtr<GListStore> typeModel(g_list_store_new(XOJ_TYPE_TOOL_ITEM), xoj::util::adopt);
+    guint selected = 0;
+    bool found = selectedId.empty();
+
+    auto append = [&](const char* icon, const std::string& label, const std::string& id, const std::string& toolName,
+                      bool gone) {
+        if (id == selectedId) {
+            selected = g_list_model_get_n_items(G_LIST_MODEL(typeModel.get()));
+            found = true;
+        }
+        auto item = xoj_tool_item_new(icon, label.c_str(), id.c_str(), toolName.c_str(), gone);
+        g_list_store_append(typeModel.get(), item.get());
+    };
+    auto addTypeCB = [&](const char* icon, const char* label, ToolType type) {
+        append(iconNameHelper.iconName(icon).c_str(), label, xoj::tool::builtinToolId(type), "", false);
+    };
+
+    addTypeCB("transparent", _("Tool - don't change"), TOOL_NONE);
+    addTypeCB("tool-pencil", _("Pen"), TOOL_PEN);
+    addTypeCB("tool-eraser", _("Eraser"), TOOL_ERASER);
+    addTypeCB("tool-highlighter", _("Highlighter"), TOOL_HIGHLIGHTER);
+    addTypeCB("tool-text", _("Text"), TOOL_TEXT);
+    addTypeCB("draw-rect", _("Shape"), TOOL_SHAPE);
+    addTypeCB("tool-image", _("Insert image"), TOOL_IMAGE);
+    addTypeCB("laser-pointer", _("Laser Pointer - Pen"), TOOL_LASER_POINTER_PEN);
+    addTypeCB("laser-pointer", _("Laser Pointer - Highlighter"), TOOL_LASER_POINTER_HIGHLIGHTER);
+    addTypeCB("vertical-space", _("Vertical space"), TOOL_VERTICAL_SPACE);
+    addTypeCB("select-lasso", _("Select region"), TOOL_SELECT_REGION);
+    addTypeCB("select-rect", _("Select rectangle"), TOOL_SELECT_RECT);
+    addTypeCB("select-multilayer-lasso", _("Select multi layer region"), TOOL_SELECT_MULTILAYER_REGION);
+    addTypeCB("select-multilayer-rect", _("Select multi layer rect"), TOOL_SELECT_MULTILAYER_RECT);
+    addTypeCB("hand", _("Hand"), TOOL_HAND);
+    addTypeCB("select-pdf-text-ht", _("Select Text from pdf"), TOOL_SELECT_PDF_TEXT_LINEAR);
+    addTypeCB("select-pdf-text-area", _("Select Area Text from pdf"), TOOL_SELECT_PDF_TEXT_RECT);
+    addTypeCB("combo-selection", _("Smart Select"), TOOL_SMART_SELECT);
+
+    for (const auto& tool: this->tools.getTools()) {
+        if (tool->spec().type != TOOL_NONE) {
+            continue;
+        }
+        const std::string toolName = *tool->spec().displayName ? tool->spec().displayName : tool->id();
+        std::string icon = tool->presentation().icon;
+        if (icon.empty()) {
+            icon = iconNameHelper.iconName("transparent");
+        }
+        append(icon.c_str(), toolName, tool->id(), toolName, false);
+    }
+    if (!found) {
+        const std::string toolName = name.empty() ? selectedId : name;
+        append("dialog-warning-symbolic", FS(_F("{1} (not available)") % toolName), selectedId, toolName, true);
+    }
+
+    adw_combo_row_set_model(ADW_COMBO_ROW(this->cbTool), G_LIST_MODEL(typeModel.get()));
+    adw_combo_row_set_selected(ADW_COMBO_ROW(this->cbTool), selected);
+    enableDisableTools();
+}
+
+void ButtonConfigGui::listToolsAgain() {
+    if (auto* item = XOJ_TOOL_ITEM(adw_combo_row_get_selected_item(ADW_COMBO_ROW(cbTool)))) {
+        const std::string id = item->toolId;
+        const std::string name = item->toolName;
+        listTools(id, name);
+    }
+}
+
+void ButtonConfigGui::toolAdded(const xoj::canvastool::CanvasTool&) { listToolsAgain(); }
+
+void ButtonConfigGui::toolRemoved(const xoj::canvastool::CanvasTool&) { listToolsAgain(); }
 
 void ButtonConfigGui::loadSettings() {
     ButtonConfig* cfg = settings->getButtonConfig(button);
-
-    GListModel* model = adw_combo_row_get_model(ADW_COMBO_ROW(cbTool));
-    guint nItems = model ? g_list_model_get_n_items(model) : 0;
-
-    adw_combo_row_set_selected(ADW_COMBO_ROW(cbTool), 0);
-    for (guint i = 0; i < nItems; ++i) {
-        xoj::util::GObjectSPtr<XojToolItem> item(XOJ_TOOL_ITEM(g_list_model_get_item(model, i)), xoj::util::adopt);
-        if (item->action == cfg->action) {
-            adw_combo_row_set_selected(ADW_COMBO_ROW(cbTool), i);
-            break;
-        }
-    }
 
     // select thickness in dropdown
     adw_combo_row_set_selected(ADW_COMBO_ROW(cbThickness), 0);
@@ -336,15 +388,31 @@ void ButtonConfigGui::loadSettings() {
         adw_switch_row_set_active(ADW_SWITCH_ROW(cbDisableDrawing), cfg->disableDrawing);
     }
 
-    enableDisableTools();
+    listTools(cfg->toolId, cfg->toolName);
 }
 
 void ButtonConfigGui::saveSettings() {
     auto* item = XOJ_TOOL_ITEM(adw_combo_row_get_selected_item(ADW_COMBO_ROW(cbTool)));
-    ToolType action = item ? item->action : TOOL_NONE;
+    const std::string toolId = item ? item->toolId : "";
+    const ToolType action = xoj::tool::builtinToolType(toolId);
 
     ButtonConfig* cfg = settings->getButtonConfig(button);
-    cfg->action = action;
+    cfg->setTool(toolId, item ? item->toolName : "");
+
+    if (this->withDevice) {
+        guint selectedDev = adw_combo_row_get_selected(ADW_COMBO_ROW(cbDevice));
+        cfg->device = (selectedDev == 0 || selectedDev == GTK_INVALID_LIST_POSITION ||
+                       selectedDev - 1 >= this->deviceList.size()) ?
+                              "" :
+                              this->deviceList[selectedDev - 1].getName();
+        cfg->disableDrawing = adw_switch_row_get_active(ADW_SWITCH_ROW(cbDisableDrawing));
+    }
+
+    if (item && item->gone) {
+        // What its rows would show is not known without the tool: its settings stay as they are
+        settings->customSettingsChanged(SettingsGroup::Input);
+        return;
+    }
 
     int thickness = static_cast<int>(adw_combo_row_get_selected(ADW_COMBO_ROW(cbThickness)));
     if (toolSizeIndexMap.count(thickness) == 0) {
@@ -383,15 +451,6 @@ void ButtonConfigGui::saveSettings() {
 
     cfg->strokeType = static_cast<StrokeType>(adw_combo_row_get_selected(ADW_COMBO_ROW(this->cbStrokeType)));
 
-    if (this->withDevice) {
-        guint selectedDev = adw_combo_row_get_selected(ADW_COMBO_ROW(cbDevice));
-        cfg->device = (selectedDev == 0 || selectedDev == GTK_INVALID_LIST_POSITION ||
-                       selectedDev - 1 >= this->deviceList.size()) ?
-                              "" :
-                              this->deviceList[selectedDev - 1].getName();
-        cfg->disableDrawing = adw_switch_row_get_active(ADW_SWITCH_ROW(cbDisableDrawing));
-    }
-
     settings->customSettingsChanged(SettingsGroup::Input);
 }
 
@@ -404,21 +463,30 @@ void ButtonConfigGui::enableDisableTools() {
     if (!item) {
         return;
     }
-    ToolType action = item->action;
+    const std::string toolId = item->toolId;
+    const ToolType action = xoj::tool::builtinToolType(toolId);
+    const auto* tool = this->tools.find(toolId);
+    const unsigned int caps = tool ? tool->spec().capabilities : TOOL_CAP_NONE;
 
-    gtk_widget_set_visible(cbThickness, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_SIZE));
-    bool hasColor = action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_COLOR);
-    gtk_widget_set_visible(cbColor, hasColor);
+    gtk_widget_set_visible(cbThickness, (caps & TOOL_CAP_SIZE) != 0);
+    gtk_widget_set_visible(cbColor, (caps & TOOL_CAP_COLOR) != 0);
     gtk_widget_set_visible(colorButton, adw_combo_row_get_selected(ADW_COMBO_ROW(cbColor)) == 1);
-    gtk_widget_set_visible(cbDrawingType, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_RECOGNIZER));
+    gtk_widget_set_visible(cbDrawingType,
+                           (action == TOOL_PEN || action == TOOL_HIGHLIGHTER) && (caps & TOOL_CAP_RECOGNIZER) != 0);
     gtk_widget_set_visible(cbShapeKind, action == TOOL_SHAPE);
     gtk_widget_set_visible(cbEraserType, action == TOOL_ERASER);
-    gtk_widget_set_visible(cbStrokeType, action == TOOL_PEN);
+    // Of the application's tools, only the pen's line style is a button's setting
+    gtk_widget_set_visible(cbStrokeType,
+                           action == TOOL_PEN || (action == TOOL_NONE && (caps & TOOL_CAP_LINE_STYLE) != 0));
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(cbTool),
+                                item->gone ? _("Its plugin may be off or removed. Until it is back, this button works "
+                                               "like \"Tool - don't change\". The setting is kept.") :
+                                             "");
 
     // Summarize the choice in the collapsed expander row
     if (mainRow) {
         adw_expander_row_set_subtitle(ADW_EXPANDER_ROW(mainRow), item->label);
         // TOOL_NONE has a transparent icon: the titles of all rows stay aligned
-        gtk_image_set_from_icon_name(GTK_IMAGE(imgTool), item->iconName);
+        showIcon(GTK_IMAGE(imgTool), item->iconName);
     }
 }

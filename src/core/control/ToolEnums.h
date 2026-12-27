@@ -208,6 +208,11 @@ constexpr size_t DRAWING_TYPE_COUNT = 10;
 /// \return Whether `type` is a valid concrete tool (in `[TOOL_PEN, TOOL_END_ENTRY)`).
 bool isValidToolType(ToolType type);
 
+/// The id of the application's tool of this type ("xournalpp.pen"); empty for TOOL_NONE and unknown types
+std::string builtinToolId(ToolType type);
+/// The type of the application's tool with this id; TOOL_NONE for the id of any other tool
+ToolType builtinToolType(std::string_view id);
+
 /// \return The declarative metadata for `type` (falls back to `TOOL_NONE` spec when out of range).
 const ToolSpec& getToolSpec(ToolType type);
 

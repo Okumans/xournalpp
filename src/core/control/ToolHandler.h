@@ -15,6 +15,7 @@
 #include <functional>   // for function
 #include <memory>       // for unique_ptr
 #include <optional>     // for optional
+#include <string>       // for string
 #include <string_view>  // for string_view
 #include <vector>       // for vector
 
@@ -28,6 +29,7 @@
 #include "Tool.h"  // for Tool
 
 class LineStyle;
+class SElement;
 class Settings;
 class TextAlignment;
 
@@ -75,6 +77,11 @@ public:
 class ToolChangeListener {
 public:
     virtual void toolChanged() = 0;
+    /**
+     * A tool is going away: what it has going on on the canvas has to be dropped now, leaving nothing behind.
+     * @param inUse it is the tool of the current input
+     */
+    virtual void toolRemoved(const xoj::canvastool::CanvasTool&, bool /*inUse*/) {}
 
     virtual ~ToolChangeListener() = default;
 };
@@ -85,7 +92,7 @@ public:
     ~ToolListener() override;
 };
 
-class ToolHandler {
+class ToolHandler: private xoj::canvastool::CanvasToolListener {
 public:
     using ToolChangedCallback = std::function<void(ToolType)>;
     /// setListeners() must follow before a setting of a tool is changed. Loading the settings tells nobody.
@@ -97,10 +104,26 @@ public:
     /**
      * @brief Reset the Button tool with a new tooltype
      *
-     * @param type Tooltype to be set for the button
+     * @param id the tool of the button. A button has none if the id is empty or there is no such tool (now)
      * @param button button which should be set
      */
+    void resetButtonTool(std::string_view id, Button button);
     void resetButtonTool(ToolType type, Button button);
+
+    /// Whether the button has a tool of its own now
+    bool hasButtonTool(Button button) const { return getButtonTool(button) != nullptr; }
+
+    /// What the tool with this id is set to in the toolbar; nullptr if there is no such tool
+    Tool* findTool(std::string_view id) const;
+
+    /// The program ends: a tool which is removed from now on is forgotten without telling anyone
+    void close() { closed = true; }
+
+    /**
+     * The tool which was in use when the settings were saved is taken up again if it is added before this call, that
+     * is while the program starts.
+     */
+    void stopAwaitingTool() { awaitedTool.clear(); }
 
     /**
      * Select the color for the active tool and under certain circumstances toolbar selected tool
@@ -514,13 +537,27 @@ protected:
 private:
     static ShapeStyle shapeStyleOf(const Tool& shapeTool);
 
+    void toolAdded(const xoj::canvastool::CanvasTool& tool) override;
+    void toolRemoved(const xoj::canvastool::CanvasTool& tool) override;
+
+    /// The settings of one tool, as they are in the settings file
+    void writeToolState(SElement& st, const Tool& tool) const;
+    /// @param migratedShapeKind gets the shape kind of a former shape drawing mode, if none is there yet
+    void readToolState(SElement& st, Tool& tool, std::optional<ShapeToolKind>& migratedShapeKind) const;
+    /// The settings of an added tool which the settings have from before
+    void readAddedToolState(Tool& tool) const;
+
     /// Before the tools, which point into it
-    xoj::canvastool::CanvasToolRegistry canvasTools = xoj::canvastool::CanvasToolRegistry::makeBuiltin();
+    xoj::canvastool::CanvasToolRegistry canvasTools;
     std::array<std::unique_ptr<Tool>, TOOL_COUNT> tools;
     std::unique_ptr<Tool> noneTool;
 
-    /// State of the selected tools which are not the application's own (type TOOL_NONE), made on first use
+    /// State of the tools which are not the application's own (type TOOL_NONE)
     std::vector<std::unique_ptr<Tool>> addedTools;
+    xoj::util::Registration listening;
+    /// The id of the saved tool, while it may still be added
+    std::string awaitedTool;
+    bool closed = false;
 
     /**
      * @brief Get the Button Tool pointer based on enum
