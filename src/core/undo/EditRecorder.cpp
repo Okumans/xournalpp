@@ -1,7 +1,8 @@
 #include "EditRecorder.h"
 
-#include <algorithm>  // for clamp, find, max, min, stable_sort
+#include <algorithm>  // for any_of, find, max, min, move, stable_sort
 #include <cstddef>    // for ptrdiff_t, size_t
+#include <iterator>   // for back_inserter
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>  // for exchange, move, pair, swap
@@ -32,6 +33,8 @@ public:
     virtual auto changesPageList() const -> bool { return false; }
     /// Of the pages which it has just brought into the document, the one to show. nullptr if there is none
     virtual auto getNewPage() const -> PageRef { return nullptr; }
+    /// Whether an element is among them which arrows are bound to, or such an arrow
+    virtual auto concernsArrows() const -> bool { return false; }
     /// The pages which look different, or came or went
     virtual auto getPages() const -> std::vector<PageRef> = 0;
 };
@@ -91,6 +94,12 @@ public:
     auto getPages() const -> std::vector<PageRef> override {
         return this->removed.page == this->added.page ? std::vector{this->added.page} :
                                                         std::vector{this->removed.page, this->added.page};
+    }
+
+    auto concernsArrows() const -> bool override {
+        const auto concerns = [](const Slot& s) { return xoj::undo::concernsBoundArrows(*s.element); };
+        return std::any_of(this->removed.slots.begin(), this->removed.slots.end(), concerns) ||
+               std::any_of(this->added.slots.begin(), this->added.slots.end(), concerns);
     }
 
     /// Whether an element which goes on top of this layer now can be part of this operation
@@ -467,7 +476,7 @@ private:
     PageRef current;           ///< The page which the user saw before it
 };
 
-EditRecorder::EditRecorder(Document& doc): doc(&doc) {}
+EditRecorder::EditRecorder(Document& doc, Arrows arrows): doc(&doc), arrows(arrows) {}
 EditRecorder::~EditRecorder() = default;
 EditRecorder::EditRecorder(EditRecorder&&) noexcept = default;
 EditRecorder& EditRecorder::operator=(EditRecorder&&) noexcept = default;
@@ -476,14 +485,43 @@ EditRecorder::Together::Together(EditRecorder& recorder): recorder(recorder), wr
     xoj_assert(!recorder.together);
     recorder.together = this;
 }
-EditRecorder::Together::~Together() { this->recorder.together = nullptr; }
+EditRecorder::Together::~Together() {
+    this->recorder.letArrowsFollow(this->write);
+    this->recorder.together = nullptr;
+}
 
 template <class Change>
 void EditRecorder::locked(Change&& change) {
-    this->together ? change(this->together->getWrite()) : change(DocumentWrite(*this->doc));
+    if (this->together) {
+        change(this->together->getWrite());
+        return;
+    }
+    const DocumentWrite write(*this->doc);
+    change(write);
+    letArrowsFollow(write);
+}
+
+void EditRecorder::noteArrows(const Operation& operation) {
+    if (this->arrows != Arrows::FOLLOW || !operation.concernsArrows()) {
+        return;
+    }
+    for (PageRef& page: operation.getPages()) {
+        if (std::find(this->arrowPages.begin(), this->arrowPages.end(), page) == this->arrowPages.end()) {
+            this->arrowPages.push_back(std::move(page));
+        }
+    }
+}
+
+void EditRecorder::letArrowsFollow(const DocumentWrite& write) {
+    if (this->arrowPages.empty()) {
+        return;
+    }
+    auto moved = xoj::undo::rerouteBoundArrows(write, std::exchange(this->arrowPages, {}));
+    std::move(moved.begin(), moved.end(), std::back_inserter(this->movedArrows));
 }
 
 void EditRecorder::apply(std::unique_ptr<Operation> operation) {
+    noteArrows(*operation);
     locked([&](const DocumentWrite& write) { operation->redo(write); });
     this->log.operations.push_back(std::move(operation));
 }
@@ -494,7 +532,7 @@ Element* EditRecorder::insert(const PageRef& page, Layer& layer, ElementPtr elem
     if (pos == ON_TOP && !this->log.operations.empty()) {
         // One after the other: undone in one pass
         auto* last = dynamic_cast<ElementsOperation*>(this->log.operations.back().get());
-        if (last && last->continuesWith(layer)) {
+        if (last && last->continuesWith(layer) && !xoj::undo::concernsBoundArrows(*element)) {
             locked([&](const DocumentWrite& write) { last->insertOnTop(write, std::move(element)); });
             return raw;
         }
@@ -750,17 +788,26 @@ void EditRecorder::tell() { this->log.tell(*this->doc); }
 
 void EditRecorder::rollback() {
     xoj_assert(!this->together);
-    this->log.undo(DocumentWrite(*this->doc));
+    for (const auto& o: this->log.operations) {
+        noteArrows(*o);
+    }
+    locked([this](const DocumentWrite& write) { this->log.undo(write); });
     this->log.tell(*this->doc);
+    xoj::undo::tell(takeMovedArrows());
     this->log = {};
 }
 
 void EditRecorder::takeBack() {
+    for (const auto& o: this->log.operations) {
+        noteArrows(*o);
+    }
     locked([this](const DocumentWrite& write) { this->log.undo(write); });
     this->log = {};
 }
 
 UndoActionPtr EditRecorder::finish(std::string text) {
+    xoj_assert(!this->together);
+    xoj::undo::tell(takeMovedArrows());
     if (this->log.operations.empty()) {
         this->log = {};
         return nullptr;

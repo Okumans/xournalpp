@@ -238,6 +238,8 @@ public:
     auto copyUpright(const Element& e) const -> ElementPtr;
 
 private:
+    class Lock;
+
     /// Calls change(undo, element) for each of them, with the document locked. Nullptr if that changed nothing
     template <class Change>
     auto changeElements(Change change) -> std::unique_ptr<PropertyUndoAction>;

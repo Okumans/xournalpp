@@ -39,6 +39,7 @@
 #include "model/Text.h"              // for Text
 #include "model/TextAlignment.h"     // for TextAlignment
 #include "model/XojPage.h"           // for XojPage
+#include "undo/BoundArrows.h"        // for ChangeInPlace
 #include "undo/EditRecorder.h"       // for EditRecorder
 #include "undo/ElementSteps.h"       // for insertText
 #include "undo/ShapeLabelUndoAction.h"
@@ -2599,7 +2600,6 @@ void TextEditor::writeBackText(bool keepOpen) {
     EditRecorder edit(*this->control->getDocument());
     std::string stepText;
     const Text* written = nullptr;
-    Range rerouted;
     {
         EditRecorder::Together together(edit);
         Layer& target = *resolveOriginatingLayer();
@@ -2624,7 +2624,6 @@ void TextEditor::writeBackText(bool keepOpen) {
             if (before) {
                 edit.replace(this->page, target, before, std::move(after), EditRecorder::Identity::SAME);
                 stepText = _("Edit text");
-                rerouted = xoj::shape::rerouteBindings(target, xoj::shape::LayerBindingTargets(target));
             } else {
                 stepText = xoj::undo::insertText(*written);
                 edit.insert(this->page, target, std::move(after));
@@ -2636,9 +2635,6 @@ void TextEditor::writeBackText(bool keepOpen) {
 
     if (written) {
         this->page->fireElementChanged(written);
-    }
-    if (rerouted.isValid()) {
-        this->page->fireRangeChanged(rerouted);
     }
     this->control->getUndoRedoHandler()->addUndoAction(edit.finish(std::move(stepText)));
 }
@@ -2779,7 +2775,7 @@ void TextEditor::writeBackLabel(bool keepOpen) {
     const ShapeGeometry geometryBefore = this->labelGeometryBefore;
     Range range;
     {
-        const DocumentWrite write(*this->control->getDocument());
+        const xoj::undo::ChangeInPlace change(*this->control->getDocument(), this->page);  // The shape may grow
         this->setUncommittedWork(nullptr);
         Layer* target = this->findLayerOfLabelShape();
         if (!target) {

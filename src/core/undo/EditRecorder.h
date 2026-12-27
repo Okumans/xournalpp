@@ -12,6 +12,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "model/DocumentWrite.h"             // for DocumentWrite
@@ -22,7 +23,8 @@
 #include "model/PageRef.h"                   // for PageRef
 #include "model/PageTransform.h"             // for PageSize
 
-#include "UndoAction.h"  // for UndoActionPtr
+#include "BoundArrows.h"  // for MovedArrows
+#include "UndoAction.h"   // for UndoActionPtr
 
 class Control;
 class Document;
@@ -58,15 +60,23 @@ public:
         Identity identity = Identity::OTHER;  ///< SAME for a single one only
     };
 
-    explicit EditRecorder(Document& doc);
+    /// What becomes of the arrows which are bound to the elements it changes
+    enum class Arrows {
+        /// They follow under the same lock as the change, so nobody sees one beside its shape
+        FOLLOW,
+        /// They stay: the elements are only taken off for a while. Who puts them back changed lets the arrows follow
+        STAY
+    };
+
+    explicit EditRecorder(Document& doc, Arrows arrows = Arrows::FOLLOW);
     ~EditRecorder();
     EditRecorder(EditRecorder&&) noexcept;
     EditRecorder& operator=(EditRecorder&&) noexcept;
 
     /**
      * Locks the document for as long as it lives, and the functions of the recorder do not: for edits which nobody may
-     * see half done, or which belong together with a change that the recorder does not make. Not with rollback(), which
-     * tells the pages.
+     * see half done, or which belong together with a change that the recorder does not make. Not with rollback() and
+     * finish(), which tell the pages.
      */
     class Together {
     public:
@@ -135,9 +145,13 @@ public:
     void takeBack();
     /**
      * One undo step for all of it, and the recorder is empty again. nullptr if no change was asked for. A step is
-     * also made if what was to be taken off had already left its layer: the user did something which undo answers to
+     * also made if what was to be taken off had already left its layer: the user did something which undo answers to.
+     * Tells the listeners of the pages about the arrows which followed. Not with the document locked
      */
     [[nodiscard]] UndoActionPtr finish(std::string text);
+    /// The arrows which followed since the last time, for who tells the listeners after finish(). That tells nobody
+    /// then
+    [[nodiscard]] xoj::undo::MovedArrows takeMovedArrows() { return std::exchange(movedArrows, {}); }
 
 private:
     class Operation;
@@ -171,10 +185,17 @@ private:
     /// Calls it with the lock: the one of Together, or one of its own
     template <class Change>
     void locked(Change&& change);
+    /// At the end of the lock: the arrows on the pages in `arrowPages`
+    void letArrowsFollow(const DocumentWrite& write);
+    /// They may have to
+    void noteArrows(const Operation& operation);
     /// Does the operation and notes it
     void apply(std::unique_ptr<Operation> operation);
 
     Document* doc;
+    Arrows arrows;
     const Together* together = nullptr;  ///< while there is one
     Log log;
+    std::vector<PageRef> arrowPages;     ///< where an element has changed which an arrow may be bound to
+    xoj::undo::MovedArrows movedArrows;  ///< not told yet
 };

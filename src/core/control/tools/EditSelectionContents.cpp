@@ -35,6 +35,7 @@
 #include "model/Text.h"                           // for Text
 #include "model/XojPage.h"                        // for XojPage
 #include "model/kinds/ElementKind.h"              // for PropertyLookup, kindOf
+#include "undo/BoundArrows.h"                     // for ChangeInPlace
 #include "undo/EditRecorder.h"                    // for EditRecorder
 #include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
 #include "undo/GroupUndoAction.h"                 // for GroupUndoAction
@@ -80,11 +81,19 @@ EditSelectionContents::~EditSelectionContents() {
     deleteViewBuffer();
 }
 
-/// The document of the selection, locked for changing its elements: others read them on the layer.
-/// There is none in tests of the contents alone.
-static auto lockDocument(XournalView* xournal) -> std::optional<DocumentWrite> {
-    return xournal ? std::optional<DocumentWrite>(*xournal->getControl()->getDocument()) : std::nullopt;
-}
+/// The document of the selection, locked for changing its elements: others read them on the layer. The arrows bound to
+/// them follow. There is no document in tests of the contents alone.
+class EditSelectionContents::Lock {
+public:
+    Lock(XournalView* xournal, const PageRef& page) {
+        if (xournal) {
+            this->change.emplace(*xournal->getControl()->getDocument(), page);
+        }
+    }
+
+private:
+    std::optional<xoj::undo::ChangeInPlace> change;
+};
 
 void EditSelectionContents::setLayer(Layer* layer) {
     if (this->sourceLayer) {
@@ -295,7 +304,7 @@ template <class Change>
 auto EditSelectionContents::changeElements(Change change) -> std::unique_ptr<PropertyUndoAction> {
     auto undo = std::make_unique<PropertyUndoAction>(this->sourcePage);
     {
-        const auto lock = lockDocument(this->xournal);
+        Lock lock(this->xournal, this->sourcePage);
         for (Element* e: this->selected) {
             change(*undo, *e);
         }
@@ -379,7 +388,7 @@ auto EditSelectionContents::applyStyleEdit(const xoj::stylebar::StyleEdit& edit,
 
 auto EditSelectionContents::setLink(const LinkTargetPtr& target) -> UndoActionPtr {
     auto action = std::make_unique<LinkUndoAction>(this->sourcePage);
-    auto lock = lockDocument(this->xournal);
+    std::optional<Lock> lock(std::in_place, this->xournal, this->sourcePage);
     for (Element* e: this->selected) {
         if (!sameTarget(e->getLink(), target)) {
             action->add(e, e->getLink(), target);
@@ -437,7 +446,7 @@ void EditSelectionContents::beginGesture() {
     if (!changed) {
         return;
     }
-    const auto lock = lockDocument(this->xournal);
+    const auto lock = xournal ? std::optional<DocumentWrite>(*xournal->getControl()->getDocument()) : std::nullopt;
     this->remembered.clear();
     this->baseBounds = this->frame.bounds;
     if (this->frame.rotation != 0) {
@@ -598,12 +607,12 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
     std::optional<EditRecorder> edit;  // To another layer
     {
         std::optional<EditRecorder::Together> together;
-        std::optional<DocumentWrite> lock;
+        std::optional<Lock> lock;
         if (layer != this->sourceLayer) {
             xoj_assert(this->xournal);
             together.emplace(edit.emplace(*this->xournal->getControl()->getDocument()));
         } else {
-            lock = lockDocument(this->xournal);
+            lock.emplace(this->xournal, targetPage);
         }
         if (resized || turnedBetween(this->frame, now)) {
             const auto before = rememberElements();
@@ -676,7 +685,7 @@ void EditSelectionContents::acceptReroutes() {
 void EditSelectionContents::resetFrame(const xoj::util::Rectangle<double>& bounds,
                                        const xoj::util::Rectangle<double>& snappedBounds) {
     if (!this->remembered.empty()) {
-        const auto lock = lockDocument(this->xournal);
+        const auto lock = xournal ? std::optional<DocumentWrite>(*xournal->getControl()->getDocument()) : std::nullopt;
         this->remembered.clear();
     }
     this->originalBounds = bounds;

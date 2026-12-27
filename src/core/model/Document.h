@@ -215,6 +215,11 @@ public:
     void lock();
     void unlock();
     bool try_lock();
+    /**
+     * Changes when the thread which made this document takes the exclusive lock. No other one changes what is on the
+     * pages, so if the version is the same, everything there is as it was. For this thread only.
+     */
+    uint64_t getVersion() const { return version; }
     /// Readers may lock a const document
     void lock_shared() const;
     void unlock_shared() const;
@@ -224,6 +229,7 @@ public:
     inline void setPathStorageMode(Util::PathStorageMode m) { pathStorageMode = m; }
 
 private:
+    void noteOwner();
     /// The caller may change this document
     void check(const DocumentWrite& write) const;
     /// The page is in this document from now on
@@ -304,6 +310,8 @@ private:
      */
     mutable std::shared_mutex documentLock;
     std::atomic<std::thread::id> exclusiveOwner{};
+    const std::thread::id home = std::this_thread::get_id();
+    uint64_t version = 0;  ///< See getVersion()
     bool shared = false;  ///< See setShared()
 };
 

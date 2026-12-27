@@ -52,7 +52,13 @@ void Document::lock() {
     // It would wait for itself: whoever has the lock hands its DocumentWrite on
     xoj_assert(this->exclusiveOwner.load(std::memory_order_relaxed) != std::this_thread::get_id());
     this->documentLock.lock();
+    noteOwner();
+}
+void Document::noteOwner() {
     this->exclusiveOwner.store(std::this_thread::get_id(), std::memory_order_relaxed);
+    if (std::this_thread::get_id() == this->home) {
+        ++this->version;
+    }
 }
 void Document::unlock() {
     xoj_assert(this->exclusiveOwner.load(std::memory_order_relaxed) == std::this_thread::get_id());
@@ -61,7 +67,7 @@ void Document::unlock() {
 }
 auto Document::try_lock() -> bool {
     if (this->documentLock.try_lock()) {
-        this->exclusiveOwner.store(std::this_thread::get_id(), std::memory_order_relaxed);
+        noteOwner();
         return true;
     }
     return false;

@@ -133,8 +133,8 @@ public:
      */
     virtual auto clone() const -> ElementPtr = 0;
 
-    /// A copy which is still this element: it keeps the id. For Document::copyForOutput()
-    auto copyForOutput() const -> ElementPtr;
+    /// A copy which is still this element: it keeps the id. For one which goes to an output or takes its place
+    auto cloneWithId() const -> ElementPtr;
 
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
