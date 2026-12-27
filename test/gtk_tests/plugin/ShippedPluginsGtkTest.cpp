@@ -29,6 +29,7 @@
 #include "model/XojPage.h"
 #include "plugin/Plugin.h"
 
+#include "DocumentEdit.h"
 #include "InstalledPluginFixture.h"
 #include "TempDir.h"
 
@@ -159,7 +160,7 @@ TEST_F(ShippedPluginsGtkTest, layerActionsAddHideAndCloneViaDialogAnswer) {
     Plugin& p = loadShipped("LayerActions");
     // Second PDF page with an annotation so clone() asks via app.openDialog() and edits in proceedIf()
     auto secondPage = std::make_shared<XojPage>(595, 842);
-    secondPage->setBackgroundPdfPageNr(0);
+    secondPage->setBackgroundPdfPageNr(xoj::test::writeTo(*secondPage), 0);
     control->getPageController().insertPage(secondPage, 1, false);
     pump();
     control->firePageSelected(size_t{1});
@@ -167,7 +168,7 @@ TEST_F(ShippedPluginsGtkTest, layerActionsAddHideAndCloneViaDialogAnswer) {
     auto stroke = std::make_unique<Stroke>();
     stroke->addPoint(Point(10, 10));
     stroke->addPoint(Point(40, 40));
-    secondPage->getSelectedLayer()->addElement(std::move(stroke));
+    secondPage->getSelectedLayer()->addElement(xoj::test::writeTo(*secondPage), std::move(stroke));
 
     control->firePageSelected(size_t{0});
     pump();
