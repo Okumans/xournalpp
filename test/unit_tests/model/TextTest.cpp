@@ -594,3 +594,45 @@ TEST(Text, manyLinkedAndHighlightedWordsLoadInOnePass) {
     // 100 000 words of an all-pairs algorithm are minutes, in one pass a fraction of a second
     EXPECT_LT(secondsFor(100000), 10.0);
 }
+
+TEST(Text, replacedWordsKeepTheLookOfTheRest) {
+    Text text;
+    text.setText("one two three two");
+    text.setBold(4, 7, true);                         // the first "two"
+    text.setColorRange(8, 13, Color(0xff00aa00U));    // "three"
+    text.setLinkRange(12, 15, url("https://a.org"));  // "e t": it reaches into the second "two"
+    EXPECT_EQ(text.replaceWords("two", "fünf"), 2U);
+    EXPECT_EQ(text.getText(), "one fünf three fünf");  // ü has two bytes
+    const auto& runs = text.getStyleRuns();
+    ASSERT_EQ(runs.size(), 4U) << "one, three, its last letter, and the link up to the end";
+    EXPECT_EQ(runs[0].start, 4U);
+    EXPECT_EQ(runs[0].end, 9U);
+    EXPECT_TRUE(Text::isBold(runs[0].font));
+    EXPECT_EQ(runs[1].start, 10U);
+    EXPECT_EQ(runs[1].color, Color(0xff00aa00U));
+    EXPECT_EQ(text.getLinkAtByteOffset(13), nullptr);
+    EXPECT_NE(text.getLinkAtByteOffset(14), nullptr);
+    EXPECT_NE(text.getLinkAtByteOffset(15), nullptr) << "between the words";
+    EXPECT_NE(text.getLinkAtByteOffset(16), nullptr);
+    EXPECT_NE(text.getLinkAtByteOffset(20), nullptr) << "as the first letter which was replaced";
+}
+
+TEST(Text, replacedWordsCanBeLessAndMore) {
+    const auto replaced = [](const char* words, const char* search, const char* by, size_t count) {
+        Text text;
+        text.setText(words);
+        text.setBold(0, 1, true);
+        EXPECT_EQ(text.replaceWords(search, by), count) << words;
+        for (const auto& run: text.getStyleRuns()) {
+            EXPECT_LT(run.start, run.end);
+            EXPECT_LE(run.end, text.getText().size());
+        }
+        return text.getText();
+    };
+    EXPECT_EQ(replaced("aaa", "aa", "b", 1), "ba") << "from the start, and not over each other";
+    EXPECT_EQ(replaced("aaa", "a", "aa", 3), "aaaaaa") << "what was put in is not looked at again";
+    EXPECT_EQ(replaced("a.b", ".", "", 1), "ab") << "no pattern";
+    EXPECT_EQ(replaced("abc", "abc", "", 1), "");
+    EXPECT_EQ(replaced("abc", "x", "y", 0), "abc");
+    EXPECT_EQ(replaced("abc", "", "y", 0), "abc");
+}

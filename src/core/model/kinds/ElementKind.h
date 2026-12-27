@@ -13,7 +13,10 @@
 
 #pragma once
 
+#include <cstddef>      // for size_t
 #include <cstdint>      // for uint8_t
+#include <functional>   // for less
+#include <map>          // for map
 #include <memory>       // for shared_ptr
 #include <optional>     // for optional
 #include <span>         // for span
@@ -46,7 +49,8 @@ using PropertyValue =
         std::variant<None, Mixed, bool, double, std::string, Color, XojFont, LineStyle, std::vector<Point>>;
 
 /// The names of the properties. They are the same in every kind which has such a thing, and part of the interface for
-/// scripts: a name may be added, but never changed.
+/// scripts: a name may be added, but never changed. What scripts can ask of every element (x, page, move, ... see
+/// plugin/api/Document.cpp) is no name for a property.
 namespace name {
 inline constexpr std::string_view COLOR = "color";           ///< of the line, or of the words without one of their own
 inline constexpr std::string_view LINE_WIDTH = "lineWidth";  ///< (not "width": that is the width of a box)
@@ -75,6 +79,7 @@ inline constexpr std::string_view SUPERSCRIPT = "superscript";
 inline constexpr std::string_view SUBSCRIPT = "subscript";
 inline constexpr std::string_view TEXT_COLOR = "textColor";  ///< always opaque
 inline constexpr std::string_view TEXT_HIGHLIGHT = "textHighlight";
+inline constexpr std::string_view TEXT_HIGHLIGHT_OPACITY = "textHighlightOpacity";  ///< None: no word is highlighted
 // Of the text as a whole
 inline constexpr std::string_view TEXT_ALIGNMENT = "textAlignment";  ///< left, center, right
 inline constexpr std::string_view JUSTIFY = "justify";
@@ -125,10 +130,15 @@ struct Property {
     PropertyMemoryPtr (*remember)(const Element& e) = nullptr;
     /// Adds a number to the value of every word, where they may differ. Null: there is no such thing
     bool (*add)(Element& e, double difference) = nullptr;
+    /// What the style bar shows, if that is not get(). Null: it is
+    PropertyValue (*shown)(const Element& e) = nullptr;
     /// The undo step of a change, to be translated
     const char* undoText = nullptr;
     Change change = set ? Change::YES : Change::NO;
 };
+
+/// Values by the names of their properties
+using Values = std::map<std::string, PropertyValue, std::less<>>;
 
 enum class UndoVerb : uint8_t { INSERT, PASTE, REMOVE };
 
@@ -155,11 +165,34 @@ public:
     /// "eraser", "shape". Default: the pen
     virtual std::string_view styleTool(const Element& e) const;
 
+    struct Replaced {
+        size_t count = 0;          ///< How often it was found
+        bool nothingLeft = false;  ///< It had words and has none now. Whoever asked for it takes it off the page
+    };
+    /// Puts other words in the place of `search`, wherever searchText() has it. The rest keeps its look and its links.
+    /// Both are valid UTF-8, and `search` is not empty. Default: does nothing, the words cannot be changed
+    virtual Replaced replaceText(Element& e, const std::string& search, const std::string& replacement) const;
+
+    /**
+     * A new element. It takes those of the values which decide what it is, or which it cannot be without, and leaves
+     * the others: see makeElement(). Default: a new one cannot be made from values.
+     * @param problem why there is none, in English, for the author of a script
+     */
+    virtual ElementPtr make(Values& values, std::string& problem) const;
+
     /// The line of the table, or null
     const Property* find(std::string_view property) const;
 };
 
 const ElementKind& kindOf(const Element& e);
+/// By its id, or null
+const ElementKind* findKind(std::string_view id);
+
+/**
+ * A new element with these properties, and "x" and "y": the upper left corner of its box. nullptr if one of the values
+ * cannot be set; then `problem` tells an author of a script why.
+ */
+ElementPtr makeElement(const ElementKind& kind, Values values, std::string& problem);
 
 /// Adds a kind. The type must be free. Only on the UI thread, before there is an element of the kind; it goes after the
 /// last one
@@ -185,6 +218,9 @@ std::optional<PropertyValue> getProperty(const Element& e, std::string_view name
 /// Returns false, and has changed nothing, if the element does not have the property, if it can only be read, or if the
 /// value is none for it. The caller holds the lock (DocumentWrite) and tells the listeners of the page
 bool setProperty(Element& e, std::string_view name, const PropertyValue& value);
+
+/// What the style bar shows. `p` applies to `e`
+inline PropertyValue shownValue(const Property& p, const Element& e) { return p.shown ? p.shown(e) : p.get(e); }
 
 /// Whether the style bar has a control for it, see Offer. `p` applies to `e`
 Offer offerOf(const Property& p, const Element& e);

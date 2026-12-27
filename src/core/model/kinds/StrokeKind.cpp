@@ -1,5 +1,7 @@
+#include <algorithm>  // for find_if
 #include <cmath>    // for abs, isfinite
-#include <memory>   // for make_shared
+#include <memory>   // for make_shared, make_unique
+#include <string>   // for string
 #include <utility>  // for move
 #include <vector>   // for vector
 
@@ -17,6 +19,9 @@ namespace {
 
 const Stroke& stroke(const Element& e) { return static_cast<const Stroke&>(e); }
 Stroke& stroke(Element& e) { return static_cast<Stroke&>(e); }
+
+/// Of a new stroke: the medium pen
+constexpr double DEFAULT_WIDTH = 1.41;
 
 bool isWhiteout(const Element& e) { return stroke(e).getToolType() == StrokeTool::ERASER; }
 bool isPenOrHighlighter(const Element& e) { return !isWhiteout(e); }
@@ -168,6 +173,39 @@ public:
         return {};
     }
     std::span<const Property> properties() const override { return PROPERTIES; }
+    ElementPtr make(Values& values, std::string& problem) const override {
+        auto s = std::make_unique<Stroke>();
+        s->setColor(Colors::black);
+        s->setWidth(DEFAULT_WIDTH);
+        if (const auto it = values.find(name::TOOL); it != values.end()) {
+            const auto* word = std::get_if<std::string>(&it->second);
+            const auto tool = std::ranges::find_if(
+                    StrokeTool::NAMES, [&](const char8_t* name) { return word && *word == char_cast(name); });
+            if (tool == StrokeTool::NAMES.end()) {
+                problem = "\"tool\" of a new stroke must be \"pen\", \"highlighter\" or \"eraser\"";
+                return nullptr;
+            }
+            s->setToolType(static_cast<StrokeTool::Value>(tool - StrokeTool::NAMES.begin()));
+            values.erase(it);
+        }
+        const auto points = values.find(name::POINTS);
+        if (points == values.end() || !setPoints(*s, points->second)) {
+            problem = "a new stroke needs \"points\": two or more, all with a pressure or none";
+            return nullptr;
+        }
+        values.erase(points);
+        if (const auto it = values.find(name::LINE_WIDTH); it != values.end()) {
+            // The pressures are given: a set() would scale them
+            const auto width = positiveIn(it->second);
+            if (!width) {
+                problem = "this is no value for \"lineWidth\"";
+                return nullptr;
+            }
+            s->setWidth(*width);
+            values.erase(it);
+        }
+        return s;
+    }
     std::string_view styleTool(const Element& e) const override {
         return char_cast(StrokeTool::NAMES.at(stroke(e).getToolType()));
     }

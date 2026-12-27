@@ -4,10 +4,12 @@
 #include <array>      // for array
 #include <atomic>     // for atomic
 #include <cstddef>    // for size_t
+#include <utility>    // for move
 
 #include "util/Assert.h"  // for xoj_assert_message
 
-#include "BuiltInKinds.h"  // for strokeKind, ...
+#include "BuiltInKinds.h"    // for strokeKind, ...
+#include "PropertyValues.h"  // for numberIn
 
 namespace xoj::kinds {
 
@@ -45,6 +47,13 @@ std::string ElementKind::searchText(const Element&) const { return {}; }
 
 std::vector<XojPdfRectangle> ElementKind::findText(const Element&, const std::string&) const { return {}; }
 
+ElementKind::Replaced ElementKind::replaceText(Element&, const std::string&, const std::string&) const { return {}; }
+
+ElementPtr ElementKind::make(Values&, std::string& problem) const {
+    problem = "a new " + std::string(id()) + " cannot be made from properties";
+    return nullptr;
+}
+
 std::string_view ElementKind::styleTool(const Element&) const { return "pen"; }
 
 const Property* ElementKind::find(std::string_view property) const {
@@ -59,6 +68,56 @@ const ElementKind& kindOf(const Element& e) {
     const ElementKind* kind = type < MOST_KINDS ? table()[type].load(std::memory_order_acquire) : nullptr;
     xoj_assert_message(kind, "an element of a kind which is not registered");
     return kind ? *kind : unknown;
+}
+
+const ElementKind* findKind(std::string_view id) {
+    for (const auto& entry: table()) {
+        const ElementKind* kind = entry.load(std::memory_order_acquire);
+        if (kind && kind->id() == id) {
+            return kind;
+        }
+    }
+    return nullptr;
+}
+
+ElementPtr makeElement(const ElementKind& kind, Values values, std::string& problem) {
+    ElementPtr e = kind.make(values, problem);
+    if (!e) {
+        return nullptr;
+    }
+    const auto quoted = [](std::string_view name) { return "\"" + std::string(name) + "\""; };
+    // In the order of the table: the opacity of a fill needs the fill
+    for (const Property& p: kind.properties()) {
+        const auto it = values.find(p.name);
+        if (it == values.end() || (p.applies && !p.applies(*e))) {
+            continue;
+        }
+        if (!p.set || !p.set(*e, it->second)) {
+            problem = p.set ? "this is no value for " + quoted(p.name) : quoted(p.name) + " can only be read";
+            return nullptr;
+        }
+        values.erase(it);
+    }
+    const auto& box = e->getSnappedBounds();
+    double to[] = {box.x, box.y};
+    for (const size_t i: {0, 1}) {
+        if (const auto it = values.find(i == 0 ? "x" : "y"); it != values.end()) {
+            const auto number = numberIn(it->second);
+            if (!number) {
+                problem = quoted(it->first) + " must be a number";
+                return nullptr;
+            }
+            to[i] = *number;
+            values.erase(it);
+        }
+    }
+    if (!values.empty()) {
+        problem =
+                "such a " + std::string(kind.id()) + " has no " + quoted(values.begin()->first) + " which could be set";
+        return nullptr;
+    }
+    e->move(to[0] - box.x, to[1] - box.y);
+    return e;
 }
 
 xoj::util::Registration registerKind(ElementType type, const ElementKind& kind) {
