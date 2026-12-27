@@ -37,7 +37,9 @@ extern "C" {
 
 #include "api/Tables.h"  // for pushChange
 
-#include "luapi_application.h"  // for luaopen_app
+#include "PluginDocumentWindow.h"  // for PluginDocumentWindow
+#include "ScriptDocument.h"        // for ScriptDocument
+#include "luapi_application.h"     // for luaopen_app
 
 /*
  ** these libs are loaded by lua.c and are readily available to any Lua
@@ -493,6 +495,13 @@ void Plugin::loadScript() {
     // Register Plugin object before opening libraries: openRestrictedLibraries() uses it
     lua_pushlightuserdata(lua.get(), this);
     lua_setfield(lua.get(), LUA_REGISTRYINDEX, "Xournalpp_Plugin");
+
+    if (control && control->getDocument()) {
+        documentWindow = std::make_unique<xoj::plugin::PluginDocumentWindow>(*control);
+        document = std::make_unique<xoj::plugin::ScriptDocument>(*control->getDocument(), control->getDocumentEditor(),
+                                                                 documentWindow.get());
+        xoj::plugin::ScriptDocument::setFor(lua.get(), document.get());
+    }
 
     // Load Lua libraries and package searchers according to the plugin's permissions
     xoj::plugin::openRestrictedLibraries(lua.get(), *this);

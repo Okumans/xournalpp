@@ -74,7 +74,8 @@ int applib_missing(lua_State* L) {
 void addFunctions(lua_State* L, const char* prefix, const xoj::plugin::api::ApiReg* functions) {
     for (const xoj::plugin::api::ApiReg* entry = functions; entry->name; ++entry) {
         const std::string qualified = std::string(prefix) + entry->name + "()";
-        pushGuarded(L, entry->func, entry->permission, qualified.c_str());
+        pushGuarded(L, entry->func, entry->permission, qualified.c_str(),
+                    entry->inEdit == xoj::plugin::api::NOT_IN_EDIT);
         lua_setfield(L, -2, entry->name);
     }
 }
@@ -174,6 +175,15 @@ int luaopen_xoj(lua_State* L) {
     lua_newtable(L);
     addFunctions(L, "xoj.commands.", xoj::plugin::api::commandsFunctions);
     lua_setfield(L, -2, "commands");
+
+    lua_newtable(L);
+    addFunctions(L, "xoj.document.", xoj::plugin::api::documentFunctions);
+    addHandleMethods(L, "xoj.Page", "Page:", xoj::plugin::api::pageMethods);
+    addHandleMethods(L, "xoj.Layer", "Layer:", xoj::plugin::api::layerMethods);
+    addHandleMethods(L, "xoj.Element", "Element:", xoj::plugin::api::elementMethods);
+    xoj::plugin::api::openDocumentHandles(L);
+    lua_setfield(L, -2, "MIXED");
+    lua_setfield(L, -2, "document");
 
     lua_newtable(L);
     addFunctions(L, "xoj.events.", xoj::plugin::api::eventsFunctions);

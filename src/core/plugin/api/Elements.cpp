@@ -1736,13 +1736,13 @@ static int applib_addToSelection(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::elementsFunctions[] = {
-        {"addStrokes", applib_addStrokes, xoj::plugin::Permission::EDIT},
-        {"addSplines", applib_addSplines, xoj::plugin::Permission::EDIT},
-        {"addImages", applib_addImages, xoj::plugin::Permission::EDIT},
-        {"addTexts", applib_addTexts, xoj::plugin::Permission::EDIT},
-        {"addLinks", applib_addLinks, xoj::plugin::Permission::EDIT},
-        {"addToSelection", applib_addToSelection, xoj::plugin::Permission::EDIT},
-        {"clearSelection", applib_clearSelection, xoj::plugin::Permission::EDIT},
+        {"addStrokes", applib_addStrokes, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"addSplines", applib_addSplines, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"addImages", applib_addImages, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"addTexts", applib_addTexts, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"addLinks", applib_addLinks, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"addToSelection", applib_addToSelection, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
+        {"clearSelection", applib_clearSelection, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
         {"getStrokes", applib_getStrokes},
         {"getElementCount", applib_getElementCount},
         {"getImages", applib_getImages},

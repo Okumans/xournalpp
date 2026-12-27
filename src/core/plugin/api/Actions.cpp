@@ -720,12 +720,13 @@ static int applib_getToolInfo(lua_State* L) {
     return 1;
 }
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::actionsFunctions[] = {{"getActionState", applib_getActionState},
-                                                                       {"changeActionState", applib_changeActionState},
-                                                                       {"activateAction", applib_activateAction},
-                                                                       {"changeToolColor", applib_changeToolColor},
-                                                                       {"getColorPalette", applib_getColorPalette},
-                                                                       {"getToolInfo", applib_getToolInfo},
-                                                                       {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::actionsFunctions[] = {
+        {"getActionState", applib_getActionState},
+        {"changeActionState", applib_changeActionState, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"activateAction", applib_activateAction, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"changeToolColor", applib_changeToolColor, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"getColorPalette", applib_getColorPalette},
+        {"getToolInfo", applib_getToolInfo},
+        {nullptr, nullptr}};
 
 #endif
