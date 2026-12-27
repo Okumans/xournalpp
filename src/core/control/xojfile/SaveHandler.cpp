@@ -193,6 +193,7 @@ void SaveHandler::setPreview(cairo_surface_t* preview) {
 }
 
 int SaveHandler::fileFormatVersion() const {
+    static_assert(FILE_FORMAT_VERSION < FILE_FORMAT_VERSION_WITH_PLUGIN_DATA, "a new format needs two new numbers");
     return this->hasPluginData ? FILE_FORMAT_VERSION_WITH_PLUGIN_DATA : FILE_FORMAT_VERSION;
 }
 

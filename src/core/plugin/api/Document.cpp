@@ -1014,16 +1014,16 @@ static int applib_pageElements(lua_State* L) {
     const auto wanted = readWanted(L, 2);
     std::vector<LayerId> layers = doc.getLayers(id);
     if (option(L, 2, "layer")) {
-        LayerId wanted = LayerId::NONE;
+        LayerId layer = LayerId::NONE;
         if (const auto* handle = static_cast<const LayerId*>(luaL_testudata(L, -1, METATABLE<LayerId>))) {
-            wanted = *handle;
+            layer = *handle;
         } else if (const size_t number = readPlace(L, -1); number < layers.size()) {
-            wanted = layers[number];
+            layer = layers[number];
         }
-        if (std::find(layers.begin(), layers.end(), wanted) == layers.end()) {
+        if (std::find(layers.begin(), layers.end(), layer) == layers.end()) {
             throw ScriptError("the page has no such layer");
         }
-        layers = {wanted};
+        layers = {layer};
     }
     return pushElements(L, doc, layers, wanted);
 }
