@@ -26,6 +26,7 @@
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -205,7 +206,7 @@ protected:
 TEST_F(ShapeLabelEdit, DoubleClickOpensEditorOnUnselectedShape) {
     for (const auto tool: {TOOL_SMART_SELECT, TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_OBJECT}) {
         SCOPED_TRACE(int(tool));
-        control->selectTool(tool);
+        control->getToolController().selectTool(tool);
         Shape* shape = addRectangle();
         // The hollow centre: a single click there selects nothing, the double-click edits the label
         doubleClick(200, 150);
@@ -230,7 +231,7 @@ TEST_F(ShapeLabelEdit, DoubleClickOpensEditorOnUnselectedShape) {
 TEST_F(ShapeLabelEdit, NewLabelTextAndLinkStartWithTheSettingsFont) {
     ASSERT_EQ(control->getSettings()->getFont().getName(), "Excalifont") << "a fresh configuration";
 
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
@@ -239,7 +240,7 @@ TEST_F(ShapeLabelEdit, NewLabelTextAndLinkStartWithTheSettingsFont) {
     ASSERT_NE(shape->getLabel(), nullptr);
     EXPECT_EQ(shape->getLabel()->getFontName(), "Excalifont");
 
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     pageView->startText(400, 400);
     ASSERT_NE(editor(), nullptr);
     TextEditorTestPeer::commitString(editor(), "text");
@@ -282,7 +283,7 @@ TEST_F(ShapeLabelEdit, WidgetsOfferTheShippedFont) {
 }
 
 TEST_F(ShapeLabelEdit, CommitAddsOneUndoAndUndoRestoresFrame) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle(40);
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
@@ -312,7 +313,7 @@ TEST_F(ShapeLabelEdit, CommitAddsOneUndoAndUndoRestoresFrame) {
 }
 
 TEST_F(ShapeLabelEdit, EmptyClearsLabel) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     edit([&] { shape->setLabel(label("Hello")); });
     doubleClick(200, 150);
@@ -331,7 +332,7 @@ TEST_F(ShapeLabelEdit, EmptyClearsLabel) {
 }
 
 TEST_F(ShapeLabelEdit, NoChangeNoUndo) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     edit([&] { shape->setLabel(label("short")); });
     // Safety-net growth keeps label inside even if scale() bypasses the resize clamp
@@ -350,7 +351,7 @@ TEST_F(ShapeLabelEdit, NoChangeNoUndo) {
 }
 
 TEST_F(ShapeLabelEdit, PenDoubleTapDrawsDots) {
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     Shape* shape = addRectangle();
     doubleClick(200, 150);
     EXPECT_EQ(editor(), nullptr);
@@ -360,7 +361,7 @@ TEST_F(ShapeLabelEdit, PenDoubleTapDrawsDots) {
 }
 
 TEST_F(ShapeLabelEdit, TextBoxOnTopWins) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     auto text = std::make_unique<Text>();
     text->setText("On top");
@@ -374,7 +375,7 @@ TEST_F(ShapeLabelEdit, TextBoxOnTopWins) {
 }
 
 TEST_F(ShapeLabelEdit, ArrowLabel) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     ShapeStyle style;
     auto owned = Shape::makeLinear(ShapeKind::Arrow, {{100, 300}, {400, 300}}, Color(0x000000ffU), style);
     Shape* arrow = owned.get();
@@ -397,31 +398,31 @@ TEST_F(ShapeLabelEdit, ArrowLabel) {
 // Review fix round 1: whatever ends the label editor, the label is committed first and nothing outlives it
 
 TEST_F(ShapeLabelEdit, ToolChangeToTextCommitsTheLabel) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
     TextEditorTestPeer::commitString(editor(), "x");
     // The Text tool used to keep the editor open; going back to a select tool then turned the freed label copy into
     // a selection
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     EXPECT_EQ(editor(), nullptr);
     ASSERT_NE(shape->getLabel(), nullptr);
     EXPECT_EQ(shape->getLabel()->getText(), "x");
     EXPECT_FALSE(labelHidden(shape));
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     EXPECT_EQ(window->getXournal()->getSelection(), nullptr);
     EXPECT_EQ(count(ELEMENT_TEXT), 0U) << "the label never becomes a text box";
     EXPECT_EQ(shape->getLabel()->getText(), "x");
 }
 
 TEST_F(ShapeLabelEdit, ToolChangeToPenCommitsTheLabel) {
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     Shape* shape = addRectangle();
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
     TextEditorTestPeer::commitString(editor(), "pen");
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     EXPECT_EQ(editor(), nullptr);
     ASSERT_NE(shape->getLabel(), nullptr);
     EXPECT_EQ(shape->getLabel()->getText(), "pen");
@@ -429,7 +430,7 @@ TEST_F(ShapeLabelEdit, ToolChangeToPenCommitsTheLabel) {
 }
 
 TEST_F(ShapeLabelEdit, UndoWhileEditingCommitsThenUndoes) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
@@ -444,7 +445,7 @@ TEST_F(ShapeLabelEdit, UndoWhileEditingCommitsThenUndoes) {
 }
 
 TEST_F(ShapeLabelEdit, DeletingTheLayerWhileEditing) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     control->getLayerController()->addNewLayer(false);
     addRectangle();
     doubleClick(200, 150);
@@ -475,11 +476,11 @@ TEST_F(ShapeLabelEdit, MultiLayerToolsReachShapesOnOtherLayers) {
     control->getLayerController()->addNewLayer(false);
     ASSERT_EQ(page->getSelectedLayerId(), 2U);
 
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     doubleClick(200, 150);
     EXPECT_EQ(editor(), nullptr) << "a single-layer tool only sees the active layer";
 
-    control->selectTool(TOOL_SELECT_MULTILAYER_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_MULTILAYER_RECT);
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
     EXPECT_EQ(editor()->getLabelShape(), shape);
@@ -489,7 +490,7 @@ TEST_F(ShapeLabelEdit, MultiLayerToolsReachShapesOnOtherLayers) {
 TEST_F(ShapeLabelEdit, DoubleClickInsideAnOpenLabelSelectsAWord) {
     for (const auto tool: {TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_OBJECT, TOOL_SMART_SELECT}) {
         SCOPED_TRACE(int(tool));
-        control->selectTool(tool);
+        control->getToolController().selectTool(tool);
         Shape* shape = addRectangle();
         edit([&] { shape->setLabel(label("Hello world")); });
         doubleClick(200, 150);
@@ -510,7 +511,7 @@ TEST_F(ShapeLabelEdit, PaletteColoursTheLabelWithEverySelectTool) {
     for (const auto tool: {TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_MULTILAYER_RECT,
                            TOOL_SELECT_MULTILAYER_REGION, TOOL_SELECT_OBJECT, TOOL_SMART_SELECT}) {
         SCOPED_TRACE(int(tool));
-        control->selectTool(tool);
+        control->getToolController().selectTool(tool);
         Shape* shape = addRectangle();
         doubleClick(200, 150);
         ASSERT_NE(editor(), nullptr);
@@ -531,7 +532,7 @@ TEST_F(ShapeLabelEdit, StyleRowCannotReachALabelThatIsBeingEdited) {
     // SelectionStyleProvider::labelEditorOpen / makeSelectionState). In the app the situation cannot even arise:
     // opening the label editor clears the selection, and selecting something ends the editor first. This pins both
     // down.
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* edited = addRectangle();
     auto other = Shape::makeClosed(ShapeKind::Rectangle, {{500, 400}, 100, 60, 0}, Color(0xff00ff00U), {});
     other->setLabel(label("other"));
@@ -590,7 +591,7 @@ bool covers(const Range& outer, const Range& inner) {
 }  // namespace
 
 TEST_F(ShapeLabelEdit, GrowingCentredLabelRepaintsTheWholeEditorFrame) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     addRectangle();
     doubleClick(200, 150);
     ASSERT_NE(editor(), nullptr);
@@ -624,7 +625,7 @@ TEST_F(ShapeLabelEdit, GrowingCentredLabelRepaintsTheWholeEditorFrame) {
 }
 
 TEST_F(ShapeLabelEdit, ResizeDragClampedByLabelAndRepainted) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();
     edit([&] { shape->setLabel(label("Hello")); });
 
@@ -660,7 +661,7 @@ TEST_F(ShapeLabelEdit, ResizeDragClampedByLabelAndRepainted) {
 }
 
 TEST_F(ShapeLabelEdit, DoubleClickOnScaledUnfinalisedSelection) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle();  // centre (200, 150), 120 x 40 => x in [140, 260], y in [130, 170]
     edit([&] { shape->setLabel(label("Hi")); });
 
@@ -681,7 +682,7 @@ TEST_F(ShapeLabelEdit, DoubleClickOnScaledUnfinalisedSelection) {
 }
 
 TEST_F(ShapeLabelEdit, DoubleClickOnRotatedUnfinalisedSelection) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     // Wide, thin rectangle centred at (200, 150): unrotated x in [100, 300], y in [130, 170]
     Shape* shape = addRectangle(40);
     edit([&] { shape->setLabel(label("Hi")); });
@@ -711,7 +712,7 @@ TEST_F(ShapeLabelEdit, DoubleClickOnRotatedUnfinalisedSelection) {
 
 TEST_F(ShapeLabelEdit, ResizeClampSidesCornerRotatedEnlargeAndUndo) {
     constexpr const char* THREE_LINE = "line one\nline two\nline three";
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
 
     // 1. Bottom drag clamp, immediate enlarge (no dead zone), and single undo restoring exact frame
     {
@@ -821,7 +822,7 @@ TEST_F(ShapeLabelEdit, ResizeClampSidesCornerRotatedEnlargeAndUndo) {
 }
 
 TEST_F(ShapeLabelEdit, ScaleSelectionClampedByLabel) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* shape = addRectangle(80);
     edit([&] { shape->setLabel(label("line one\nline two\nline three")); });
     const double initialH = shape->getFrame().height;
@@ -842,7 +843,7 @@ TEST_F(ShapeLabelEdit, ScaleSelectionClampedByLabel) {
 }
 
 TEST_F(ShapeLabelEdit, ResizedShapeStillSelectedRendersUnstretchedStroke) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     ShapeStyle style;
     style.corners = ShapeCorners::Round;
     style.width = 4.0;

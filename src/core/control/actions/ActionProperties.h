@@ -17,12 +17,17 @@
 #include "control/ScrollHandler.h"
 #include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
+#include "control/ToolHandler.h"  // for ToolHandler
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/layer/LayerController.h"
 #include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/toolstyle/StyleController.h"    // for StyleController
+#include "control/toolstyle/StyleDialogs.h"       // for StyleDialogs
+#include "control/toolstyle/ToolController.h"     // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "enums/Action.enum.h"
 #include "gui/MainWindow.h"
@@ -677,13 +682,13 @@ struct ActionProperties<Action::SELECT_TOOL> {
         if (requiresClearedSelection(tt)) {
             ctrl->clearSelection();
         }
-        ctrl->selectTool(tt);
+        ctrl->getToolController().selectTool(tt);
     }
 };
 
 template <>
 struct ActionProperties<Action::SELECT_DEFAULT_TOOL> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->selectDefaultTool(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getToolController().selectDefaultTool(); }
 };
 
 /*
@@ -706,7 +711,7 @@ struct ActionPropDrawingTypes {
         g_simple_action_set_state(ga, p);
         bool enabled = g_variant_get_boolean(p);
 
-        ctrl->setToolDrawingType(enabled ? type : DRAWING_TYPE_DEFAULT);
+        ctrl->getToolController().setToolDrawingType(enabled ? type : DRAWING_TYPE_DEFAULT);
     }
 };
 
@@ -731,10 +736,10 @@ struct ActionPropShapeKind {
     static void callback(GSimpleAction*, GVariant* p, Control* ctrl) {
         if (g_variant_get_boolean(p)) {
             // Updates the states of all shape kind actions
-            ctrl->selectShapeTool(kind);
+            ctrl->getToolController().selectShapeTool(kind);
         } else {
             // Unchecking a kind does not leave the tool: keep the states as they are
-            ctrl->updateShapeKindActions();
+            ctrl->getToolController().updateShapeKindActions();
         }
     }
 };
@@ -785,7 +790,7 @@ struct ActionProperties<Action::TOOL_PEN_SIZE> {
         ToolSize size = getGVariantValue<ToolSize>(p);
         xoj_assert(size < TOOL_SIZE_NONE);
         ctrl->getToolHandler()->setPenSize(size);
-        ctrl->penSizeChanged();
+        ctrl->getStyleController().penSizeChanged();
     }
 };
 
@@ -793,11 +798,13 @@ template <>
 struct ActionProperties<Action::TOOL_PEN_LINE_STYLE> {
     using state_type = const std::string&;
     using parameter_type = state_type;
-    static std::string initialState(Control* ctrl) { return ctrl->getLineStyleToSelect().value_or("none"); }
+    static std::string initialState(Control* ctrl) {
+        return ctrl->getStyleController().getLineStyleToSelect().value_or("none");
+    }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
         const char* styleName = g_variant_get_string(p, nullptr);
-        ctrl->setLineStyle(styleName);
+        ctrl->getStyleController().setLineStyle(styleName);
     }
 };
 
@@ -814,7 +821,9 @@ struct ActionProperties<Action::TOOL_PEN_FILL> {
 
 template <>
 struct ActionProperties<Action::TOOL_PEN_FILL_OPACITY> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->selectAlpha(OPACITY_FILL_PEN); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        ctrl->getStyleDialogs().selectAlpha(OPACITY_FILL_PEN);
+    }
 };
 // Eraser submenu
 template <>
@@ -827,7 +836,7 @@ struct ActionProperties<Action::TOOL_ERASER_SIZE> {
         ToolSize size = getGVariantValue<ToolSize>(p);
         xoj_assert(size < TOOL_SIZE_NONE);
         ctrl->getToolHandler()->setEraserSize(size);
-        ctrl->eraserSizeChanged();
+        ctrl->getStyleController().eraserSizeChanged();
     }
 };
 
@@ -839,7 +848,7 @@ struct ActionProperties<Action::TOOL_ERASER_TYPE> {
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
         EraserType type = getGVariantValue<EraserType>(p);
-        ctrl->setEraserType(type);
+        ctrl->getStyleController().setEraserType(type);
     }
 };
 
@@ -854,7 +863,7 @@ struct ActionProperties<Action::TOOL_HIGHLIGHTER_SIZE> {
         ToolSize size = getGVariantValue<ToolSize>(p);
         xoj_assert(size < TOOL_SIZE_NONE);
         ctrl->getToolHandler()->setHighlighterSize(size);
-        ctrl->highlighterSizeChanged();
+        ctrl->getStyleController().highlighterSizeChanged();
     }
 };
 
@@ -873,13 +882,15 @@ struct ActionProperties<Action::TOOL_HIGHLIGHTER_FILL> {
 
 template <>
 struct ActionProperties<Action::TOOL_HIGHLIGHTER_FILL_OPACITY> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->selectAlpha(OPACITY_FILL_HIGHLIGHTER); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        ctrl->getStyleDialogs().selectAlpha(OPACITY_FILL_HIGHLIGHTER);
+    }
 };
 
 template <>
 struct ActionProperties<Action::TOOL_SELECT_PDF_TEXT_MARKER_OPACITY> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->selectAlpha(OPACITY_SELECT_PDF_TEXT_MARKER);
+        ctrl->getStyleDialogs().selectAlpha(OPACITY_SELECT_PDF_TEXT_MARKER);
     }
 };
 
@@ -896,7 +907,7 @@ struct ActionProperties<Action::TOGGLE_TOUCH_DRAWING> {
 
 template <>
 struct ActionProperties<Action::SELECT_FONT> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->showFontDialog(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getStyleDialogs().showFontDialog(); }
 };
 
 template <>
@@ -906,7 +917,7 @@ struct ActionProperties<Action::FONT> {
     static std::string initialState(Control* ctrl) { return ctrl->getSettings()->getFont().asString(); }
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
-        ctrl->fontChanged(XojFont(g_variant_get_string(p, nullptr)));
+        ctrl->getStyleController().fontChanged(XojFont(g_variant_get_string(p, nullptr)));
     }
 };
 
@@ -922,7 +933,7 @@ struct ActionProperties<Action::TEXT_ALIGNMENT> {
         if (auto* te = ctrl->getTextEditor(); te) {
             te->setAlignment(al);
         }
-        ctrl->notifyStyleBars();
+        ctrl->getStyleBarController()->notifyChanged();
     }
 };
 
@@ -937,7 +948,7 @@ struct ActionProperties<Action::TEXT_JUSTIFY> {
         if (auto* te = ctrl->getTextEditor(); te) {
             te->setJustify(justify);
         }
-        ctrl->notifyStyleBars();
+        ctrl->getStyleBarController()->notifyChanged();
     }
 };
 
@@ -953,8 +964,8 @@ struct ActionProperties<Action::TEXT_BOLD> {
         } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
             // Idle Text tool: the formatting the next new text box starts with
             ctrl->getToolHandler()->setTextDefaultBold(bold);
-            ctrl->syncTextDefaultActions();
-            ctrl->notifyStyleBars();
+            ctrl->getStyleController().syncTextDefaultActions();
+            ctrl->getStyleBarController()->notifyChanged();
         }
     }
 };
@@ -970,8 +981,8 @@ struct ActionProperties<Action::TEXT_ITALIC> {
             te->setItalic(italic);
         } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
             ctrl->getToolHandler()->setTextDefaultItalic(italic);
-            ctrl->syncTextDefaultActions();
-            ctrl->notifyStyleBars();
+            ctrl->getStyleController().syncTextDefaultActions();
+            ctrl->getStyleBarController()->notifyChanged();
         }
     }
 };
@@ -989,8 +1000,8 @@ struct TextAttributeActionProperties {
             // Idle Text tool: the formatting the next new text box starts with. Superscript and subscript exclude
             // each other: sync every toggle, including the opposite script.
             ctrl->getToolHandler()->setTextDefaultAttribute(attribute, enabled);
-            ctrl->syncTextDefaultActions();
-            ctrl->notifyStyleBars();
+            ctrl->getStyleController().syncTextDefaultActions();
+            ctrl->getStyleBarController()->notifyChanged();
         }
     }
 };
@@ -1163,7 +1174,7 @@ struct ActionProperties<Action::TOOL_SIZE> {
         g_simple_action_set_state(ga, p);
         ToolSize size = getGVariantValue<ToolSize>(p);
         xoj_assert(size < TOOL_SIZE_NONE);
-        ctrl->setToolSize(size);
+        ctrl->getStyleController().setToolSize(size);
     }
 };
 
@@ -1178,7 +1189,7 @@ struct ActionProperties<Action::TOOL_FILL> {
     static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
         g_simple_action_set_state(ga, p);
         bool enabled = g_variant_get_boolean(p);
-        ctrl->setFill(enabled);
+        ctrl->getStyleController().setFill(enabled);
     }
 };
 
@@ -1189,7 +1200,7 @@ struct ActionProperties<Action::TOOL_FILL_OPACITY> {
     }
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         if (auto feature = ctrl->getToolHandler()->getFillOpacityFeature(); feature != OPACITY_NONE) {
-            ctrl->selectAlpha(feature);
+            ctrl->getStyleDialogs().selectAlpha(feature);
         }
     }
 };
@@ -1212,12 +1223,12 @@ struct ActionProperties<Action::TOOL_COLOR> {
 template <>
 struct ActionProperties<Action::SELECT_COLOR> {
     static bool initiallyEnabled(Control* ctrl) { return ctrl->getToolHandler()->hasCapability(TOOL_CAP_COLOR); }
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->showColorChooserDialog(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getStyleDialogs().showColorChooserDialog(); }
 };
 
 template <>
 struct ActionProperties<Action::PICK_COLOR> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->beginColorPick(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getStyleDialogs().beginColorPick(); }
 };
 
 // Layers

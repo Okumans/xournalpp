@@ -17,6 +17,7 @@
 #include "control/canvastool/CanvasTool.h"
 #include "control/canvastool/CanvasToolRegistry.h"
 #include "control/tools/InputHandler.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/inputdevices/InputContext.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/widgets/XournalWidget.h"
@@ -153,7 +154,7 @@ protected:
     void TearDown() override { tearDown(); }
 
     void choose() {
-        ASSERT_TRUE(control->selectTool(STAMP_ID));
+        ASSERT_TRUE(control->getToolController().selectTool(STAMP_ID));
         pump();
     }
 
@@ -184,9 +185,9 @@ TEST_F(RegisteredToolGtk, isSelectedById) {
     auto* tools = control->getToolHandler();
     EXPECT_EQ(tools->activeCanvasTool().id(), STAMP_ID);
     EXPECT_EQ(tools->getToolType(), TOOL_NONE);
-    EXPECT_FALSE(control->selectTool("test.unknown"));
+    EXPECT_FALSE(control->getToolController().selectTool("test.unknown"));
     EXPECT_EQ(tools->activeCanvasTool().id(), STAMP_ID);
-    ASSERT_TRUE(control->selectTool("xournalpp.pen"));
+    ASSERT_TRUE(control->getToolController().selectTool("xournalpp.pen"));
     EXPECT_EQ(tools->getToolType(), TOOL_PEN);
 }
 
@@ -231,7 +232,7 @@ TEST_F(RegisteredToolGtk, aCancelledSequenceLeavesNothing) {
 TEST_F(RegisteredToolGtk, choosingAnotherToolEndsItsGesture) {
     choose();
     view->onButtonPressEvent(pos(100, 100));
-    ASSERT_TRUE(control->selectTool("xournalpp.pen"));
+    ASSERT_TRUE(control->getToolController().selectTool("xournalpp.pen"));
     EXPECT_EQ(log, (Log{"press", "cancel"}));
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
 }

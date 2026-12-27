@@ -20,6 +20,7 @@
 #include <gdk/gdkkeysyms.h>
 
 #include "control/Control.h"                         // for Control
+#include "control/ToolHandler.h"                     // for ToolHandler
 #include "control/canvastool/CanvasTool.h"
 #include "control/interaction/ElementInteraction.h"  // for interactionFor, SelectionLook, ElementHandle
 #include "control/interaction/PickAt.h"              // for pickAt, HandleSet, PickLayer

@@ -25,6 +25,7 @@
 #include "control/ToolEnums.h"               // for ToolSize, ToolType
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "control/settings/Settings.h"
+#include "control/toolstyle/StyleController.h"  // for StyleController
 #include "gui/MainWindow.h"
 #include "gui/XournalView.h"
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for Palette
@@ -369,9 +370,9 @@ static int applib_changeToolColor(lua_State* L) {
         uint8_t currentAlpha = tool.getColor().alpha;
         Color newColor = Color(color | (static_cast<uint32_t>(currentAlpha) << 24));
         tool.setColor(newColor);
-        ctrl->toolColorChanged();
+        ctrl->getStyleController().toolColorChanged();
         if (selection) {
-            ctrl->changeColorOfSelection();
+            ctrl->getStyleController().changeColorOfSelection();
         }
     } else {
         return luaL_error(L, "tool \"%s\" has no color capability", toolTypeToString(toolType).data());

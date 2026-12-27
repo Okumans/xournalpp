@@ -18,6 +18,7 @@
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentOpener.h"
 #include "control/settings/LatexSettings.h"
+#include "control/toolstyle/StyleController.h"  // for StyleController
 #include "model/TexImage.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -195,7 +196,7 @@ TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {
     const TexImage* raw = tex.get();
     page->getSelectedLayer()->addElement(std::move(tex));
     xournal->setSelection(SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view, raw).release());
-    control->recolorSelectedTexImages(Color(0xffff0000U));
+    control->getStyleController().recolorSelectedTexImages(Color(0xffff0000U));
     ASSERT_TRUE(waitFor([this] { return startedRenders() == 1; }));
 
     control->clearSelection();

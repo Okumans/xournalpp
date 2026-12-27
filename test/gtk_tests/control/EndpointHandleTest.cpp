@@ -27,6 +27,7 @@
 #include "control/settings/Settings.h"
 #include "control/tools/CursorSelectionType.h"
 #include "control/tools/EditSelection.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -243,7 +244,7 @@ protected:
 }  // namespace
 
 TEST_F(EndpointHandle, SingleLineShowsTwoDotsNoFrame) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
 
@@ -271,7 +272,7 @@ TEST_F(EndpointHandle, SingleLineShowsTwoDotsNoFrame) {
 }
 
 TEST_F(EndpointHandle, ArrowsToo) {
-    control->selectTool(TOOL_SELECT_OBJECT);
+    control->getToolController().selectTool(TOOL_SELECT_OBJECT);
     Shape* arrow = addLine(ShapeKind::Arrow, {100, 100}, {300, 100});
     select(arrow);
     EXPECT_EQ(selection()->getSelectionLook(), SelectionLook::Handles);
@@ -279,7 +280,7 @@ TEST_F(EndpointHandle, ArrowsToo) {
 }
 
 TEST_F(EndpointHandle, MultiSelectionKeepsFrame) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     Shape* rect = addRectangle();
     InsertionOrderRef refs;
@@ -297,7 +298,7 @@ TEST_F(EndpointHandle, MultiSelectionKeepsFrame) {
 TEST_F(EndpointHandle, DragMovesOnlyThatEndAndUndoRedo) {
     for (const ShapeKind kind: {ShapeKind::Line, ShapeKind::Arrow}) {
         SCOPED_TRACE(static_cast<int>(kind));
-        control->selectTool(TOOL_SMART_SELECT);
+        control->getToolController().selectTool(TOOL_SMART_SELECT);
         Shape* line = addLine(kind, {100, 100}, {300, 200});
         select(line);
 
@@ -333,7 +334,7 @@ TEST_F(EndpointHandle, DragMovesOnlyThatEndAndUndoRedo) {
 }
 
 TEST_F(EndpointHandle, DragAfterUnfinalisedMove) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
 
@@ -363,7 +364,7 @@ TEST_F(EndpointHandle, DragAfterUnfinalisedMove) {
 }
 
 TEST_F(EndpointHandle, DragAfterKeyboardScale) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 100});
     select(line);
     ASSERT_TRUE(selection()->scaleSelection(1.5));
@@ -374,7 +375,7 @@ TEST_F(EndpointHandle, DragAfterKeyboardScale) {
 }
 
 TEST_F(EndpointHandle, ShiftSnapsToFifteenDegreesAtPressAndAtRelease) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 100});
     select(line);
 
@@ -411,7 +412,7 @@ TEST_F(EndpointHandle, ShiftSnapsToFifteenDegreesAtPressAndAtRelease) {
 }
 
 TEST_F(EndpointHandle, LessThanAPixelAddsNoUndo) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
     drag({300, 200}, {300.4, 200.3});
@@ -425,7 +426,7 @@ TEST_F(EndpointHandle, LessThanAPixelAddsNoUndo) {
 }
 
 TEST_F(EndpointHandle, PressMissingTheDotFallsBackToTheHoveredOne) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
     ASSERT_EQ(typeAt(300, 200), CURSOR_SELECTION_HANDLE);  // hovered
@@ -448,7 +449,7 @@ TEST_F(EndpointHandle, PressMissingTheDotFallsBackToTheHoveredOne) {
 }
 
 TEST_F(EndpointHandle, EscapeCancelsTheDrag) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
     pressAndDrag({300, 200}, {380, 280});
@@ -468,7 +469,7 @@ TEST_F(EndpointHandle, EveryExitMidDragPutsTheEndBack) {
     enum class Exit { Clear, Delete, Undo, ToolChange, Destroy };
     for (const Exit how: {Exit::Clear, Exit::Delete, Exit::Undo, Exit::ToolChange, Exit::Destroy}) {
         SCOPED_TRACE(static_cast<int>(how));
-        control->selectTool(TOOL_SMART_SELECT);
+        control->getToolController().selectTool(TOOL_SMART_SELECT);
         Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
         select(line);
         if (how == Exit::Undo) {
@@ -495,7 +496,7 @@ TEST_F(EndpointHandle, EveryExitMidDragPutsTheEndBack) {
                 UndoRedoController::undo(control.get());
                 break;
             case Exit::ToolChange:
-                control->selectTool(TOOL_SELECT_RECT);
+                control->getToolController().selectTool(TOOL_SELECT_RECT);
                 break;
         }
         if (how == Exit::Undo) {
@@ -526,7 +527,7 @@ TEST_F(EndpointHandle, EveryExitMidDragPutsTheEndBack) {
 }
 
 TEST_F(EndpointHandle, TheDotsPressRadiusIsScreenPixelsAtAnyZoom) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     for (const double zoom: {0.5, 2.0}) {
         SCOPED_TRACE(zoom);
         window->getXournal()->clearSelection();
@@ -551,7 +552,7 @@ TEST_F(EndpointHandle, TheDotsPressRadiusIsScreenPixelsAtAnyZoom) {
 }
 
 TEST_F(EndpointHandle, ModifierKeysApplyAtOnceMidDrag) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 100});
     select(line);
     pressAndDrag({300, 100}, {270, 190});
@@ -573,7 +574,7 @@ TEST_F(EndpointHandle, ModifierKeysApplyAtOnceMidDrag) {
 }
 
 TEST_F(EndpointHandle, AnInputSequenceCancelMidDragPutsTheEndBack) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* line = addLine(ShapeKind::Line, {100, 100}, {300, 200});
     select(line);
 
@@ -616,7 +617,7 @@ TEST_F(EndpointHandle, AnInputSequenceCancelMidDragPutsTheEndBack) {
 }
 
 TEST_F(EndpointHandle, DeletingThePageMidDragPutsTheEndBack) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     control->getPageBackgroundChangeController()->insertNewPage(1);
     while (g_main_context_iteration(nullptr, false)) {}
     control->getScrollHandler()->scrollToPage(size_t{0});
@@ -643,7 +644,7 @@ TEST_F(EndpointHandle, DeletingThePageMidDragPutsTheEndBack) {
 /// The selection has no delete button: the Delete action (the Delete key, the Edit menu, the command palette) removes
 /// it, for a Handles look (a line) and a Frame look (a rectangle) alike, and one undo brings it back
 TEST_F(EndpointHandle, TheDeleteActionRemovesTheSelection) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     for (const bool line: {true, false}) {
         SCOPED_TRACE(line);
         const Shape* shape = line ? addLine(ShapeKind::Line, {100, 100}, {300, 200}) : addRectangle();
@@ -665,7 +666,7 @@ TEST_F(EndpointHandle, TheDeleteActionRemovesTheSelection) {
 }
 
 TEST_F(EndpointHandle, DuplicateSelectionBindsTheCopiesToEachOther) {
-    control->selectTool(TOOL_SELECT_OBJECT);
+    control->getToolController().selectTool(TOOL_SELECT_OBJECT);
     const auto [arrow, box] = addBoundArrow();
     const ShapeId arrowId = arrow->getId(), boxId = box->getId();
     selectAll({arrow, box});
@@ -694,7 +695,7 @@ TEST_F(EndpointHandle, DuplicateSelectionBindsTheCopiesToEachOther) {
 }
 
 TEST_F(EndpointHandle, DuplicateOfTheArrowAloneIsUnbound) {
-    control->selectTool(TOOL_SELECT_OBJECT);
+    control->getToolController().selectTool(TOOL_SELECT_OBJECT);
     const auto [arrow, box] = addBoundArrow();
     selectAll({arrow});
     selection()->copySelection();
@@ -710,7 +711,7 @@ TEST_F(EndpointHandle, DuplicateOfTheArrowAloneIsUnbound) {
 }
 
 TEST_F(EndpointHandle, PasteBindsTheCopiesToEachOtherAndLeavesTheOriginals) {
-    control->selectTool(TOOL_SELECT_OBJECT);
+    control->getToolController().selectTool(TOOL_SELECT_OBJECT);
     const auto [arrow, box] = addBoundArrow();
     const ShapeId boxId = box->getId();
     selectAll({arrow, box});
@@ -735,7 +736,7 @@ TEST_F(EndpointHandle, PasteBindsTheCopiesToEachOtherAndLeavesTheOriginals) {
 }
 
 TEST_F(EndpointHandle, PasteOfTheArrowAloneIsUnboundAndPasteOfTheTargetAloneChangesNothing) {
-    control->selectTool(TOOL_SELECT_OBJECT);
+    control->getToolController().selectTool(TOOL_SELECT_OBJECT);
     const auto [arrow, box] = addBoundArrow();
     selectAll({arrow});
     copyAndPaste();
@@ -790,7 +791,7 @@ TEST_F(EndpointHandle, DuplicatePageRebindsTheCopyToItsOwnTarget) {
 }
 
 TEST_F(EndpointHandle, DragOntoShapeBindsAndUndo) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     // Box centred at (400, 300), 80 x 60 (x in [360, 440], y in [270, 330])
     Shape* box = addRectangle();
     Shape* arrow = addLine(ShapeKind::Arrow, {100, 300}, {250, 300});
@@ -819,7 +820,7 @@ TEST_F(EndpointHandle, DragOntoShapeBindsAndUndo) {
 }
 
 TEST_F(EndpointHandle, DragAwayUnbinds) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
     edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
@@ -839,7 +840,7 @@ TEST_F(EndpointHandle, DragAwayUnbinds) {
 }
 
 TEST_F(EndpointHandle, CtrlSuppressesBindingAndUnbindsDuringDrag) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
     edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
@@ -860,7 +861,7 @@ TEST_F(EndpointHandle, CtrlSuppressesBindingAndUnbindsDuringDrag) {
 }
 
 TEST_F(EndpointHandle, OppositeEndReAimsWhenDraggingBoundArrow) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P startPt{100, 300};
     const P boundEnd = xoj::shape::boundPoint(*box, startPt);
@@ -881,7 +882,7 @@ TEST_F(EndpointHandle, OppositeEndReAimsWhenDraggingBoundArrow) {
 }
 
 TEST_F(EndpointHandle, DropBoundEndBackOnSameTargetStaysBound) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
     edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
@@ -896,7 +897,7 @@ TEST_F(EndpointHandle, DropBoundEndBackOnSameTargetStaysBound) {
 }
 
 TEST_F(EndpointHandle, LessThanAPixelClickRestoresBindingAndNoUndo) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     auto [arrow, box] = addBoundArrow();
     const P boundEnd = xoj::shape::boundPoint(*box, {100, 300});
     edit([&] { arrow->setPoints({{100, 300}, boundEnd}); });
@@ -911,7 +912,7 @@ TEST_F(EndpointHandle, LessThanAPixelClickRestoresBindingAndNoUndo) {
 }
 
 TEST_F(EndpointHandle, DragOntoShapeCancelRestoresUnbound) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     Shape* box = addRectangle();
     Shape* arrow = addLine(ShapeKind::Arrow, {100, 300}, {250, 300});
     ASSERT_EQ(arrow->getBinding(ShapeEnd::End).target, 0U);
@@ -926,7 +927,7 @@ TEST_F(EndpointHandle, DragOntoShapeCancelRestoresUnbound) {
 }
 
 TEST_F(EndpointHandle, ShiftSnapWithBoundOppositeEndSnapsAboutTargetCentre) {
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     // Box centred at (400, 300), 80 x 60
     auto [arrow, box] = addBoundArrow();
     const P startPt{100, 300};

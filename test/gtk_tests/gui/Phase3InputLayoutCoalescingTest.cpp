@@ -20,6 +20,7 @@
 #include "control/settings/Settings.h"
 #include "control/settings/SettingsEnums.h"
 #include "control/tools/EditSelection.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "control/zoom/ZoomListener.h"
 #include "gui/GladeSearchpath.h"
@@ -371,7 +372,7 @@ TEST_F(Phase3InputLayoutCoalescingTest, InputContextDeviceCacheInvalidatesAndFil
     };
 
     // Hovering must NOT replay backlog.
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     EXPECT_FALSE(input->isMotionBacklogEnabledForEvent(makeMouseEvent(MOTION_EVENT, 100.0, 100.0)));
 
     // Active freehand pen stroke MUST enable backlog replay and record every backlog sample.
@@ -403,30 +404,30 @@ TEST_F(Phase3InputLayoutCoalescingTest, InputContextDeviceCacheInvalidatesAndFil
     EXPECT_GE(stroke->getPointCount(), 4U);
 
     // Single-shape drag must NOT replay backlog.
-    control->selectTool(TOOL_DRAW_RECT);
+    control->getToolController().selectTool(TOOL_DRAW_RECT);
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_PRESS_EVENT, 200.0, 200.0));
     EXPECT_FALSE(input->isMotionBacklogEnabledForEvent(makeMouseEvent(MOTION_EVENT, 220.0, 220.0)));
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_RELEASE_EVENT, 220.0, 220.0));
 
     // Hand tool pan must NOT replay backlog.
-    control->selectTool(TOOL_HAND);
+    control->getToolController().selectTool(TOOL_HAND);
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_PRESS_EVENT, 200.0, 200.0));
     EXPECT_FALSE(input->isMotionBacklogEnabledForEvent(makeMouseEvent(MOTION_EVENT, 220.0, 220.0)));
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_RELEASE_EVENT, 220.0, 220.0));
 
     // Eraser and laser pointer strokes MUST replay backlog.
-    control->selectTool(TOOL_ERASER);
+    control->getToolController().selectTool(TOOL_ERASER);
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_PRESS_EVENT, 120.0, 120.0));
     EXPECT_TRUE(input->isMotionBacklogEnabledForEvent(makeMouseEvent(MOTION_EVENT, 130.0, 130.0)));
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_RELEASE_EVENT, 130.0, 130.0));
 
-    control->selectTool(TOOL_LASER_POINTER_PEN);
+    control->getToolController().selectTool(TOOL_LASER_POINTER_PEN);
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_PRESS_EVENT, 120.0, 120.0));
     EXPECT_TRUE(input->isMotionBacklogEnabledForEvent(makeMouseEvent(MOTION_EVENT, 130.0, 130.0)));
     input->dispatchMouseEventForTest(makeMouseEvent(BUTTON_RELEASE_EVENT, 130.0, 130.0));
 
     // Active EditSelection move must NOT replay backlog.
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     auto selStroke = std::make_unique<Stroke>();
     selStroke->setWidth(2.0);
     selStroke->addPoint(Point(50.0, 50.0));

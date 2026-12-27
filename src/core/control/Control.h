@@ -25,8 +25,6 @@
 #include <gtk/gtk.h>                // for GtkLabel
 
 #include "control/OutputSource.h"                   // for OutputSource
-#include "control/ShapeToolKind.h"                  // for ShapeToolKind
-#include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/SettingsListeners.h"     // for SettingsGroup
 #include "control/settings/ViewModes.h"             // for ViewModeId
@@ -43,7 +41,6 @@
 #include "util/raii/GObjectSPtr.h"
 
 #include "ClipboardHandler.h"  // for ClipboardListener
-#include "ToolHandler.h"       // for ToolListener
 
 struct ThemePreset;
 class GeometryToolController;
@@ -89,10 +86,14 @@ class StatusLine;
 class TextEditor;
 class XournalScheduler;
 class ZoomControl;
+class StyleController;
+class StyleDialogs;
+class ToolController;
+class ToolHandler;
 class ToolMenuHandler;
+class ToolUi;
 class WindowTitle;
 class WorkRecovery;
-class XojFont;
 class XojPdfRectangle;
 class ActionDatabase;
 class Autosave;
@@ -107,7 +108,6 @@ class PrintSession;
 }
 
 class Control:
-        public ToolListener,
         public DocumentHandler,
         public UndoRedoListener,
         public ClipboardListener,
@@ -152,38 +152,6 @@ public:
     void showAbout();
     void showGtkDemo();
 
-    /**
-     * @brief Update the Cursor and the Toolbar based on the active color
-     *
-     */
-    void toolColorChanged() override;
-    /**
-     * @brief Change the color of the current selection based on the active Tool
-     *
-     */
-    void changeColorOfSelection() override;
-    /// Asynchronously re-render all selected TexImage elements in `color`.
-    void recolorSelectedTexImages(Color color);
-    void toolChanged() override;
-    /// Set the state of the shape kind actions from the active tool
-    void updateShapeKindActions();
-    void toolSizeChanged() override;
-    void toolFillChanged() override;
-    void toolLineStyleChanged() override;
-    void toolShapeSettingsChanged() override;
-    void eraserTypeChanged() override;
-
-    void selectTool(ToolType type);
-    /// Selects a tool of the tool registry by its id. @return false if there is no such tool
-    bool selectTool(std::string_view id);
-    /// Select the Shape tool drawing `kind` (the shape actions, shortcuts and toolbar items)
-    void selectShapeTool(ShapeToolKind kind);
-    /// Eyedropper: the next click on a page sets the tool color to the color rendered under the pointer
-    void beginColorPick();
-    void selectDefaultTool();
-
-    void fontChanged(const XojFont& font);  ///< Set the font after the user selected a font
-
     void updatePageNumbers(size_t page, size_t pdfPage);
 
     /**
@@ -208,8 +176,6 @@ public:
     void setShowToolbar(bool enabled);
 
     void gotoPage();
-
-    void setToolDrawingType(DrawingType type);
 
     void paperTemplate();
     void paperFormat();
@@ -304,21 +270,6 @@ public:
     /// Opens the editor for the link of the words of the text that is edited, or of the selected elements
     void editLink();
 
-    void setToolSize(ToolSize size);
-
-    /**
-     * Change the line style of the PEN if select, or of selected elements if any
-     * Otherwise, select the PEN tool and set its linestyle
-     */
-    void setLineStyle(const std::string& style);
-
-    /**
-     * Change the eraser type. If the eraser is not selected, select it as well.
-     */
-    void setEraserType(EraserType type);
-
-    void setFill(bool fill);
-
     TextEditor* getTextEditor();
 
     GladeSearchpath* getGladeSearchPath() const;
@@ -336,6 +287,9 @@ public:
 
     Settings* getSettings() const;
     ToolHandler* getToolHandler() const;
+    ToolController& getToolController() const { return *toolController; }
+    StyleController& getStyleController() const { return *styleController; }
+    StyleDialogs& getStyleDialogs() const { return *styleDialogs; }
     ZoomControl* getZoomControl() const;
     Document* getDocument() const;
     UndoRedoHandler* getUndoRedoHandler() const;
@@ -343,14 +297,10 @@ public:
     /// The contextual style bar (text editor, selection or tool)
     xoj::stylebar::StyleBarController* getStyleBarController() const;
 
-    /// Tells every style bar that its state may have changed
-    void notifyStyleBars();
-
-    /// Sets the TEXT_BOLD .. TEXT_SUBSCRIPT toggles to the formatting a new text box starts with (the Text tool's
-    /// session defaults, see ToolHandler::getTextDefaultBold)
-    void syncTextDefaultActions();
     GtkWindow* getGtkWindow() const;
     ScrollHandler* getScrollHandler() const;
+    /// nullptr without a window
+    StatusLine* getStatusLine() const { return statusLine.get(); }
     PageRef getCurrentPage();
     size_t getCurrentPageNo() const;
     XournalppCursor* getCursor() const;
@@ -369,8 +319,6 @@ public:
     bool paste();
 
     void help();
-
-    void selectAlpha(OpacityFeature feature);
 
 
 public:
@@ -420,20 +368,10 @@ protected:
     void setRotationSnapping(bool enable);
     void setGridSnapping(bool enable);
 
-    void showFontDialog();
-    void showColorChooserDialog();
-
-    void eraserSizeChanged();
-    void penSizeChanged();
-    void highlighterSizeChanged();
-
     static bool checkChangedDocument(Control* control);
 
 
 private:
-    /// Ends what the present tool has going on before another one is selected
-    void prepareToolChange(bool toSelectTool);
-
     void editLinkOfWords(const TextEditor& editor);
 
     /**
@@ -461,14 +399,6 @@ private:
     void beforeDocumentClear();
     void afterDocumentClear();
     void documentShown();
-
-    /**
-     * @brief Get the pen line style to select in the toolbar
-     *
-     * @return style to select, empty if no style should be selected (active
-     * selection with differing line styles)
-     */
-    auto getLineStyleToSelect() -> std::optional<std::string> const;
 
     // Created first: the listeners of the tool handler may fire while the other members are built
     std::unique_ptr<xoj::stylebar::StyleBarController> styleBarController;
@@ -562,6 +492,13 @@ private:
 
     std::unique_ptr<NavigationHistory> navHistory;
 
+    /// Makes the classes for the tools and the style, which hear the tool handler from then on
+    void createToolClasses();
+    std::unique_ptr<ToolUi> toolUi;
+    std::unique_ptr<StyleController> styleController;
+    std::unique_ptr<ToolController> toolController;
+    std::unique_ptr<StyleDialogs> styleDialogs;
+
     /// Makes the classes for the document's file and connects them. Each uses only those above it.
     void createFileClasses();
     std::unique_ptr<FileDialogs> dialogs;
@@ -591,8 +528,5 @@ private:
     std::unique_ptr<AudioController> audioController;
 
     std::unique_ptr<PrintHandler::PrintSession> printSession;
-    xoj::util::GObjectSPtr<GCancellable> fontDialogCancellable;
-    xoj::util::GObjectSPtr<GCancellable> colorDialogCancellable;
-    xoj::util::GObjectSPtr<GCancellable> latexRecolorCancellable;
     xoj::util::AliveFlag aliveFlag;
 };

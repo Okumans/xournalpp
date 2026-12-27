@@ -7,6 +7,7 @@
 #include <glib.h>  // for g_warning
 
 #include "control/Control.h"              // for Control
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "gui/MainWindow.h"               // for MainWindow
 #include "gui/XournalView.h"              // for XournalView
@@ -95,7 +96,7 @@ auto TexRecolorUndoAction::apply(Control* control, bool useAfter) -> bool {
                 }
             }
         }
-        control->notifyStyleBars();
+        control->getStyleBarController()->notifyChanged();
     }
 
     this->undone = !useAfter;

@@ -24,6 +24,7 @@
 #include "control/tools/LaserPointerHandler.h"
 #include "control/tools/StrokeHandler.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -247,7 +248,7 @@ TEST_F(Phase4ToolsPdfSchedulerTest, TextEditorLinearStyleRunUpdateAndPreeditSkip
 
     GdkSeat* seat = gdk_display_get_default_seat(gtk_widget_get_display(window->getWindow()));
     GdkDevice* pointer = seat ? gdk_seat_get_pointer(seat) : nullptr;
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     PositionInputData press{};
     press.deviceId = pointer ? DeviceId(pointer) : DeviceId();
     press.x = 50.0;
@@ -325,7 +326,7 @@ TEST_F(Phase4ToolsPdfSchedulerTest, TextEditorLinearStyleRunUpdateAndPreeditSkip
 
 TEST_F(Phase4ToolsPdfSchedulerTest, FilledStrokesClipAndRecreateMaskOnMidStrokeZoomAndScroll) {
     TestRepaintable repaintable;
-    control->selectTool(TOOL_HIGHLIGHTER);
+    control->getToolController().selectTool(TOOL_HIGHLIGHTER);
 
     Stroke hlStroke;
     hlStroke.setToolType(StrokeTool::HIGHLIGHTER);
@@ -535,7 +536,7 @@ TEST_F(Phase4ToolsPdfSchedulerTest, LaserPointerRecreatesMaskOnMidStrokeZoomAndH
     LaserPointerHandler lpHandler(nullptr, control.get(), control->getCurrentPage());
     xoj::view::LaserPointerView lpView(&lpHandler, &repaintable);
 
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     GdkSeat* seat = gdk_display_get_default_seat(gtk_widget_get_display(window->getWindow()));
     GdkDevice* pointer = seat ? gdk_seat_get_pointer(seat) : nullptr;
     StrokeHandler activeHandler(control.get(), control->getCurrentPage());
@@ -579,7 +580,7 @@ TEST_F(Phase4ToolsPdfSchedulerTest, LaserPointerRecreatesMaskOnMidStrokeZoomAndH
     const PageRef current = control->getCurrentPage();  // locks the document itself
     xoj::test::editDocument(*control, [&] { current->getSelectedLayer()->addElement(std::move(s)); });
 
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     PositionInputData hPos{};
     hPos.x = 10.0;
     hPos.y = 10.0;

@@ -48,6 +48,7 @@
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/StyleController.h"  // for StyleController
 #include "control/xojfile/SaveHandler.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
@@ -520,15 +521,15 @@ Done changeSelection(Editor& ed, Random& r) {
             what = "colour";
             break;
         case 7:
-            ed.control->setToolSize(static_cast<ToolSize>(r.below(5)));
+            ed.control->getStyleController().setToolSize(static_cast<ToolSize>(r.below(5)));
             what = "size";
             break;
         case 8:
-            ed.control->setFill(r.coin());
+            ed.control->getStyleController().setFill(r.coin());
             what = "fill";
             break;
         case 9:
-            ed.control->setLineStyle(r.coin() ? "dash" : "plain");
+            ed.control->getStyleController().setLineStyle(r.coin() ? "dash" : "plain");
             what = "line style";
             break;
         case 10:
@@ -571,7 +572,7 @@ Done changeSelection(Editor& ed, Random& r) {
             break;
         }
         default:
-            ed.control->fontChanged(XojFont("Serif", 10 + r.below(20)));
+            ed.control->getStyleController().fontChanged(XojFont("Serif", 10 + r.below(20)));
             what = "font";
             break;
     }

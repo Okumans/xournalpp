@@ -18,6 +18,7 @@
 #include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
@@ -49,7 +50,7 @@ protected:
         // A change of the zoom hides the bar: the window, which is still settling, must not cause one
         control->getZoomControl()->setZoomFitMode(false);
         runMainLoop();
-        control->selectTool(TOOL_SMART_SELECT);
+        control->getToolController().selectTool(TOOL_SMART_SELECT);
         window->getXournal()->requestFocus();
     }
 

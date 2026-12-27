@@ -27,8 +27,10 @@
 #include "control/pages/PageController.h"
 #include "control/settings/MetadataManager.h"           // for MetadataManager
 #include "control/settings/Settings.h"                  // for Settings
+#include "control/stylebar/StyleBarController.h"        // for StyleBarController
 #include "control/tools/CursorSelectionType.h"          // for CURSOR_SELECTION_NONE
 #include "control/tools/EditSelection.h"                // for EditSelection
+#include "control/toolstyle/ToolController.h"           // for ToolController
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/MainWindow.h"                             // for MainWindow
 #include "gui/MediaAnimationController.h"               // for MediaAnimationController
@@ -503,7 +505,7 @@ void XournalView::finishColorPick(const xoj::util::Point<double>& layoutPos) {
     Control* ctrl = getControl();
     auto* actions = ctrl->getActionDatabase();
     if (!actions->isActionEnabled(Action::TOOL_COLOR)) {
-        ctrl->selectTool(TOOL_PEN);  // The current tool has no color: pick it up with the pen
+        ctrl->getToolController().selectTool(TOOL_PEN);  // The current tool has no color: pick it up with the pen
     }
     actions->fireChangeActionState(Action::TOOL_COLOR, *picked);
     char text[32];
@@ -621,7 +623,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
     // Esc with nothing left to dismiss (popovers, text editing, selections and shape drawing took it before) returns
     // to the default tool.
     if (keyval == GDK_KEY_Escape && !(state & gtk_accelerator_get_default_mod_mask())) {
-        control->selectDefaultTool();
+        control->getToolController().selectDefaultTool();
         return true;
     }
 
@@ -1237,7 +1239,7 @@ auto XournalView::getZoom() const -> double { return control->getZoomControl()->
 auto XournalView::getDpiScaleFactor() const -> int { return gtk_widget_get_scale_factor(widget.get()); }
 
 /// The shape style row follows the selection
-static void notifyShapeStyleChanged(Control* control) { control->notifyStyleBars(); }
+static void notifyShapeStyleChanged(Control* control) { control->getStyleBarController()->notifyChanged(); }
 
 void XournalView::clearSelection() {
     if (control->getWindow()) {

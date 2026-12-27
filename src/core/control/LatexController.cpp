@@ -17,41 +17,42 @@
 
 #include <glib.h>  // for g_error_free, g_error_ma...
 
-#include "control/Tool.h"                    // for Tool
-#include "control/ToolEnums.h"               // for TOOL_TEXT
-#include "control/ToolHandler.h"             // for ToolHandler
-#include "control/latex/LatexGenerator.h"    // for LatexGenerator::GenError
-#include "control/settings/LatexSettings.h"  // for LatexSettings
-#include "control/settings/Settings.h"       // for Settings
-#include "control/tools/EditSelection.h"     // for EditSelection
-#include "gui/Layout.h"                      // for Layout
-#include "gui/MainWindow.h"                  // for MainWindow
-#include "gui/PageView.h"                    // for XojPageView
-#include "gui/XournalView.h"                 // for XournalView
-#include "gui/dialog/ExtEdLatexDialog.h"     // for ExtEdLatexDialog
-#include "gui/dialog/IntEdLatexDialog.h"     // for IntEdLatexDialog
-#include "model/Document.h"                  // for Document
-#include "model/Layer.h"                     // for Layer
-#include "model/RectangularElement.h"        // for RectangularElement
-#include "model/TexImage.h"                  // for TexImage
-#include "model/Text.h"                      // for Text
-#include "model/XojPage.h"                   // for XojPage
-#include "undo/EditRecorder.h"               // for EditRecorder
-#include "undo/ElementSteps.h"               // for insertAsStep
-#include "undo/TexRecolorUndoAction.h"       // for TexRecolorUndoAction
-#include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
-#include "util/Assert.h"                     // for xoj_assert
-#include "util/Color.h"                      // for Color, get_color_contrast
-#include "util/PathUtil.h"                   // for ensureFolderExists, getT...
-#include "util/PlaceholderString.h"          // for PlaceholderString
-#include "util/PopupWindowWrapper.h"         // for PopupWindowWrapper
-#include "util/Rectangle.h"                  // for Rectangle
-#include "util/Util.h"                       // for npos
-#include "util/XojMsgBox.h"                  // for XojMsgBox
-#include "util/i18n.h"                       // for FS, _, _F, N_
-#include "util/raii/CStringWrapper.h"        // for OwnedCString
-#include "util/raii/GLibGuards.h"            // for GErrorGuard
-#include "util/safe_casts.h"                 // for round_cast
+#include "control/Tool.h"                         // for Tool
+#include "control/ToolEnums.h"                    // for TOOL_TEXT
+#include "control/ToolHandler.h"                  // for ToolHandler
+#include "control/latex/LatexGenerator.h"         // for LatexGenerator::GenError
+#include "control/settings/LatexSettings.h"       // for LatexSettings
+#include "control/settings/Settings.h"            // for Settings
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/tools/EditSelection.h"          // for EditSelection
+#include "gui/Layout.h"                           // for Layout
+#include "gui/MainWindow.h"                       // for MainWindow
+#include "gui/PageView.h"                         // for XojPageView
+#include "gui/XournalView.h"                      // for XournalView
+#include "gui/dialog/ExtEdLatexDialog.h"          // for ExtEdLatexDialog
+#include "gui/dialog/IntEdLatexDialog.h"          // for IntEdLatexDialog
+#include "model/Document.h"                       // for Document
+#include "model/Layer.h"                          // for Layer
+#include "model/RectangularElement.h"             // for RectangularElement
+#include "model/TexImage.h"                       // for TexImage
+#include "model/Text.h"                           // for Text
+#include "model/XojPage.h"                        // for XojPage
+#include "undo/EditRecorder.h"                    // for EditRecorder
+#include "undo/ElementSteps.h"                    // for insertAsStep
+#include "undo/TexRecolorUndoAction.h"            // for TexRecolorUndoAction
+#include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
+#include "util/Assert.h"                          // for xoj_assert
+#include "util/Color.h"                           // for Color, get_color_contrast
+#include "util/PathUtil.h"                        // for ensureFolderExists, getT...
+#include "util/PlaceholderString.h"               // for PlaceholderString
+#include "util/PopupWindowWrapper.h"              // for PopupWindowWrapper
+#include "util/Rectangle.h"                       // for Rectangle
+#include "util/Util.h"                            // for npos
+#include "util/XojMsgBox.h"                       // for XojMsgBox
+#include "util/i18n.h"                            // for FS, _, _F, N_
+#include "util/raii/CStringWrapper.h"             // for OwnedCString
+#include "util/raii/GLibGuards.h"                 // for GErrorGuard
+#include "util/safe_casts.h"                      // for round_cast
 
 #include "Control.h"  // for Control
 
@@ -205,7 +206,7 @@ void commitRecolorEntries(const std::shared_ptr<RecolorJob>& job) {
             }
         }
     }
-    job->control->notifyStyleBars();
+    job->control->getStyleBarController()->notifyChanged();
 }
 
 void runNextRecolorTarget(std::shared_ptr<RecolorJob> job);

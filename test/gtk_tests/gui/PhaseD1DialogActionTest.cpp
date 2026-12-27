@@ -32,6 +32,7 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/LatexSettings.h"
 #include "control/settings/Settings.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/CommandPalette.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -160,11 +161,11 @@ TEST_F(PhaseD1DialogActionTest, controlToolChangedSyncsTextJustifyFromJustifyCap
     auto* db = control->getActionDatabase();
 
     tools->getTool(TOOL_TEXT).setTextJustify(true);
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     EXPECT_FALSE(db->isActionEnabled(Action::TEXT_ALIGNMENT));
     EXPECT_FALSE(db->isActionEnabled(Action::TEXT_JUSTIFY));
 
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     EXPECT_TRUE(db->isActionEnabled(Action::TEXT_ALIGNMENT));
     EXPECT_TRUE(db->isActionEnabled(Action::TEXT_JUSTIFY));
 

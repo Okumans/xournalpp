@@ -20,6 +20,7 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/files/DocumentOpener.h"
 #include "control/settings/Settings.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/toolbarMenubar/SizeDot.h"
@@ -102,7 +103,7 @@ protected:
         g_key_file_unref(kf);
         window->toolbarSelected(customToolbar.get());
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
-        control->selectTool(TOOL_PEN);
+        control->getToolController().selectTool(TOOL_PEN);
         window->show(nullptr);
         GtkWidget* win = GTK_WIDGET(window->getWindow());
         bool ticked = false;
@@ -230,11 +231,11 @@ TEST_F(SizeOrFontItemTest, DotFollowsTheToolSize) {
     EXPECT_EQ(dotSize(), TOOL_SIZE_VERY_THICK);
 
     // Another tool has its own size
-    control->selectTool(TOOL_HIGHLIGHTER);
+    control->getToolController().selectTool(TOOL_HIGHLIGHTER);
     pump(50);
     EXPECT_EQ(dotSize(), control->getToolHandler()->getSize());
     control->getActionDatabase()->fireChangeActionState(Action::TOOL_SIZE, TOOL_SIZE_VERY_FINE);
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     pump(50);
     EXPECT_EQ(dotSize(), control->getToolHandler()->getSize());
     EXPECT_EQ(dotSize(), TOOL_SIZE_VERY_THICK);
@@ -242,10 +243,10 @@ TEST_F(SizeOrFontItemTest, DotFollowsTheToolSize) {
 
 TEST_F(SizeOrFontItemTest, DisabledWithoutSizeCapability) {
     ASSERT_NE(button, nullptr);
-    control->selectTool(TOOL_HAND);
+    control->getToolController().selectTool(TOOL_HAND);
     pump(50);
     EXPECT_FALSE(gtk_widget_get_sensitive(button));
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     pump(50);
     EXPECT_TRUE(gtk_widget_get_sensitive(button));
 }

@@ -38,6 +38,8 @@
 #include "control/tools/ImageHandler.h"
 #include "control/tools/StrokeHandler.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/StyleDialogs.h"    // for StyleDialogs
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "enums/Action.enum.h"
 #include "gui/GladeSearchpath.h"
@@ -186,7 +188,8 @@ TEST_F(PhaseC3InputToolsTest, PenInputHandlerLeaveScrollTimerCancelsCleanlyOnEnt
     ASSERT_NE(mouse, nullptr);
 
     GdkDevice* pointer = getDefaultPointer();
-    control->selectTool(TOOL_SELECT_RECT);  // Single-page tool so leave-window starts auto-scroll timer
+    control->getToolController().selectTool(
+            TOOL_SELECT_RECT);  // Single-page tool so leave-window starts auto-scroll timer
 
     auto* pv0 = xv->getViewFor(0);
     ASSERT_NE(pv0, nullptr);
@@ -261,7 +264,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
 
     auto* pv0 = xv->getViewFor(0);
     ASSERT_NE(pv0, nullptr);
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
 
     GdkDevice* pointer = getDefaultPointer();
     PositionInputData pos{};
@@ -301,7 +304,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     ASSERT_EQ(control->getCurrentPageNo(), 0u);
     ASSERT_EQ(xv->getViewFor(0)->getPage(), newFrontPage);
 
-    control->selectTool(TOOL_SELECT_RECT);
+    control->getToolController().selectTool(TOOL_SELECT_RECT);
     EditSelection* sel = xv->getSelection();
     ASSERT_NE(sel, nullptr);
     EXPECT_EQ(sel->getSourcePage(), page0);
@@ -343,7 +346,7 @@ TEST_F(PhaseC3InputToolsTest, TouchDrawingDisallowedDoesNotLatchAndAltEyedropper
     touchCfg->device = "touchscreen";
     touchCfg->setDisableDrawing(true);
 
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     GdkDevice* pointer = getDefaultPointer();
     int seqTag = 0;
     auto* seq = reinterpret_cast<GdkEventSequence*>(&seqTag);
@@ -371,26 +374,26 @@ TEST_F(PhaseC3InputToolsTest, TouchDrawingDisallowedDoesNotLatchAndAltEyedropper
 
     // Alt eyedropper guards:
     KeyEvent altPress{GDK_KEY_Alt_L, GdkModifierType(0), nullptr};
-    control->selectTool(TOOL_PEN);
-    control->setToolDrawingType(DRAWING_TYPE_DEFAULT);
+    control->getToolController().selectTool(TOOL_PEN);
+    control->getToolController().setToolDrawingType(DRAWING_TYPE_DEFAULT);
     EXPECT_TRUE(xv->canArmAltColorPick(altPress));
 
-    control->setToolDrawingType(DRAWING_TYPE_COORDINATE_SYSTEM);
+    control->getToolController().setToolDrawingType(DRAWING_TYPE_COORDINATE_SYSTEM);
     EXPECT_FALSE(xv->canArmAltColorPick(altPress));
 
-    control->setToolDrawingType(DRAWING_TYPE_DEFAULT);
-    control->selectShapeTool(ShapeToolKind::Rectangle);  // Alt draws from the centre
+    control->getToolController().setToolDrawingType(DRAWING_TYPE_DEFAULT);
+    control->getToolController().selectShapeTool(ShapeToolKind::Rectangle);  // Alt draws from the centre
     EXPECT_FALSE(xv->canArmAltColorPick(altPress));
 
-    control->selectTool(TOOL_SMART_SELECT);
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
     EXPECT_FALSE(xv->canArmAltColorPick(altPress));
 
     // Eyedropper routing takes precedence over geometry tool.
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     control->getActionDatabase()->fireChangeActionState(Action::SETSQUARE, true);
     ASSERT_NE(input->getGeometryToolInputHandler(), nullptr);
 
-    control->beginColorPick();
+    control->getStyleDialogs().beginColorPick();
     ASSERT_TRUE(xv->isPickingColor());
 
     InputEvent pickPress{};
@@ -408,7 +411,7 @@ TEST_F(PhaseC3InputToolsTest, TouchDrawingDisallowedDoesNotLatchAndAltEyedropper
     EXPECT_TRUE(control->getCurrentPage()->getSelectedLayer()->getElements().empty());
 
     // Geometry tool TOOL_HAND release must return true (not fall through to false).
-    control->selectTool(TOOL_HAND);
+    control->getToolController().selectTool(TOOL_HAND);
     auto* geomHandler = input->getGeometryToolInputHandler();
     ASSERT_NE(geomHandler, nullptr);
     auto* geomController = geomHandler->getController();
@@ -438,8 +441,8 @@ TEST_F(PhaseC3InputToolsTest, ShapeRecognizerMultiStrokeTriangleAndSingleUndoRed
     auto* pv = xv->getViewFor(0);
     ASSERT_NE(pv, nullptr);
 
-    control->selectTool(TOOL_PEN);
-    control->setToolDrawingType(DRAWING_TYPE_SHAPE_RECOGNIZER);
+    control->getToolController().selectTool(TOOL_PEN);
+    control->getToolController().setToolDrawingType(DRAWING_TYPE_SHAPE_RECOGNIZER);
     control->getUndoRedoHandler()->clearContents();
 
     GdkDevice* pointer = getDefaultPointer();
@@ -500,7 +503,7 @@ TEST_F(PhaseC3InputToolsTest, ShapeRecognizerMultiStrokeTriangleAndSingleUndoRed
     start.x = 90.0;
     start.timestamp = ts++;
     pv->onMotionNotifyEvent(start);
-    control->selectTool(TOOL_ERASER);
+    control->getToolController().selectTool(TOOL_ERASER);
     pv->onButtonReleaseEvent(start);
     EXPECT_EQ(layer->getElements().size(), 3u);
 }
@@ -511,7 +514,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorJumpALineClearedTypingOverridesPasteAndM
     ASSERT_NE(pv, nullptr);
 
     GdkDevice* pointer = getDefaultPointer();
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     PositionInputData pos{};
     pos.deviceId = pointer ? DeviceId(pointer) : DeviceId();
     pos.x = 50.0;
@@ -582,7 +585,7 @@ TEST_F(PhaseC3InputToolsTest, ShapeToolActionsSelectTheToolAndCanvasInputIsSafe)
     auto* tools = control->getToolHandler();
     auto* actions = control->getActionDatabase();
 
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     actions->fireChangeActionState(Action::TOOL_DRAW_DIAMOND, true);
     EXPECT_EQ(tools->getToolType(), TOOL_SHAPE);
     EXPECT_EQ(tools->getShapeKind(), ShapeToolKind::Diamond);
@@ -621,7 +624,7 @@ TEST_F(PhaseC3InputToolsTest, ShapeToolActionsSelectTheToolAndCanvasInputIsSafe)
     EXPECT_EQ(shape->getStyle().endHead, ArrowHead::Arrow);
 
     // Selecting another tool leaves no shape kind checked
-    control->selectTool(TOOL_PEN);
+    control->getToolController().selectTool(TOOL_PEN);
     state.reset(g_action_get_state(G_ACTION(actions->getAction(Action::TOOL_DRAW_DOUBLE_ARROW).get())),
                 xoj::util::adopt);
     EXPECT_FALSE(g_variant_get_boolean(state.get()));

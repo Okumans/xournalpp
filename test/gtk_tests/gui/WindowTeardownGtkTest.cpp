@@ -14,6 +14,7 @@
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/ToolController.h"  // for ToolController
 
 namespace {
 
@@ -148,7 +149,7 @@ TEST_P(BusyTeardown, nothingReachesADestroyedView) {
             break;
         case Busy::Spline:
             choose(TOOL_PEN);
-            control->setToolDrawingType(DRAWING_TYPE_SPLINE);
+            control->getToolController().setToolDrawingType(DRAWING_TYPE_SPLINE);
             drag(100, 300, 200, 350);
             break;
         case Busy::VerticalSpace:

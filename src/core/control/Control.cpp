@@ -65,6 +65,9 @@
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/tools/EditSelectionContents.h"  // for SelectedElement
 #include "control/tools/TextEditor.h"             // for Text...
+#include "control/toolstyle/StyleController.h"    // for StyleController
+#include "control/toolstyle/StyleDialogs.h"       // for StyleDialogs
+#include "control/toolstyle/ToolController.h"     // for ToolController
 #include "control/zoom/ZoomControl.h"             // for Zoom...
 #include "gui/Layout.h"                           // for Layout
 #include "gui/MainWindow.h"                       // for Main...
@@ -76,6 +79,7 @@
 #include "gui/Toast.h"                                  // for showToast
 #include "gui/WindowPageNavigation.h"                   // for WindowPageNavigation
 #include "gui/WindowPaperQuestions.h"                   // for WindowPaperQuestions
+#include "gui/WindowToolUi.h"                           // for WindowToolUi
 #include "gui/XournalView.h"                            // for Xour...
 #include "gui/XournalppCursor.h"                        // for Xour...
 #include "gui/dialog/AboutDialog.h"                     // for Abou...
@@ -230,7 +234,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 
     this->zoom = new ZoomControl();
 
-    this->toolHandler = new ToolHandler(this, this->settings);
+    this->toolHandler = new ToolHandler(this->settings);
+    createToolClasses();
     this->toolHandler->loadState();
     this->toolHandler->loadButtonSettings();
 
@@ -253,6 +258,19 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->placeholders = std::make_unique<PlaceholderRegistry>();
     this->pluginController = new PluginController(this);
     this->pluginController->registerToolbar();
+}
+
+void Control::createToolClasses() {
+    this->toolUi = std::make_unique<WindowToolUi>(*this);
+    this->styleController =
+            std::make_unique<StyleController>(*this->toolHandler, *this->settings, *this->undoRedo, *this->toolUi,
+                                              [this](ToolType type) { this->toolController->selectTool(type); });
+    this->toolController = std::make_unique<ToolController>(*this->toolHandler, *this->settings, *this->events,
+                                                            *this->styleController, *this->toolUi);
+    this->toolHandler->setListeners(*this->toolController, *this->styleController);
+    this->styleDialogs = std::make_unique<StyleDialogs>(
+            StyleDialogs::Host{[this] { return this->win; }, [this] { return this->actionDB.get(); }},
+            this->gladeSearchPath, *this->toolHandler, *this->settings, *this->styleController);
 }
 
 void Control::createFileClasses() {
@@ -318,18 +336,8 @@ void Control::createFileClasses() {
 Control::~Control() {
     aliveFlag.invalidate();
     this->events->close();
-    if (fontDialogCancellable) {
-        g_cancellable_cancel(fontDialogCancellable.get());
-        fontDialogCancellable.reset();
-    }
-    if (colorDialogCancellable) {
-        g_cancellable_cancel(colorDialogCancellable.get());
-        colorDialogCancellable.reset();
-    }
-    if (latexRecolorCancellable) {
-        g_cancellable_cancel(latexRecolorCancellable.get());
-        latexRecolorCancellable.reset();
-    }
+    this->styleDialogs.reset();  // Closes them: they must not answer any more
+    this->styleController->cancelRecolor();
     cancelPrintSession();
     detachStatusLine();
     g_source_remove(this->changeTimout);
@@ -445,7 +453,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
                                      [this](SettingsGroup changed) { onSettingsChanged(changed); });
     this->navHistory = std::make_unique<NavigationHistory>(this);
 
-    selectTool(toolHandler->getToolType());
+    toolController->selectTool(toolHandler->getToolType());
     this->sidebar = new Sidebar(win, this);
 
     XojMsgBox::setDefaultWindow(getGtkWindow());
@@ -470,7 +478,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 
     setViewPairedPages(settings->isShowPairedPages());
 
-    toolLineStyleChanged();
+    styleController->toolLineStyleChanged();
 
     this->clipboardHandler = new ClipboardHandler(this, win->getXournal()->getWidget());
     this->statusLine = std::make_unique<StatusLine>(*this, *win);
@@ -481,18 +489,8 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 void Control::detachStatusLine() { this->statusLine.reset(); }
 
 void Control::detachWindow() {
-    if (fontDialogCancellable) {
-        g_cancellable_cancel(fontDialogCancellable.get());
-        fontDialogCancellable.reset();
-    }
-    if (colorDialogCancellable) {
-        g_cancellable_cancel(colorDialogCancellable.get());
-        colorDialogCancellable.reset();
-    }
-    if (latexRecolorCancellable) {
-        g_cancellable_cancel(latexRecolorCancellable.get());
-        latexRecolorCancellable.reset();
-    }
+    this->styleDialogs->cancel();
+    this->styleController->cancelRecolor();
     cancelPrintSession();
     detachStatusLine();
     settingsSubscription.reset();
@@ -636,21 +634,25 @@ auto Control::paste() -> bool {
     return this->clipboardHandler->paste();
 }
 
-void Control::selectAlpha(OpacityFeature feature) {
+StyleDialogs::StyleDialogs(Host host, GladeSearchpath* gladeSearchPath, ToolHandler& tools, Settings& settings,
+                           StyleController& style):
+        host(std::move(host)), gladeSearchPath(gladeSearchPath), toolHandler(tools), settings(settings), style(style) {}
+
+void StyleDialogs::selectAlpha(OpacityFeature feature) {
     int alpha = 0;
 
     switch (feature) {
         case OPACITY_FILL_PEN:
-            alpha = this->toolHandler->getPenFill();
+            alpha = this->toolHandler.getPenFill();
             break;
         case OPACITY_FILL_HIGHLIGHTER:
-            alpha = this->toolHandler->getHighlighterFill();
+            alpha = this->toolHandler.getHighlighterFill();
             break;
         case OPACITY_SELECT_PDF_TEXT_MARKER:
-            alpha = this->toolHandler->getSelectPDFTextMarkerOpacity();
+            alpha = this->toolHandler.getSelectPDFTextMarkerOpacity();
             break;
         case OPACITY_FILL_SHAPE:
-            alpha = this->toolHandler->getShapeFillAlpha();
+            alpha = this->toolHandler.getShapeFillAlpha();
             break;
         default:
             g_warning("Unhandled OpacityFeature for selectAlpha event: %s", opacityFeatureToString(feature).data());
@@ -658,31 +660,43 @@ void Control::selectAlpha(OpacityFeature feature) {
             break;
     }
     auto dlg = xoj::popup::PopupWindowWrapper<xoj::popup::SelectOpacityDialog>(
-            gladeSearchPath, alpha, feature,
-            aliveFlag.bind([this, &th = *toolHandler](int alpha, OpacityFeature feature) {
-                switch (feature) {
-                    case OPACITY_FILL_PEN:
-                        th.setPenFill(alpha);
-                        break;
-                    case OPACITY_FILL_HIGHLIGHTER:
-                        th.setHighlighterFill(alpha);
-                        break;
-                    case OPACITY_SELECT_PDF_TEXT_MARKER:
-                        th.setSelectPDFTextMarkerOpacity(alpha);
-                        break;
-                    case OPACITY_FILL_SHAPE:
-                        th.setShapeFillAlpha(alpha);
-                        break;
-                    default:
-                        g_warning("Unhandled OpacityFeature for callback of SelectOpacityDialog: %s",
-                                  opacityFeatureToString(feature).data());
-                        Stacktrace::printStacktrace();
-                        break;
-                }
-                // The fill opacity changes no tool event
-                notifyStyleBars();
+            gladeSearchPath, alpha, feature, aliveFlag.bind([&style = this->style](int alpha, OpacityFeature feature) {
+                style.setOpacity(alpha, feature);
             }));
-    dlg.show(getGtkWindow());
+    dlg.show(parentWindow());
+}
+
+auto StyleDialogs::parentWindow() const -> GtkWindow* {
+    MainWindow* win = host.window();
+    return win ? GTK_WINDOW(win->getWindow()) : nullptr;
+}
+
+StyleController::StyleController(ToolHandler& tools, Settings& settings, UndoRedoHandler& undoRedo, ToolUi& ui,
+                                 std::function<void(ToolType)> selectTool):
+        toolHandler(tools), settings(settings), undoRedo(undoRedo), ui(ui), selectTool(std::move(selectTool)) {}
+
+void StyleController::setOpacity(int alpha, OpacityFeature feature) {
+    switch (feature) {
+        case OPACITY_FILL_PEN:
+            toolHandler.setPenFill(alpha);
+            break;
+        case OPACITY_FILL_HIGHLIGHTER:
+            toolHandler.setHighlighterFill(alpha);
+            break;
+        case OPACITY_SELECT_PDF_TEXT_MARKER:
+            toolHandler.setSelectPDFTextMarkerOpacity(alpha);
+            break;
+        case OPACITY_FILL_SHAPE:
+            toolHandler.setShapeFillAlpha(alpha);
+            break;
+        default:
+            g_warning("Unhandled OpacityFeature for callback of SelectOpacityDialog: %s",
+                      opacityFeatureToString(feature).data());
+            Stacktrace::printStacktrace();
+            break;
+    }
+    // The fill opacity changes no tool event
+    ui.updateStyleBars();
 }
 
 void Control::endGesturesHoldingElements() {
@@ -779,7 +793,7 @@ void Control::editLink() {
                                      .apply = [this](LinkTargetPtr target) {
                                          EditSelection* selection = win->getXournal()->getSelection();
                                          if (selection && selection->setLink(target)) {
-                                             notifyStyleBars();
+                                             styleBarController->notifyChanged();
                                          }
                                      }});
     }
@@ -844,30 +858,28 @@ void Control::pageScrolledTo(size_t page) {
     }
 }
 
-void Control::setToolDrawingType(DrawingType type) {
-    if (this->toolHandler->getDrawingType() != type) {
-        if (win && win->getXournal()) {
-            win->getXournal()->cancelActiveToolInput();
-            if (this->toolHandler->getDrawingType() == DRAWING_TYPE_SHAPE_RECOGNIZER) {
-                win->getXournal()->resetShapeRecognizers();
-            }
+ToolController::ToolController(ToolHandler& tools, Settings& settings, xoj::events::AppEvents& events,
+                               StyleController& style, ToolUi& ui):
+        toolHandler(tools), settings(settings), events(events), style(style), ui(ui) {}
+
+void ToolController::setToolDrawingType(DrawingType type) {
+    if (this->toolHandler.getDrawingType() != type) {
+        ui.cancelToolInput();
+        if (this->toolHandler.getDrawingType() == DRAWING_TYPE_SHAPE_RECOGNIZER) {
+            ui.resetShapeRecognizers();
         }
-        if (this->toolHandler->getDrawingType() == DRAWING_TYPE_SPLINE) {
+        if (this->toolHandler.getDrawingType() == DRAWING_TYPE_SPLINE) {
             // Shape changed from spline to something else: finish ongoing splines
-            if (win) {
-                win->getXournal()->endSplineAllPages();
-            }
+            ui.endSplineAllPages();
         }
-        this->toolHandler->setDrawingType(type);
-        if (this->actionDB) {
-            this->actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, type == DRAWING_TYPE_COORDINATE_SYSTEM);
-            this->actionDB->setActionState(Action::TOOL_DRAW_SPLINE, type == DRAWING_TYPE_SPLINE);
-            this->actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, type == DRAWING_TYPE_SHAPE_RECOGNIZER);
+        this->toolHandler.setDrawingType(type);
+        if (ui.hasActions()) {
+            ui.setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, type == DRAWING_TYPE_COORDINATE_SYSTEM);
+            ui.setActionState(Action::TOOL_DRAW_SPLINE, type == DRAWING_TYPE_SPLINE);
+            ui.setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, type == DRAWING_TYPE_SHAPE_RECOGNIZER);
         }
-        if (statusLine) {
-            statusLine->updateTool();
-        }
-        notifyStyleBars();
+        ui.updateToolStatus();
+        ui.updateStyleBars();
     }
 }
 
@@ -1160,7 +1172,7 @@ void Control::undoRedoChanged() {
         this->win->setRedoDescription(undoRedo->redoDescription());
         windowTitle->update();
     }
-    notifyStyleBars();
+    styleBarController->notifyChanged();
 }
 
 void Control::undoRedoPageChanged(PageRef page) {
@@ -1169,14 +1181,14 @@ void Control::undoRedoPageChanged(PageRef page) {
     }
 }
 
-void Control::selectTool(ToolType type) {
+void ToolController::selectTool(ToolType type) {
     prepareToolChange(isSelectToolType(type));
-    toolHandler->selectTool(type);
-    toolHandler->fireToolChanged();
+    toolHandler.selectTool(type);
+    toolHandler.fireToolChanged();
 }
 
-bool Control::selectTool(std::string_view id) {
-    const auto* tool = toolHandler->getToolRegistry().find(id);
+bool ToolController::selectTool(std::string_view id) {
+    const auto* tool = toolHandler.getToolRegistry().find(id);
     if (!tool) {
         return false;
     }
@@ -1185,36 +1197,32 @@ bool Control::selectTool(std::string_view id) {
         return true;
     }
     if (tool->spec().requiresClearedSelection) {
-        clearSelection();
+        ui.clearSelection();
     }
     prepareToolChange(tool->spec().isSelect);
-    toolHandler->selectTool(id);
-    toolHandler->fireToolChanged();
+    toolHandler.selectTool(id);
+    toolHandler.fireToolChanged();
     return true;
 }
 
-void Control::prepareToolChange(bool toSelectTool) {
+void ToolController::prepareToolChange(bool toSelectTool) {
     // Picking any tool commits an open shape label: the label editor belongs to the select tool that opened it, and
     // its text element is a copy that dies with the editor (it is never a text box of the layer)
-    if (win) {
-        if (auto* editor = this->win->getXournal()->getTextEditor(); editor && editor->getLabelShape()) {
-            this->win->getXournal()->endTextAllPages();
-        }
+    if (auto* editor = ui.textEditor(); editor && editor->getLabelShape()) {
+        ui.endTextAllPages();
     }
 
     // keep text-selection when switching from text to seletion tool
-    auto oldTool = getToolHandler()->getActiveTool();
-    if (oldTool && win && toSelectTool && oldTool->getToolType() == ToolType::TOOL_TEXT &&
-        this->win->getXournal()->getTextEditor() &&
-        this->win->getXournal()->getTextEditor()->getLabelShape() == nullptr) {
-        auto xournal = this->win->getXournal();
-        auto* editor = xournal->getTextEditor();
+    auto oldTool = toolHandler.getActiveTool();
+    if (oldTool && toSelectTool && oldTool->getToolType() == ToolType::TOOL_TEXT && ui.textEditor() &&
+        ui.textEditor()->getLabelShape() == nullptr) {
+        auto* editor = ui.textEditor();
         editor->commitImContext();
         if (!editor->bufferEmpty()) {
             Text* textobj = editor->getElementAfterClosing();
             PageRef editorPage = editor->getPage();
             Layer* editorLayer = editor->getLayer();
-            clearSelectionEndText();
+            ui.clearSelectionEndText();
 
             if (editorPage) {
                 bool layerValid = false;
@@ -1228,229 +1236,201 @@ void Control::prepareToolChange(bool toSelectTool) {
                     editorLayer = editorPage->getSelectedLayer();
                 }
 
-                XojPageView* view = xournal->getViewFor(editorPage);
-                if (view != nullptr && editorLayer != nullptr) {
-                    auto sel = SelectionFactory::createFromElementOnLayer(this, editorPage, editorLayer, view, textobj);
-                    xournal->setSelection(sel.release());
+                if (editorLayer != nullptr) {
+                    ui.selectElement(editorPage, editorLayer, textobj);
                 }
             }
         }
     }
 
-    if (win && win->getXournal()) {
-        win->getXournal()->cancelActiveToolInput();
-    }
+    ui.cancelToolInput();
 }
 
-void Control::selectShapeTool(ShapeToolKind kind) {
+void ToolController::selectShapeTool(ShapeToolKind kind) {
     if (requiresClearedSelection(TOOL_SHAPE)) {
-        clearSelection();
+        ui.clearSelection();
     }
     selectTool(TOOL_SHAPE);  // the active tool is now the toolbar's Shape tool
-    if (toolHandler->getShapeKind() != kind) {
-        toolHandler->setShapeKind(kind);
+    if (toolHandler.getShapeKind() != kind) {
+        toolHandler.setShapeKind(kind);
         updateShapeKindActions();
-        if (statusLine) {
-            statusLine->updateTool();
-        }
+        ui.updateToolStatus();
     }
 }
 
-void Control::updateShapeKindActions() {
-    const bool shapeActive = toolHandler->getToolType() == TOOL_SHAPE;
-    const ShapeToolKind current = toolHandler->getShapeKind();
+void ToolController::updateShapeKindActions() {
+    const bool shapeActive = toolHandler.getToolType() == TOOL_SHAPE;
+    const ShapeToolKind current = toolHandler.getShapeKind();
     for (size_t i = 0; i < SHAPE_TOOL_KIND_COUNT; ++i) {
         const auto& spec = getShapeToolKindSpec(static_cast<ShapeToolKind>(i));
-        this->actionDB->enableAction(spec.action, true);
-        this->actionDB->setActionState(spec.action, shapeActive && spec.kind == current);
+        ui.setActionEnabled(spec.action, true);
+        ui.setActionState(spec.action, shapeActive && spec.kind == current);
     }
 }
 
-void Control::selectDefaultTool() {
-    ButtonConfig* cfg = settings->getButtonConfig(Button::BUTTON_DEFAULT);
-    cfg->applyConfigToToolbarTool(toolHandler);
+void ToolController::selectDefaultTool() {
+    ButtonConfig* cfg = settings.getButtonConfig(Button::BUTTON_DEFAULT);
+    cfg->applyConfigToToolbarTool(&toolHandler);
 
-    if (toolHandler->getToolType() != TOOL_NONE) {
-        selectTool(toolHandler->getToolType());
+    if (toolHandler.getToolType() != TOOL_NONE) {
+        selectTool(toolHandler.getToolType());
     }
 }
 
-void Control::toolChanged() {
-    this->events->note(xoj::events::Event::TOOL);
-    ToolType type = toolHandler->getToolType();
+void ToolController::toolChanged() {
+    this->events.note(xoj::events::Event::TOOL);
+    ToolType type = toolHandler.getToolType();
 
-    this->actionDB->setActionState(Action::SELECT_TOOL, type);
+    ui.setActionState(Action::SELECT_TOOL, type);
 
     // The pen/highlighter drawing modes
-    this->actionDB->enableAction(Action::TOOL_DRAW_COORDINATE_SYSTEM,
-                                 toolHandler->hasCapability(TOOL_CAP_COORDINATE_SYSTEM));
-    this->actionDB->enableAction(Action::TOOL_DRAW_SPLINE, toolHandler->hasCapability(TOOL_CAP_SPLINE));
-    this->actionDB->enableAction(Action::TOOL_DRAW_SHAPE_RECOGNIZER, toolHandler->hasCapability(TOOL_CAP_RECOGNIZER));
+    ui.setActionEnabled(Action::TOOL_DRAW_COORDINATE_SYSTEM, toolHandler.hasCapability(TOOL_CAP_COORDINATE_SYSTEM));
+    ui.setActionEnabled(Action::TOOL_DRAW_SPLINE, toolHandler.hasCapability(TOOL_CAP_SPLINE));
+    ui.setActionEnabled(Action::TOOL_DRAW_SHAPE_RECOGNIZER, toolHandler.hasCapability(TOOL_CAP_RECOGNIZER));
 
-    DrawingType dt = toolHandler->getDrawingType();
-    this->actionDB->setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, dt == DRAWING_TYPE_COORDINATE_SYSTEM);
-    this->actionDB->setActionState(Action::TOOL_DRAW_SPLINE, dt == DRAWING_TYPE_SPLINE);
-    this->actionDB->setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, dt == DRAWING_TYPE_SHAPE_RECOGNIZER);
+    DrawingType dt = toolHandler.getDrawingType();
+    ui.setActionState(Action::TOOL_DRAW_COORDINATE_SYSTEM, dt == DRAWING_TYPE_COORDINATE_SYSTEM);
+    ui.setActionState(Action::TOOL_DRAW_SPLINE, dt == DRAWING_TYPE_SPLINE);
+    ui.setActionState(Action::TOOL_DRAW_SHAPE_RECOGNIZER, dt == DRAWING_TYPE_SHAPE_RECOGNIZER);
 
     // The shape kinds select the Shape tool: always enabled, checked for the kind of an active Shape tool
     updateShapeKindActions();
 
-    bool enableSize = toolHandler->hasCapability(TOOL_CAP_SIZE);
-    this->actionDB->enableAction(Action::TOOL_SIZE, enableSize);
+    bool enableSize = toolHandler.hasCapability(TOOL_CAP_SIZE);
+    ui.setActionEnabled(Action::TOOL_SIZE, enableSize);
     if (enableSize) {
-        toolSizeChanged();
+        style.toolSizeChanged();
     }
 
     // Set or reset the lineStyle
-    toolLineStyleChanged();
+    style.toolLineStyleChanged();
 
-    bool enableFill = toolHandler->hasCapability(TOOL_CAP_FILL);
-    this->actionDB->enableAction(Action::TOOL_FILL, enableFill);
-    this->actionDB->enableAction(Action::TOOL_FILL_OPACITY, toolHandler->getFillOpacityFeature() != OPACITY_NONE);
+    bool enableFill = toolHandler.hasCapability(TOOL_CAP_FILL);
+    ui.setActionEnabled(Action::TOOL_FILL, enableFill);
+    ui.setActionEnabled(Action::TOOL_FILL_OPACITY, toolHandler.getFillOpacityFeature() != OPACITY_NONE);
     if (enableFill) {
-        toolFillChanged();
+        style.toolFillChanged();
     }
 
-    bool enableColor = toolHandler->hasCapability(TOOL_CAP_COLOR);
-    this->actionDB->enableAction(Action::TOOL_COLOR, enableColor);
-    this->actionDB->enableAction(Action::SELECT_COLOR, enableColor);
+    bool enableColor = toolHandler.hasCapability(TOOL_CAP_COLOR);
+    ui.setActionEnabled(Action::TOOL_COLOR, enableColor);
+    ui.setActionEnabled(Action::SELECT_COLOR, enableColor);
     if (enableColor) {
-        toolColorChanged();
+        style.toolColorChanged();
     }
 
-    bool enableTextAlign = toolHandler->hasCapability(TOOL_CAP_ALIGN);
-    this->actionDB->enableAction(Action::TEXT_ALIGNMENT, enableTextAlign);
+    bool enableTextAlign = toolHandler.hasCapability(TOOL_CAP_ALIGN);
+    ui.setActionEnabled(Action::TEXT_ALIGNMENT, enableTextAlign);
     if (enableTextAlign) {
-        this->actionDB->setActionState(Action::TEXT_ALIGNMENT, toolHandler->getActiveTool()->getTextAlignment());
+        ui.setActionState(Action::TEXT_ALIGNMENT, toolHandler.getActiveTool()->getTextAlignment());
     }
-    bool enableTextJustify = toolHandler->hasCapability(TOOL_CAP_JUSTIFY);
-    this->actionDB->enableAction(Action::TEXT_JUSTIFY, enableTextJustify);
+    bool enableTextJustify = toolHandler.hasCapability(TOOL_CAP_JUSTIFY);
+    ui.setActionEnabled(Action::TEXT_JUSTIFY, enableTextJustify);
     if (enableTextJustify) {
-        this->actionDB->setActionState(Action::TEXT_JUSTIFY, toolHandler->getActiveTool()->getTextJustify());
+        ui.setActionState(Action::TEXT_JUSTIFY, toolHandler.getActiveTool()->getTextJustify());
     }
 
     const bool enableTextFormatting = type == TOOL_TEXT;
     for (auto action: {Action::TEXT_BOLD, Action::TEXT_ITALIC, Action::TEXT_UNDERLINE, Action::TEXT_STRIKETHROUGH,
                        Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT}) {
-        this->actionDB->enableAction(action, enableTextFormatting);
+        ui.setActionEnabled(action, enableTextFormatting);
         if (!enableTextFormatting) {
-            this->actionDB->setActionState(action, false);
+            ui.setActionState(action, false);
         }
     }
-    if (!this->getTextEditor()) {
-        this->actionDB->enableAction(Action::TEXT_HIGHLIGHT, false);
+    if (!ui.textEditor()) {
+        ui.setActionEnabled(Action::TEXT_HIGHLIGHT, false);
     }
     if (enableTextFormatting) {
-        if (auto* editor = this->getTextEditor(); editor) {
+        if (auto* editor = ui.textEditor(); editor) {
             editor->updateFormattingActions();
         } else {
             // Idle Text tool: the toggles are the formatting of the next new text box
-            syncTextDefaultActions();
+            style.syncTextDefaultActions();
         }
     }
 
-    getCursor()->updateCursor();
+    ui.updateCursor();
 
-    if (win) {
-        // A shape label editor ends with any tool change, even to the Text tool (see selectTool)
-        auto* editor = win->getXournal()->getTextEditor();
-        if (type != TOOL_TEXT || (editor && editor->getLabelShape())) {
-            win->getXournal()->endTextAllPages();
-        }
+    // A shape label editor ends with any tool change, even to the Text tool (see selectTool)
+    if (auto* editor = ui.textEditor(); type != TOOL_TEXT || (editor && editor->getLabelShape())) {
+        ui.endTextAllPages();
     }
     if (type != TOOL_LINK) {
-        if (win) {
-            win->getXournal()->endLinkAllPages();
-        }
+        ui.endLinkAllPages();
     }
-    if (toolHandler->getDrawingType() != DRAWING_TYPE_SPLINE) {
-        if (win) {
-            win->getXournal()->endSplineAllPages();
-        }
+    if (toolHandler.getDrawingType() != DRAWING_TYPE_SPLINE) {
+        ui.endSplineAllPages();
     }
-    if (toolHandler->getDrawingType() != DRAWING_TYPE_SHAPE_RECOGNIZER) {
-        if (win) {
-            win->getXournal()->resetShapeRecognizers();
-        }
+    if (toolHandler.getDrawingType() != DRAWING_TYPE_SHAPE_RECOGNIZER) {
+        ui.resetShapeRecognizers();
     }
-    if (statusLine) {
-        statusLine->updateTool();
-    }
-    notifyStyleBars();
+    ui.updateToolStatus();
+    ui.updateStyleBars();
 }
 
-void Control::eraserSizeChanged() {
-    this->actionDB->setActionState(Action::TOOL_ERASER_SIZE, toolHandler->getEraserSize());
+void StyleController::eraserSizeChanged() { ui.setActionState(Action::TOOL_ERASER_SIZE, toolHandler.getEraserSize()); }
+
+void StyleController::penSizeChanged() { ui.setActionState(Action::TOOL_PEN_SIZE, toolHandler.getPenSize()); }
+
+void StyleController::highlighterSizeChanged() {
+    ui.setActionState(Action::TOOL_HIGHLIGHTER_SIZE, toolHandler.getHighlighterSize());
 }
 
-void Control::penSizeChanged() { this->actionDB->setActionState(Action::TOOL_PEN_SIZE, toolHandler->getPenSize()); }
-
-void Control::highlighterSizeChanged() {
-    this->actionDB->setActionState(Action::TOOL_HIGHLIGHTER_SIZE, toolHandler->getHighlighterSize());
-}
-
-void Control::toolSizeChanged() {
-    if (this->actionDB) {
-        if (toolHandler->getToolType() == TOOL_PEN) {
+void StyleController::toolSizeChanged() {
+    if (ui.hasActions()) {
+        if (toolHandler.getToolType() == TOOL_PEN) {
             penSizeChanged();
-        } else if (toolHandler->getToolType() == TOOL_ERASER) {
+        } else if (toolHandler.getToolType() == TOOL_ERASER) {
             eraserSizeChanged();
-        } else if (toolHandler->getToolType() == TOOL_HIGHLIGHTER) {
+        } else if (toolHandler.getToolType() == TOOL_HIGHLIGHTER) {
             highlighterSizeChanged();
         }
 
-        this->actionDB->setActionState(Action::TOOL_SIZE, toolHandler->getSize());
+        ui.setActionState(Action::TOOL_SIZE, toolHandler.getSize());
     }
 
-    if (auto* c = getCursor()) {
-        c->updateCursor();
-    }
-    if (statusLine) {
-        statusLine->updateTool();
-    }
-    notifyStyleBars();
+    ui.updateCursor();
+    ui.updateToolStatus();
+    ui.updateStyleBars();
 }
 
-void Control::toolFillChanged() {
-    if (this->actionDB) {
-        this->actionDB->setActionState(Action::TOOL_FILL, toolHandler->getFill() != -1);
-        this->actionDB->setActionState(Action::TOOL_PEN_FILL, toolHandler->getPenFillEnabled());
-        this->actionDB->setActionState(Action::TOOL_HIGHLIGHTER_FILL, toolHandler->getHighlighterFillEnabled());
+void StyleController::toolFillChanged() {
+    if (ui.hasActions()) {
+        ui.setActionState(Action::TOOL_FILL, toolHandler.getFill() != -1);
+        ui.setActionState(Action::TOOL_PEN_FILL, toolHandler.getPenFillEnabled());
+        ui.setActionState(Action::TOOL_HIGHLIGHTER_FILL, toolHandler.getHighlighterFillEnabled());
     }
-    notifyStyleBars();
+    ui.updateStyleBars();
 }
 
-void Control::toolLineStyleChanged() {
-    if (this->actionDB) {
+void StyleController::toolLineStyleChanged() {
+    if (ui.hasActions()) {
         std::optional<string> style = getLineStyleToSelect();
-        this->actionDB->setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
+        ui.setActionState(Action::TOOL_PEN_LINE_STYLE, style ? style->c_str() : "none");
     }
-    notifyStyleBars();
+    ui.updateStyleBars();
 }
 
-void Control::toolShapeSettingsChanged() {
+void StyleController::toolShapeSettingsChanged() {
     // May fire at startup, before the window and its style row exist
-    notifyStyleBars();
+    ui.updateStyleBars();
 }
 
-void Control::eraserTypeChanged() {
-    if (this->actionDB) {
-        this->actionDB->setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler->getEraserType());
+void StyleController::eraserTypeChanged() {
+    if (ui.hasActions()) {
+        ui.setActionState(Action::TOOL_ERASER_TYPE, this->toolHandler.getEraserType());
     }
-    notifyStyleBars();
+    ui.updateStyleBars();
 }
 
-auto Control::getLineStyleToSelect() -> std::optional<string> const {
+auto StyleController::getLineStyleToSelect() const -> std::optional<string> {
     std::optional<std::string> style;
-    if (auto* tool = toolHandler->getActiveTool(); tool->getToolType() == TOOL_PEN) {
+    if (auto* tool = toolHandler.getActiveTool(); tool->getToolType() == TOOL_PEN) {
         style = StrokeStyle::formatStyle(tool->getLineStyle());
     }
 
-    if (!win) {
-        return style;
-    }
-
-    const EditSelection* sel = win->getXournal()->getSelection();
+    const EditSelection* sel = ui.selection();
     if (!sel) {
         return style;
     }
@@ -1490,25 +1470,17 @@ auto Control::getLineStyleToSelect() -> std::optional<string> const {
     return style;
 }
 
-void Control::toolColorChanged() {
-    if (this->actionDB) {
-        this->actionDB->setActionState(Action::TOOL_COLOR, getToolHandler()->getColorMaskAlpha());
+void StyleController::toolColorChanged() {
+    if (ui.hasActions()) {
+        ui.setActionState(Action::TOOL_COLOR, toolHandler.getColorMaskAlpha());
     }
-    if (auto* c = getCursor()) {
-        c->updateCursor();
-    }
-    if (statusLine) {
-        statusLine->updateTool();
-    }
-    notifyStyleBars();
+    ui.updateCursor();
+    ui.updateToolStatus();
+    ui.updateStyleBars();
 }
 
-void Control::recolorSelectedTexImages(Color color) {
-    if (!this->win) {
-        return;
-    }
-    XournalView* xournal = this->win->getXournal();
-    EditSelection* sel = xournal ? xournal->getSelection() : nullptr;
+void StyleController::recolorSelectedTexImages(Color color) {
+    EditSelection* sel = ui.selection();
     if (!sel) {
         return;
     }
@@ -1523,31 +1495,36 @@ void Control::recolorSelectedTexImages(Color color) {
         return;
     }
 
-    if (latexRecolorCancellable) {
-        g_cancellable_cancel(latexRecolorCancellable.get());
-    }
+    cancelRecolor();
     latexRecolorCancellable.reset(g_cancellable_new(), xoj::util::adopt);
-    LatexController::recolorTexImages(this, sel->getSourcePage(), sel->getSourceLayer(), std::move(targets), color,
-                                      latexRecolorCancellable);
+    ui.recolorTexImages(sel->getSourcePage(), sel->getSourceLayer(), std::move(targets), color,
+                        latexRecolorCancellable);
 }
 
-void Control::changeColorOfSelection() {
-    if (this->win && toolHandler->hasCapability(TOOL_CAP_COLOR)) {
-        EditSelection* sel = this->win->getXournal()->getSelection();
+void StyleController::cancelRecolor() {
+    if (latexRecolorCancellable) {
+        g_cancellable_cancel(latexRecolorCancellable.get());
+        latexRecolorCancellable.reset();
+    }
+}
+
+void StyleController::changeColorOfSelection() {
+    if (ui.hasCanvas() && toolHandler.hasCapability(TOOL_CAP_COLOR)) {
+        EditSelection* sel = ui.selection();
         if (sel) {
-            const Color color = toolHandler->getColor();
-            undoRedo->addUndoAction(sel->setColor(color));
+            const Color color = toolHandler.getColor();
+            undoRedo.addUndoAction(sel->setColor(color));
             recolorSelectedTexImages(color);
         }
 
-        TextEditor* edit = getTextEditor();
+        TextEditor* edit = ui.textEditor();
 
         // A label editor is only open with a select tool: the palette colours its text with any of them
         if (edit != nullptr &&
-            (this->toolHandler->getToolType() == TOOL_TEXT || this->toolHandler->getToolType() == TOOL_SMART_SELECT ||
+            (this->toolHandler.getToolType() == TOOL_TEXT || this->toolHandler.getToolType() == TOOL_SMART_SELECT ||
              edit->getLabelShape() != nullptr)) {
             // Todo move into selection
-            edit->setColor(toolHandler->getColor());
+            edit->setColor(toolHandler.getColor());
         }
     }
 }
@@ -1661,11 +1638,12 @@ void Control::setCurrentState(size_t state) {
     });
 }
 
-void Control::showFontDialog() {
-    if (!this->win) {
+void StyleDialogs::showFontDialog() {
+    MainWindow* win = host.window();
+    if (!win) {
         return;
     }
-    this->actionDB->enableAction(Action::SELECT_FONT, false);  // Only one dialog
+    host.actions()->enableAction(Action::SELECT_FONT, false);  // Only one dialog
     if (fontDialogCancellable) {
         g_cancellable_cancel(fontDialogCancellable.get());
     }
@@ -1677,12 +1655,12 @@ void Control::showFontDialog() {
 
     struct FontDialogState {
         xoj::util::AliveToken alive;
-        Control* self;
+        StyleDialogs* self;
     };
 
-    PangoFontDescription* initialFont = pango_font_description_from_string(settings->getFont().asString().c_str());
+    PangoFontDescription* initialFont = pango_font_description_from_string(settings.getFont().asString().c_str());
     gtk_font_dialog_choose_font(
-            dlg.get(), getGtkWindow(), initialFont, fontDialogCancellable.get(),
+            dlg.get(), parentWindow(), initialFont, fontDialogCancellable.get(),
             +[](GObject* source, GAsyncResult* res, gpointer data) {
                 std::unique_ptr<FontDialogState> state(static_cast<FontDialogState*>(data));
                 xoj::util::GErrorGuard err{};
@@ -1698,19 +1676,20 @@ void Control::showFontDialog() {
                 if (chosen) {
                     auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(chosen));
                     pango_font_description_free(chosen);
-                    self->actionDB->fireChangeActionState(Action::FONT, font.get());
+                    self->host.actions()->fireChangeActionState(Action::FONT, font.get());
                 } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
                            !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
                     g_warning("Select font dialog error: %s", err->message);
                 }
                 self->fontDialogCancellable.reset();
-                self->actionDB->enableAction(Action::SELECT_FONT, true);
+                self->host.actions()->enableAction(Action::SELECT_FONT, true);
             },
             new FontDialogState{aliveFlag.token(), this});
     pango_font_description_free(initialFont);
 }
 
-void Control::beginColorPick() {
+void StyleDialogs::beginColorPick() {
+    MainWindow* win = host.window();
     if (auto* xournal = win ? win->getXournal() : nullptr) {
         xournal->cancelActiveToolInput();
         xournal->beginColorPick();
@@ -1718,11 +1697,12 @@ void Control::beginColorPick() {
     }
 }
 
-void Control::showColorChooserDialog() {
-    if (!this->win) {
+void StyleDialogs::showColorChooserDialog() {
+    MainWindow* win = host.window();
+    if (!win) {
         return;
     }
-    this->actionDB->enableAction(Action::SELECT_COLOR, false);  // Only one dialog
+    host.actions()->enableAction(Action::SELECT_COLOR, false);  // Only one dialog
     if (colorDialogCancellable) {
         g_cancellable_cancel(colorDialogCancellable.get());
     }
@@ -1735,12 +1715,12 @@ void Control::showColorChooserDialog() {
 
     struct ColorDialogState {
         xoj::util::AliveToken alive;
-        Control* self;
+        StyleDialogs* self;
     };
 
-    GdkRGBA c = Util::argb_to_GdkRGBA(toolHandler->getColor());
+    GdkRGBA c = Util::argb_to_GdkRGBA(toolHandler.getColor());
     gtk_color_dialog_choose_rgba(
-            dlg.get(), getGtkWindow(), &c, colorDialogCancellable.get(),
+            dlg.get(), parentWindow(), &c, colorDialogCancellable.get(),
             +[](GObject* source, GAsyncResult* res, gpointer data) {
                 std::unique_ptr<ColorDialogState> state(static_cast<ColorDialogState*>(data));
                 xoj::util::GErrorGuard err{};
@@ -1756,15 +1736,28 @@ void Control::showColorChooserDialog() {
                 if (chosen) {
                     GdkRGBA color = *chosen;
                     gdk_rgba_free(chosen);
-                    self->actionDB->fireChangeActionState(Action::TOOL_COLOR, Util::GdkRGBA_to_rgb(color));
+                    self->host.actions()->fireChangeActionState(Action::TOOL_COLOR, Util::GdkRGBA_to_rgb(color));
                 } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
                            !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
                     g_warning("Select color dialog error: %s", err->message);
                 }
                 self->colorDialogCancellable.reset();
-                self->actionDB->enableAction(Action::SELECT_COLOR, true);
+                self->host.actions()->enableAction(Action::SELECT_COLOR, true);
             },
             new ColorDialogState{aliveFlag.token(), this});
+}
+
+StyleDialogs::~StyleDialogs() { cancel(); }
+
+void StyleDialogs::cancel() {
+    if (fontDialogCancellable) {
+        g_cancellable_cancel(fontDialogCancellable.get());
+        fontDialogCancellable.reset();
+    }
+    if (colorDialogCancellable) {
+        g_cancellable_cancel(colorDialogCancellable.get());
+        colorDialogCancellable.reset();
+    }
 }
 
 void Control::setUncommittedChange(bool uncommitted) {
@@ -1896,10 +1889,7 @@ void Control::leaveDocument() {
 
 void Control::beforeDocumentClear() {
     // A recolouring of formulas in this document must not commit into the next one
-    if (this->latexRecolorCancellable) {
-        g_cancellable_cancel(this->latexRecolorCancellable.get());
-        this->latexRecolorCancellable.reset();
-    }
+    this->styleController->cancelRecolor();
 
     cancelPrintSession();
 }
@@ -2268,69 +2258,60 @@ void Control::removeChangedDocumentListener(DocumentListener* dl) { this->change
 
 void Control::setCopyCutEnabled(bool enabled) { this->clipboardHandler->setCopyCutEnabled(enabled); }
 
-void Control::setFill(bool fill) {
-    EditSelection* sel = nullptr;
-    if (this->win) {
-        sel = this->win->getXournal()->getSelection();
-    }
+void StyleController::setFill(bool fill) {
+    EditSelection* sel = ui.selection();
 
     if (sel) {
-        undoRedo->addUndoAction(UndoActionPtr(
-                sel->setFill(fill ? toolHandler->getPenFill() : -1, fill ? toolHandler->getHighlighterFill() : -1,
-                             fill ? toolHandler->getTool(TOOL_SHAPE).getFillAlpha() : -1)));
+        undoRedo.addUndoAction(UndoActionPtr(sel->setFill(fill ? toolHandler.getPenFill() : -1,
+                                                          fill ? toolHandler.getHighlighterFill() : -1,
+                                                          fill ? toolHandler.getTool(TOOL_SHAPE).getFillAlpha() : -1)));
     }
-    toolHandler->setFillEnabled(fill);
+    toolHandler.setFillEnabled(fill);
 }
 
-void Control::setLineStyle(const string& style) {
+void StyleController::setLineStyle(const string& style) {
     LineStyle stl = StrokeStyle::parseStyle(style);
 
-    if (this->win && this->win->getXournal()->getSelection()) {
-        undoRedo->addUndoAction(this->win->getXournal()->getSelection()->setLineStyle(stl));
-    } else if (this->toolHandler->getActiveTool()->getToolType() != TOOL_PEN) {
+    if (ui.selection()) {
+        undoRedo.addUndoAction(ui.selection()->setLineStyle(stl));
+    } else if (this->toolHandler.getActiveTool()->getToolType() != TOOL_PEN) {
         this->selectTool(TOOL_PEN);
     }
-    this->toolHandler->setLineStyle(stl);
+    this->toolHandler.setLineStyle(stl);
 }
 
-void Control::setEraserType(EraserType type) {
+void StyleController::setEraserType(EraserType type) {
     if (type != ERASER_TYPE_NONE) {
-        if (this->toolHandler->getActiveTool()->getToolType() != TOOL_ERASER) {
+        if (this->toolHandler.getActiveTool()->getToolType() != TOOL_ERASER) {
             this->selectTool(TOOL_ERASER);
         }
     }
-    this->toolHandler->setEraserType(type);
-    this->getCursor()->updateCursor();
+    this->toolHandler.setEraserType(type);
+    ui.updateCursor();
 }
 
-void Control::setToolSize(ToolSize size) {
-    EditSelection* sel = nullptr;
-    if (this->win) {
-        sel = this->win->getXournal()->getSelection();
-    }
+void StyleController::setToolSize(ToolSize size) {
+    EditSelection* sel = ui.selection();
 
     if (sel) {
-        undoRedo->addUndoAction(UndoActionPtr(sel->setSize(toolHandler->getToolThickness(TOOL_PEN)[size],
-                                                           toolHandler->getToolThickness(TOOL_HIGHLIGHTER)[size],
-                                                           toolHandler->getToolThickness(TOOL_ERASER)[size],
-                                                           toolHandler->getTool(TOOL_SHAPE).getThickness(size))));
+        undoRedo.addUndoAction(UndoActionPtr(sel->setSize(
+                toolHandler.getToolThickness(TOOL_PEN)[size], toolHandler.getToolThickness(TOOL_HIGHLIGHTER)[size],
+                toolHandler.getToolThickness(TOOL_ERASER)[size], toolHandler.getTool(TOOL_SHAPE).getThickness(size))));
     }
-    this->toolHandler->setSize(size);
+    this->toolHandler.setSize(size);
 }
 
-void Control::fontChanged(const XojFont& font) {
-    settings->setFont(font);
+void StyleController::fontChanged(const XojFont& font) {
+    settings.setFont(font);
 
-    if (this->win) {
-        if (EditSelection* sel = this->win->getXournal()->getSelection(); sel) {
-            undoRedo->addUndoAction(UndoActionPtr(sel->setFont(font)));
-        }
+    if (EditSelection* sel = ui.selection(); sel) {
+        undoRedo.addUndoAction(UndoActionPtr(sel->setFont(font)));
     }
 
-    if (TextEditor* editor = getTextEditor(); editor) {
+    if (TextEditor* editor = ui.textEditor(); editor) {
         editor->setFont(font);
     }
-    notifyStyleBars();
+    ui.updateStyleBars();
 }
 
 /**
@@ -2355,24 +2336,18 @@ auto Control::getStyleBarController() const -> xoj::stylebar::StyleBarController
     return this->styleBarController.get();
 }
 
-void Control::notifyStyleBars() {
-    // May fire at startup, before the controller exists
-    if (styleBarController) {
-        styleBarController->notifyChanged();
-    }
-}
 
-void Control::syncTextDefaultActions() {
-    if (!actionDB || !toolHandler) {
+void StyleController::syncTextDefaultActions() {
+    if (!ui.hasActions()) {
         return;
     }
-    const uint32_t attributes = toolHandler->getTextDefaultAttributes();
-    actionDB->setActionState(Action::TEXT_BOLD, toolHandler->getTextDefaultBold());
-    actionDB->setActionState(Action::TEXT_ITALIC, toolHandler->getTextDefaultItalic());
-    actionDB->setActionState(Action::TEXT_UNDERLINE, (attributes & Text::UNDERLINE) != 0);
-    actionDB->setActionState(Action::TEXT_STRIKETHROUGH, (attributes & Text::STRIKETHROUGH) != 0);
-    actionDB->setActionState(Action::TEXT_SUPERSCRIPT, (attributes & Text::SUPERSCRIPT) != 0);
-    actionDB->setActionState(Action::TEXT_SUBSCRIPT, (attributes & Text::SUBSCRIPT) != 0);
+    const uint32_t attributes = toolHandler.getTextDefaultAttributes();
+    ui.setActionState(Action::TEXT_BOLD, toolHandler.getTextDefaultBold());
+    ui.setActionState(Action::TEXT_ITALIC, toolHandler.getTextDefaultItalic());
+    ui.setActionState(Action::TEXT_UNDERLINE, (attributes & Text::UNDERLINE) != 0);
+    ui.setActionState(Action::TEXT_STRIKETHROUGH, (attributes & Text::STRIKETHROUGH) != 0);
+    ui.setActionState(Action::TEXT_SUPERSCRIPT, (attributes & Text::SUPERSCRIPT) != 0);
+    ui.setActionState(Action::TEXT_SUBSCRIPT, (attributes & Text::SUBSCRIPT) != 0);
 }
 
 auto Control::getGtkWindow() const -> GtkWindow* { return this->win ? GTK_WINDOW(this->win->getWindow()) : nullptr; }

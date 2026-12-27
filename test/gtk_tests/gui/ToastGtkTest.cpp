@@ -14,6 +14,8 @@
 #include "../control/ToolFixture.h"
 #include "control/LinkFollower.h"
 #include "control/PageBackgroundChangeController.h"
+#include "control/toolstyle/StyleDialogs.h"    // for StyleDialogs
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/XournalView.h"
 #include "model/LinkTarget.h"
 #include "model/XojPage.h"
@@ -38,7 +40,7 @@ protected:
 };
 
 TEST_F(ToastTest, pickingAColorSaysWhatToDo) {
-    control->beginColorPick();
+    control->getStyleDialogs().beginColorPick();
     EXPECT_EQ(shown(), Texts{"Click the page to pick a color (Esc cancels)"});
     xournal->cancelColorPick();
 }
@@ -51,7 +53,7 @@ TEST_F(ToastTest, aPickedColorIsNamed) {
 }
 
 TEST_F(ToastTest, linkingWithoutWordsSaysToSelectThem) {
-    control->selectTool(TOOL_TEXT);
+    control->getToolController().selectTool(TOOL_TEXT);
     view->startText(300, 300);
     pump();
     ASSERT_TRUE(control->getTextEditor());
