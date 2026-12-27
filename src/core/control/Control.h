@@ -16,7 +16,6 @@
 #include <memory>       // for unique_ptr
 #include <optional>     // for optional
 #include <string>       // for string, allocator
-#include <string_view>  // for string_view
 #include <vector>       // for vector
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for GdkPixbuf
@@ -38,7 +37,6 @@
 #include "undo/UndoRedoHandler.h"                   // for UndoRedoHandler (ptr only)
 #include "util/Registration.h"
 #include "util/raii/AliveFlag.h"
-#include "util/raii/GObjectSPtr.h"
 
 #include "ClipboardHandler.h"  // for ClipboardListener
 
