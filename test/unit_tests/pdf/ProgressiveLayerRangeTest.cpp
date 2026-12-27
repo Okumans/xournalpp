@@ -20,6 +20,7 @@
 #include "model/Text.h"
 #include "model/XojPage.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -33,10 +34,10 @@ std::vector<std::string> exportedPages(const char* layerRange) {
         auto text = std::make_unique<Text>();
         text->setText(word);
         text->move(20, y += 30);
-        layer->addElement(std::move(text));
-        page->getLayers().push_back(layer);
+        layer->addElement(xoj::test::writeTo(*layer), std::move(text));
+        page->addLayer(xoj::test::writeTo(*page), layer);
     }
-    doc.addPage(page);
+    doc.addPage(xoj::test::writeTo(doc), page);
 
     const auto out = fs::temp_directory_path() / "xoj-progressive-range.pdf";
     ExportHelper::exportPdf(OutputSource::headless(doc), out, nullptr, layerRange, EXPORT_BACKGROUND_ALL, true,

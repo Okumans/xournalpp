@@ -22,6 +22,7 @@
 #include "model/XojPage.h"
 #include "undo/UndoAction.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 TEST(FillSelectionUndo, RestoresTheFillEveryStrokeHad) {
@@ -42,7 +43,7 @@ TEST(FillSelectionUndo, RestoresTheFillEveryStrokeHad) {
 
         EditSelectionContents contents({0, 0, 200, 200}, {0, 0, 200, 200}, page, page->getSelectedLayer(), nullptr);
         contents.setElements({{ptr, 0}});
-        page->getSelectedLayer()->addElement(std::move(stroke));
+        page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(stroke));
 
         auto undo = contents.setFill(before == -1 ? 100 : -1, -1, -1);
         ASSERT_TRUE(undo) << before;

@@ -15,6 +15,7 @@
 #include "filesystem.h"  // for path
 
 class Control;
+class DocumentWrite;
 
 class MissingPdfUndoAction: public UndoAction {
 public:
@@ -22,12 +23,14 @@ public:
     ~MissingPdfUndoAction() override;
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
 
     std::string getText() override;
 
 private:
     fs::path filepath;
     bool attachPdf;
+    bool read = false;  ///< the last thing it did was to read a PDF
 };

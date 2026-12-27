@@ -1,10 +1,7 @@
 #include "FillUndoAction.h"
 
 #include <memory>  // for allocator, __shared_ptr_access, __share...
-#include <mutex>   // for unique_lock
 
-#include "control/Control.h"
-#include "model/Document.h"
 #include "model/Stroke.h"     // for Stroke
 #include "model/XojPage.h"    // for XojPage
 #include "undo/UndoAction.h"  // for UndoAction
@@ -32,7 +29,9 @@ FillUndoAction::FillUndoAction(const PageRef& page, Layer* layer): UndoAction("F
 }
 
 FillUndoAction::~FillUndoAction() {
-    for (FillUndoActionEntry* e: this->data) { delete e; }
+    for (FillUndoActionEntry* e: this->data) {
+        delete e;
+    }
     this->data.clear();
 }
 
@@ -40,48 +39,31 @@ void FillUndoAction::addStroke(Stroke* s, int originalFill, int newFill) {
     this->data.push_back(new FillUndoActionEntry(s, originalFill, newFill));
 }
 
-auto FillUndoAction::undo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto FillUndoAction::takeBack(const DocumentWrite&) -> bool {
     Range range;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (FillUndoActionEntry* e: this->data) {
-            e->s->setFill(e->originalFill);
-            range = range.unite(Range(e->s->getBoundingBox()));
-        }
+    for (FillUndoActionEntry* e: this->data) {
+        e->s->setFill(e->originalFill);
+        range = range.unite(Range(e->s->getBoundingBox()));
     }
-
-    xoj_assert(!range.empty());
-    this->page->fireRangeChanged(range);
-
+    this->changed = range;
     return true;
 }
 
-auto FillUndoAction::redo(Control* control) -> bool {
-    if (this->data.empty()) {
-        return true;
-    }
-
+auto FillUndoAction::repeat(const DocumentWrite&) -> bool {
     Range range;
-    Document* doc = control->getDocument();
-    {
-        std::unique_lock<Document> lock(*doc);
-
-        for (FillUndoActionEntry* e: this->data) {
-            e->s->setFill(e->newFill);
-            range = range.unite(Range(e->s->getBoundingBox()));
-        }
+    for (FillUndoActionEntry* e: this->data) {
+        e->s->setFill(e->newFill);
+        range = range.unite(Range(e->s->getBoundingBox()));
     }
-
-    xoj_assert(!range.empty());
-    this->page->fireRangeChanged(range);
-
+    this->changed = range;
     return true;
+}
+
+void FillUndoAction::tell(Control*) {
+    if (!this->data.empty()) {
+        xoj_assert(!this->changed.empty());
+        this->page->fireRangeChanged(this->changed);
+    }
 }
 
 auto FillUndoAction::getText() -> std::string { return _("Change stroke fill"); }

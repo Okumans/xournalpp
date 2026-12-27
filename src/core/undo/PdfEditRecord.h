@@ -19,7 +19,7 @@
 
 #include "filesystem.h"  // for path
 
-class Document;
+class DocumentWrite;
 
 /**
  * Every edit of the PDF needs one, whatever else it does. Page numbers are only valid for the bytes they were made for:
@@ -34,15 +34,14 @@ public:
 
     /**
      * Gives the document an edited PDF, embedded, under the path of the old one.
-     * The caller holds the document lock.
      * @return nullopt upon failure, with the document as it was and errorMessage set
      */
-    static std::optional<PdfEditRecord> perform(Document& doc, const xoj::pdf::PdfBytes& edited,
+    static std::optional<PdfEditRecord> perform(const DocumentWrite& write, const xoj::pdf::PdfBytes& edited,
                                                 std::string& errorMessage);
 
-    /// The caller holds the document lock. The pages of the document still have the page numbers of the other PDF.
-    bool undo(Document& doc, std::string& errorMessage) const;
-    bool redo(Document& doc, std::string& errorMessage) const;
+    /// The pages of the document still have the page numbers of the other PDF.
+    bool undo(const DocumentWrite& write, std::string& errorMessage) const;
+    bool redo(const DocumentWrite& write, std::string& errorMessage) const;
 
 private:
     struct Origin {
@@ -50,7 +49,7 @@ private:
         bool attached = false;
         bool empty = false;  ///< There was no PDF
     };
-    static bool restore(Document& doc, const xoj::util::BytesDelta& delta, const Origin& origin,
+    static bool restore(const DocumentWrite& write, const xoj::util::BytesDelta& delta, const Origin& origin,
                         std::string& errorMessage);
 
     bool edited = false;

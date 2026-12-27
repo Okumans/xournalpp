@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Phase C1 unit tests for AudioQueue concurrency/abort safety, Document::clearDocument locking,
+ * Phase C1 unit tests for AudioQueue concurrency/abort safety, the lock when a document is emptied,
  * and Undo action locking / correctness fixes.
  *
  * @author Xournal++ Team
@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <numeric>
 #include <thread>
@@ -37,6 +38,7 @@
 #include "undo/UndoAction.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -53,18 +55,17 @@ public:
     RecordingUndoAction(int id, std::vector<int>& log, bool undoResult = true):
             UndoAction("RecordingUndoAction"), id(id), log(log), undoResult(undoResult) {}
 
-    bool undo(Control*) override {
+    bool takeBack(const DocumentWrite&) override {
         log.push_back(id);
-        this->undone = true;
         return undoResult;
     }
 
-    bool redo(Control*) override {
+    bool repeat(const DocumentWrite&) override {
         log.push_back(id);
-        this->undone = false;
         return true;
     }
 
+    void tell(Control*) override {}
     std::string getText() override { return "Recording"; }
 
 private:
@@ -76,21 +77,10 @@ private:
 class DummyUndoAction: public UndoAction {
 public:
     DummyUndoAction(): UndoAction("DummyUndoAction") {}
-    bool undo(Control*) override {
-        this->undone = true;
-        return true;
-    }
-    bool redo(Control*) override {
-        this->undone = false;
-        return true;
-    }
+    bool takeBack(const DocumentWrite&) override { return true; }
+    bool repeat(const DocumentWrite&) override { return true; }
+    void tell(Control*) override {}
     std::string getText() override { return "Dummy"; }
-};
-
-class TestPage: public XojPage {
-public:
-    using XojPage::insertLayer;
-    using XojPage::XojPage;
 };
 
 }  // namespace
@@ -167,14 +157,13 @@ TEST(PhaseC1AudioUndo, audioQueueRapidAbortNeverDeadlocks) {
     }
 }
 
-TEST(PhaseC1AudioUndo, documentClearDocumentLockOwnership) {
+TEST(PhaseC1AudioUndo, emptyingADocumentWaitsForReadersAndKeepsTheLock) {
     DocumentHandler handler;
     Document doc(&handler);
-    doc.addPage(std::make_shared<XojPage>(100.0, 100.0));
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100.0, 100.0));
     ASSERT_EQ(doc.getPageCount(), 1U);
 
-    // Case 1: Thread A holds lock_shared while main thread calls clearDocument(false) unlocked.
-    // Previously this called unlock() on an unowned std::shared_mutex (UB).
+    // Case 1: Thread A holds lock_shared while the main thread replaces the document by an empty one.
     std::atomic<bool> sharedAcquired{false};
     std::atomic<bool> clearFinished{false};
     std::thread reader([&] {
@@ -188,18 +177,20 @@ TEST(PhaseC1AudioUndo, documentClearDocumentLockOwnership) {
     while (!sharedAcquired.load()) {
         std::this_thread::yield();
     }
-    doc.clearDocument(false);
+    doc = Document(&handler);
     clearFinished.store(true);
     reader.join();
     EXPECT_EQ(doc.getPageCount(), 0U);
 
-    // Case 2: Caller holds exclusive lock -> clearDocument(false) preserves exclusive lock on return.
-    doc.addPage(std::make_shared<XojPage>(100.0, 100.0));
-    doc.lock();
-    doc.clearDocument(false);
-    EXPECT_EQ(doc.getPageCount(), 0U);
-    EXPECT_FALSE(doc.try_lock());  // Must still be exclusively locked by caller
-    doc.unlock();
+    // Case 2: Caller holds exclusive lock -> clear() leaves it with the caller.
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100.0, 100.0));
+    {
+        const DocumentWrite write(doc);
+        doc.clear(write);
+        EXPECT_EQ(doc.getPageCount(), 0U);
+        EXPECT_FALSE(
+                std::async(std::launch::async, [&] { return doc.try_lock(); }).get());  // still locked by the caller
+    }
     EXPECT_TRUE(doc.try_lock());
     doc.unlock();
 }
@@ -225,20 +216,18 @@ TEST(PhaseC1AudioUndo, moveUndoActionSamePageCrossLayer) {
     auto control = makeHeadlessControl();
     Document* doc = control->getDocument();
 
-    auto page = std::make_shared<TestPage>(500.0, 500.0);
+    auto page = std::make_shared<XojPage>(500.0, 500.0);
     auto* layer0 = page->getSelectedLayer();
     auto* layer1 = new Layer();
-    page->insertLayer(layer1, 1);
-    doc->lock();
-    doc->addPage(page);
-    doc->unlock();
+    page->insertLayer(xoj::test::writeTo(*page), layer1, 1);
+    doc->addPage(DocumentWrite(*doc), page);
 
     auto stroke = std::make_unique<Stroke>();
     stroke->addPoint(Point(10.0, 10.0));
     stroke->addPoint(Point(20.0, 20.0));
     Element* rawStroke = stroke.get();
 
-    layer0->addElement(std::move(stroke));
+    layer0->addElement(xoj::test::writeTo(*layer0), std::move(stroke));
     EditRecorder edit(*doc);
     edit.move(page, *layer0, page, *layer1, {InsertionPositionRef(rawStroke)});
     const auto moveAction = edit.finish("Move");
@@ -257,7 +246,8 @@ TEST(PhaseC1AudioUndo, moveUndoActionSamePageCrossLayer) {
 
 TEST(PhaseC1AudioUndo, undoRedoAbaSafety) {
     // UndoRedoHandler ABA & circular overflow safety
-    UndoRedoHandler undoRedo(nullptr);
+    Document doc(nullptr);
+    UndoRedoHandler undoRedo(doc, nullptr);
     EXPECT_FALSE(undoRedo.isChanged());
 
     undoRedo.addUndoAction(std::make_unique<DummyUndoAction>());

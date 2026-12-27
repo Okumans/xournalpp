@@ -33,6 +33,7 @@
 #include "model/XojPage.h"
 #include "util/OutputStream.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -51,12 +52,13 @@ struct Notebook {
         for (size_t i = 0; i < pages; ++i) {
             auto page = std::make_shared<XojPage>(200, 200);
             page->getSelectedLayer();  // makes the first layer
-            doc.addPage(std::move(page));
+            doc.addPage(xoj::test::writeTo(doc), std::move(page));
         }
     }
     void add(std::unique_ptr<Element> e, const char* address, size_t page = 0) {
         e->setLink(linkFromAddress(address, doc));
-        doc.getPage(page)->getLayers()[0]->addElement(std::move(e));
+        doc.getPage(page)->getLayers()[0]->addElement(xoj::test::writeTo(*doc.getPage(page)->getLayers()[0]),
+                                                      std::move(e));
     }
 };
 
@@ -148,9 +150,9 @@ TEST(LinkFile, imageAndFormula) {
 TEST(LinkFile, numberOfThePageIsThatOfTheTimeOfSaving) {
     Notebook n(3);
     n.add(newStroke(), "#page=3");
-    n.doc.deletePage(1);
+    n.doc.deletePage(xoj::test::writeTo(n.doc), 1);
     EXPECT_EQ(addressesOf(*load(xmlOf(n.doc))), std::vector<std::string>{"#page=2"});
-    n.doc.deletePage(1);
+    n.doc.deletePage(xoj::test::writeTo(n.doc), 1);
     EXPECT_EQ(xmlOf(n.doc).find("url="), std::string::npos) << "a link that leads nowhere is not written";
 }
 
@@ -220,9 +222,9 @@ TEST(LinkFile, wordsOfATextAndOfALabel) {
         EXPECT_EQ(xmlOf(*again), xml);
 
         // The number is that of the time of saving, and there is none for a page that is gone
-        n.doc.deletePage(1);
+        n.doc.deletePage(xoj::test::writeTo(n.doc), 1);
         EXPECT_EQ(wordAddress(*load(xmlOf(n.doc)), 13), "#page=2");
-        n.doc.deletePage(1);
+        n.doc.deletePage(xoj::test::writeTo(n.doc), 1);
         EXPECT_EQ(wordAddress(*load(xmlOf(n.doc)), 13), "");
         EXPECT_NE(wordAddress(*load(xmlOf(n.doc)), 5), "");
 

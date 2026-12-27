@@ -30,6 +30,8 @@
 #include "undo/EditRecorder.h"
 #include "undo/UndoAction.h"
 
+#include "DocumentEdit.h"
+
 namespace {
 
 // None is taken for another one, or for a number
@@ -76,7 +78,7 @@ TEST(Ids, aCopyOfAPageHasNoIdOfTheOriginal) {
     XojPage page(100, 100);
     Layer& layer = *page.getLayers().front();
     for (auto& e: oneOfEachKind()) {
-        layer.addElement(std::move(e));
+        layer.addElement(xoj::test::writeTo(layer), std::move(e));
     }
 
     const XojPage copy(page);
@@ -106,9 +108,9 @@ TEST(Ids, anElementIsFoundOnItsPage) {
     EXPECT_EQ(page.findElement(id).layer, nullptr);
 
     Layer* layer = page.getLayers().front();
-    layer->addElement(line());
+    layer->addElement(xoj::test::writeTo(*layer), line());
     Element* raw = first.get();
-    layer->addElement(std::move(first));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(first));
 
     EXPECT_EQ(page.findElement(id).element, raw);
     EXPECT_EQ(page.findElement(id).layer, layer);
@@ -119,9 +121,9 @@ TEST(Ids, theRecorderHandsAnIdOnWhenItIsTold) {
     DocumentHandler handler;
     Document doc(&handler);
     const PageRef page = std::make_shared<XojPage>(100, 100);
-    doc.addPage(page);
+    doc.addPage(xoj::test::writeTo(doc), page);
     Layer& layer = *page->getLayers().front();
-    layer.addElement(line());
+    layer.addElement(xoj::test::writeTo(layer), line());
     const auto id = [&](size_t i = 0) { return layer.getElements()[i]->getElementId(); };
     const auto original = id();
 
@@ -136,12 +138,12 @@ TEST(Ids, theRecorderHandsAnIdOnWhenItIsTold) {
     auto replaced = edit.finish("replace");
 
     // Whatever undo and redo exchange
-    replaced->undo(nullptr);
+    replaced->undo(doc, nullptr);
     EXPECT_EQ(id(), original);
-    changed->undo(nullptr);
+    changed->undo(doc, nullptr);
     EXPECT_EQ(id(), original);
-    changed->redo(nullptr);
-    replaced->redo(nullptr);
+    changed->redo(doc, nullptr);
+    replaced->redo(doc, nullptr);
     EXPECT_EQ(id(), other);
 }
 

@@ -17,6 +17,7 @@
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/tools/EditSelection.h"
+#include "model/DocumentWrite.h"
 #include "model/Stroke.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -55,7 +56,7 @@ protected:
         stroke->addPoint(Point(x1, y1));
         stroke->addPoint(Point(x2, y2));
         Stroke* raw = stroke.get();
-        edit([&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(stroke)); });
         return raw;
     }
 
@@ -106,7 +107,7 @@ protected:
                 EXPECT_EQ(look(s), before) << "undo of " << after;
                 control->getUndoRedoHandler()->redo();
                 EXPECT_EQ(look(s), after);
-                edit([&] { page->getSelectedLayer()->removeElement(s); });
+                edit([&](const DocumentWrite& write) { page->getSelectedLayer()->removeElement(write, s); });
             }
         }
     }
@@ -162,7 +163,7 @@ TEST_F(SelectionUndoGtk, resizingWithTheKeyboardCanBeUndone) {
         EXPECT_EQ(look(s), before) << "undo of " << after;
         control->getUndoRedoHandler()->redo();
         EXPECT_EQ(look(s), after);
-        edit([&] { page->getSelectedLayer()->removeElement(s); });
+        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->removeElement(write, s); });
     }
 }
 

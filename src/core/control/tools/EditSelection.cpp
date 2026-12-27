@@ -36,6 +36,7 @@
 #include "gui/XournalppCursor.h"                     // for XournalppCursor
 #include "gui/inputdevices/InputEvents.h"
 #include "model/Document.h"  // for Document
+#include "model/DocumentWrite.h"  // for DocumentWrite
 #include "model/Element.h"   // for Element::Index
 #include "model/ElementInsertionPosition.h"
 #include "model/Layer.h"                          // for Layer
@@ -1360,7 +1361,7 @@ void EditSelection::updateBindingFollower() {
     auto* doc = this->view->getXournal()->getControl()->getDocument();
     Range changed;
     {
-        std::unique_lock<Document> lock(*doc);
+        const DocumentWrite write(*doc);
         changed = this->follower->update([this](const Element& e) { return this->copyAsShown(e); });
     }
     if (changed.isValid()) {
@@ -1375,7 +1376,7 @@ void EditSelection::restoreBindingFollower() {
     auto* doc = this->view->getXournal()->getControl()->getDocument();
     Range changed;
     {
-        std::unique_lock<Document> lock(*doc);
+        const DocumentWrite write(*doc);
         changed = this->follower->restore();
     }
     if (changed.isValid()) {

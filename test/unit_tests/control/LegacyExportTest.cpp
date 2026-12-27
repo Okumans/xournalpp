@@ -29,6 +29,7 @@
 #include "util/PathUtil.h"
 #include "util/Rectangle.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -58,9 +59,9 @@ std::unique_ptr<Document> makeDoc(std::vector<std::unique_ptr<Shape>> shapes) {
     auto page = std::make_shared<XojPage>(595.0, 842.0);
     auto* layer = page->getSelectedLayer();
     for (auto& s: shapes) {
-        layer->addElement(std::move(s));
+        layer->addElement(xoj::test::writeTo(*layer), std::move(s));
     }
-    doc->addPage(page);
+    doc->addPage(xoj::test::writeTo(*doc), page);
     return doc;
 }
 

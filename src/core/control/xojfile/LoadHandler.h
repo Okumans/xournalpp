@@ -26,6 +26,7 @@
 #include "model/BackgroundImage.h"                     // for BackgroundImage
 #include "model/Document.h"                            // for Document
 #include "model/DocumentHandler.h"                     // for DocumentHandler
+#include "model/DocumentWrite.h"                       // for DocumentWrite
 #include "model/PageRef.h"                             // for PageRef
 #include "model/Shape.h"                               // for Shape
 #include "model/Stroke.h"                              // for Stroke, StrokeTool,...
@@ -266,4 +267,5 @@ private:
 
     DocumentHandler dHandler;
     std::unique_ptr<Document> doc;
+    std::optional<DocumentWrite> write;  ///< for `doc`, which nobody else knows yet
 };

@@ -28,6 +28,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/Registration.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 namespace {
@@ -48,7 +49,7 @@ struct Fixture {
         control = std::make_unique<Control>(nullptr, &paths);
         for (int i = 0; i < 3; ++i) {
             page.push_back(std::make_shared<XojPage>(600.0, 600.0));
-            control->getDocument()->addPage(page.back());
+            control->getDocument()->addPage(xoj::test::writeTo(*control->getDocument()), page.back());
         }
         hook = control->getUndoRedoHandler()->addPostActionListener([this](const std::vector<PageRef>& pages) {
             Pages numbers;
@@ -82,7 +83,7 @@ struct Fixture {
     Element* addStroke(size_t i) {
         auto s = stroke();
         Element* raw = s.get();
-        layer(i).addElement(std::move(s));
+        layer(i).addElement(xoj::test::writeTo(layer(i)), std::move(s));
         return raw;
     }
 

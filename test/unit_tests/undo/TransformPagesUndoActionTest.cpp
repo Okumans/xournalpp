@@ -48,6 +48,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "view/DocumentView.h"
 
+#include "DocumentEdit.h"
 #include "SpeedLimit.h"
 #include "config-features.h"
 #include "filesystem.h"
@@ -96,7 +97,7 @@ std::unique_ptr<Stroke> makeStroke(double offset = 0) {
 /// Text and strokes with and without pressure and dashes
 void annotate(XojPage& page) {
     Layer* layer = page.getLayers().front();
-    layer->addElement(makeStroke());
+    layer->addElement(xoj::test::writeTo(*layer), makeStroke());
     auto dashed = std::make_unique<Stroke>();
     dashed->setWidth(2.26);
     dashed->addPoint(Point(5.5, 80.1));
@@ -104,11 +105,11 @@ void annotate(XojPage& page) {
     LineStyle dashes;
     dashes.setDashes({6.0, 3.0});
     dashed->setLineStyle(dashes);
-    layer->addElement(std::move(dashed));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(dashed));
     auto text = std::make_unique<Text>();
     text->setText("A note");
     text->move(30.3, 20.7);
-    layer->addElement(std::move(text));
+    layer->addElement(xoj::test::writeTo(*layer), std::move(text));
 }
 
 BackgroundImage makeImage(int width, int height) {
@@ -166,14 +167,14 @@ struct Notebook {
     void addPlainPage(double width, double height) const {
         auto page = std::make_shared<XojPage>(width, height);
         annotate(*page);
-        doc().addPage(page);
+        doc().addPage(xoj::test::writeTo(doc()), page);
     }
     void addImagePage() const {
         auto page = std::make_shared<XojPage>(120.0, 90.0);
-        page->setBackgroundImage(makeImage(60, 45));
-        page->setBackgroundType(PageType{PageTypeFormat::Image});
+        page->setBackgroundImage(xoj::test::writeTo(*page), makeImage(60, 45));
+        page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageTypeFormat::Image});
         annotate(*page);
-        doc().addPage(page);
+        doc().addPage(xoj::test::writeTo(doc()), page);
     }
     /// Rectangles, ellipses and lines, with labels, dashes and bound ends
     void addShapes() const {
@@ -181,7 +182,7 @@ struct Notebook {
         auto shapes = loader.loadDocument(GET_TESTFILE(u8"shapes-v7.xopp"));
         ASSERT_TRUE(shapes);
         for (size_t i = 0; i < shapes->getPageCount(); ++i) {
-            doc().addPage(std::make_shared<XojPage>(*shapes->getPage(i)));
+            doc().addPage(xoj::test::writeTo(doc()), std::make_shared<XojPage>(*shapes->getPage(i)));
         }
     }
     void addPdf(size_t pages) const {
@@ -340,7 +341,7 @@ TEST(TransformPagesUndoAction, PdfPagesComeBackExactly) {
     Notebook n;
     n.addPdf(3);
     // Pages 0 and 3 show the same PDF page
-    n.doc().addPage(std::make_shared<XojPage>(n.page(0)));
+    n.doc().addPage(xoj::test::writeTo(n.doc()), std::make_shared<XojPage>(n.page(0)));
     n.addPlainPage(100, 50);
     for (const bool annotations: {true, false}) {
         SCOPED_TRACE(annotations);

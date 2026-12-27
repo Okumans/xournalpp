@@ -26,6 +26,7 @@
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
 #include "model/Document.h"
+#include "model/DocumentWrite.h"
 #include "model/Image.h"
 #include "model/ImageCodec.h"
 #include "model/PageRef.h"
@@ -487,11 +488,12 @@ TEST_F(PhaseB1ClipboardTest, droppedImagesPreserveNativeBytesAnimationExifAndCon
         control->clearSelectionEndText();
         PageRef page = control->getCurrentPage();
         Layer* layer = page->getSelectedLayer();
-        control->getDocument()->lock();
-        while (layer->getElementsView().size() > 0) {
-            layer->removeElement(layer->getElementsView().back());
+        {
+            const DocumentWrite write(*control->getDocument());
+            while (layer->getElementsView().size() > 0) {
+                layer->removeElement(write, layer->getElementsView().back());
+            }
         }
-        control->getDocument()->unlock();
 
         GFile* gf = g_file_new_for_path(file.c_str());
         GdkFileList* fl = gdk_file_list_new_from_array(&gf, 1);
@@ -662,11 +664,12 @@ TEST_F(PhaseB1ClipboardTest, droppingMultipleImagesCascadesPlacementAndShowsOneS
         control->clearSelectionEndText();
         PageRef page = control->getCurrentPage();
         Layer* layer = page->getSelectedLayer();
-        control->getDocument()->lock();
-        while (layer->getElementsView().size() > 0) {
-            layer->removeElement(layer->getElementsView().back());
+        {
+            const DocumentWrite write(*control->getDocument());
+            while (layer->getElementsView().size() > 0) {
+                layer->removeElement(write, layer->getElementsView().back());
+            }
         }
-        control->getDocument()->unlock();
     };
 
     auto dropFiles = [&](const std::vector<fs::path>& filePaths) {

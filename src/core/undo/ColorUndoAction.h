@@ -16,6 +16,7 @@
 
 #include "model/PageRef.h"  // for PageRef
 #include "util/Color.h"     // for Color
+#include "util/Range.h"     // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
@@ -23,6 +24,7 @@ class ColorUndoActionEntry;
 class Element;
 class Layer;
 class Control;
+class DocumentWrite;
 
 class ColorUndoAction: public UndoAction {
 public:
@@ -30,8 +32,9 @@ public:
     ~ColorUndoAction() override;
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     void addStroke(Element* e, Color originalColor, Color newColor);
@@ -39,4 +42,5 @@ public:
 private:
     std::vector<ColorUndoActionEntry*> data;
     Layer* layer;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

@@ -16,12 +16,14 @@
 #include "control/stylebar/StyleBarModel.h"  // for ShapeLook
 #include "model/PageRef.h"                   // for PageRef
 #include "model/ShapeGeometry.h"             // for ShapeGeometry
+#include "util/Range.h"                      // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
 class Shape;
 class Layer;
 class Control;
+class DocumentWrite;
 class Text;
 
 class ShapeStyleUndoAction: public UndoAction {
@@ -34,8 +36,9 @@ public:
     ~ShapeStyleUndoAction() override = default;
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     /// The label of a shape before and after an edit, with the frame each needs: a label size that does not fit grows
@@ -55,7 +58,7 @@ public:
     bool empty() const;
 
 private:
-    bool apply(Control* control, bool useAfter);
+    bool apply(bool useAfter);
 
     struct Entry {
         Shape* shape;
@@ -65,4 +68,5 @@ private:
     };
     std::vector<Entry> data;
     Layer* layer;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

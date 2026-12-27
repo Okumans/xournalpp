@@ -36,6 +36,7 @@
 #include "gui/dialog/FileChooserFiltersHelper.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/DocumentWrite.h"
 #include "model/XojPage.h"
 
 #include "WaitFor.h"
@@ -159,14 +160,15 @@ protected:
         control->getScheduler()->start();
         runMainLoop();
         Document* doc = control->getDocument();
-        doc->lock();
-        while (doc->getPageCount() > 0) {
-            doc->deletePage(0);
+        {
+            const DocumentWrite write(*doc);
+            while (doc->getPageCount() > 0) {
+                doc->deletePage(write, 0);
+            }
+            while (doc->getPageCount() < 3) {
+                doc->addPage(write, std::make_shared<XojPage>(200, 260));
+            }
         }
-        while (doc->getPageCount() < 3) {
-            doc->addPage(std::make_shared<XojPage>(200, 260));
-        }
-        doc->unlock();
     }
 
     void TearDown() override {

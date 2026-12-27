@@ -13,18 +13,16 @@
 #include "model/Layer.h"
 #include "model/XojPage.h"
 
+#include "DocumentEdit.h"
+
 namespace {
 
-struct Page: XojPage {
-    using XojPage::setLayerVisible;
-    using XojPage::XojPage;
-};
 
 TEST(PageCopyTest, keepsNameAndVisibility) {
-    Page page(100, 100);
-    page.setBackgroundName("Exercise sheet");
-    page.setLayerVisible(0, false);
-    page.getLayers().front()->setVisible(false);
+    XojPage page(100, 100);
+    page.setBackgroundName(xoj::test::writeTo(page), "Exercise sheet");
+    page.setLayerVisible(xoj::test::writeTo(page), 0, false);
+    page.getLayers().front()->setVisible(xoj::test::writeTo(*page.getLayers().front()), false);
 
     const XojPage copy(page);
 
@@ -44,7 +42,7 @@ TEST(PageCopyTest, aBackgroundWithoutNameStaysWithoutOne) {
 
 TEST(PageCopyTest, aClonedLayerStaysHidden) {
     Layer layer;
-    layer.setVisible(false);
+    layer.setVisible(xoj::test::writeTo(layer), false);
     const std::unique_ptr<Layer> copy(layer.clone());
     EXPECT_FALSE(copy->isVisible());
 }

@@ -36,6 +36,7 @@
 #include "model/XojPage.h"
 #include "util/PathUtil.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 
@@ -163,7 +164,7 @@ TEST(FileLoadBenchmark, benchmarkEmpty) {
     const auto tmp_path = createTemporaryFile(
             [](Document& doc) -> void {
                 const PageRef page = std::make_shared<XojPage>(50, 50);
-                doc.addPage(page);
+                doc.addPage(xoj::test::writeTo(doc), page);
             },
             u8"empty.xopp");
 
@@ -180,7 +181,7 @@ TEST(FileLoadBenchmark, benchmarkManyPages) {
             [](Document& doc) -> void {
                 for (int i = 0; i < 500; ++i) {
                     const PageRef page = std::make_shared<XojPage>(50, 50);
-                    doc.addPage(page);
+                    doc.addPage(xoj::test::writeTo(doc), page);
                 }
             },
             u8"many-pages.xopp");

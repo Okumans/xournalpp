@@ -15,6 +15,7 @@
 #include <vector>  // for vector
 
 #include "model/PageRef.h"  // for PageRef
+#include "util/Range.h"     // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
@@ -22,6 +23,7 @@ class Layer;
 class FillUndoActionEntry;
 class Stroke;
 class Control;
+class DocumentWrite;
 
 class FillUndoAction: public UndoAction {
 public:
@@ -29,8 +31,9 @@ public:
     ~FillUndoAction() override;
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     void addStroke(Stroke* s, int originalFill, int newFill);
@@ -39,4 +42,5 @@ private:
     std::vector<FillUndoActionEntry*> data;
 
     Layer* layer;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

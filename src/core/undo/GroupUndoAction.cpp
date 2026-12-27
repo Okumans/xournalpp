@@ -6,8 +6,6 @@
 
 #include "undo/UndoAction.h"  // for UndoAction
 
-class Control;
-
 GroupUndoAction::GroupUndoAction(std::string description):
         UndoAction("GroupUndoAction"), description(std::move(description)) {}
 
@@ -31,22 +29,41 @@ auto GroupUndoAction::getPages() -> std::vector<PageRef> {
     return pages;
 }
 
-auto GroupUndoAction::redo(Control* control) -> bool {
+void GroupUndoAction::prepare(Control* control) {
+    for (auto& action: actions) {
+        action->prepare(control);
+    }
+}
+
+auto GroupUndoAction::repeat(const DocumentWrite& write) -> bool {
     bool result = true;
     for (auto& action: actions) {
-        result = action->redo(control) && result;
+        result = action->repeat(write) && result;
     }
-
+    this->takenBack = false;
     return result;
 }
 
-auto GroupUndoAction::undo(Control* control) -> bool {
+auto GroupUndoAction::takeBack(const DocumentWrite& write) -> bool {
     bool result = true;
     for (auto& action: actions | std::views::reverse) {
-        result = action->undo(control) && result;
+        result = action->takeBack(write) && result;
     }
-
+    this->takenBack = true;
     return result;
+}
+
+void GroupUndoAction::tell(Control* control) {
+    // In the order in which they were done
+    if (this->takenBack) {
+        for (auto& action: actions | std::views::reverse) {
+            action->tell(control);
+        }
+    } else {
+        for (auto& action: actions) {
+            action->tell(control);
+        }
+    }
 }
 
 auto GroupUndoAction::getText() -> std::string {

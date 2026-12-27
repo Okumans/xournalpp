@@ -11,7 +11,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "../DocumentEdit.h"
 #include "control/Control.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
@@ -48,6 +47,7 @@
 #include "view/overlays/StrokeToolFilledHighlighterView.h"
 #include "view/overlays/StrokeToolFilledView.h"
 
+#include "DocumentEdit.h"
 #include "filesystem.h"
 
 struct TextEditorTestPeer {
@@ -424,7 +424,9 @@ TEST_F(Phase4ToolsPdfSchedulerTest, EyedropperSamplesCachedBufferAndLoupeTeardow
     stroke->addPoint(Point(140.0, 140.0));
     stroke->addPoint(Point(40.0, 140.0));
     stroke->addPoint(Point(40.0, 40.0));
-    xoj::test::editDocument(*control, [&] { page->getSelectedLayer()->addElement(std::move(stroke)); });
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
+        page->getSelectedLayer()->addElement(write, std::move(stroke));
+    });
 
     auto* xv = window->getXournal();
     auto* pv = xv->getViewFor(0);
@@ -577,7 +579,9 @@ TEST_F(Phase4ToolsPdfSchedulerTest, LaserPointerRecreatesMaskOnMidStrokeZoomAndH
     s->addPoint(Point(40.0, 40.0));
     s->addPoint(Point(100.0, 40.0));
     const PageRef current = control->getCurrentPage();  // locks the document itself
-    xoj::test::editDocument(*control, [&] { current->getSelectedLayer()->addElement(std::move(s)); });
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
+        current->getSelectedLayer()->addElement(write, std::move(s));
+    });
 
     control->selectTool(TOOL_SMART_SELECT);
     PositionInputData hPos{};
@@ -644,7 +648,9 @@ TEST_F(Phase4ToolsPdfSchedulerTest, CancelledPreloadAndStaleRenderJobDoNotWedgeR
     redStroke->addPoint(Point(20.0, 80.0));
     redStroke->addPoint(Point(20.0, 20.0));
     const PageRef shown = control->getCurrentPage();
-    xoj::test::editDocument(*control, [&] { shown->getSelectedLayer()->addElement(std::move(redStroke)); });
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
+        shown->getSelectedLayer()->addElement(write, std::move(redStroke));
+    });
 
     const uint64_t genBefore = pv->getBufferGeneration();
     pv->rerenderRect(15.0, 15.0, 70.0, 70.0);

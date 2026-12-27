@@ -22,6 +22,7 @@
 #include "control/Control.h"
 #include "gui/GladeSearchpath.h"
 #include "model/Document.h"
+#include "model/DocumentWrite.h"
 #include "model/Element.h"
 #include "model/Font.h"
 #include "model/Layer.h"
@@ -87,8 +88,7 @@ std::string makePdfBytes(double widthPt, double heightPt) {
 TEST(PhaseC3ModelUndoTest, PolymorphicSetColorAndStyleRunUndoRedo) {
     auto ctrl = makeHeadlessControl();
     PageRef page = std::make_shared<XojPage>(500, 500);
-    ctrl->getDocument()->lock();
-    ctrl->getDocument()->addPage(page);
+    ctrl->getDocument()->addPage(DocumentWrite(*ctrl->getDocument()), page);
     Layer* layer = page->getSelectedLayer();
 
     XojFont baseFont;
@@ -108,8 +108,7 @@ TEST(PhaseC3ModelUndoTest, PolymorphicSetColorAndStyleRunUndoRedo) {
             Text::StyleRun{6, 11, baseFont, Color(0xFF0000U), 0},
     });
     Text* textPtr = text.get();
-    layer->addElement(std::move(text));
-    ctrl->getDocument()->unlock();
+    layer->addElement(DocumentWrite(*ctrl->getDocument()), std::move(text));
 
     // 1. Polymorphic Element::setColor must invoke Text::setColor() and normalize style runs.
     // 2. ColorUndoAction must preserve stripped inline color runs across undo/redo.

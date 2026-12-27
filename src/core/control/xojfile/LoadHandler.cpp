@@ -88,7 +88,7 @@ auto LoadHandler::getFileVersion() const -> int { return this->fileVersion; }
 
 void LoadHandler::setExtras(xoj::Extras extras) { this->extras = std::move(extras); }
 
-void LoadHandler::setBgExtras(xoj::Extras extras) { this->page->setBackgroundExtras(std::move(extras)); }
+void LoadHandler::setBgExtras(xoj::Extras extras) { this->page->setBackgroundExtras(*this->write, std::move(extras)); }
 
 void LoadHandler::addDocument(std::u8string creator, int fileVersion) {
     this->creator = std::move(creator);
@@ -97,13 +97,14 @@ void LoadHandler::addDocument(std::u8string creator, int fileVersion) {
     }
 
     this->doc = std::make_unique<Document>(&this->dHandler);
+    this->write.emplace(DocumentWrite::unshared(*this->doc));
     this->doc->setExtras(std::exchange(this->extras, {}));
 }
 
 void LoadHandler::finalizeDocument() {
     xoj_assert(this->doc);
 
-    this->doc->addPages(this->pages.begin(), this->pages.end());
+    this->doc->addPages(*this->write, this->pages.begin(), this->pages.end());
     this->pages.clear();
     this->parsingComplete = true;
 }
@@ -111,9 +112,9 @@ void LoadHandler::finalizeDocument() {
 void LoadHandler::addPage(double width, double height) {
     xoj_assert(!this->page);
 
-    this->page = std::make_shared<XojPage>(width, height, /*suppressLayerCreation*/ true);
-    this->page->id = *this->pagesInFile.pageAt(this->pages.size());
-    this->page->setExtras(std::exchange(this->extras, {}));
+    this->page = std::make_shared<XojPage>(width, height, /*suppressLayerCreation*/ true,
+                                           *this->pagesInFile.pageAt(this->pages.size()));
+    this->page->setExtras(*this->write, std::exchange(this->extras, {}));
     this->pages.emplace_back(this->page);
 }
 
@@ -122,7 +123,7 @@ void LoadHandler::finalizePage() {
 
     // Handle unnecessary layer insertion in case of existing layers in file
     if (this->page->getLayerCount() == 0) {
-        this->page->addLayer(new Layer{});
+        this->page->addLayer(*this->write, new Layer{});
     }
     // this->pages already holds a reference to the page
     this->page.reset();
@@ -141,19 +142,19 @@ void LoadHandler::addAudioAttachment(const fs::path& filename) {
 
 void LoadHandler::setBgName(const std::string& name) {
     xoj_assert(!name.empty());
-    this->page->setBackgroundName(name);
+    this->page->setBackgroundName(*this->write, name);
 }
 
 void LoadHandler::setBgSolid(const PageType& bg, Color color) {
-    this->page->setBackgroundType(bg);
-    this->page->setBackgroundColor(color);
+    this->page->setBackgroundType(*this->write, bg);
+    this->page->setBackgroundColor(*this->write, color);
 }
 
 void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
     const auto key = std::make_pair(attach, filename);
     if (const auto it = this->backgroundImages.find(key); it != this->backgroundImages.end()) {
-        this->page->setBackgroundImage(it->second);
-        this->page->setBackgroundType(PageType{PageTypeFormat::Image});
+        this->page->setBackgroundImage(*this->write, it->second);
+        this->page->setBackgroundType(*this->write, PageType{PageTypeFormat::Image});
         return;
     }
 
@@ -199,8 +200,8 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
         this->imageSidecars.emplace_back(getAbsoluteFilepath(filename, attach));
     }
     this->backgroundImages.emplace(key, img);
-    this->page->setBackgroundImage(img);
-    this->page->setBackgroundType(PageType{PageTypeFormat::Image});
+    this->page->setBackgroundImage(*this->write, img);
+    this->page->setBackgroundType(*this->write, PageType{PageTypeFormat::Image});
 }
 
 void LoadHandler::setBgPixmapCloned(size_t pageNr) {
@@ -211,11 +212,11 @@ void LoadHandler::setBgPixmapCloned(size_t pageNr) {
         return;
     }
 
-    this->page->setBackgroundImage(this->pages[pageNr]->getBackgroundImage());
-    this->page->setBackgroundType(PageType{PageTypeFormat::Image});
+    this->page->setBackgroundImage(*this->write, this->pages[pageNr]->getBackgroundImage());
+    this->page->setBackgroundType(*this->write, PageType{PageTypeFormat::Image});
 }
 
-void LoadHandler::setBgPdf(size_t pageno) { this->page->setBackgroundPdfPageNr(pageno); }
+void LoadHandler::setBgPdf(size_t pageno) { this->page->setBackgroundPdfPageNr(*this->write, pageno); }
 
 void LoadHandler::loadBgPdf(bool attach, const fs::path& filename) {
     if (this->isGzFile || !attach) {
@@ -260,10 +261,10 @@ void LoadHandler::loadBgPdf(bool attach, const fs::path& filename) {
 void LoadHandler::addLayer(const std::optional<std::string_view>& name) {
     xoj_assert(!this->layer);
     this->layer = std::make_unique<Layer>();
-    this->layer->setExtras(std::exchange(this->extras, {}));
+    this->layer->setExtras(*this->write, std::exchange(this->extras, {}));
 
     if (name) {
-        this->layer->setName(std::string{*name});
+        this->layer->setName(*this->write, std::string{*name});
     }
 }
 
@@ -300,7 +301,7 @@ static void resolveShapeBindings(Layer& layer) {
 void LoadHandler::finalizeLayer() {
     xoj_assert(this->layer);
     resolveShapeBindings(*this->layer);
-    this->page->addLayer(this->layer.release());
+    this->page->addLayer(*this->write, this->layer.release());
 }
 
 auto LoadHandler::PagesInFile::numberOf(PageId page) const -> std::optional<size_t> {
@@ -329,7 +330,7 @@ bool LoadHandler::readStyles(Text& text, const std::string& styles) {
 
 void LoadHandler::addToLayer(ElementPtr element) {
     element->setLink(this->elementLink);
-    this->layer->addElement(std::move(element));
+    this->layer->addElement(*this->write, std::move(element));
 }
 
 void LoadHandler::addStroke(StrokeTool tool, Color color, double width, int fill, StrokeCapStyle capStyle,
@@ -875,6 +876,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         this->doc->setDiskFingerprint(diskFingerprint);
     }
 
+    this->write.reset();
     return std::move(this->doc);
 }
 

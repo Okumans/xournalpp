@@ -47,6 +47,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 
@@ -77,7 +78,7 @@ void writeNotebook(const fs::path& path, size_t pages) {
     DocumentHandler handler;
     Document doc(&handler);
     for (size_t i = 0; i < pages; ++i) {
-        doc.addPage(std::make_shared<XojPage>(300, 400));
+        doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(300, 400));
     }
     SaveHandler saver;
     saver.prepareSave(&doc, path);

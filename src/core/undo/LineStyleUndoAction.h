@@ -16,12 +16,14 @@
 
 #include "model/LineStyle.h"  // for LineStyle
 #include "model/PageRef.h"    // for PageRef
+#include "util/Range.h"       // for Range
 
 #include "UndoAction.h"  // for UndoAction
 
 class Stroke;
 class Layer;
 class Control;
+class DocumentWrite;
 
 struct LineStyleUndoActionEntry {
     LineStyleUndoActionEntry(Stroke* s, LineStyle oldStyle, LineStyle newStyle):
@@ -41,8 +43,9 @@ public:
     ~LineStyleUndoAction() override = default;
 
 public:
-    bool undo(Control* control) override;
-    bool redo(Control* control) override;
+    bool takeBack(const DocumentWrite& write) override;
+    bool repeat(const DocumentWrite& write) override;
+    void tell(Control* control) override;
     std::string getText() override;
 
     void addStroke(Stroke* s, LineStyle originalStyle, LineStyle newStyle);
@@ -50,4 +53,5 @@ public:
 private:
     std::vector<LineStyleUndoActionEntry> data;
     Layer* layer;
+    Range changed;  ///< by the last takeBack() or repeat()
 };

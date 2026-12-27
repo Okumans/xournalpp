@@ -10,6 +10,7 @@
 #include "control/jobs/XournalScheduler.h"  // for XournalScheduler
 #include "control/settings/Settings.h"      // for Settings
 #include "model/Document.h"                 // for Document
+#include "model/DocumentWrite.h"            // for DocumentWrite
 #include "undo/EmergencySaveRestore.h"      // for EmergencySaveRestore
 #include "util/PathUtil.h"                  // for siblingFile, toDisplayName, clearExtensions
 #include "util/glib_casts.h"                // for wrap_v
@@ -125,9 +126,10 @@ void Autosave::updateEmergencyRecord() {
 }
 
 void Autosave::finishRestore(RestoredWork work) {
-    this->doc->lock();
-    this->doc->setFilepath(work.document);
-    this->doc->unlock();
+    {
+        const DocumentWrite write(*this->doc);
+        this->doc->setFilepath(work.document);
+    }
 
     // Marks the document as changed
     this->undoRedo->addUndoAction(std::make_unique<EmergencySaveRestore>());

@@ -21,6 +21,7 @@
 #include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "gui/widgets/XournalWidget.h"
+#include "model/DocumentWrite.h"
 #include "model/LinkTarget.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -150,15 +151,11 @@ TEST_F(ElementLinkGtk, firstLinkOfAPageIsFollowedAtOnce) {
 TEST_F(ElementLinkGtk, linkToADeletedPageDoesNothingUntilItIsBack) {
     link(addStroke(300), toPage(2));
     const PageRef target = control->getDocument()->getPage(2);
-    control->getDocument()->lock();
-    control->getDocument()->deletePage(2);
-    control->getDocument()->unlock();
+    control->getDocument()->deletePage(DocumentWrite(*control->getDocument()), 2);
     choose(TOOL_HAND);
     click(120, 300);
     EXPECT_EQ(control->getCurrentPageNo(), 0u);
-    control->getDocument()->lock();
-    control->getDocument()->insertPage(target, 2);
-    control->getDocument()->unlock();
+    control->getDocument()->insertPage(DocumentWrite(*control->getDocument()), target, 2);
     click(120, 300);
     EXPECT_EQ(control->getCurrentPageNo(), 2u);
 }

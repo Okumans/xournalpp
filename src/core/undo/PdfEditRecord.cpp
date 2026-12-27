@@ -5,6 +5,7 @@
 #include <utility>      // for move
 
 #include "model/Document.h"  // for Document
+#include "model/DocumentWrite.h"  // for DocumentWrite
 #include "util/i18n.h"       // for _
 
 using xoj::pdf::PdfBytes;
@@ -14,8 +15,9 @@ namespace {
 std::string_view view(const PdfBytes& bytes) { return bytes ? std::string_view(*bytes) : std::string_view(); }
 }  // namespace
 
-auto PdfEditRecord::perform(Document& doc, const PdfBytes& edited, std::string& errorMessage)
+auto PdfEditRecord::perform(const DocumentWrite& write, const PdfBytes& edited, std::string& errorMessage)
         -> std::optional<PdfEditRecord> {
+    Document& doc = write.getDocument();
     const PdfBytes old = doc.getPdfBytes();
     PdfEditRecord res;
     res.edited = true;
@@ -30,8 +32,9 @@ auto PdfEditRecord::perform(Document& doc, const PdfBytes& edited, std::string& 
     return res;
 }
 
-auto PdfEditRecord::restore(Document& doc, const BytesDelta& delta, const Origin& origin, std::string& errorMessage)
-        -> bool {
+auto PdfEditRecord::restore(const DocumentWrite& write, const BytesDelta& delta, const Origin& origin,
+                            std::string& errorMessage) -> bool {
+    Document& doc = write.getDocument();
     auto bytes = delta.apply(view(doc.getPdfBytes()));
     if (!bytes) {
         errorMessage = _("The background PDF has been replaced in the meantime.");
@@ -51,10 +54,10 @@ auto PdfEditRecord::restore(Document& doc, const BytesDelta& delta, const Origin
     return true;
 }
 
-auto PdfEditRecord::undo(Document& doc, std::string& errorMessage) const -> bool {
-    return !this->edited || restore(doc, this->toBefore, this->before, errorMessage);
+auto PdfEditRecord::undo(const DocumentWrite& write, std::string& errorMessage) const -> bool {
+    return !this->edited || restore(write, this->toBefore, this->before, errorMessage);
 }
 
-auto PdfEditRecord::redo(Document& doc, std::string& errorMessage) const -> bool {
-    return !this->edited || restore(doc, this->toAfter, this->after, errorMessage);
+auto PdfEditRecord::redo(const DocumentWrite& write, std::string& errorMessage) const -> bool {
+    return !this->edited || restore(write, this->toAfter, this->after, errorMessage);
 }
