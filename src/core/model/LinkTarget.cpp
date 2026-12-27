@@ -3,8 +3,7 @@
 #include <algorithm>     // for all_of, find
 #include <array>         // for array
 #include <charconv>      // for from_chars, to_chars
-#include <mutex>         // for mutex, lock_guard
-#include <random>        // for mt19937_64, random_device
+#include <cstdint>       // for int64_t, uint16_t, uint64_t
 #include <system_error>  // for errc
 #include <utility>       // for move
 
@@ -91,18 +90,6 @@ std::string_view schemeOf(std::string_view typed) {
 }
 }  // namespace
 
-PageId newPageId() {
-    // Pages are also made by jobs in other threads
-    static std::mutex mutex;
-    static std::mt19937_64 engine{std::random_device{}()};
-    std::lock_guard lock(mutex);
-    PageId id = 0;
-    while (id == 0) {
-        id = engine();
-    }
-    return id;
-}
-
 bool sameTarget(const LinkTargetPtr& a, const LinkTargetPtr& b) { return a == b || (a && b && a->equals(*b)); }
 
 std::optional<LinkTargetPtr> commonTarget(const std::vector<LinkTargetPtr>& targets) {
@@ -139,7 +126,9 @@ void PageTarget::write(LinkWriter& writer, const PageNumbers& pages) const {
     }
 }
 bool PageTarget::isWithin(const PageNumbers& pages) const { return pages.numberOf(this->page).has_value(); }
-std::string PageTarget::toClipboardText() const { return std::string(CLIPBOARD_PAGE) + std::to_string(this->page); }
+std::string PageTarget::toClipboardText() const {
+    return std::string(CLIPBOARD_PAGE) + std::to_string(static_cast<uint64_t>(this->page));
+}
 bool PageTarget::equals(const LinkTarget& other) const {
     const auto* o = dynamic_cast<const PageTarget*>(&other);
     return o && o->page == this->page;
@@ -209,8 +198,8 @@ LinkTargetPtr linkFromClipboardText(std::string_view text) {
         return std::make_shared<UrlTarget>(std::string(text.substr(CLIPBOARD_URL.size())));
     }
     if (startsWith(text, CLIPBOARD_PAGE)) {
-        if (const auto page = parseNumber<PageId>(text.substr(CLIPBOARD_PAGE.size()))) {
-            return std::make_shared<PageTarget>(*page);
+        if (const auto page = parseNumber<uint64_t>(text.substr(CLIPBOARD_PAGE.size()))) {
+            return std::make_shared<PageTarget>(PageId{*page});
         }
     }
     return nullptr;

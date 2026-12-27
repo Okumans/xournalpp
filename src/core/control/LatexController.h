@@ -24,6 +24,7 @@
 
 #include "control/latex/LatexGenerator.h"  // for LatexGenerator
 #include "gui/dialog/AbstractLatexDialog.h"
+#include "model/Ids.h"      // for ElementId
 #include "model/PageRef.h"  // for PageRef
 #include "util/Color.h"     // for Color
 #include "util/raii/AliveFlag.h"
@@ -192,9 +193,14 @@ private:
     fs::path texTmpDir;
 
     /**
-     * The element that is currently being edited.
+     * The formula or text which the new formula takes the place of. ElementId::NONE: it is an additional one
      */
-    const RectangularElement* selectedElem = nullptr;
+    ElementId editedElement = ElementId::NONE;
+
+    /**
+     * Whether that is a formula
+     */
+    bool editsFormula = false;
 
     /**
      * The controller owns the rendered preview in order to be able to delete it

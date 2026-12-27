@@ -40,8 +40,11 @@ void removeIsolatedRoot() {
 // directories (GLib caches them on first use).
 __attribute__((constructor(101))) void isolateXdgDirectories() {
     g_setenv("GDK_DEBUG", "no-portals", FALSE);
-    gchar* root = g_dir_make_tmp("xournalpp-test-xdg-XXXXXX", nullptr);
-    if (root == nullptr) {
+    // Not with g_dir_make_tmp(): GLib asks for the temporary directory once, and would keep the shared one
+    std::error_code ec;
+    gchar* root = g_strdup((std::filesystem::temp_directory_path(ec) / "xournalpp-test-xdg-XXXXXX").string().c_str());
+    if (ec || g_mkdtemp(root) == nullptr) {
+        g_free(root);
         return;  // Keep the environment (e.g. set by ctest) rather than failing before main()
     }
     isolatedRoot() = root;

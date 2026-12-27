@@ -152,15 +152,12 @@ protected:
 
     /// From now on, what is queued does not start before letWorkerGo()
     void holdWorker() {
-        auto* job = new HoldingJob(worker);
-        control->getScheduler()->addJob(job, JOB_PRIORITY_URGENT);
-        job->unref();
-        worker.reached.get_future().wait();
+        worker.hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
         isHeld = true;
     }
     void letWorkerGo() {
         if (std::exchange(isHeld, false)) {
-            worker.release.set_value();
+            worker.release();
         }
     }
 

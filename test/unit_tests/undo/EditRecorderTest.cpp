@@ -156,7 +156,7 @@ public:
                     std::vector<EditRecorder::Replacement> replacements;
                     std::vector<std::vector<const Element*>> expected;  // as `replacements`
                     for (const Element* old: some(layer)) {
-                        EditRecorder::Replacement r{old, {}};
+                        EditRecorder::Replacement r{old, {}, EditRecorder::Identity::OTHER};
                         expected.emplace_back();
                         for (size_t i = below(4); i > 0; --i) {
                             r.by.push_back(stroke());

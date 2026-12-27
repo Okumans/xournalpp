@@ -27,6 +27,7 @@
 
 #include "ElementGeometry.h"  // for ElementGeometryPtr
 #include "Extras.h"      // for Extras
+#include "Ids.h"         // for ElementId
 #include "LinkTarget.h"  // for LinkTargetPtr
 #include "ShapeTypes.h"  // for ShapeId
 
@@ -53,6 +54,7 @@ using ElementPtr = std::unique_ptr<Element>;
 class Element: public Serializable {
 protected:
     Element(ElementType type);
+    // The copy, or what is moved to, is another element: it has an id of its own, and keeps it when it is assigned to
     Element(const Element& other);
     Element& operator=(const Element& other);
     Element(Element&& other) noexcept;
@@ -66,6 +68,9 @@ public:
 
 public:
     ElementType getType() const;
+
+    /// Names this element, see Ids.h. (getId() of the kinds which have one is the ShapeId.)
+    ElementId getElementId() const { return id; }
 
     virtual const xoj::util::Point<double>& getOrigin() const = 0;
 
@@ -119,6 +124,9 @@ public:
      */
     virtual auto clone() const -> ElementPtr = 0;
 
+    /// A copy which is still this element: it keeps the id. For Document::copyForOutput()
+    auto copyForOutput() const -> ElementPtr;
+
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
 
@@ -160,6 +168,12 @@ protected:
     mutable xoj::util::Rectangle<double> snappedBounds{};
 
 private:
+    /// This element takes the place of `other`, as the same one: the two are never in the document together
+    void takeIdOf(const Element& other) { this->id = other.id; }
+    friend class EditRecorder;
+
+    ElementId id = newElementId();
+
     /// Type of this element
     ElementType type;
 

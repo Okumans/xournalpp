@@ -28,6 +28,7 @@
 #include "control/interaction/PageLinks.h"  // for PageLinks, FoundLink
 #include "gui/inputdevices/DeviceId.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "model/Ids.h"                // for ElementId
 #include "model/LinkTarget.h"         // for LinkTargetPtr
 #include "model/PageListener.h"       // for PageListener
 #include "model/PageRef.h"            // for PageRef
@@ -261,11 +262,10 @@ public:  // verbs for xoj::interaction::ElementInteraction::activate
     /// Opens the link editor when the button of this press is released
     void editLinkOnRelease();
     /**
-     * Opens the label editor of a shape of this page, with the cursor at (x, y) in page coordinates. The shape is
-     * looked up on the page by address and id (`shape` is never dereferenced unless it is found there, so it may be
-     * a dangling pointer after the selection ended). Returns false if it is not on the page.
+     * Opens the label editor of a shape of this page, with the cursor at (x, y) in page coordinates. Returns false if
+     * the shape is not on the page (any more).
      */
-    bool startShapeLabel(const Element* shape, ShapeId id, double x, double y);
+    bool startShapeLabel(ElementId shape, double x, double y);
 
     /**
      * This event fires after onButtonPressEvent and also

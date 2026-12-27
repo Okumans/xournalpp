@@ -4,10 +4,9 @@
 #include <iterator>   // for back_insert_iterator, back_inserter, begin
 #include <utility>    // for move
 
-#include "model/Element.h"  // for Element, ELEMENT_SHAPE
+#include "model/Element.h"  // for Element
 #include "model/Layer.h"     // for Layer, Layer::Index
 #include "model/PageType.h"  // for PageType, PageTypeFormat, PageTypeForma...
-#include "model/Shape.h"     // for Shape
 #include "util/Assert.h"     // for xoj_assert
 #include "util/i18n.h"       // for _
 
@@ -28,7 +27,9 @@ XojPage::~XojPage() {
     this->layer.clear();
 }
 
-XojPage::XojPage(XojPage const& page):
+XojPage::XojPage(XojPage const& page): XojPage(page, &Layer::clone) {}
+
+XojPage::XojPage(XojPage const& page, Layer* (Layer::*copyLayer)() const):
         background(page.background),
         width(page.width),
         height(page.height),
@@ -39,7 +40,7 @@ XojPage::XojPage(XojPage const& page):
         backgroundExtras(page.backgroundExtras) {
     this->layer.reserve(page.layer.size());
     std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer),
-                   [](auto* layer) { return layer->clone(); });
+                   [copyLayer](const Layer* layer) { return (layer->*copyLayer)(); });
 }
 
 auto XojPage::getId() const -> PageId { return this->id; }
@@ -47,7 +48,7 @@ auto XojPage::getId() const -> PageId { return this->id; }
 auto XojPage::clone() -> XojPage* { return new XojPage(*this); }
 
 auto XojPage::copyForOutput() const -> std::shared_ptr<XojPage> {
-    auto copy = std::make_shared<XojPage>(*this);
+    std::shared_ptr<XojPage> copy(new XojPage(*this, &Layer::copyForOutput));
     copy->id = this->id;
     return copy;
 }
@@ -186,12 +187,11 @@ auto XojPage::getSelectedLayer() -> Layer* {
     return this->layer[layer];
 }
 
-auto XojPage::findShape(const Element* shape, ShapeId id) const -> FoundShape {
+auto XojPage::findElement(ElementId id) const -> FoundElement {
     for (Layer* l: this->layer) {
         for (const auto& e: l->getElements()) {
-            // The address first: `shape` is only dereferenced through the layer
-            if (e.get() == shape && e->getType() == ELEMENT_SHAPE && static_cast<Shape*>(e.get())->getId() == id) {
-                return {l, static_cast<Shape*>(e.get())};
+            if (e->getElementId() == id) {
+                return {l, e.get()};
             }
         }
     }

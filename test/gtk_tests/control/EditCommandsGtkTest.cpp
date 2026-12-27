@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -30,12 +31,15 @@
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/LinkHandler.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "model/Compass.h"
+#include "model/Ids.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
 #include "model/Shape.h"
@@ -49,6 +53,7 @@
 #include "util/serializing/ObjectOutputStream.h"
 #include "view/overlays/OverlayView.h"
 
+#include "ToastTexts.h"
 #include "ToolFixture.h"
 #include "config.h"
 
@@ -166,11 +171,15 @@ protected:
         return nullptr;
     }
 
+    /// The elements of these names on the layer in use, n for all new ones
     EditSelection* select(const std::string& wanted) {
         InsertionOrderRef refs;
-        for (const char name: wanted) {
-            const Element* e = find(name);
-            refs.emplace_back(e, page->getSelectedLayer()->indexOf(e));
+        Element::Index pos = 0;
+        for (const Element* e: page->getSelectedLayer()->getElementsView()) {
+            if (wanted.find(nameOf(e)) != std::string::npos) {
+                refs.emplace_back(e, pos);
+            }
+            ++pos;
         }
         xournal->setSelection(
                 SelectionFactory::createFromElementsOnActiveLayer(control.get(), page, view, std::move(refs))
@@ -439,9 +448,8 @@ auto EditCommandsGtk::commands() -> std::vector<Command> {
             {"change a link", [this] { editLink(85, 310); }, "Undo: Edit link | - - - | 2 2 2 | ab, cdTRWnFe, gh | "},
             {"new formula", [this] { LatexControllerTestPeer::insert(control.get(), page, 300, 640); },
              "Undo: Insert latex | n - - | 2 2 2 | ab, cdTRWLFen, gh | "},
-            {"change a formula",
-             [this] { LatexControllerTestPeer::replace(control.get(), page, static_cast<const TexImage*>(find('F'))); },
-             "Undo: Edit LaTeX | n - - | 2 2 2 | ab, cdTRWLne, gh | "},
+            {"change a formula", [this] { LatexControllerTestPeer::replace(control.get(), page, find('F')); },
+             "Undo: Edit LaTeX | n F n | 2 2 2 | ab, cdTRWLne, gh | "},
             {"mark a line of the PDF", [this] { markPdfText(Color(255, 0, 255)); },
              "Undo: Draw stroke | - - - | 2 2 2 | ab, cdTRWLFen, gh | "},
             {"mark it again in another colour",
@@ -614,6 +622,271 @@ TEST_F(EditCommandsGtk, undoAndRedoOfEveryCommand) {
             }
         }
     }
+}
+
+// What is selected when undo or redo is chosen is selected afterwards, if it is still on the layer in use
+TEST_F(EditCommandsGtk, reselectionAfterUndoAndRedo) {
+    const auto type = [this](const char* text) {
+        write(310, 110, [text](auto* e) { TextEditorTestPeer::commitString(e, text); });
+    };
+    const auto erase = [this](EraserType eraser) {
+        choose(TOOL_ERASER);
+        control->getToolHandler()->setEraserType(eraser);
+        gesture({{130, 140}, {130, 150}, {130, 160}});
+    };
+    struct Row {
+        const char* name;
+        std::function<void()> run;
+        /// "selected before undo > after it, selected before redo > after it"
+        const char* outcome;
+    };
+    const std::vector<Row> rows = {
+            {"change a text", [&] { type("x"); }, "n > T, T > n"},
+            {"change a text, with others selected", [&] { type("x"); }, "dne > dTe, dTe > dne"},
+            {"change a link", [&] { editLink(85, 310); }, "n > L, L > n"},
+            {"change a formula", [&] { LatexControllerTestPeer::replace(control.get(), page, find('F')); },
+             "n > F, F > n"},
+            {"change a label in place",
+             [&] {
+                 ASSERT_TRUE(view->startShapeLabel(find('R')->getElementId(), 360, 240));
+                 TextEditorTestPeer::commitString(view->getTextEditor(), "label");
+                 view->endText();
+             },
+             "R > R, R > R"},
+            {"erase whole", [&] { erase(ERASER_TYPE_DELETE_STROKE); }, "cT > cT, cdT > cT"},
+            {"cut with the eraser", [&] { erase(ERASER_TYPE_DEFAULT); }, "cnnT > cT, cdT > cT"},
+            {"delete",
+             [&] {
+                 select("d");
+                 control->deleteSelection();
+             },
+             "cT > cT, cdT > cT"},
+            {"paste", [&] { copyAndPaste("dR"); }, "cnn > c, c > c"},
+            {"to the top layer",
+             [&] {
+                 select("dRe");
+                 control->moveSelectionToLayer(2);
+             },
+             "dRe > -, dRe > -"},
+            {"merge the layer down", [&] { layers()->mergeCurrentLayerDown(); }, "acd > -, cd > -"},
+            {"duplicate the layer", [&] { layers()->copyCurrentLayer(); }, "nnnnnnnn > -, gh > -"},
+    };
+    for (const auto& [name, run, outcome]: rows) {
+        SCOPED_TRACE(name);
+        prepare();
+        run();
+        pump();
+        // As the table says, the part before each ">"
+        const std::string said = outcome;
+        const auto wantedBefore = [&](size_t from) { return said.substr(from, said.find(" > ", from) - from); };
+        const auto play = [&](const std::string& wanted, void (*step)(Control*)) {
+            select(wanted);
+            const std::string before = selected();
+            step(control.get());
+            pump();
+            return before + " > " + selected();
+        };
+        const std::string undone = play(wantedBefore(0), UndoRedoController::undo);
+        const std::string redone = play(wantedBefore(said.find(", ") + 2), UndoRedoController::redo);
+        EXPECT_EQ(undone + ", " + redone, said);
+    }
+}
+
+// The popover of the link tool stays open when the link is deleted. It used to look at the link when it was clicked
+TEST_F(EditCommandsGtk, thePopoverOfALinkOutlivesTheLink) {
+    prepare();
+    const PageId second = control->getDocument()->getPage(1)->getId();
+    edit([&] { page->findElement(find('L')->getElementId()).element->setLink(std::make_shared<PageTarget>(second)); });
+    LinkHandler handler(xournal);
+    const auto overlay = handler.createView(view, control->getSettings());
+    handler.select(page, 85, 310, false, view);
+
+    select("L");
+    control->deleteSelection();
+    control->clearSelectionEndText();
+    control->getUndoRedoHandler()->clearContents();  // no undo step keeps the link
+    pump();
+
+    GtkWidget* label = nullptr;
+    const std::function<void(GtkWidget*)> look = [&](GtkWidget* w) {
+        if (GTK_IS_LABEL(w) && gtk_label_get_use_markup(GTK_LABEL(w)) &&
+            std::string(gtk_label_get_label(GTK_LABEL(w))).find("Double click to edit") != std::string::npos) {
+            label = w;
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+            look(c);
+        }
+    };
+    look(xournal->getWidget());
+    ASSERT_NE(label, nullptr);
+    ASSERT_EQ(control->getCurrentPageNo(), 0U);
+    gboolean handled = false;
+    g_signal_emit_by_name(label, "activate-link", "", &handled);
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(xoj::test::toastTexts(window->getToastOverlay()), (std::vector<std::string>{"Page 2", "Back"}));
+}
+
+// See Ids.h. What a script holds is found again exactly where this says
+TEST_F(EditCommandsGtk, whichIdStays) {
+    std::map<PageId, char> pages;
+    std::map<LayerId, char> layerNames;
+    std::map<ElementId, char> elements;
+    // Pages P and Q, layers A to D, elements as in prepare(). + is what was not there before
+    const auto nameOfId = [](const auto& known, auto id) {
+        const auto it = known.find(id);
+        return it == known.end() ? '+' : it->second;
+    };
+    std::vector<uint64_t> raw;  // those of the new ones too
+    const auto describe = [&](const Document& doc) {
+        std::string out;
+        raw.clear();
+        std::set<uint64_t> seenPages, seenLayers, seenElements;
+        const auto note = [&](std::set<uint64_t>& seen, auto id) {
+            EXPECT_NE(static_cast<uint64_t>(id), 0U);
+            EXPECT_TRUE(seen.insert(static_cast<uint64_t>(id)).second) << "twice in the document";
+            raw.push_back(static_cast<uint64_t>(id));
+        };
+        for (size_t i = 0; i < doc.getPageCount(); ++i) {
+            const auto p = doc.getPage(i);
+            note(seenPages, p->getId());
+            out += (i ? " " : "") + std::string(1, nameOfId(pages, p->getId())) + "(";
+            const char* gap = "";
+            for (const Layer* l: p->getLayersView()) {
+                note(seenLayers, l->getId());
+                out += gap + std::string(1, nameOfId(layerNames, l->getId())) + ":";
+                gap = " ";
+                for (const Element* e: l->getElementsView()) {
+                    note(seenElements, e->getElementId());
+                    out += nameOfId(elements, e->getElementId());
+                }
+            }
+            out += ")";
+        }
+        return out;
+    };
+    const auto now = [&] { return describe(*control->getDocument()); };
+
+    struct Row {
+        const char* name;
+        std::function<void()> run;
+        const char* outcome;
+    };
+    constexpr const char* SAME = "P(A:ab B:cdTRWLFe C:gh) Q(D:)";
+    const auto erase = [this](EraserType eraser) {
+        choose(TOOL_ERASER);
+        control->getToolHandler()->setEraserType(eraser);
+        gesture({{130, 140}, {130, 150}, {130, 160}});
+    };
+    const std::vector<Row> rows = {
+            {"copy", [&] { select("dR"), copyToString(); }, SAME},
+            {"paste", [&] { copyAndPaste("dR"); }, "P(A:ab B:cdTRWLFe++ C:gh) Q(D:)"},
+            {"duplicate", [&] { select("dR")->copySelection(); }, "P(A:ab B:c+d+TRWLFe C:gh) Q(D:)"},
+            {"delete", [&] { select("dR"), control->deleteSelection(); }, "P(A:ab B:cTWLFe C:gh) Q(D:)"},
+            {"move", [&] { select("dR")->moveSelection(10, 20, true); }, SAME},
+            {"colour", [&] { select("dR"), control->getToolHandler()->setColor(Color(0xffff0000U), true); }, SAME},
+            {"arrange", [&] { select("dR"), control->reorderSelection(EditSelection::OrderChange::SendToBack); },
+             "P(A:ab B:dRcTWLFe C:gh) Q(D:)"},
+            {"vertical space", [&] { choose(TOOL_VERTICAL_SPACE), gesture({{50, 140}, {50, 190}}); }, SAME},
+            {"erase whole", [&] { erase(ERASER_TYPE_DELETE_STROKE); }, "P(A:ab B:cTRWLFe C:gh) Q(D:)"},
+            {"cut with the eraser", [&] { erase(ERASER_TYPE_DEFAULT); }, "P(A:ab B:c++TRWLFe C:gh) Q(D:)"},
+            {"to another layer", [&] { select("dR"), control->moveSelectionToLayer(2); },
+             "P(A:ab B:cTWLFe C:gdhR) Q(D:)"},
+            {"to another page", [&] { select("dT"), dragToOtherPage(); }, "P(A:ab B:cRWLFe C:gh) Q(D:dT)"},
+            {"change a text", [&] { write(310, 110, [](auto* e) { TextEditorTestPeer::commitString(e, "x"); }); },
+             SAME},
+            {"change a text, written back in between",
+             [&] {
+                 write(310, 110, [](auto* e) {
+                     TextEditorTestPeer::commitString(e, "x");
+                     e->commit();
+                     TextEditorTestPeer::commitString(e, "y");
+                 });
+             },
+             SAME},
+            {"empty a text",
+             [&] { write(310, 110, [](auto* e) { gtk_text_buffer_set_text(TextEditorTestPeer::buffer(e), "", -1); }); },
+             "P(A:ab B:cdRWLFe C:gh) Q(D:)"},
+            {"change a label",
+             [&] {
+                 ASSERT_TRUE(view->startShapeLabel(find('R')->getElementId(), 360, 240));
+                 TextEditorTestPeer::commitString(view->getTextEditor(), "label");
+                 view->endText();
+             },
+             SAME},
+            {"change a link", [&] { editLink(85, 310); }, SAME},
+            {"change a formula", [&] { LatexControllerTestPeer::replace(control.get(), page, find('F')); }, SAME},
+            {"a text becomes a formula", [&] { LatexControllerTestPeer::replace(control.get(), page, find('T')); },
+             SAME},
+            {"new layer", [&] { layers()->addNewLayer(false); }, "P(A:ab B:cdTRWLFe +: C:gh) Q(D:)"},
+            {"duplicate the layer", [&] { layers()->copyCurrentLayer(); }, "P(A:ab B:cdTRWLFe +:++++++++ C:gh) Q(D:)"},
+            {"move the layer", [&] { layers()->moveCurrentLayer(true); }, "P(A:ab C:gh B:cdTRWLFe) Q(D:)"},
+            {"rename the layer", [&] { layers()->renameLayer(2, "other"); }, SAME},
+            {"merge the layer down", [&] { layers()->mergeCurrentLayerDown(); }, "P(A:abcdTRWLFe C:gh) Q(D:)"},
+            {"delete the layer", [&] { layers()->deleteCurrentLayer(); }, "P(A:ab C:gh) Q(D:)"},
+            {"duplicate the page", [&] { control->getPageController().duplicatePages({0}); },
+             "P(A:ab B:cdTRWLFe C:gh) +(+:++ +:++++++++ +:++) Q(D:)"},
+            {"move the page", [&] { control->getPageController().movePagesTowardsEnd({0}); },
+             "Q(D:) P(A:ab B:cdTRWLFe C:gh)"},
+            {"delete the page", [&] { control->getPageController().deletePages({0}); }, "Q(D:)"},
+            {"turn the page", [&] { control->getPageController().rotatePages({0}, 90); }, SAME},
+    };
+    for (const auto& [name, run, outcome]: rows) {
+        SCOPED_TRACE(name);
+        prepare();
+        pages = {{control->getDocument()->getPage(0)->getId(), 'P'},
+                 {control->getDocument()->getPage(1)->getId(), 'Q'}};
+        layerNames.clear();
+        elements.clear();
+        char next = 'A';
+        for (size_t i = 0; i < 2; ++i) {
+            for (const Layer* l: control->getDocument()->getPage(i)->getLayersView()) {
+                layerNames[l->getId()] = next++;
+            }
+        }
+        for (const auto& [e, n]: names) {
+            elements[e->getElementId()] = n;
+        }
+        ASSERT_EQ(now(), SAME);
+
+        run();
+        pump();
+        EXPECT_EQ(now(), outcome);
+        const auto after = raw;
+        auto* history = control->getUndoRedoHandler();
+        size_t steps = 0;
+        for (; history->canUndo(); ++steps) {
+            UndoRedoController::undo(control.get());
+        }
+        pump();
+        EXPECT_EQ(now(), SAME) << "undone";
+        for (; steps > 0; --steps) {
+            UndoRedoController::redo(control.get());
+        }
+        pump();
+        EXPECT_EQ(now(), outcome) << "redone";
+        EXPECT_EQ(raw, after) << "redone: the new ones have the ids they had";
+    }
+
+    SCOPED_TRACE("what a save or an export works on");
+    control->clearSelectionEndText();
+    const std::string shown = now();
+    EXPECT_EQ(describe(*control->getDocument()->copyForOutput()), shown);
+
+    SCOPED_TRACE("a file which is saved and opened again");
+    const fs::path file = fs::path(g_get_tmp_dir()) / ("xoj-ids-" + std::to_string(getpid()) + ".xopp");
+    {
+        std::shared_lock lock(*control->getDocument());
+        SaveHandler handler;
+        handler.prepareSave(control->getDocument(), file);
+        handler.saveTo(file);
+    }
+    const auto loaded = LoadHandler{}.loadDocument(file);
+    fs::remove(file);
+    ASSERT_TRUE(loaded);
+    std::string allNew = shown;
+    std::replace_if(
+            allNew.begin(), allNew.end(), [](char c) { return std::string("() :").find(c) == std::string::npos; }, '+');
+    EXPECT_EQ(describe(*loaded), allNew);
 }
 
 // The Undo menu would name something which cannot be seen

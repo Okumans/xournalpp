@@ -59,6 +59,12 @@ Element& Element::operator=(Element&& other) noexcept {
     return *this;
 }
 
+auto Element::copyForOutput() const -> ElementPtr {
+    auto copy = clone();
+    copy->id = this->id;
+    return copy;
+}
+
 auto Element::getType() const -> ElementType { return this->type; }
 
 void Element::ensureSizeCalculated() const {

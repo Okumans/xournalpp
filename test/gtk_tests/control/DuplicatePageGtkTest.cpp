@@ -128,7 +128,7 @@ TEST_F(DuplicatePageGtk, theCopyShowsTheShapeLabelBeingTyped) {
     const Shape* raw = shape.get();
     edit([&] { layerOf(0)->addElement(std::move(shape)); });
     choose(TOOL_TEXT);
-    ASSERT_TRUE(view->startShapeLabel(raw, raw->getId(), 150, 150));
+    ASSERT_TRUE(view->startShapeLabel(raw->getElementId(), 150, 150));
     ASSERT_NE(view->getTextEditor(), nullptr);
     TextEditorTestPeer::commitString(view->getTextEditor(), "label");
     expectCopies({0}, " shape 'label'");

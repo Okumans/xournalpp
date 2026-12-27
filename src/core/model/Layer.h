@@ -23,6 +23,7 @@
 #include "Element.h"                   // for Element, Element::Index
 #include "ElementInsertionPosition.h"  // for InsertionOrder
 #include "Extras.h"                    // for Extras
+#include "Ids.h"                       // for LayerId
 
 class ElementWatcher;
 
@@ -37,6 +38,9 @@ public:
     using Index = size_t;
 
 public:
+    /// Names this layer, see Ids.h. A copy of a layer is another layer.
+    LayerId getId() const { return id; }
+
     /**
      * Appends an Element to this Layer
      *
@@ -119,6 +123,9 @@ public:
      */
     auto clone() const -> Layer*;
 
+    /// A copy which is still this layer: it and its elements keep their ids. For Document::copyForOutput()
+    auto copyForOutput() const -> Layer*;
+
     /**
      * @return true if layer has a name
      */
@@ -141,7 +148,10 @@ public:
     void setExtras(xoj::Extras value) { extras = std::move(value); }
 
 private:
+    auto copyWith(ElementPtr (Element::*copyElement)() const) const -> Layer*;
     void tellLeaving(std::span<const Element* const> leaving) const;
+
+    LayerId id = newLayerId();
 
     std::vector<ElementPtr> elements;
     std::vector<ElementWatcher*> watchers;

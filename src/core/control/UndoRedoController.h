@@ -11,13 +11,12 @@
 
 #pragma once
 
-#include <vector>  // for vector
+#include <unordered_set>  // for unordered_set
 
+#include "model/Ids.h"      // for ElementId, LayerId
 #include "model/PageRef.h"  // for PageRef
 
 class Control;
-class Layer;
-class Element;
 
 class UndoRedoController {
 private:
@@ -48,9 +47,9 @@ private:
     Control* control = nullptr;
 
     /**
-     * Layer of the selection before change
+     * Layer of the selection before change (LayerId::NONE: there was no selection)
      */
-    Layer* layer = nullptr;
+    LayerId layer = LayerId::NONE;
 
     /**
      * Page of the selection before change
@@ -58,7 +57,7 @@ private:
     PageRef page;
 
     /**
-     * Selected elements
+     * Selected elements. By id: undo and redo may put another object in the place of one, with the same id
      */
-    std::vector<const Element*> elements;
+    std::unordered_set<ElementId> elements;
 };

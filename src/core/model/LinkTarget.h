@@ -12,19 +12,15 @@
 #pragma once
 
 #include <cstddef>      // for size_t
-#include <cstdint>      // for uint64_t
 #include <memory>       // for shared_ptr
 #include <optional>     // for optional
 #include <string>       // for string
 #include <string_view>  // for string_view
 #include <vector>       // for vector
 
-class LinkDestination;
+#include "Ids.h"  // for PageId
 
-/// Names a page for as long as the program runs, wherever it is moved to, and also while it is deleted and may come
-/// back by undo. Every page has its own, a copy of a page too. Another notebook has no page with the same id.
-using PageId = uint64_t;
-PageId newPageId();
+class LinkDestination;
 
 /// Translates between pages and their numbers (counted from 0) in a notebook, or in the part of it that is exported
 class PageNumbers {
