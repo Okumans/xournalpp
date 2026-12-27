@@ -14,9 +14,11 @@
 #include <vector>
 
 #include <config-features.h>
+#include <config-test.h>
 #include <gtest/gtest.h>
 
 #include "control/Control.h"
+#include "gui/GladeSearchpath.h"
 #include "plugin/Plugin.h"
 #include "plugin/PluginPermissions.h"
 
@@ -58,12 +60,16 @@ std::string makeBinaryChunk(const char* luaSource) {
 struct RestrictedPlugin {
     xoj::test::TempDir root;
     fs::path pluginDir;
+    GladeSearchpath paths;
     std::unique_ptr<Control> control;
     std::unique_ptr<Plugin> plugin;
 
     RestrictedPlugin(const std::string& iniPermsLine, const std::string& mainLua,
                      const std::string& pluginFolderName = "myplug"):
-            pluginDir(root / pluginFolderName), control(std::make_unique<Control>(nullptr, nullptr)) {
+            pluginDir(root / pluginFolderName) {
+        paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+        paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+        control = std::make_unique<Control>(nullptr, &paths);
         fs::create_directories(pluginDir);
         {
             std::ofstream ini(pluginDir / "plugin.ini");
@@ -374,7 +380,10 @@ TEST(PluginPermissionsTest, bypassAttemptsWithoutPermissionsAllFail) {
     fs::create_directories(siblingDir);
 
     std::ofstream(plugDir / "helper.lua") << "return 'from-helper'";
-    std::ofstream(plugDir / "sub" / "data.txt", std::ios::binary) << "hello\0world";
+    {
+        std::ofstream data(plugDir / "sub" / "data.txt", std::ios::binary);
+        data.write("hello\0world", 11);
+    }
     {
         std::ofstream bin(plugDir / "compiled.luac", std::ios::binary);
         bin.write(binaryChunk.data(), static_cast<std::streamsize>(binaryChunk.size()));
@@ -488,7 +497,10 @@ TEST(PluginPermissionsTest, bypassAttemptsWithoutPermissionsAllFail) {
     std::ofstream(plugDir / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\npermissions=\n";
     std::ofstream(plugDir / "main.lua") << script;
 
-    auto control = std::make_unique<Control>(nullptr, nullptr);
+    GladeSearchpath paths;
+    paths.addSearchDirectory(fs::path(PROJECT_BINARY_DIR) / "ui");
+    paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+    auto control = std::make_unique<Control>(nullptr, &paths);
     auto plugin = std::make_unique<Plugin>(control.get(), "plug", plugDir);
     plugin->loadScript();
     ASSERT_TRUE(plugin->isValid()) << plugin->getLoadProblem();

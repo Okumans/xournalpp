@@ -22,8 +22,7 @@ void DocumentSaver::save(std::function<void(bool)> callback) { saveImpl(false, s
 void DocumentSaver::saveAs(std::function<void(bool)> callback) { saveImpl(true, std::move(callback)); }
 
 void DocumentSaver::saveImpl(bool saveAs, std::function<void(bool)> callback) {
-    // clear selection before saving
-    host.endEditing();
+    host.settle();
 
     this->doc->lock_shared();
     fs::path filepath = this->doc->getFilepath();
@@ -32,8 +31,8 @@ void DocumentSaver::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     this->doc->unlock_shared();
 
     auto doSave = [self = this, cb = callback, contentId](std::optional<fs::path> target) {
-        // clear selection before saving
-        self->host.endEditing();
+        // Work may have gone on while a file was chosen
+        self->host.settle();
 
         self->host.startJob(std::move(cb), std::move(target), contentId);
     };

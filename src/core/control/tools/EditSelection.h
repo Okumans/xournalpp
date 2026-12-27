@@ -51,6 +51,7 @@ class UndoRedoHandler;
 class Layer;
 class XojPageView;
 class Selection;
+class EditRecorder;
 class EditSelectionContents;
 struct SelectedElement;
 class LineStyle;
@@ -243,12 +244,11 @@ public:
     /// Where the selection and its elements are, on the page of getSourceView()
     auto getArea() const -> Range;
 
-    /// Takes the elements off their layer, to delete them: with the places they had there. The selection is empty then.
-    [[nodiscard]] auto takeElementsOff() -> InsertionOrder;
+    /// Takes the elements off their layer, to delete them. The selection is empty then.
+    void takeElementsOff(EditRecorder& edit);
 
     /// Puts the elements on another layer of their page.
-    /// @return the places they had: Layer::moveElementsTo() brings them back exactly
-    auto moveToLayer(Layer* target) -> InsertionOrderRef;
+    void moveToLayer(EditRecorder& edit, Layer* target);
 
     enum class OrderChange {
         BringToFront,
@@ -268,6 +268,7 @@ public:
 
     /**
      * Change the place of the elements on their layer.
+     * @return the undo step, or nullptr if all of them are there already
      */
     auto rearrangeInsertionOrder(const OrderChange change) -> UndoActionPtr;
 

@@ -5,11 +5,11 @@
 #include <cmath>    // for abs
 #include <cstddef>  // for size_t
 #include <memory>
-#include <string>   // for string
-#include <tuple>    // for tuple_size
+#include <string>       // for string
+#include <tuple>        // for tuple_size
 #include <type_traits>  // for decay_t
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <utility>      // for move
+#include <vector>       // for vector
 
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 #include <graphene.h>     // for graphene_point_t
@@ -20,26 +20,26 @@
 #include "control/ToolHandler.h"  // for ToolHandler
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
-#include "gui/PageView.h"           // for XojPageView
-#include "gui/XournalView.h"        // for XournalView
+#include "gui/PageView.h"                       // for XojPageView
+#include "gui/XournalView.h"                    // for XournalView
 #include "gui/toolbarMenubar/icon/ColorIcon.h"  // for newGtkImage
-#include "model/Document.h"         // for Document
-#include "model/HighlightPresets.h"  // for presets
-#include "model/Layer.h"            // for Layer
-#include "model/PageRef.h"          // for PageRef
-#include "model/Point.h"            // for Point
-#include "model/Stroke.h"           // for Stroke, BUTT, StrokeTool::HIGHLIG...
-#include "model/XojPage.h"          // for XojPage
-#include "undo/ColorUndoAction.h"   // for ColorUndoAction
-#include "undo/GroupUndoAction.h"   // for GroupUndoAction
-#include "undo/InsertUndoAction.h"  // for InsertUndoAction
-#include "undo/UndoAction.h"        // for UndoAction
-#include "undo/UndoRedoHandler.h"   // for UndoRedoHandler
-#include "util/Assert.h"            // for xoj_assert
-#include "util/GtkUtil.h"           // for setAccessibleLabel
+#include "model/Document.h"                     // for Document
+#include "model/HighlightPresets.h"             // for presets
+#include "model/Layer.h"                        // for Layer
+#include "model/PageRef.h"                      // for PageRef
+#include "model/Point.h"                        // for Point
+#include "model/Stroke.h"                       // for Stroke, BUTT, StrokeTool::HIGHLIG...
+#include "model/XojPage.h"                      // for XojPage
+#include "undo/ColorUndoAction.h"               // for ColorUndoAction
+#include "undo/EditRecorder.h"                  // for EditRecorder
+#include "undo/GroupUndoAction.h"               // for GroupUndoAction
+#include "undo/UndoAction.h"                    // for UndoAction
+#include "undo/UndoRedoHandler.h"               // for UndoRedoHandler
+#include "util/Assert.h"                        // for xoj_assert
+#include "util/GtkUtil.h"                       // for setAccessibleLabel
 #include "util/i18n.h"
 #include "util/raii/GLibGuards.h"  // for GErrorGuard
-#include "util/safe_casts.h"  // for round_cast
+#include "util/safe_casts.h"       // for round_cast
 
 #include "MainWindow.h"  // for MainWindow
 
@@ -463,7 +463,8 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
 
     Range dirtyRange;
     Range recolorRange;
-    std::vector<ElementPtr> strokes;
+    std::vector<const Element*> strokes;
+    EditRecorder edit(*doc);
     auto colorUndo = std::make_unique<ColorUndoAction>(page, layer);
     bool recolored = false;
 
@@ -471,7 +472,7 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
             position == PdfMarkerStyle::POS_TEXT_MIDDLE && width == PdfMarkerStyle::WIDTH_TEXT_HEIGHT;
     const Color strokeColor = canUpdateExistingHighlight ? this->color : this->textColor;
 
-    doc->lock();
+    std::optional<EditRecorder::Together> together(edit);
     for (XojPdfRectangle rect: textRects) {
         const double left = std::min(rect.x1, rect.x2);
         const double right = std::max(rect.x1, rect.x2);
@@ -549,34 +550,27 @@ void PdfFloatingToolbox::createStrokes(PdfMarkerStyle position, PdfMarkerStyle w
             dirtyRange.addPoint(p1.x, p1.y + 0.5 * w);
         }
 
-        strokes.push_back(std::move(stroke));
+        strokes.push_back(edit.insert(page, *layer, std::move(stroke)));
     }
+    together.reset();
 
-    std::vector<const Element*> strokePtrs(strokes.size());
-    std::transform(strokes.begin(), strokes.end(), strokePtrs.begin(), [](auto& e) { return e.get(); });
-
-    for (auto&& s: strokes) {
-        layer->addElement(std::move(s));
-    }
-    doc->unlock();
-
-    if (!strokePtrs.empty()) {
-        page->fireElementsChanged(strokePtrs, dirtyRange);
+    if (!strokes.empty()) {
+        page->fireElementsChanged(strokes, dirtyRange);
     }
     if (recolored) {
         page->fireRangeChanged(recolorRange);
     }
 
-    auto undoAct = std::make_unique<GroupUndoAction>();
+    auto marks = edit.finish(_("Draw stroke"));
     if (recolored) {
-        undoAct->addAction(std::move(colorUndo));
+        auto both = std::make_unique<GroupUndoAction>();
+        both->addAction(std::move(colorUndo));
+        if (marks) {
+            both->addAction(std::move(marks));
+        }
+        marks = std::move(both);
     }
-    for (auto* stroke: strokePtrs) {
-        undoAct->addAction(std::make_unique<InsertUndoAction>(page, layer, stroke));
-    }
-    if (recolored || !strokePtrs.empty()) {
-        control->getUndoRedoHandler()->addUndoAction(std::move(undoAct));
-    }
+    control->getUndoRedoHandler()->addUndoAction(std::move(marks));
 }
 
 void PdfFloatingToolbox::switchSelectTypeCb(GtkButton* button, PdfFloatingToolbox* pft) {

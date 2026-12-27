@@ -25,7 +25,7 @@
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "plugin/PluginPermissions.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 
 #include "InstalledPluginFixture.h"
@@ -109,9 +109,10 @@ protected:
     }
 
     void userEdit() {
-        Stroke* s = addStroke(100);
-        control->getUndoRedoHandler()->addUndoAction(
-                std::make_unique<InsertUndoAction>(page, page->getSelectedLayer(), s));
+        auto stroke = std::make_unique<Stroke>();
+        stroke->addPoint(Point(100, 100));
+        stroke->addPoint(Point(200, 100));
+        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
     }
 
     std::vector<std::unique_ptr<Loaded>> plugins;

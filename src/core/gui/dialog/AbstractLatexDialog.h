@@ -64,7 +64,7 @@ protected:
     void populateStandardWidgetsFromBuilder(Builder& builder);
 
     /**
-     * Connect the cancel button to cancelEditing, the Ok button to insertTexImage as well as the
+     * Connect the cancel button to closing the dialog, the Ok button to insertTexImage as well as the
      * draw handler for the preview area, and set the title and the confirm label ("Insert" or "Update").
      */
     void connectStandardSignals();

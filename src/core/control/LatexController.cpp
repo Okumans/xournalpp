@@ -36,9 +36,8 @@
 #include "model/TexImage.h"                  // for TexImage
 #include "model/Text.h"                      // for Text
 #include "model/XojPage.h"                   // for XojPage
-#include "undo/DeleteUndoAction.h"           // for DeleteUndoAction
-#include "undo/GroupUndoAction.h"            // for GroupUndoAction
-#include "undo/InsertUndoAction.h"           // for InsertUndoAction
+#include "undo/EditRecorder.h"               // for EditRecorder
+#include "undo/ElementSteps.h"               // for insertAsStep
 #include "undo/TexRecolorUndoAction.h"       // for TexRecolorUndoAction
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/Assert.h"                     // for xoj_assert
@@ -544,58 +543,32 @@ void LatexController::insertTexImage() {
 
     this->control->clearSelectionEndText();
     // A changed formula takes the depth of the old one, a new one goes on top
-    Element::Index depth = std::numeric_limits<Element::Index>::max();
+    const Element::Index place = this->selectedElem ? layer->indexOf(this->selectedElem) :
+                                                      static_cast<Element::Index>(Element::InvalidIndex);
     TexImage* const image = this->temporaryRender.get();
-    const auto insert = [&] {
-        std::lock_guard guard(*doc);
-        layer->insertElement(std::move(this->temporaryRender), depth);
-    };
-    if (this->selectedElem) {
-        const auto undo = control->getUndoRedoHandler();
-        doc->lock();
-        auto [orig, elementIndex] = layer->removeElement(selectedElem);
-        doc->unlock();
-
-        if (elementIndex != Element::InvalidIndex) [[likely]] {
-            xoj_assert(orig.get() == this->selectedElem);
-            depth = elementIndex;
-            this->temporaryRender->setTransformation(this->selectedElem->getTransformation());
-            if (const ShapeId origId = this->selectedElem->getBindingId(); origId != 0) {
-                this->temporaryRender->setId(origId);
-            }
-            this->temporaryRender->setLink(this->selectedElem->getLink());
-            this->temporaryRender->setExtras(this->selectedElem->getExtras());
-
-            auto groupUndoAction = std::make_unique<GroupUndoAction>(_("Edit LaTeX"));
-            auto deleteUndoAction = std::make_unique<DeleteUndoAction>(page, false);
-            deleteUndoAction->addElement(layer, std::move(orig), elementIndex);
-            groupUndoAction->addAction(std::move(deleteUndoAction));
-            insert();
-            auto insertUndoAction = std::make_unique<InsertUndoAction>(page, layer, image);
-            groupUndoAction->addAction(std::move(insertUndoAction));
-            undo->addUndoAction(std::move(groupUndoAction));
-            page->fireElementChanged(selectedElem);
-        } else {
-            // Fallback as if there was no original TexImage...
-            this->temporaryRender->setTransformation(xoj::util::Matrix::TRANSLATION(posx, posy));
-            insert();
-            undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, image));
+    Element::Index depth = EditRecorder::ON_TOP;
+    if (place != Element::InvalidIndex) {
+        depth = place;
+        image->setTransformation(this->selectedElem->getTransformation());
+        if (const ShapeId origId = this->selectedElem->getBindingId(); origId != 0) {
+            image->setId(origId);
         }
+        image->setLink(this->selectedElem->getLink());
+        image->setExtras(this->selectedElem->getExtras());
+
+        EditRecorder edit(*doc);
+        edit.replace(page, *layer, this->selectedElem, std::move(this->temporaryRender));
+        control->getUndoRedoHandler()->addUndoAction(edit.finish(_("Edit LaTeX")));
+        page->fireElementChanged(selectedElem);
     } else {
-        this->temporaryRender->setTransformation(xoj::util::Matrix::TRANSLATION(posx, posy));
-        insert();
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, image));
+        image->setTransformation(xoj::util::Matrix::TRANSLATION(posx, posy));
+        xoj::undo::insertAsStep(*control, page, *layer, std::move(this->temporaryRender));
     }
 
     // Select the element
     auto selection = SelectionFactory::createFromElementOnLayer(control, page, layer, view, image, depth);
     view->getXournal()->setSelection(selection.release());
 }
-
-void LatexController::cancelEditing() {
-    this->control->clearSelectionEndText();
-}
-
 
 void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double y) {
     auto self = std::make_unique<LatexController>(ctrl);

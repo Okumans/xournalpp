@@ -141,7 +141,6 @@ void AbstractLatexDialog::connectStandardSignals() {
     }
     g_signal_connect(btCancel, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
                          auto* self = static_cast<AbstractLatexDialog*>(d);
-                         self->texCtrl->cancelEditing();
                          gtk_window_close(self->window.get());
                      }),
                      this);

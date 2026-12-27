@@ -20,6 +20,7 @@
 #include "filesystem.h"
 
 class Control;
+class EditRecorder;
 class Image;
 
 class ImageHandler final {
@@ -36,7 +37,8 @@ public:
     /// Creates the image from the given file
     [[nodiscard]] static auto createImageFromFile(const fs::path& path) -> std::unique_ptr<Image>;
 
-    static bool addImageToDocument(std::unique_ptr<Image> img, PageRef page, Control* ctrl, bool addUndoAction);
+    /// Puts the image on the current layer of the page and selects it. The caller makes the undo step of `edit`
+    static bool addImageToDocument(std::unique_ptr<Image> img, PageRef page, Control* ctrl, EditRecorder& edit);
 
     /// Position the image and insures it fits in the page (scaling down if needed)
     static void automaticScaling(Image& img, const xoj::util::Point<double>& position, PageRef page);

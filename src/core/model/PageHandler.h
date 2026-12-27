@@ -40,6 +40,9 @@ public:
      */
     void fireElementsChanged(const std::vector<const Element*>& elements, Range range = Range());
     void firePageChanged();
+    void fireLayerListChanged();
+    void fireLayerInUseChanged();
+    void fireLayersLookChanged();
 
 private:
     void addListener(PageListener* l);

@@ -13,15 +13,18 @@
 
 #include <cstddef>  // for size_t
 #include <list>     // for list
+#include <memory>   // for weak_ptr
 #include <string>   // for string
 
 #include "model/DocumentChangeType.h"  // for DocumentChangeType
 #include "model/DocumentListener.h"    // for DocumentListener
 #include "model/Layer.h"               // for Layer, Layer::Index
+#include "model/PageListener.h"        // for PageListener
 #include "model/PageRef.h"             // for PageRef
 
 class LayerCtrlListener;
 class Control;
+class EditRecorder;
 
 class LayerController: public DocumentListener {
 public:
@@ -32,19 +35,6 @@ public:
 public:
     void documentChanged(DocumentChangeType type) override;
     void pageSelected(size_t page) override;
-
-public:
-    /// Insert a layer, without adding an UndoAction
-    void insertLayer(PageRef page, Layer* layer, Layer::Index layerPos);
-    /// Remove a layer, without adding an UndoAction
-    void removeLayer(PageRef page, Layer* layer);
-    /// Moves a Layer to a new index, without adding an UndoAction. Assumes `layer` is in `page`
-    void moveLayer(PageRef page, Layer* layer, Layer::Index newPos);
-    /// Move every elements of topLayer onto bottomLayer and removes topLayer, without adding an UndoAction
-    void mergeLayers(PageRef page, Layer* bottomLayer, Layer* topLayer);
-    /// Move the given elements from `layer` to `freeLayer` and add `freeLayer` to the page at the given position
-    void moveElementsFromLayerToFreeLayer(PageRef page, Layer* layer, const std::vector<const Element*>& elts,
-                                          Layer* freeLayer, Layer::Index newLayerPos);
 
     // Listener handling
 public:
@@ -118,7 +108,23 @@ private:
      */
     void setLayerNameById(Layer::Index id, const std::string& newName);
 
+    /// Every command of the user which changes the layers starts here: ends what is being edited
+    /// @return the page shown, or nullptr if there is none
+    PageRef startCommand();
+    /// ... and ends here: the views are told and the undo step is added
+    void finishCommand(EditRecorder& edit, std::string text);
+
+    /// The menu and the sidebar show the layers of this page
+    struct ShownPage: PageListener {
+        void layerListChanged() override;
+        void layerInUseChanged() override;
+        LayerController* owner = nullptr;
+        std::weak_ptr<XojPage> page;
+    };
+    void listenToShownPage();
+
     Control* control;
+    ShownPage shown;
 
     std::list<LayerCtrlListener*> listener;
 

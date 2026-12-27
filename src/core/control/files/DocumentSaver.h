@@ -25,8 +25,8 @@ class Settings;
 class DocumentSaver final {
 public:
     struct Host {
-        /// Gives the document what is held outside of it: gestures, the selection, the text being typed
-        std::function<void()> endEditing;
+        /// Gives the document what is held outside of it: gestures, the text being typed
+        std::function<void()> settle;
         /// Starts a SaveJob, see there for the parameters
         std::function<void(std::function<void(bool)> callback, std::optional<fs::path> saveAs, uint64_t contentId)>
                 startJob;

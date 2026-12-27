@@ -43,7 +43,7 @@
 #include "model/Point.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/Color.h"
 #include "util/Matrix.h"
@@ -320,11 +320,12 @@ protected:
         const Image* ptr = img.get();
 
         if (pushUndo) {
-            control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
+            xoj::undo::insertAsStep(*control, page, *layer, std::move(img));
+        } else {
+            control->getDocument()->lock();
+            layer->addElement(std::move(img));
+            control->getDocument()->unlock();
         }
-        control->getDocument()->lock();
-        layer->addElement(std::move(img));
-        control->getDocument()->unlock();
         page->fireElementChanged(ptr);
         return ptr;
     }

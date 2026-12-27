@@ -11,7 +11,7 @@
 #include "model/GeometryTool.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
-#include "undo/InsertUndoAction.h"
+#include "undo/ElementSteps.h"  // for insertAsStep
 
 using xoj::util::Rectangle;
 
@@ -63,16 +63,8 @@ void GeometryToolController::markOrigin() {
     cross->addPoint(Point(x + MARK_SIZE, y - MARK_SIZE));
     cross->addPoint(Point(x - MARK_SIZE, y + MARK_SIZE));
 
-    auto* ptr = cross.get();
-    const auto doc = control->getDocument();
     const auto page = view->getPage();
-    doc->lock();
-    const auto layer = page->getSelectedLayer();
-    layer->addElement(std::move(cross));
-    doc->unlock();
-
-    const auto undo = control->getUndoRedoHandler();
-    undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
+    const auto* ptr = xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(cross));
 
     const Rectangle<double>& rect = ptr->getBoundingBox();
     view->rerenderRect(rect.x, rect.y, rect.width, rect.height);
@@ -81,17 +73,8 @@ void GeometryToolController::markOrigin() {
 void GeometryToolController::addStrokeToLayer() {
     const auto xournal = view->getXournal();
     const auto control = xournal->getControl();
-    const auto doc = control->getDocument();
     const auto page = view->getPage();
-
-    auto ptr = stroke.get();
-    doc->lock();
-    const auto layer = page->getSelectedLayer();
-    layer->addElement(std::move(this->stroke));
-    doc->unlock();
-
-    const auto undo = control->getUndoRedoHandler();
-    undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
+    const auto* ptr = xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(this->stroke));
     const Rectangle<double>& rect = ptr->getBoundingBox();
     view->rerenderRect(rect.x, rect.y, rect.width, rect.height);
     geometryTool->setStroke(nullptr);

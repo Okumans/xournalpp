@@ -90,7 +90,6 @@ public:
      */
     void releaseSelection();
 
-    void layerChanged(size_t page);
 
     void requestFocus();
 

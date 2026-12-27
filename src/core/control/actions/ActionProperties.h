@@ -86,10 +86,7 @@ struct has_state<a, std::void_t<typename ActionProperties<a>::state_type>>: std:
 template <>
 struct ActionProperties<Action::NEW_FILE> {
     static constexpr bool editsDocument = true;
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->clearSelectionEndText();
-        ctrl->getDocumentOpener().newFile();
-    }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentOpener().newFile(); }
 };
 
 template <>
@@ -99,10 +96,7 @@ struct ActionProperties<Action::OPEN> {
 
 template <>
 struct ActionProperties<Action::ANNOTATE_PDF> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->clearSelectionEndText();
-        ctrl->getDocumentOpener().askToAnnotatePdf();
-    }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getDocumentOpener().askToAnnotatePdf(); }
 };
 
 template <>

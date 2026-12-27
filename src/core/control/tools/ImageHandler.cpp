@@ -21,7 +21,8 @@
 #include "model/Layer.h"               // for Layer
 #include "model/PageRef.h"             // for PageRef
 #include "model/XojPage.h"             // for XojPage
-#include "undo/InsertUndoAction.h"     // for InsertUndoAction
+#include "undo/EditRecorder.h"         // for EditRecorder
+#include "undo/ElementSteps.h"         // for insertText
 #include "undo/UndoRedoHandler.h"      // for UndoRedoHandler
 #include "util/XojMsgBox.h"            // for XojMsgBox
 #include "util/i18n.h"                 // for _
@@ -75,7 +76,7 @@ auto ImageHandler::createImageFromFile(const fs::path& p) -> std::unique_ptr<Ima
     return img;
 }
 
-bool ImageHandler::addImageToDocument(std::unique_ptr<Image> img, PageRef page, Control* control, bool addUndoAction) {
+bool ImageHandler::addImageToDocument(std::unique_ptr<Image> img, PageRef page, Control* control, EditRecorder& edit) {
     if (!img || !page || !control || !control->getWindow()) {
         return false;
     }
@@ -93,16 +94,9 @@ bool ImageHandler::addImageToDocument(std::unique_ptr<Image> img, PageRef page, 
     }
 
     Layer* layer = page->getSelectedLayer();
-    Image* imgPtr = img.get();
-    {
-        std::lock_guard lock(*control->getDocument());
-        layer->addElement(std::move(img));
-    }
+    const Element* imgPtr = edit.insert(page, *layer, std::move(img));
     auto sel = SelectionFactory::createFromElementOnLayer(control, page, layer, view, imgPtr,
                                                           std::numeric_limits<Element::Index>::max());
-    if (addUndoAction) {
-        control->getUndoRedoHandler()->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, imgPtr));
-    }
     xournal->setSelection(sel.release());
     return true;
 }
@@ -162,6 +156,9 @@ void ImageHandler::insertImageWithSize(PageRef page, const xoj::util::Rectangle<
             // zero space is selected, scale original image size down to fit on the page
             automaticScaling(*img, space.getOrigin(), page);
         }
-        addImageToDocument(std::move(img), page, ctrl, true);
+        std::string text = xoj::undo::insertText(*img);
+        EditRecorder edit(*ctrl->getDocument());
+        addImageToDocument(std::move(img), page, ctrl, edit);
+        ctrl->getUndoRedoHandler()->addUndoAction(edit.finish(std::move(text)));
     });
 }
