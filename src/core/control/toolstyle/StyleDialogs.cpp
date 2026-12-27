@@ -166,7 +166,10 @@ void StyleDialogs::showColorChooserDialog() {
             new ColorDialogState{aliveFlag.token(), this});
 }
 
-StyleDialogs::~StyleDialogs() { cancel(); }
+StyleDialogs::~StyleDialogs() {
+    aliveFlag.invalidate();  // First: closing a dialog may answer at once
+    cancel();
+}
 
 void StyleDialogs::cancel() {
     if (fontDialogCancellable) {
