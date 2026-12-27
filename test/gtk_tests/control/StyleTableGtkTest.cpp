@@ -132,11 +132,11 @@ protected:
         t->setColor(Color(0xff000000U));
         t->move(100, 300);
         text = t.get();
-        edit([&] {
+        edit([&](const DocumentWrite& write) {
             Layer* layer = page->getSelectedLayer();
-            layer->addElement(std::move(s));
-            layer->addElement(std::move(r));
-            layer->addElement(std::move(t));
+            layer->addElement(write, std::move(s));
+            layer->addElement(write, std::move(r));
+            layer->addElement(write, std::move(t));
         });
         page->firePageChanged();
         pump();
