@@ -20,7 +20,7 @@
 #include "control/ToolHandler.h"  // for ToolHandler
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
-#include "control/toolstyle/ToolController.h"   // for ToolController
+#include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/PageView.h"                       // for XojPageView
 #include "gui/XournalView.h"                    // for XournalView
 #include "gui/toolbarMenubar/icon/ColorIcon.h"  // for newGtkImage
