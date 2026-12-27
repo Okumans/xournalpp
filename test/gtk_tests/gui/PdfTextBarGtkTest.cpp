@@ -6,12 +6,16 @@
  * @license GNU GPLv2 or later
  */
 
+#include <cstdint>
 #include <memory>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
+#include <cairo-pdf.h>
 #include <gdk/gdk.h>
 
+#include "../Onlooker.h"
 #include "control/ToolHandler.h"
 #include "control/files/DocumentOpener.h"
 #include "control/interaction/PageLinks.h"
@@ -42,16 +46,36 @@ protected:
         if (!window) {
             return;
         }
-        const auto loaded = std::make_shared<bool>(false);  // for a late callback
-        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
-                fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0,
-                [loaded](bool ok) { *loaded = ok; });
-        ASSERT_TRUE(*loaded);
+        ASSERT_NO_FATAL_FAILURE(open(fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf"))));
         // A change of the zoom hides the bar: the window, which is still settling, must not cause one
         control->getZoomControl()->setZoomFitMode(false);
         runMainLoop();
         control->selectTool(TOOL_SMART_SELECT);
         window->getXournal()->requestFocus();
+    }
+
+    void open(const fs::path& pdf) {
+        const auto loaded = std::make_shared<bool>(false);  // for a late callback
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdf, false, 0,
+                                                                             [loaded](bool ok) { *loaded = ok; });
+        ASSERT_TRUE(*loaded);
+    }
+
+    /// Lines of text, 30 points from one to the next. The first one is where selectText() starts
+    void openLines(int count) {
+        const fs::path file = fs::path(g_get_tmp_dir()) / ("xoj-text-bar-" + std::to_string(g_random_int()) + ".pdf");
+        cairo_surface_t* pdf = cairo_pdf_surface_create(file.string().c_str(), 595, 842);
+        cairo_t* cr = cairo_create(pdf);
+        cairo_set_font_size(cr, 12);
+        for (int i = 0; i < count; ++i) {
+            cairo_move_to(cr, 57, 70 + 30 * i);
+            cairo_show_text(cr, "Some words on a line");
+        }
+        cairo_destroy(cr);
+        cairo_surface_destroy(pdf);
+        open(file);
+        fs::remove(file);
+        runMainLoop();
     }
 
     PdfFloatingToolbox* bar() const { return window->getPdfToolbox(); }
@@ -60,11 +84,22 @@ protected:
     GtkWidget* focus() const { return gtk_window_get_focus(control->getGtkWindow()); }
     auto elements() const { return control->getCurrentPage()->getSelectedLayer()->getElementsView(); }
 
-    void selectText() {
+    /// The marks on the page: which one, and its color
+    std::string marks() const {
+        std::shared_lock lock(*control->getDocument());
+        std::string all;
+        for (const auto* e: elements()) {
+            all += std::to_string(static_cast<uint64_t>(e->getElementId())) + ":" +
+                   std::to_string(uint32_t(e->getColor())) + " ";
+        }
+        return all;
+    }
+
+    void selectText(double toX = 250, double toY = 80) {
         bar()->newSelection(55, 60);
         auto* selected = bar()->getSelection();
         selected->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
-        selected->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
+        selected->currentPos(toX, toY, XojPdfPageSelectionStyle::Linear);
         ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
         bar()->show(200, 200);
         ASSERT_TRUE(waitFor([this]() { return gtk_widget_get_width(get("pdfTbTextActions")) > 0; }));
@@ -353,6 +388,78 @@ TEST_F(PdfTextBarGtkTest, theLinkIsAnUnderlineMadeInOneStep) {
     EXPECT_EQ(elements().size(), 0U);
     links.elementsChanged();
     EXPECT_FALSE(at(5, -10));
+}
+
+TEST_F(PdfTextBarGtkTest, highlightingMoreInAnotherColorIsOneStepWithTheRecoloredMarks) {
+    auto* history = control->getUndoRedoHandler();
+    ASSERT_NO_FATAL_FAILURE(openLines(3));
+    selectText(400, 98);
+    bar()->pickHighlightColor(Color(1, 2, 3));
+    const std::string first = marks();
+    const size_t firstCount = elements().size();
+    ASSERT_EQ(firstCount, 2U) << "one for each line";
+    EXPECT_EQ(history->undoDescription(), "Undo: Draw stroke");
+
+    selectText(400, 128);
+    std::vector<ElementId> ids;
+    for (const auto* e: elements()) {
+        ids.push_back(e->getElementId());
+    }
+    std::string second;
+    {
+        xoj::test::Onlooker onlooker(*control, [this] { return marks(); });
+        bar()->pickHighlightColor(Color(4, 5, 6));
+        second = marks();
+        ASSERT_FALSE(onlooker.seen.empty());
+        for (const std::string& seen: onlooker.seen) {
+            EXPECT_EQ(seen, second);
+        }
+    }
+    ASSERT_EQ(elements().size(), 3U) << "a new mark";
+    size_t recolored = 0;
+    for (size_t i = 0; i < firstCount; ++i) {
+        EXPECT_EQ(elements()[i]->getElementId(), ids[i]);
+        recolored += elements()[i]->getColor() == Color(4, 5, 6) ? 1 : 0;
+    }
+    EXPECT_EQ(recolored, 2U);
+    EXPECT_EQ(history->undoDescription(), "Undo: Change color");
+
+    xoj::test::Onlooker onlooker(*control, [this] { return marks(); });
+    history->undo();
+    EXPECT_EQ(marks(), first);
+    ASSERT_FALSE(onlooker.seen.empty());
+    for (const std::string& seen: onlooker.seen) {
+        EXPECT_EQ(seen, first);
+    }
+    onlooker.seen.clear();
+    history->redo();
+    EXPECT_EQ(marks(), second);
+    ASSERT_FALSE(onlooker.seen.empty());
+    for (const std::string& seen: onlooker.seen) {
+        EXPECT_EQ(seen, second);
+    }
+    history->undo();
+    history->undo();
+    EXPECT_EQ(marks(), "");
+    EXPECT_FALSE(history->canUndo());
+    history->redo();
+    history->redo();
+    EXPECT_EQ(marks(), second);
+}
+
+TEST_F(PdfTextBarGtkTest, highlightingAgainInTheSameColorMakesNoStep) {
+    auto* history = control->getUndoRedoHandler();
+    selectText();
+    bar()->pickHighlightColor(Color(1, 2, 3));
+    const std::string first = marks();
+    history->undo();
+    history->redo();
+    selectText();
+    bar()->pickHighlightColor(Color(1, 2, 3));
+    EXPECT_EQ(marks(), first);
+    history->undo();
+    EXPECT_EQ(marks(), "");
+    EXPECT_FALSE(history->canUndo());
 }
 
 TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
