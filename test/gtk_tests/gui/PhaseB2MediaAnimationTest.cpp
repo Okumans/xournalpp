@@ -775,6 +775,9 @@ TEST_F(PhaseB2MediaAnimationTest, EditSelectionAnimatesAndResumesGpuOverlayOnDes
         EXPECT_GT(leftPx.red, 200U);
     }
 
+    // The second page is preloaded a while after scrolling, if it has no buffer yet: that job is not to be counted
+    ASSERT_TRUE(waitFor([&]() { return xv()->getViewFor(0)->hasBuffer() && xv()->getViewFor(1)->hasBuffer(); }));
+
     // Advance to frame 1 while selected -> right half becomes blue, with 0 RenderJobs enqueued
     const uint64_t jobsDuringSelection = scheduler->getRenderJobsEnqueuedCount();
     const gint64 t0 = g_get_monotonic_time();
