@@ -29,10 +29,13 @@
 #include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
 #include "model/Layer.h"                       // for Layer
 #include "model/PageBackground.h"              // for PageBackground
+#include "model/PluginData.h"                  // for PluginData
 #include "model/XojPage.h"                     // for XojPage
 #include "model/kinds/ElementKind.h"           // for kindOf, findKind, makeElement
 #include "plugin/DocumentValues.h"             // for pushValue, readValue
+#include "plugin/LuaJson.h"                    // for toJson, pushJson
 #include "plugin/ScriptDocument.h"             // for ScriptDocument, DocumentWindow
+#include "util/Json.h"                         // for parse
 #include "util/Util.h"                         // for npos
 
 #include "Common.h"
@@ -74,6 +77,10 @@ template <>
 constexpr const char* THING<LayerId> = "layer";
 template <>
 constexpr const char* THING<ElementId> = "element";
+/// In the place of an id, for what is kept on the document itself
+using WholeDocument = ScriptDocument::WholeDocument;
+template <>
+constexpr const char* THING<WholeDocument> = "document";
 
 template <class Id>
 void pushHandle(lua_State* L, Id id) {
@@ -229,6 +236,18 @@ const ElementKind* readKind(lua_State* L, int options) {
     return kind;
 }
 
+ScriptDocument::Wanted readWanted(lua_State* L, int options) {
+    ScriptDocument::Wanted wanted{readKind(L, options), {}};
+    if (option(L, options, "hasData")) {
+        if (!lua_isboolean(L, -1)) {
+            throw ScriptError("\"hasData\" is true or false");
+        }
+        wanted.hasData = lua_toboolean(L, -1) != 0;
+    }
+    lua_pop(L, 1);
+    return wanted;
+}
+
 // ---- Backgrounds
 
 /// ":pdf" and ":image" are "pdf" and "image" for scripts
@@ -252,6 +271,69 @@ double readLength(lua_State* L, int index) {
         throw ScriptError("must be a number above 0");
     }
     return length;
+}
+
+// ---- What the plugin keeps in the document
+
+template <class Id>
+void pushData(lua_State* L, ScriptDocument& doc, Id id) {
+    const auto [exists, text] = doc.getData(id);
+    if (!exists) {
+        throwGone(doc, id);
+    }
+    if (!text) {
+        lua_pushnil(L);
+        return;
+    }
+    std::string problem;
+    const auto value = xoj::json::parse(*text, &problem);
+    if (!value) {
+        // Not nil: the plugin would write over it
+        throw ScriptError("\"data\": what is stored is broken: " + problem + ". Set it to something else, or to nil");
+    }
+    if (!lua_checkstack(L, xoj::plugin::JSON_STACK)) {
+        throw ScriptError("\"data\": there is no memory left");
+    }
+    xoj::plugin::pushJson(L, *value);
+}
+
+/// The value at `index` as it is stored
+std::optional<std::string> readData(lua_State* L, int index) {
+    if (lua_isnil(L, index)) {
+        return std::nullopt;
+    }
+    std::string problem;
+    auto text = xoj::plugin::toJson(L, index, xoj::PluginData::MAX_VALUE_BYTES, problem);
+    if (!text) {
+        throw ScriptError(problem);
+    }
+    return text;
+}
+
+/// Throws if it was not set. @return whether the edit has refused it
+bool checkSet(ScriptDocument::DataSet result) {
+    using enum ScriptDocument::DataSet;
+    switch (result) {
+        case DONE:
+            return false;
+        case REFUSED:
+            return true;
+        case TOO_LARGE:
+            throw ScriptError("one value may take 64 KB, and all data of a plugin in a document 1 MB");
+        case TOO_MANY:
+            throw ScriptError("there is data of too many plugins");
+        case BAD_ID:
+            break;
+    }
+    throw ScriptError("the plugin needs an id of its own to keep data in a document: give it another \"id=\" in its "
+                      "plugin.ini");
+}
+
+template <class Id>
+void setData(lua_State* L, ScriptDocument& doc, Transaction&, Id id) {
+    if (checkSet(doc.setData(id, readData(L, 3)))) {
+        throwRefused(doc, id);
+    }
 }
 
 // ---- Fields which are no properties of a kind. All that is here cannot be the name of a property: see the test
@@ -331,6 +413,7 @@ constexpr Field<PageId> PAGE_FIELDS[] = {
          }},
         {"revision", [](lua_State* L, ScriptDocument& doc,
                         PageId id) { lua_pushinteger(L, static_cast<lua_Integer>(pageInfo(doc, id).revision)); }},
+        {"data", pushData<PageId>, setData<PageId>},
 };
 
 constexpr Field<LayerId> LAYER_FIELDS[] = {
@@ -341,6 +424,7 @@ constexpr Field<LayerId> LAYER_FIELDS[] = {
          [](lua_State* L, ScriptDocument& doc, LayerId id) { lua_pushstring(L, layerInfo(doc, id).name.c_str()); }},
         {"visible",
          [](lua_State* L, ScriptDocument& doc, LayerId id) { lua_pushboolean(L, layerInfo(doc, id).visible); }},
+        {"data", pushData<LayerId>, setData<LayerId>},
 };
 
 using Box = xoj::util::Rectangle<double>;
@@ -390,6 +474,7 @@ constexpr Field<ElementId> ELEMENT_FIELDS[] = {
          }},
         {"width", pushBoxField<[](const Box& b) { return b.width; }>},
         {"height", pushBoxField<[](const Box& b) { return b.height; }>},
+        {"data", pushData<ElementId>, setData<ElementId>},
 };
 
 template <class Id>
@@ -549,10 +634,11 @@ void openHandle(lua_State* L) {
 
 // ---- Shared by the functions below
 
-int pushElements(lua_State* L, ScriptDocument& doc, const std::vector<LayerId>& layers, const ElementKind* kind) {
+int pushElements(lua_State* L, ScriptDocument& doc, const std::vector<LayerId>& layers,
+                 const ScriptDocument::Wanted& wanted) {
     std::vector<ElementId> ids;
     for (const LayerId layer: layers) {
-        doc.listElements(layer, kind, ids);
+        doc.listElements(layer, wanted, ids);
     }
     if (const Transaction* edit = doc.getEdit(); edit && edit->whyNot() == Refusal::DOCUMENT_CHANGED) {
         throw EditRefused(CHANGED);
@@ -590,6 +676,35 @@ void xoj::plugin::api::openDocumentHandles(lua_State* L) {
     openHandle<LayerId>(L);
     openHandle<ElementId>(L);
     pushMixed(L);
+}
+
+/// xoj.document.data: the only field of a table which has functions else
+static int applib_moduleIndex(lua_State* L) {
+    if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "data") {
+        pushData(L, documentOf(L), WholeDocument{});
+    } else {
+        lua_pushnil(L);
+    }
+    return 1;
+}
+static int applib_moduleNewIndex(lua_State* L) {
+    lua_settop(L, 3);
+    if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "data") {
+        ScriptDocument& doc = documentOf(L);
+        named("data", [&] { setData(L, doc, editOf(doc), WholeDocument{}); });
+    } else {
+        lua_rawset(L, 1);
+    }
+    return 0;
+}
+
+void xoj::plugin::api::openDocumentFields(lua_State* L) {
+    lua_createtable(L, 0, 2);
+    pushGuarded(L, applib_moduleIndex);
+    lua_setfield(L, -2, "__index");
+    pushGuarded(L, applib_moduleNewIndex);
+    lua_setfield(L, -2, "__newindex");
+    lua_setmetatable(L, -2);
 }
 
 /**
@@ -713,22 +828,23 @@ static int applib_documentCurrentPage(lua_State* L) {
 /**
  * The elements of all pages and layers, the lowest ones of the first page first.
  *
- * @param options {kind:string}|nil only elements of this kind: "stroke", "shape", "text", "formula", "image", "link"
+ * @param options {kind:string, hasData:boolean}|nil only elements of this kind: "stroke", "shape", "text", "formula",
+ * "image", "link"; or only those on which this plugin keeps data (true) or does not (false), see Element.data
  * @return Element[]
  *
  * Example: for _, e in ipairs(xoj.document.elements{ kind = "text" }) do print(e.text) end
  */
 static int applib_documentElements(lua_State* L) {
     ScriptDocument& doc = documentOf(L);
-    checkOptions(L, 1, {"kind"});
-    const ElementKind* kind = readKind(L, 1);
+    checkOptions(L, 1, {"kind", "hasData"});
+    const auto wanted = readWanted(L, 1);
     std::vector<LayerId> layers;
     for (const PageId page: doc.getPages()) {
         for (const LayerId layer: doc.getLayers(page)) {
             layers.push_back(layer);
         }
     }
-    return pushElements(L, doc, layers, kind);
+    return pushElements(L, doc, layers, wanted);
 }
 
 /**
@@ -884,7 +1000,7 @@ static int applib_pageLayer(lua_State* L) {
 /**
  * The elements of the page, the lowest one first.
  *
- * @param options {kind:string, layer:Layer|integer}|nil only elements of this kind, or on this layer
+ * @param options {kind:string, hasData:boolean, layer:Layer|integer}|nil see xoj.document.elements; or on this layer
  * @return Element[]
  *
  * Example: for _, e in ipairs(page:elements{ kind = "stroke", layer = 1 }) do print(e.lineWidth) end
@@ -894,8 +1010,8 @@ static int applib_pageElements(lua_State* L) {
     lua_settop(L, 2);
     ScriptDocument& doc = documentOf(L);
     pageInfo(doc, id);
-    checkOptions(L, 2, {"kind", "layer"});
-    const ElementKind* kind = readKind(L, 2);
+    checkOptions(L, 2, {"kind", "layer", "hasData"});
+    const auto wanted = readWanted(L, 2);
     std::vector<LayerId> layers = doc.getLayers(id);
     if (option(L, 2, "layer")) {
         LayerId wanted = LayerId::NONE;
@@ -909,7 +1025,7 @@ static int applib_pageElements(lua_State* L) {
         }
         layers = {wanted};
     }
-    return pushElements(L, doc, layers, kind);
+    return pushElements(L, doc, layers, wanted);
 }
 
 /**
@@ -1009,7 +1125,7 @@ static int applib_layerExists(lua_State* L) {
 /**
  * The elements of the layer, the lowest one first.
  *
- * @param options {kind:string}|nil only elements of this kind
+ * @param options {kind:string, hasData:boolean}|nil see xoj.document.elements
  * @return Element[]
  *
  * Example: print(#layer:elements{ kind = "image" })
@@ -1018,8 +1134,8 @@ static int applib_layerElements(lua_State* L) {
     const LayerId id = checkHandle<LayerId>(L);
     ScriptDocument& doc = documentOf(L);
     layerInfo(doc, id);
-    checkOptions(L, 2, {"kind"});
-    return pushElements(L, doc, {id}, readKind(L, 2));
+    checkOptions(L, 2, {"kind", "hasData"});
+    return pushElements(L, doc, {id}, readWanted(L, 2));
 }
 
 /**
@@ -1030,7 +1146,7 @@ static int applib_layerElements(lua_State* L) {
  *  - for a "text": text. `x` and `y` are its upper left corner
  *  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
  *    "arrow" points
- * Images and formulas cannot be made in this way.
+ * Images and formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
  *
  * @param element table
  * @param position integer|nil its place, 1 is the lowest. Default: on top
@@ -1050,6 +1166,9 @@ static int applib_layerInsert(lua_State* L) {
     if (!kind) {
         throw ScriptError("a new element needs a \"kind\", such as \"stroke\"");
     }
+    const std::optional<std::string> data =
+            option(L, 2, "data") ? named("data", [&] { return readData(L, -1); }) : std::nullopt;
+    lua_settop(L, 3);
     xoj::kinds::Values values;
     lua_pushnil(L);
     while (lua_next(L, 2) != 0) {
@@ -1057,7 +1176,7 @@ static int applib_layerInsert(lua_State* L) {
             throw ScriptError("the properties of an element have names");
         }
         const std::string name = lua_tostring(L, -2);
-        if (name != "kind") {
+        if (name != "kind" && name != "data") {
             const bool isBox = name == "x" || name == "y" || name == "width" || name == "height";
             const Property* p = kind->find(name);
             if (!p && !isBox) {
@@ -1073,6 +1192,9 @@ static int applib_layerInsert(lua_State* L) {
     ElementPtr e = xoj::kinds::makeElement(*kind, std::move(values), problem);
     if (!e) {
         throw ScriptError(problem);
+    }
+    if (data) {
+        named("data", [&] { checkSet(doc.setData(*e, data)); });
     }
     const ElementId made = edit.insert(id, std::move(e), position);
     if (made == ElementId::NONE) {

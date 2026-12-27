@@ -214,6 +214,57 @@ TEST_F(DocumentApiGtkTest, withoutPermissionOnlyTheUserCanAskForAChange) {
     EXPECT_EQ(width(), 5) << "a command does not";
 }
 
+TEST_F(DocumentApiGtkTest, dataNeedThePermissionToBeWrittenNotToBeRead) {
+    addStroke(100);
+    TestPlugin& p = load(R"(
+        function tag()
+            return pcall(xoj.document.edit, "Tag", function()
+                xoj.document.data = { tags = 1 }
+                xoj.document.page(1).data = "page"
+                xoj.document.elements()[1].data = { tag = "exam" }
+            end)
+        end
+        function run() assert(tag()) end
+        xoj.timer(50, function(timer)
+            local e = xoj.document.elements{ hasData = true }[1]
+            if e then
+                timer:remove()
+                report(e.data.tag, xoj.document.data.tags, xoj.document.page(1).data)
+                return
+            end
+            local ok, problem = tag()
+            report(ok, problem:find("edit", 1, true) ~= nil)
+        end)
+    )",
+                         "permissions=files\n");
+    ASSERT_TRUE(reports(p, 1));
+    EXPECT_EQ(p.output().front(), "false true") << "a timer needs the permission \"edit\"";
+    EXPECT_FALSE(canUndo());
+    EXPECT_FALSE(changed());
+    EXPECT_TRUE(p.call("run")) << "a command does not";
+    EXPECT_TRUE(changed()) << "they are in the file, so it is to be saved";
+    ASSERT_TRUE(waitFor([&] { return p.output().back() == "exam 1 page"; }, 10)) << p.output().back();
+    undo();
+    EXPECT_FALSE(canUndo()) << "one step";
+    EXPECT_FALSE(changed());
+}
+
+TEST_F(DocumentApiGtkTest, dataOfAnElementAreAChangeOfItsPage) {
+    addStroke(100);
+    auto& p = load(R"(
+        xoj.events.on("pagesEdited", function(c)
+            for _, p in ipairs(c.pages) do report(p.page, p.revision == xoj.document.page(p.page).revision) end
+        end)
+        function run() xoj.document.edit("Tag", function() xoj.document.elements()[1].data = 1 end) end
+    )");
+    runMainLoop(100);
+    EXPECT_TRUE(p.call("run"));
+    ASSERT_TRUE(reports(p, 1));
+    EXPECT_TRUE(p.call("run"));
+    runMainLoop(200);
+    EXPECT_EQ(p.output(), Lines{"1 true"}) << "the same data again are no change";
+}
+
 TEST_F(DocumentApiGtkTest, eventsCarryTheNameOfThePlugin) {
     addStroke(100);
     auto& p = load(R"(

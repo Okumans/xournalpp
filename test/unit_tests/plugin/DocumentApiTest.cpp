@@ -7,7 +7,9 @@
  */
 
 #include <chrono>
+#include <fstream>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <shared_mutex>
@@ -22,9 +24,11 @@
 
 #include "control/edit/DocumentEditor.h"
 #include "control/edit/WorkInProgress.h"
+#include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/Extras.h"
 #include "model/Layer.h"
 #include "model/LinkTarget.h"
 #include "model/PageListener.h"
@@ -43,6 +47,7 @@
 #include "DocumentEdit.h"
 #include "KindValues.h"
 #include "SpeedLimit.h"
+#include "TempDir.h"
 #include "filesystem.h"
 
 extern "C" {
@@ -91,8 +96,8 @@ struct FakeWindow: DocumentWindow {
 /// The state of one plugin. report(a, b, ...) adds a line to `lines`; step() calls onStep
 class Script {
 public:
-    Script(Document& doc, DocumentEditor& editor, DocumentWindow* window):
-            L(luaL_newstate()), document(doc, editor, window) {
+    Script(Document& doc, DocumentEditor& editor, DocumentWindow* window, std::string plugin):
+            L(luaL_newstate()), document(doc, editor, window, std::move(plugin)) {
         clock.install(L);
         luaL_openlibs(L);
         luaL_requiref(L, "xoj", luaopen_xoj, 1);
@@ -207,7 +212,9 @@ protected:
         script = newScript();
     }
 
-    std::unique_ptr<Script> newScript() { return std::make_unique<Script>(doc, editor, &window); }
+    std::unique_ptr<Script> newScript(std::string plugin = "test") {
+        return std::make_unique<Script>(doc, editor, &window, std::move(plugin));
+    }
 
     Lines report(const std::string& code) { return script->report(code); }
     std::string run(const std::string& code) { return script->run(code); }
@@ -998,5 +1005,414 @@ TEST_F(DocumentApiTest, aHundredThousandElementsAreNoTrouble) {
 }
 
 }  // namespace
+
+// ---- What a plugin keeps in the document
+
+namespace {
+/// Loads what was saved, as another start of the program does
+std::shared_ptr<Document> reopened(const Document& doc, std::vector<std::string>* messages = nullptr) {
+    xoj::test::TempDir dir;
+    std::ofstream(dir / "again.xopp", std::ios::binary) << saved(doc);
+    // The document tells the DocumentHandler of the loader what happens
+    const auto loader = std::make_shared<LoadHandler>(messages);
+    return {loader->loadDocument(dir / "again.xopp").release(), [loader](Document* d) { delete d; }};
+}
+
+struct Program {
+    explicit Program(std::shared_ptr<Document> opened, const std::string& plugin = "test"):
+            doc(std::move(opened)),
+            undoRedo(*doc, nullptr),
+            editor(*doc, undoRedo, work),
+            script(*doc, editor, nullptr, plugin) {}
+    std::shared_ptr<Document> doc;
+    Work work;
+    UndoRedoHandler undoRedo;
+    DocumentEditor editor;
+    Script script;
+};
+}  // namespace
+
+TEST_F(DocumentApiTest, dataAreKeptOnEverythingInOneStep) {
+    const std::string code = R"(
+        local d = xoj.document
+        local page = d.page(1)
+        local layer = page:layer(1)
+        local e = layer:elements()[1]
+        report(d.data, page.data, layer.data, e.data)
+        report(d.edit("Remember", function()
+            d.data = { version = 1 }
+            page.data = { "week 3", "physics" }
+            layer.data = true
+            e.data = "exam"
+            report(d.data.version, page.data[2], layer.data, e.data)
+        end))
+        report(d.data.version, page.data[2], layer.data, e.data)
+    )";
+    EXPECT_EQ(report(code), (Lines{"nil nil nil nil", "1 physics true exam", "true", "1 physics true exam"}));
+    const std::string after = saved(doc);
+    EXPECT_NE(after.find(R"(fileversion="8" plugin.test="{&quot;version&quot;:1}")"), std::string::npos)
+            << after.substr(0, 300);
+    EXPECT_NE(after.find(R"(plugin.test="[&quot;week 3&quot;,&quot;physics&quot;]")"), std::string::npos);
+    EXPECT_NE(after.find(R"(plugin.test="true")"), std::string::npos);
+    EXPECT_NE(after.find(R"(plugin.test="&quot;exam&quot;")"), std::string::npos);
+
+    undoRedo.undo();
+    EXPECT_FALSE(undoRedo.canUndo());
+    EXPECT_EQ(saved(doc), before);
+    undoRedo.redo();
+    EXPECT_EQ(saved(doc), after);
+
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        report(d.edit("Forget", function()
+            d.data = nil
+            d.page(1).data = nil
+            d.page(1):layer(1).data = nil
+            d.elements()[1].data = nil
+        end))
+        report(d.data, d.page(1).data, d.page(1):layer(1).data, d.elements()[1].data)
+    )"),
+              (Lines{"true", "nil nil nil nil"}));
+    EXPECT_EQ(saved(doc), before) << "with the last one gone it is an ordinary file again";
+}
+
+TEST_F(DocumentApiTest, dataNeedAnEditAndSetNothingWhichIsThere) {
+    for (const char* thing:
+         {"xoj.document", "xoj.document.page(1)", "xoj.document.page(1):layer(1)", "xoj.document.elements()[1]"}) {
+        expectError(std::string("local t = ") + thing + " t.data = 1", "changes are made inside of xoj.document.edit");
+        const std::string set = std::string("xoj.document.edit('Set', function() local t = ") + thing;
+        EXPECT_EQ(report("report(" + set + " t.data = nil end))"), (Lines{"false"})) << thing;
+        expectNothingHappened();
+        EXPECT_EQ(report("report(" + set + " t.data = { a = 1, b = 2 } end))"), (Lines{"true"})) << thing;
+        const std::string now = saved(doc);
+        EXPECT_EQ(report("report(" + set + " t.data = { b = 2, a = 1 } end))"), (Lines{"false"})) << thing;
+        EXPECT_EQ(report("report(" + set + " t.data = 5 t.data = { a = 1, b = 2 } end))"), (Lines{"false"})) << thing;
+        EXPECT_EQ(report("report(" + set + " t.data = 5 return false end))"), (Lines{"false"})) << thing;
+        expectEditError(std::string("local t = ") + thing + " t.data = 5 error('stop')", "stop");
+        EXPECT_EQ(saved(doc), now) << thing;
+        undoRedo.undo();
+        EXPECT_FALSE(undoRedo.canUndo());
+        events = 0;
+    }
+}
+
+TEST_F(DocumentApiTest, dataAreReadAsTheyWereWritten) {
+    EXPECT_EQ(report(R"(
+        local values = {
+            "text", "'\"\\ \0 \n \t \127 é ไทย 𝄞 \u{FFFE} \u{FFFF} <&>", 0, -1, math.maxinteger, math.mininteger,
+            0.1, 1/3, 3.0, -0.0, 1e300, 5e-324, true, false, {}, { {} }, { a = {} },
+            { 1, 2.0, "x", false }, { [""] = 1, ["ä b"] = { 1, { c = 2 } } },
+        }
+        local function same(a, b)
+            if math.type(a) ~= math.type(b) or type(a) ~= type(b) then return false end
+            if type(a) ~= "table" then return a == b and tostring(a) == tostring(b) end
+            for k in pairs(a) do if not same(a[k], b[k]) then return false end end
+            for k in pairs(b) do if a[k] == nil then return false end end
+            return true
+        end
+        local e = xoj.document.elements()[1]
+        for i, value in ipairs(values) do
+            xoj.document.edit("Set", function() e.data = value end)
+            if not same(e.data, value) then report("not the same", i) end
+        end
+        local keys = {}
+        for i = 1, 200 do keys["k" .. i] = i end
+        xoj.document.edit("Set", function() e.data = keys end)
+        report(same(e.data, keys))
+        local d = e.data
+        d.k1 = "changed"
+        report(e.data.k1)
+    )"),
+              (Lines{"true", "1"}));
+    // Saved, loaded and saved again: the same bytes
+    const std::string once = saved(doc);
+    std::vector<std::string> messages;
+    EXPECT_EQ(saved(*reopened(doc, &messages)), once);
+    EXPECT_TRUE(messages.empty());
+}
+
+TEST_F(DocumentApiTest, theTextInTheFileIsAlwaysTheSame) {
+    run(R"(xoj.document.edit("Set", function()
+        xoj.document.data = { b = 1, a = { 1.0, 0.1, 1e300, "\n\"" }, B = {}, ["ä"] = false, [""] = -0.0 }
+    end))");
+    const std::string expected = "plugin.test=\"{&quot;&quot;:-0.0,&quot;B&quot;:{},&quot;a&quot;:[1.0,0.1,1e+300,&"
+                                 "quot;\\u000a\\&quot;&quot;],"
+                                 "&quot;b&quot;:1,&quot;ä&quot;:false}\"";
+    EXPECT_NE(saved(doc).find(expected), std::string::npos) << saved(doc).substr(0, 400);
+}
+
+TEST_F(DocumentApiTest, whatCannotBeKeptIsAnError) {
+    const std::vector<std::pair<const char*, const char*>> wrong = {
+            {"0/0", "NaN"},
+            {"1/0", "infinity"},
+            {"print", "a function cannot be stored"},
+            {"xoj.document.page(1)", "a userdata cannot be stored"},
+            {"{ 1, nil, 3 }", "gaps"},
+            {"{ 1, a = 2 }", "both numbers and texts"},
+            {"{ [1.5] = 1 }", "keys"},
+            {"'\\xff'", "UTF-8"},
+            {"(function() local t = {} t.t = t return t end)()", "contains itself"},
+            {"(function() local t = {} for i = 1, 40 do t = { t } end return t end)()", "nested"},
+            {"('x'):rep(64 * 1024)", "64 KB"},
+            {"('\\0'):rep(20000)", "64 KB"},
+    };
+    for (const auto& [value, words]: wrong) {
+        for (const char* thing:
+             {"xoj.document", "xoj.document.page(1)", "xoj.document.page(1):layer(1)", "xoj.document.elements()[1]"}) {
+            const std::string code = std::string("local t = ") + thing + " t.data = " + value;
+            expectEditError(code, words);
+            expectEditError(code, "\"data\": ");
+        }
+    }
+    expectNothingHappened();
+}
+
+TEST_F(DocumentApiTest, dataBelongToOnePlugin) {
+    const auto mine = newScript("a_b");
+    const auto other = newScript("a b");
+    EXPECT_EQ(mine->run("xoj.document.edit('Set', function() xoj.document.elements()[1].data = 'mine' end)"), "");
+    EXPECT_EQ(other->report(
+                      "local e = xoj.document.elements()[1] report(e.data, #xoj.document.elements{hasData = true})"),
+              (Lines{"nil 0"}));
+    EXPECT_EQ(other->run("xoj.document.edit('Set', function() xoj.document.elements()[1].data = 'other' end)"), "");
+    EXPECT_EQ(other->run("xoj.document.edit('Set', function() xoj.document.elements()[1].data = nil end)"), "");
+    EXPECT_EQ(mine->report("report(xoj.document.elements()[1].data)"), (Lines{"mine"}));
+    // Under the same id it is the same plugin
+    EXPECT_EQ(newScript("a_b")->report("report(xoj.document.elements()[1].data)"), (Lines{"mine"}));
+    // An id which is a path says who the user is, and one which is too long would not be read again
+    for (const std::string& id:
+         {std::string("/home/somebody/plugins/x"), std::string("C:\\Users\\x"), std::string(300, 'x')}) {
+        const auto script = newScript(id);
+        EXPECT_EQ(script->report("report(xoj.document.data)"), (Lines{"nil"}));
+        EXPECT_NE(script->run("xoj.document.edit('Set', function() xoj.document.data = 1 end)").find("id of its own"),
+                  std::string::npos);
+    }
+}
+
+TEST_F(DocumentApiTest, elementsWithDataAreFound) {
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        local first, second = d.page(1), d.page(2)
+        d.edit("Set", function()
+            first:elements()[2].data = false
+            second:elements{ kind = "stroke" }[1].data = {}
+            local new = first:layer(1):insert{ kind = "text", text = "new", x = 1, y = 1, data = { n = 1 } }
+            report(#d.elements{ hasData = true }, new.data.n)
+        end)
+        local all, with, without = d.elements(), d.elements{ hasData = true }, d.elements{ hasData = false }
+        report(#with, #all == #with + #without)
+        report(#d.elements{ hasData = true, kind = "stroke" }, #first:elements{ hasData = true },
+               #first:elements{ hasData = true, layer = 2 }, #second:layer(1):elements{ hasData = true })
+        report(pcall(d.elements, { hasData = 1 }))
+    )"),
+              (Lines{"3 1", "3 true", "1 2 0 1", "false \"hasData\" is true or false"}));
+}
+
+TEST_F(DocumentApiTest, dataGoWithCopiesAndWhatIsGoneIsStale) {
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        local page, layer
+        d.edit("New", function()
+            page = d.insertPage()
+            layer = page:insertLayer()
+            page.data, layer.data = "page", "layer"
+            local other = page:insertLayer()
+            other.data = "gone"
+            other:remove()
+            report(pcall(function() return other.data end))
+            report(pcall(function() other.data = 1 end))
+        end)
+        report(page.data, layer.data)
+        d.edit("Move", function() layer:move(1) page:move(1) layer:insert{ kind = "text", text = "x" } end)
+        report(d.page(1).data, layer.data)
+        d.edit("Remove", function() page:remove() end)
+        report(pcall(function() return page.data end))
+        report(pcall(function() return layer.data end))
+    )"),
+              (Lines{"false script:11: this layer is not in the document (any more)",
+                     "false script:12: \"data\": this layer is not in the document (any more)", "page layer",
+                     "page layer", "false script:18: this page is not in the document (any more)",
+                     "false script:19: this layer is not in the document (any more)"}));
+    undoRedo.undo();
+    EXPECT_EQ(report("report(xoj.document.page(1).data)"), (Lines{"page"}));
+    undoRedo.undo();
+    undoRedo.undo();
+    EXPECT_EQ(saved(doc), before);
+}
+
+TEST_F(DocumentApiTest, brokenDataStayUntilThePluginDecides) {
+    const std::vector<std::string> broken = {"",
+                                             "{",
+                                             R"({"a":1,"a":2})",
+                                             "NaN",
+                                             "{'a':1}",
+                                             "[1,]",
+                                             "1 2",
+                                             "1e999",
+                                             "\"\\ud800\"",
+                                             std::string(64 * 1024, '['),
+                                             std::string(32 * 1024, '[') + std::string(32 * 1024, ']')};
+    Layer& layer = *doc.getPage(0)->getLayers()[0];
+    for (const std::string& text: broken) {
+        layer.getElements()[0]->setExtras(xoj::Extras({{"plugin.test", text}}));
+        const auto again = reopened(doc);
+        EXPECT_EQ(again->getPage(0)->getLayers()[0]->getElements()[0]->getExtras().get().at(0).second, text);
+        EXPECT_EQ(saved(*again), saved(doc));
+
+        const Lines lines = report(R"(
+            local e = xoj.document.elements{ hasData = true }[1]
+            local ok, problem = pcall(function() return e.data end)
+            report(ok, problem:match('"data": what is stored is broken: .') ~= nil)
+            xoj.document.edit("Color", function() e.color = (e.color + 1) % 0x1000000 end)
+            report((pcall(function() return e.data end)))
+        )");
+        EXPECT_EQ(lines, (Lines{"false true", "false"})) << text.substr(0, 20);
+        EXPECT_EQ(layer.getElements()[0]->getExtras().get().at(0).second, text);
+    }
+    EXPECT_EQ(report(R"(
+        local e = xoj.document.elements{ hasData = true }[1]
+        xoj.document.edit("New data", function() e.data = "good" end)
+        report(e.data)
+    )"),
+              (Lines{"good"}));
+}
+
+TEST_F(DocumentApiTest, dataOfADocumentHaveALimit) {
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        local big = ("x"):rep(60000)
+        local made = {}
+        report(d.edit("Fill", function()
+            local layer = d.page(1):layer(1)
+            for i = 1, 40 do
+                local e = layer:insert{ kind = "text", text = "x" }
+                local ok, problem = pcall(function() e.data = big end)
+                if not ok then report(i, problem:match("1 MB")) break end
+                made[i] = e
+            end
+            -- Smaller is possible, and gives room
+            made[1].data = nil
+            d.data = big
+            report(pcall(function() d.page(1).data = big end))
+        end))
+        report(#d.elements{ hasData = true })
+    )"),
+              (Lines{"18 1 MB",
+                     "false script:16: \"data\": one value may take 64 KB, and all data of a plugin in a document 1 MB",
+                     "true", "16"}));
+    // Another plugin has room of its own
+    EXPECT_EQ(newScript("other")->run("xoj.document.edit('Set', function() xoj.document.data = ('x'):rep(60000) end)"),
+              "");
+    // The user can copy more than that. Then it can only become less
+    Layer& layer = *doc.getPage(0)->getLayers()[0];
+    for (int i = 0; i < 3; ++i) {
+        layer.addElement(writeTo(layer), layer.getElements().back()->clone());
+        layer.getElements().back()->setExtras(layer.getElements()[4]->getExtras());
+    }
+    EXPECT_EQ(
+            report(R"(
+        local d = xoj.document
+        d.edit("Set", function()
+            d.data = ("y"):rep(59000)
+            report(pcall(function() d.data = ("y"):rep(59001) end))
+        end)
+    )"),
+            (Lines{"false script:5: \"data\": one value may take 64 KB, and all data of a plugin in a document 1 MB"}));
+}
+
+TEST_F(DocumentApiTest, dataOfTooManyPluginsAreNotWritten) {
+    xoj::Extras::List list;
+    for (int i = 0; i < 64; ++i) {
+        list.emplace_back("plugin.p" + std::to_string(i), "1");
+    }
+    Element& e = *doc.getPage(0)->getLayers()[0]->getElements()[0];
+    e.setExtras(xoj::Extras(list));
+    expectEditError("xoj.document.elements()[1].data = 1", "too many plugins");
+    EXPECT_EQ(newScript("p7")->run("xoj.document.edit('Set', function() xoj.document.elements()[1].data = 2 end)"), "");
+}
+
+TEST_F(DocumentApiTest, openTextAndRefusedDataDoNotCount) {
+    Layer& layer = *doc.getPage(0)->getLayers()[0];
+    work.open =
+            WorkInProgress::OpenText{doc.getPage(0)->getId(), layer.getId(), layer.getElements()[1]->getElementId()};
+    EXPECT_EQ(report(R"(
+        local open, other = xoj.document.elements()[2], xoj.document.elements()[1]
+        report(xoj.document.edit("Set", function() open.data = 1 end))
+        report(xoj.document.edit("Set", function()
+            pcall(function() open.data = 1 end)
+            other.data = 1
+        end))
+        report(open.data, other.data)
+    )"),
+              (Lines{"nil busy", "true", "nil 1"}));
+}
+
+// The acceptance of the plan: "color by tag"
+TEST_F(DocumentApiTest, colorByTag) {
+    const std::string plugin = R"(
+        function tagSelected(tag)
+            return xoj.document.edit("Tag as " .. tag, function()
+                for _, e in ipairs(xoj.document.selection()) do e.data = { tag = tag } end
+            end)
+        end
+        function colorTagged(tag, color)
+            return xoj.document.edit("Color " .. tag, function()
+                for _, e in ipairs(xoj.document.elements{ kind = "stroke", hasData = true }) do
+                    if e.data.tag == tag then e.color = color end
+                end
+            end)
+        end
+    )";
+    const auto& elements = doc.getPage(0)->getLayers()[0]->getElements();
+    window.selection = {elements[0]->getElementId(), elements[2]->getElementId()};
+    EXPECT_EQ(report(plugin + "report(tagSelected('exam'))"), (Lines{"true"}));
+
+    // Another start of the program, and one without the plugin in between
+    Program without(reopened(doc), "another");
+    EXPECT_EQ(without.script.report("report(#xoj.document.elements{ hasData = true })"), (Lines{"0"}));
+    Program again(reopened(*without.doc));
+    const std::string opened = saved(*again.doc);
+    EXPECT_EQ(again.script.report(plugin + R"(
+        report(colorTagged("exam", 0x00aa00))
+        report(colorTagged("other", 0xff0000))
+        for _, e in ipairs(xoj.document.page(1):layer(1):elements()) do report(e.kind, e.color == 0x00aa00) end
+    )"),
+              (Lines{"true", "false", "stroke true", "text false", "stroke true"}));
+    again.undoRedo.undo();
+    EXPECT_FALSE(again.undoRedo.canUndo()) << "one step";
+    EXPECT_EQ(saved(*again.doc), opened);
+}
+
+TEST_F(DocumentApiTest, fiftyThousandTagsAreNoTrouble) {
+    Layer& layer = *doc.getPage(0)->getLayers()[0];
+    for (int i = 0; i < 50'000; ++i) {
+        layer.addElement(writeTo(layer), xoj::test::makeElement("pen"));
+    }
+    const auto measured = [](const char* what, double limit, const std::function<void()>& run) {
+        const auto start = std::chrono::steady_clock::now();
+        run();
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        std::cout << "MEASURE " << what << ": " << ms << " ms\n";
+        if (xoj::test::SPEED_LIMITS) {
+            EXPECT_LT(ms, limit) << what;
+        }
+    };
+    std::shared_ptr<Document> again;
+    measured("save without", 20000, [&] { saved(doc); });
+    measured("load without", 20000, [&] { again = reopened(doc); });
+    measured("set", 10000, [&] {
+        EXPECT_EQ(run("xoj.document.edit('Set', function() for _, e in ipairs(xoj.document.elements{kind='stroke'}) do "
+                      "e.data = { tag = 'exam' } end end)"),
+                  "");
+    });
+    measured("find and read", 10000, [&] {
+        EXPECT_EQ(report("local n = 0 for _, e in ipairs(xoj.document.elements{hasData=true}) do "
+                         "if e.data.tag == 'exam' then n = n + 1 end end report(n > 50000)"),
+                  (Lines{"true"}));
+    });
+    measured("save with", 20000, [&] { saved(doc); });
+    measured("save and load with", 40000, [&] { again = reopened(doc); });
+    EXPECT_EQ(saved(*again), saved(doc));
+}
 
 #endif

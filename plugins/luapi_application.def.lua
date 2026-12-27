@@ -1104,15 +1104,17 @@ xoj.commands = {}
 ---@field pdfPage integer|nil read only, the number of the page of the PDF which it shows
 ---@field layerInUse Layer|nil read only, the one which the user draws on; nil if it is the background
 ---@field revision integer read only, another one after each change of the page
+---@field data any what this plugin keeps on it, saved in the file and copied with it: a table, text, number or boolean, as in xoj.settings.set; nil if there is nothing. Other plugins do not see it. A copy: e.data.x = 1 changes nothing, set it as a whole, or to nil. An error if what is stored is broken
 local Page = {}
 
----A layer of a page. Its fields can only be read
+---A layer of a page. Its fields can only be read, but for data
 ---@class Layer
 ---@field id integer see Page
 ---@field number integer the lowest one is 1
 ---@field page Page
 ---@field name string "" if it has none
 ---@field visible boolean
+---@field data any what this plugin keeps on it, saved in the file and copied with it: a table, text, number or boolean, as in xoj.settings.set; nil if there is nothing. Other plugins do not see it. A copy: e.data.x = 1 changes nothing, set it as a whole, or to nil. An error if what is stored is broken
 local Layer = {}
 
 ---An element on a page. Its fields can be set inside of xoj.document.edit. Which ones there are depends on its kind; the others are nil. false is "none", and xoj.document.MIXED is there when the words of a text differ
@@ -1125,6 +1127,7 @@ local Layer = {}
 ---@field y number the upper side
 ---@field width number read only, of its box, without the thickness of its line
 ---@field height number read only
+---@field data any what this plugin keeps on it, saved in the file and copied with it: a table, text, number or boolean, as in xoj.settings.set; nil if there is nothing. Other plugins do not see it. A copy: e.data.x = 1 changes nothing, set it as a whole, or to nil. An error if what is stored is broken
 ---@field color integer|nil of the line, 0xRRGGBB. An opacity is a property of its own
 ---@field lineWidth number|nil in points
 ---@field lineStyle string|nil "plain", "dash", "dashdot", "dot", or dashes of your own such as "cust: 6 3"
@@ -1162,6 +1165,12 @@ xoj.document = {}
 ---The value of a property for which the words of a text differ. It cannot be set.
 ---@type userdata
 xoj.document.MIXED = nil
+
+---What this plugin keeps in the document, saved in the file: see Element.data. It is known by the id of the
+---plugin: give it one with "id=" in plugin.ini. One value may take 64 KB, and all data of a plugin in a
+---document 1 MB. Set it inside of xoj.document.edit.
+---@type any
+xoj.document.data = nil
 
 ---A subscription to an event, see xoj.events.on
 ---@class Subscription
@@ -1276,7 +1285,7 @@ function Element:replaceText(old, new) end
 
 --- The elements of the layer, the lowest one first.
 --- 
---- @param options {kind:string}|nil only elements of this kind
+--- @param options {kind:string, hasData:boolean}|nil see xoj.document.elements
 --- @return Element[]
 --- 
 --- Example: print(#layer:elements{ kind = "image" })
@@ -1296,7 +1305,7 @@ function Layer:exists() end
 ---  - for a "text": text. `x` and `y` are its upper left corner
 ---  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
 ---    "arrow" points
---- Images and formulas cannot be made in this way.
+--- Images and formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
 --- 
 --- @param element table
 --- @param position integer|nil its place, 1 is the lowest. Default: on top
@@ -1320,7 +1329,7 @@ function Layer:remove() end
 
 --- The elements of the page, the lowest one first.
 --- 
---- @param options {kind:string, layer:Layer|integer}|nil only elements of this kind, or on this layer
+--- @param options {kind:string, hasData:boolean, layer:Layer|integer}|nil see xoj.document.elements; or on this layer
 --- @return Element[]
 --- 
 --- Example: for _, e in ipairs(page:elements{ kind = "stroke", layer = 1 }) do print(e.lineWidth) end
@@ -1451,7 +1460,8 @@ function xoj.document.edit(text, run) end
 
 --- The elements of all pages and layers, the lowest ones of the first page first.
 --- 
---- @param options {kind:string}|nil only elements of this kind: "stroke", "shape", "text", "formula", "image", "link"
+--- @param options {kind:string, hasData:boolean}|nil only elements of this kind: "stroke", "shape", "text", "formula",
+--- "image", "link"; or only those on which this plugin keeps data (true) or does not (false), see Element.data
 --- @return Element[]
 --- 
 --- Example: for _, e in ipairs(xoj.document.elements{ kind = "text" }) do print(e.text) end
