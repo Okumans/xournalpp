@@ -141,7 +141,7 @@ gtest_discover_tests(test-gtk-integration
 file (GLOB_RECURSE benchmarks-sources CONFIGURE_DEPENDS benchmarks/*.cpp)
 add_executable (benchmarks EXCLUDE_FROM_ALL ${benchmarks-sources} "${test-paths-source}")
 target_link_libraries (benchmarks xoj::core xoj::util gtest_main gtest)
-target_include_directories(benchmarks PRIVATE "${PROJECT_BINARY_DIR}/test")
+target_include_directories(benchmarks PRIVATE "${PROJECT_BINARY_DIR}/test" "${CMAKE_CURRENT_SOURCE_DIR}/common")
 target_compile_options(benchmarks PRIVATE "-O2") # Always optimize for benchmarks
 
 ###############################################################################
