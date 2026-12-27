@@ -306,6 +306,27 @@ Changes of the Okumans/xournalpp fork:
   `xoj.toast(text)` shows a short message of plain text. Like events, their
   callbacks have 200 ms, wait while a job or a gesture runs, and their changes
   carry the plugin's id as `origin`
+* Plugins list what they need in `plugin.ini` (`files`, `processes`, `edit`, or
+  `everything`), and the plugin manager shows those permissions in each row.
+  Switching on a user plugin asks for confirmation before running it; shipped
+  plugins and plugins already on at the first start of this version run without
+  asking. If a plugin's file later asks for more permissions, Xournal++ does not
+  start it, tells you why in the plugin manager and a short toast, and asks
+  again when you switch it on. This guards against surprises and mistakes, not
+  against a determined attacker
+* For plugin authors: set `permissions=` under `[plugin]` in `plugin.ini` to a
+  comma-separated list of `files`, `processes`, `edit`, or `everything` (omit
+  the key for `everything` so existing plugins keep working; leave it empty for
+  none). Only listed capabilities are exposed to Lua and the plugin API: without
+  `files`, `loadfile`/`dofile`/`require`/`package.searchpath` stay inside the
+  plugin's own folder and `xoj.plugin.readFile(path)` reads own-folder data
+  files; without `processes`, `os.execute`, `io.popen` and `xoj.process.run` are
+  unavailable; without `edit`, changing the document is only allowed while
+  answering a user click, key or command (or a dialog opened by one), not from
+  timers, events or finished processes; without `everything`, `debug`,
+  `string.dump`, binary chunks and C modules are unavailable. Scripts can query
+  what they hold with `xoj.plugin.permissions()`. All 11 shipped plugins now
+  declare their permissions
 
 ## 1.3.8
 

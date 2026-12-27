@@ -86,7 +86,9 @@ TEST_F(ShippedPluginsGtkTest, allElevenShippedPluginsLoadAndInitializeUi) {
     };
     for (const auto& [name, commands]: expected) {
         SCOPED_TRACE(name);
-        loadShipped(name);
+        Plugin& p = loadShipped(name);
+        EXPECT_FALSE(p.getPermissions().isUnlisted()) << name << " must declare permissions= in plugin.ini";
+        EXPECT_TRUE(p.getPermissions().unknownNames().empty()) << name;
         EXPECT_EQ(commandCountFor(name), commands);
         EXPECT_TRUE(messageDialogs().empty()) << name;
     }
