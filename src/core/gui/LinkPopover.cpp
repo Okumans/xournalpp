@@ -29,7 +29,7 @@ LinkPopover::LinkPopover(XournalView* view, bool markup):
     // The text of the label only describes the target, and the default handler does not work on Windows
     g_signal_connect(this->label, "activate-link", G_CALLBACK(+[](GtkLabel*, gchar*, gpointer data) -> gboolean {
                          auto* self = static_cast<LinkPopover*>(data);
-                         if (const auto target = self->link ? self->link->getLink() : nullptr) {
+                         if (const auto target = self->target) {
                              LinkFollower follower(self->view->getControl());
                              target->follow(follower);
                          }
@@ -52,26 +52,18 @@ void LinkPopover::popup() { gtk_popover_popup(this->popover.get()); }
 
 void LinkPopover::popdown() { gtk_popover_popdown(this->popover.get()); }
 
-bool LinkPopover::hasLink() const { return (this->link != nullptr); }
+bool LinkPopover::hasLink() const { return this->link != ElementId::NONE; }
 
 std::optional<xoj::util::Rectangle<double>> LinkPopover::getRect() { return rect; }
 
-void LinkPopover::updateRect() {
-    if (!this->link) {
-        this->rect = std::nullopt;
-        return;
-    }
-    this->rect = this->link->getBoundingBox();
-}
-
 void LinkPopover::updateLabel() {
-    if (!this->link) {
+    if (!hasLink()) {
         return;
     }
     std::string destination;
-    if (const auto& target = this->link->getLink()) {
+    if (this->target) {
         std::shared_lock lock(*this->view->getDocument());
-        destination = target->describe(*this->view->getDocument());
+        destination = this->target->describe(*this->view->getDocument());
     }
     if (this->markup) {
         std::string url = StringUtils::markup_escape(destination);
@@ -85,7 +77,7 @@ void LinkPopover::updateLabel() {
 }
 
 void LinkPopover::positionPopover() {
-    if (!this->link || !this->rect.has_value()) {
+    if (!this->rect.has_value()) {
         return;
     }
 
@@ -102,9 +94,15 @@ void LinkPopover::positionPopover() {
     gtk_popover_set_pointing_to(this->popover.get(), &rect);
 }
 
-void LinkPopover::linkTo(Link* link) {
-    this->link = link;
+void LinkPopover::linkTo(const Link* link) {
+    this->link = link ? link->getElementId() : ElementId::NONE;
+    this->target = link ? link->getLink() : nullptr;
+    this->rect = link ? std::optional(link->getBoundingBox()) : std::nullopt;
     updateLabel();
-    updateRect();
     positionPopover();
+}
+
+bool LinkPopover::isAbout(const Link& link) const {
+    return this->link == link.getElementId() && sameTarget(this->target, link.getLink()) &&
+           this->rect == link.getBoundingBox();
 }

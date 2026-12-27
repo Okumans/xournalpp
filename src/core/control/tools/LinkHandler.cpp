@@ -100,30 +100,31 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
 
         this->highlightPopover->linkTo(linkElement);
         auto dialog = xoj::popup::PopupWindowWrapper<LinkDialog>(
-                this->control, aliveFlag.bind([this, linkElement, page = page, pos](LinkDialog* dlg) {
+                this->control,
+                aliveFlag.bind([this, id = linkElement->getElementId(), page = page, pos](LinkDialog* dlg) {
                     auto linkOwn = std::make_unique<Link>();
                     Link* link = linkOwn.get();
                     link->setText(dlg->getText());
                     link->setAlignment(dlg->getLayout());
                     link->setFont(dlg->getFont());
                     link->move(pos.x, pos.y);
-                    link->setExtras(linkElement->getExtras());
 
+                    Range repaintRange;
                     EditRecorder edit(*control->getDocument());
                     {
                         EditRecorder::Together together(edit);
                         link->setLink(linkFromAddress(dlg->getURL(), *control->getDocument()));
-                        // The new link takes the depth of the old one
-                        Layer& layer = *page->getSelectedLayer();
-                        if (layer.indexOf(linkElement) != Element::InvalidIndex) [[likely]] {
-                            edit.replace(page, layer, linkElement, std::move(linkOwn));
+                        // The new link takes the place of the old one
+                        if (const auto old = page->findElement(id); old.element) [[likely]] {
+                            link->setExtras(old.element->getExtras());
+                            repaintRange = Range(old.element->getSnappedBounds());
+                            edit.replace(page, *old.layer, old.element, std::move(linkOwn),
+                                         EditRecorder::Identity::SAME);
                         } else {
-                            edit.insert(page, layer, std::move(linkOwn));
+                            edit.insert(page, *page->getSelectedLayer(), std::move(linkOwn));
                         }
                     }
-                    Range oldRange(linkElement->getSnappedBounds());
-                    Range newRange(link->getSnappedBounds());
-                    Range repaintRange = oldRange.unite(newRange);
+                    repaintRange = repaintRange.unite(Range(link->getSnappedBounds()));
                     page->fireRangeChanged(repaintRange);
 
                     this->highlightPopover->linkTo(link);
@@ -155,12 +156,12 @@ void LinkHandler::select(const PageRef& page, const int x, const int y, const bo
             LinkFollower follower(this->control);
             target->follow(follower);
         }
-    } else if (isSelected(link)) {
+    } else if (isSelected(*link)) {
         this->selectPopover->hide();
         this->highlightPopover->show();
         this->selectPopover->linkTo(nullptr);
     } else {
-        if (isHighlighted(link)) {
+        if (isHighlighted(*link)) {
             this->highlightPopover->hide();
         }
         this->selectPopover->linkTo(link);
@@ -177,10 +178,10 @@ void LinkHandler::highlight(const PageRef& page, const int x, const int y, XojPa
         view->getControl()->getCursor()->setIsLinkHighlighted(false);
         this->highlightPopover->hide();
         this->highlightPopover->linkTo(nullptr);
-    } else if (!isHighlighted(link)) {
+    } else if (!isHighlighted(*link)) {
         this->highlightPopover->linkTo(link);
         view->getControl()->getCursor()->setIsLinkHighlighted(true);
-        if (!isSelected(link)) {
+        if (!isSelected(*link)) {
             this->highlightPopover->popup();
         }
     }
@@ -204,5 +205,5 @@ std::optional<xoj::util::Rectangle<double>> LinkHandler::getSelectRect() const {
     return this->selectPopover->getRect();
 }
 
-bool LinkHandler::isHighlighted(const Link* link) const { return this->highlightPopover->getLink() == link; }
-bool LinkHandler::isSelected(const Link* link) const { return this->selectPopover->getLink() == link; }
+bool LinkHandler::isHighlighted(const Link& link) const { return this->highlightPopover->isAbout(link); }
+bool LinkHandler::isSelected(const Link& link) const { return this->selectPopover->isAbout(link); }

@@ -1,14 +1,12 @@
 #include "UndoRedoController.h"
 
-#include <algorithm>  // for copy, max
-#include <cstddef>    // for size_t
-#include <iterator>   // for back_insert_iterator, back_...
 #include <shared_mutex>  // for shared_lock
 
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "gui/MainWindow.h"               // for MainWindow
 #include "gui/XournalView.h"              // for XournalView
 #include "model/Document.h"               // for Document
+#include "model/Element.h"                // for Element
 #include "model/ElementInsertionPosition.h"
 #include "model/Layer.h"           // for Layer
 #include "model/PageRef.h"         // for PageRef
@@ -33,9 +31,14 @@ static void endRunningGesture(Control* control) {
 void UndoRedoController::before(bool keepFocus) {
     EditSelection* selection = control->getWindow()->getXournal()->getSelection();
     if (selection != nullptr) {
-        layer = selection->getSourceLayer();
+        // It has no layer any more if that has left its page
+        if (const Layer* source = selection->getSourceLayer()) {
+            layer = source->getId();
+        }
         page = selection->getSourcePage();
-        elements = selection->getElementsView().clone();
+        for (const Element* e: selection->getElementsView()) {
+            elements.insert(e->getElementId());
+        }
     }
 
     control->clearSelectionEndText(keepFocus);
@@ -44,7 +47,7 @@ void UndoRedoController::before(bool keepFocus) {
 void UndoRedoController::after() {
     // Restore selection, if any
 
-    if (layer == nullptr) {
+    if (layer == LayerId::NONE) {
         // No layer - no selection
         return;
     }
@@ -52,6 +55,8 @@ void UndoRedoController::after() {
     // The page of the selection, not the current one: the current page follows the scrolling
     XournalView* xournal = control->getWindow()->getXournal();
     XojPageView* view = nullptr;
+    Layer* onPage = nullptr;
+    InsertionOrderRef remainingElements;
     {
         Document* doc = control->getDocument();
         std::shared_lock lock(*doc);
@@ -61,18 +66,21 @@ void UndoRedoController::after() {
         view = xournal->getViewFor(doc->indexOf(page));
         // The page may have been undone. And the layer of the selection may not be the selected one any more, or not
         // even be on the page
-        if (!view || layer != page->getSelectedLayer()) {
+        onPage = page->getSelectedLayer();
+        if (!view || !onPage || onPage->getId() != layer) {
             return;
+        }
+        // Those which have been removed since are left out
+        Element::Index pos = 0;
+        for (const Element* e: onPage->getElementsView()) {
+            if (elements.contains(e->getElementId())) {
+                remainingElements.emplace_back(e, pos);
+            }
+            ++pos;
         }
     }
 
-    InsertionOrderRef remainingElements;
-    remainingElements.reserve(elements.size());
-    for (const Element* e: elements) {
-        remainingElements.emplace_back(e, Element::InvalidIndex);
-    }
-    // Those which have been removed since are left out
-    if (auto sel = SelectionFactory::createFromElementsOnLayer(control, page, layer, view, remainingElements)) {
+    if (auto sel = SelectionFactory::createFromElementsOnLayer(control, page, onPage, view, remainingElements)) {
         xournal->setSelection(sel.release());
     }
 }

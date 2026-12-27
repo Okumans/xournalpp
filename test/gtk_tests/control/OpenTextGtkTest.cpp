@@ -136,7 +136,7 @@ protected:
     }
     void openLabel(Shape* shape) {
         choose(TOOL_SELECT_RECT);
-        ASSERT_TRUE(view->startShapeLabel(shape, shape->getId(), 300, shape->getFrame().centre.y));
+        ASSERT_TRUE(view->startShapeLabel(shape->getElementId(), 300, shape->getFrame().centre.y));
         pump();
         ASSERT_NE(editor(), nullptr);
         TextEditorTestPeer::moveCursorToEnd(editor());

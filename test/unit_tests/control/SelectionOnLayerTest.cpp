@@ -107,7 +107,8 @@ TEST_F(SelectionOnLayer, itIsToldBeforeAnElementLeaves) {
                  }
              }},
             {"clearNoFree", [&] { kept = layer->clearNoFree(); }},
-            {"recorder, replace", [&] { recorder.replace(page, *layer, at(1), stroke('x')); }},
+            {"recorder, replace",
+             [&] { recorder.replace(page, *layer, at(1), stroke('x'), EditRecorder::Identity::OTHER); }},
             {"recorder, remove", [&] { recorder.remove(page, *layer, std::vector<const Element*>{at(1)}); }},
             {"recorder, move", [&] { recorder.move(page, *layer, page, *layer, {InsertionPositionRef(at(1), 3)}); }},
             {"recorder, move elsewhere",

@@ -29,6 +29,7 @@
 #include <shared_mutex>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -201,6 +202,34 @@ public:
     }
     bool keepsSelection = false;
 
+    /// The ids of the pages, the layers and the elements, in their order. Counts those which are there twice
+    std::vector<uint64_t> ids(size_t* twice = nullptr) const {
+        std::vector<uint64_t> all;
+        std::unordered_set<PageId> pages;
+        std::unordered_set<LayerId> layers;
+        std::unordered_set<ElementId> elements;
+        size_t repeated = 0;
+        const auto note = [&](auto& seen, auto id) {
+            repeated += seen.insert(id).second ? 0 : 1;
+            all.push_back(static_cast<uint64_t>(id));
+        };
+        std::shared_lock lock(*control->getDocument());
+        for (size_t i = 0; i < pageCount(); ++i) {
+            const PageRef p = control->getDocument()->getPage(i);
+            note(pages, p->getId());
+            for (const Layer* l: p->getLayersView()) {
+                note(layers, l->getId());
+                for (const Element* e: l->getElementsView()) {
+                    note(elements, e->getElementId());
+                }
+            }
+        }
+        if (twice) {
+            *twice = repeated;
+        }
+        return all;
+    }
+
     /// The document as it would be saved, without what a save adds by itself
     std::string serialise() const {
         struct StringOutput: OutputStream {
@@ -343,8 +372,7 @@ Done shapeLabel(Editor& ed, Random& r) {
     }
     const auto box = element->getBoundingBox();
     ed.choose(TOOL_TEXT);
-    ed.pageView()->startShapeLabel(element, static_cast<const Shape*>(element)->getId(), box.x + box.width / 2,
-                                   box.y + box.height / 2);
+    ed.pageView()->startShapeLabel(element->getElementId(), box.x + box.width / 2, box.y + box.height / 2);
     const bool empty = r.below(4) == 0;
     if (TextEditor* editor = ed.pageView()->getTextEditor()) {
         if (empty) {
@@ -1050,6 +1078,7 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
             continue;
         }
         const std::string before = ed.serialise();
+        const auto idsBefore = ed.ids();
         const auto stateBefore = history->captureState();
         Random r(step.seed);
         const Done done = step.operation->apply(ed, r);
@@ -1063,6 +1092,11 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
             log->push_back(said);
         }
         const std::string after = ed.serialise();
+        size_t twice = 0;
+        const auto idsAfter = ed.ids(&twice);
+        if (twice > 0) {
+            return Failure{"after '" + name + "' something has the id of something else", said};
+        }
         const auto stateAfter = history->captureState();
         if (trace) {
             *trace << checksum(after) << " " << said << std::endl;
@@ -1079,11 +1113,17 @@ std::optional<Failure> run(Editor& ed, const std::vector<Step>& steps, std::vect
         if (const std::string undone = ed.serialise(); !sameDocument(before, undone)) {
             return Failure{"undo of '" + name + "' differs", said + ": " + difference(before, undone)};
         }
+        if (ed.ids() != idsBefore) {
+            return Failure{"undo of '" + name + "' changes ids", said};
+        }
         for (int n = 0; history->canRedo() && history->captureState() != stateAfter && n < 20; ++n) {
             ed.redo();
         }
         if (const std::string redone = ed.serialise(); !sameDocument(after, redone)) {
             return Failure{"redo of '" + name + "' differs", said + ": " + difference(after, redone)};
+        }
+        if (ed.ids() != idsAfter) {
+            return Failure{"redo of '" + name + "' changes ids", said};
         }
     }
     const std::string end = ed.serialise();

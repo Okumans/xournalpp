@@ -309,7 +309,7 @@ auto LoadHandler::PagesInFile::numberOf(PageId page) const -> std::optional<size
 }
 
 auto LoadHandler::PagesInFile::pageAt(size_t number) const -> std::optional<PageId> {
-    const auto [it, isNew] = this->ids.try_emplace(number, 0);
+    const auto [it, isNew] = this->ids.try_emplace(number, PageId::NONE);
     if (isNew) {
         it->second = newPageId();
     }
