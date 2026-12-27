@@ -9,6 +9,7 @@
 #include <gio/gio.h>                // for GFile
 #include <glib.h>                   // for g_error_free
 
+#include "control/pages/PageController.h"
 #include "control/settings/PageTemplateSettings.h"       // for PageTemplate...
 #include "control/settings/Settings.h"                   // for Settings
 #include "gui/MainWindow.h"                              // for MainWindow
@@ -73,7 +74,7 @@ void PageBackgroundChangeController::applyBackgroundToAllPages(const PageType& p
         for (size_t n: changed) {
             (control->*fire)(n);
         }
-        control->updateBackgroundSizeButton();
+        control->getPageController().updateBackgroundSizeButton();
     };
 
     if (pt.isImagePage()) {
@@ -151,7 +152,7 @@ void PageBackgroundChangeController::changeCurrentPageBackground(const PageType&
         } else {
             control->firePageChanged(pageNr);
         }
-        control->updateBackgroundSizeButton();
+        control->getPageController().updateBackgroundSizeButton();
     };
 
     if (pt.isImagePage()) {
@@ -343,7 +344,7 @@ void PageBackgroundChangeController::insertNewPage(size_t position, bool automat
     auto page = std::make_shared<XojPage>(width, height);
 
     auto afterConfigured = [position, shouldScrollToPage = !automatedInsertion, ctrl = this->control](PageRef page) {
-        ctrl->insertPage(page, position, shouldScrollToPage);
+        ctrl->getPageController().insertPage(page, position, shouldScrollToPage);
     };
 
     if (!pageTypeForNewPages) {

@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/tools/EditSelection.h"
 #include "model/Stroke.h"
@@ -167,7 +168,7 @@ TEST_F(SelectionUndoGtk, resizingWithTheKeyboardCanBeUndone) {
 
 // R9-10
 TEST_F(SelectionUndoGtk, aMoveToTheSamePlaceOfAnotherPageCanBeUndone) {
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     pump();
     control->getScrollHandler()->scrollToPage(size_t{0});
     pump();

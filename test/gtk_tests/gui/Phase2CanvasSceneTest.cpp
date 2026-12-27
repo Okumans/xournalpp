@@ -11,6 +11,7 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ToolEnums.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
@@ -155,7 +156,7 @@ protected:
 };
 
 TEST_F(Phase2CanvasSceneTest, SteadyScrollProducesZeroRasterPixelsAndZeroTileUpdates) {
-    control->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
     control->getZoomControl()->setZoom(1.0);
     pump(200);
 
@@ -288,7 +289,7 @@ TEST_F(Phase2CanvasSceneTest, RecolorMainViewUsesGpuColorMatrixWithoutDisablingC
 }
 
 TEST_F(Phase2CanvasSceneTest, PageBorderSelectionAndDeselectionRepaintViaAreaDamage) {
-    control->insertNewPage(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1);
     control->getSettings()->setCanvasColor(CanvasRole::PageBorder, Color{0xff0000U});
     control->getSettings()->setShowPageShadow(false);
     control->getZoomControl()->setZoom(0.35);

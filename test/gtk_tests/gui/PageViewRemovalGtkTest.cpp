@@ -24,6 +24,7 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
@@ -182,7 +183,7 @@ protected:
             first->getSelectedLayer()->addElement(
                     Shape::makeLinear(ShapeKind::Line, {P{100, 300}, P{300, 300}}, Color(0x000000ffU), ShapeStyle{}));
         });
-        control->duplicatePage();
+        control->getPageController().duplicatePages(control->getPageController().selectedPages());
         ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
         page = control->getDocument()->getPage(1);
         view->scrollTo(1);
@@ -331,7 +332,7 @@ protected:
                 break;
             case Removal::DeletePage:
                 control->firePageSelected(1);
-                control->deletePage();
+                control->getPageController().deletePages(control->getPageController().selectedPages());
                 ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
                 break;
             case Removal::DocumentChanged:
@@ -448,7 +449,7 @@ TEST_P(PageMovedMidGesture, strokeStaysOnItsPage) {
     const size_t count = page->getSelectedLayer()->getElementsView().size();
     ASSERT_NO_FATAL_FAILURE(startGesture());
     control->firePageSelected(1);
-    control->movePageTowardsBeginning();
+    control->getPageController().movePagesTowardsBeginning(control->getPageController().selectedPages());
     ASSERT_EQ(control->getDocument()->indexOf(page), 0U);
     pump(20);
     view->scrollTo(0);

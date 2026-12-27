@@ -44,6 +44,7 @@
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
@@ -95,7 +96,7 @@ public:
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
         pump();
         control->getZoomControl()->setZoom(1.0);
-        control->insertNewPage(1);
+        control->getPageBackgroundChangeController()->insertNewPage(1);
         pump();
         showPage(1);
         control->getUndoRedoHandler()->clearContents();
@@ -760,7 +761,7 @@ Done newPage(Editor& ed, Random& r) {
     if (ed.pageCount() > 5) {
         return {};
     }
-    ed.control->insertNewPage(r.index(ed.pageCount() + 1));
+    ed.control->getPageBackgroundChangeController()->insertNewPage(r.index(ed.pageCount() + 1));
     ed.pump();
     return "";
 }
@@ -769,14 +770,15 @@ Done duplicatePage(Editor& ed, Random&) {
     if (ed.pageCount() > 5) {
         return {};
     }
-    ed.control->duplicatePage();
+    ed.control->getPageController().duplicatePages(ed.control->getPageController().selectedPages());
     ed.pump();
     return "";
 }
 
 Done movePage(Editor& ed, Random& r) {
     const bool up = r.coin();
-    up ? ed.control->movePageTowardsBeginning() : ed.control->movePageTowardsEnd();
+    up ? ed.control->getPageController().movePagesTowardsBeginning(ed.control->getPageController().selectedPages()) :
+         ed.control->getPageController().movePagesTowardsEnd(ed.control->getPageController().selectedPages());
     ed.pump();
     return up ? "up" : "down";
 }
@@ -785,14 +787,14 @@ Done deletePage(Editor& ed, Random&) {
     if (ed.pageCount() < 2) {
         return {};
     }
-    ed.control->deletePage();
+    ed.control->getPageController().deletePages(ed.control->getPageController().selectedPages());
     ed.pump();
     return "";
 }
 
 Done rotatePage(Editor& ed, Random& r) {
     const int degrees = 90 * (1 + r.below(3));
-    ed.control->rotatePages({ed.control->getCurrentPageNo()}, degrees);
+    ed.control->getPageController().rotatePages({ed.control->getCurrentPageNo()}, degrees);
     ed.pump();
     return std::to_string(degrees);
 }
@@ -807,7 +809,7 @@ Done resizePage(Editor& ed, Random& r) {
     const double ay = r.below(3) / 2.0;
     change.anchor = {ax, ay};
     change.annotations = r.below(4) != 0;
-    ed.control->transformPages({ed.control->getCurrentPageNo()}, change);
+    ed.control->getPageController().transformPages({ed.control->getCurrentPageNo()}, change);
     ed.pump();
     return std::string(change.fit == xoj::PageChange::Fit::SCALE ? "scaled" : "kept") +
            (change.annotations ? "" : ", background only");

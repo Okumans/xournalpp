@@ -14,9 +14,11 @@
 
 #include "../gui/SidebarGtkFixture.h"
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/events/AppEvents.h"
 #include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
+#include "control/pages/PageController.h"
 #include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -65,14 +67,14 @@ TEST_F(PluginEventsTest, leavesOutADeletedPage) {
     auto& p = load(R"LUA(
         xoj.events.on("pagesEdited", function(c) report('pages', #c.pages) end)
         xoj.events.on("pageListChanged", function(c) report('list', c.pageCount) end))LUA");
-    control->insertNewPage(1, false);
-    control->deletePage();
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
+    control->getPageController().deletePages(control->getPageController().selectedPages());
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     pump();
     const PageRef second = control->getDocument()->getPage(1);
     control->getEvents().noteEdited(second);
     control->firePageSelected(size_t{1});
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     pump();
     const auto lines = p.output();
     EXPECT_EQ(lines.back(), "list 1");
@@ -83,7 +85,7 @@ TEST_F(PluginEventsTest, tellsTheOtherKinds) {
         for _, name in ipairs{"documentReplaced", "selectionChanged", "currentPageChanged", "toolChanged", "saved"} do
             xoj.events.on(name, function(c) report(name, c.page or c.pageCount or '') end)
         end)LUA");
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     choose(TOOL_ERASER);
     control->firePageSelected(size_t{1});
     pump();

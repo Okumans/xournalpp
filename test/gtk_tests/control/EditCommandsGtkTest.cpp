@@ -26,10 +26,12 @@
 #include "../TextEditorTestPeer.h"
 #include "../plugin/LuaApiFixture.h"
 #include "control/CompassController.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/LinkHandler.h"
 #include "control/tools/PdfElemSelection.h"
@@ -106,7 +108,7 @@ protected:
         pump();
         control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
-        control->insertNewPage(1);
+        control->getPageBackgroundChangeController()->insertNewPage(1);
         control->getScrollHandler()->scrollToPage(size_t{0});
         pump();
         control->firePageSelected(size_t{0});
@@ -821,11 +823,12 @@ TEST_F(EditCommandsGtk, whichIdStays) {
             {"rename the layer", [&] { layers()->renameLayer(2, "other"); }, SAME},
             {"merge the layer down", [&] { layers()->mergeCurrentLayerDown(); }, "P(A:abcdTRWLFe C:gh) Q(D:)"},
             {"delete the layer", [&] { layers()->deleteCurrentLayer(); }, "P(A:ab C:gh) Q(D:)"},
-            {"duplicate the page", [&] { control->duplicatePage(); },
+            {"duplicate the page", [&] { control->getPageController().duplicatePages({0}); },
              "P(A:ab B:cdTRWLFe C:gh) +(+:++ +:++++++++ +:++) Q(D:)"},
-            {"move the page", [&] { control->movePageTowardsEnd(); }, "Q(D:) P(A:ab B:cdTRWLFe C:gh)"},
-            {"delete the page", [&] { control->deletePage(); }, "Q(D:)"},
-            {"turn the page", [&] { control->rotatePages({0}, 90); }, SAME},
+            {"move the page", [&] { control->getPageController().movePagesTowardsEnd({0}); },
+             "Q(D:) P(A:ab B:cdTRWLFe C:gh)"},
+            {"delete the page", [&] { control->getPageController().deletePages({0}); }, "Q(D:)"},
+            {"turn the page", [&] { control->getPageController().rotatePages({0}, 90); }, SAME},
     };
     for (const auto& [name, run, outcome]: rows) {
         SCOPED_TRACE(name);

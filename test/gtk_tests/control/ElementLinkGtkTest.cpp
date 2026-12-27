@@ -18,6 +18,7 @@
 #include "../PageViewTestPeer.h"
 #include "../TextEditorTestPeer.h"
 #include "control/ScrollHandler.h"
+#include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/LinkTarget.h"
@@ -49,8 +50,8 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        control->insertPage(std::make_shared<XojPage>(595, 842), 1, false);
-        control->insertPage(std::make_shared<XojPage>(595, 842), 2, false);
+        control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), 1, false);
+        control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), 2, false);
         pump();
         ASSERT_EQ(control->getDocument()->getPageCount(), 3u);
         control->getScrollHandler()->scrollToPage(0);

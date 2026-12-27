@@ -35,6 +35,7 @@
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/PdfExportJob.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/stylebar/StyleBarController.h"
 #include "control/tools/EditSelection.h"
 #include "control/xojfile/SaveHandler.h"
@@ -108,7 +109,7 @@ protected:
         // A document which is opened is fitted to the window, again after each change of its size
         control->getZoomControl()->setZoomFitMode(false);
         control->getZoomControl()->setZoom(1.0);
-        control->insertNewPage(1);
+        control->getPageBackgroundChangeController()->insertNewPage(1);
         pump();
         showPage(1);
         page = control->getDocument()->getPage(1);
@@ -383,7 +384,7 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
         change.degreesCW = degrees;
         change.fit = fit;
         change.size = size;
-        control->transformPages({1}, change);
+        control->getPageController().transformPages({1}, change);
     };
     std::vector<Command> all = {
             // Layers
@@ -403,11 +404,17 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
             {"rename the layer", doing([=] { layers->renameLayer(2, "other"); })},
             {"go to another layer", doing([=] { layers->switchToLay(3); })},
             // Pages
-            {"duplicate the page", doing([=, this] { control->duplicatePage(); })},
-            {"delete the page", doing([=, this] { control->deletePage(); })},
-            {"delete the other page", doing([=, this] { control->deletePages({0}); })},
-            {"move the page", doing([=, this] { control->movePageTowardsBeginning(); })},
-            {"new page", doing([=, this] { control->insertNewPage(1); })},
+            {"duplicate the page", doing([=, this] {
+                 control->getPageController().duplicatePages(control->getPageController().selectedPages());
+             })},
+            {"delete the page", doing([=, this] {
+                 control->getPageController().deletePages(control->getPageController().selectedPages());
+             })},
+            {"delete the other page", doing([=, this] { control->getPageController().deletePagesStayingPut({0}); })},
+            {"move the page", doing([=, this] {
+                 control->getPageController().movePagesTowardsBeginning(control->getPageController().selectedPages());
+             })},
+            {"new page", doing([=, this] { control->getPageBackgroundChangeController()->insertNewPage(1); })},
             {"turn the page", doing([=, this] { transform(90, xoj::PageChange::Fit::KEEP, {}); })},
             {"resize the page",
              doing([=, this] { transform(0, xoj::PageChange::Fit::SCALE, xoj::PageSize(400, 500)); })},
@@ -473,7 +480,7 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
              })},
             // Undo and redo
             {"undo and redo", doing([=, this] {
-                 control->insertNewPage(2);
+                 control->getPageBackgroundChangeController()->insertNewPage(2);
                  UndoRedoController::undo(control.get());
                  UndoRedoController::redo(control.get());
              })},

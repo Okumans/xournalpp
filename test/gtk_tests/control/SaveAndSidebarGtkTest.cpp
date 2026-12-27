@@ -21,12 +21,14 @@
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/jobs/SaveJob.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
@@ -138,7 +140,7 @@ TEST_F(SaveAndSidebarGtkTest, ASaveThatCannotReplaceTheTargetIsAFailure) {
         const fs::path target = blockedTarget(backup ? "backup.xopp" : "plain.xopp");
         control->getDocument()->setFilepath(target);
         control->getDocument()->setCreateBackupOnSave(backup);
-        control->insertNewPage(0);  // something to save
+        control->getPageBackgroundChangeController()->insertNewPage(0);  // something to save
 
         const auto saved = std::make_shared<std::optional<bool>>();  // for a late callback
         auto* job = new SaveJob(control.get(), [saved](bool success) { *saved = success; });
@@ -174,14 +176,14 @@ TEST_F(SaveAndSidebarGtkTest, TheSidebarKeepsItsTabWhileTheDocumentChanges) {
     ASSERT_EQ(tab(), CONTENTS_TAB) << "a document with bookmarks opens on them";
 
     control->getSidebar()->setSelectedTab(LAYERS_TAB);
-    control->rotatePages({0}, 90);
+    control->getPageController().rotatePages({0}, 90);
     ASSERT_TRUE(control->getUndoRedoHandler()->canUndo());
     runMainLoop();
     EXPECT_EQ(tab(), LAYERS_TAB) << "rotating";
     control->getUndoRedoHandler()->undo();
     runMainLoop();
     EXPECT_EQ(tab(), LAYERS_TAB) << "undoing a rotation";
-    ASSERT_EQ(control->insertPdfPages(dir / "other.pdf", {0}, 1), "");
+    ASSERT_EQ(control->getPageController().insertPdfPages(dir / "other.pdf", {0}, 1), "");
     runMainLoop();
     EXPECT_EQ(tab(), LAYERS_TAB) << "inserting PDF pages";
 

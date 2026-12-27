@@ -13,6 +13,7 @@
 #include "control/AudioController.h"
 #include "control/Control.h"
 #include "control/NavigationHistory.h"
+#include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ShapeToolKind.h"
 #include "control/ToolEnums.h"
@@ -20,6 +21,7 @@
 #include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
 #include "control/zoom/ZoomControl.h"
 #include "enums/Action.enum.h"
@@ -570,39 +572,50 @@ struct ActionProperties<Action::NAVIGATE_FORWARD> {
 /** Journal Menu **/
 template <>
 struct ActionProperties<Action::NEW_PAGE_BEFORE> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertNewPage(ctrl->getCurrentPageNo()); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        ctrl->getPageBackgroundChangeController()->insertNewPage(ctrl->getCurrentPageNo());
+    }
 };
 
 template <>
 struct ActionProperties<Action::NEW_PAGE_AFTER> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->insertNewPage(ctrl->getCurrentPageNo() + 1);
+        ctrl->getPageBackgroundChangeController()->insertNewPage(ctrl->getCurrentPageNo() + 1);
     }
 };
 
 template <>
 struct ActionProperties<Action::NEW_PAGE_AT_END> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->insertNewPage(ctrl->getDocument()->getPageCount());
+        ctrl->getPageBackgroundChangeController()->insertNewPage(ctrl->getDocument()->getPageCount());
     }
 };
 
 template <>
 struct ActionProperties<Action::DUPLICATE_PAGE> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->duplicatePage(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        auto& pages = ctrl->getPageController();
+        pages.duplicatePages(pages.selectedPages());
+    }
 };
 template <>
 struct ActionProperties<Action::MOVE_PAGE_TOWARDS_BEGINNING> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->movePageTowardsBeginning(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        auto& pages = ctrl->getPageController();
+        pages.movePagesTowardsBeginning(pages.selectedPages());
+    }
 };
 template <>
 struct ActionProperties<Action::MOVE_PAGE_TOWARDS_END> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->movePageTowardsEnd(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        auto& pages = ctrl->getPageController();
+        pages.movePagesTowardsEnd(pages.selectedPages());
+    }
 };
 
 template <>
 struct ActionProperties<Action::APPEND_NEW_PDF_PAGES> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->appendNewPdfPages(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getPageController().appendNewPdfPages(); }
 };
 template <>
 struct ActionProperties<Action::INSERT_PDF_PAGES> {
@@ -611,19 +624,22 @@ struct ActionProperties<Action::INSERT_PDF_PAGES> {
 template <>
 struct ActionProperties<Action::ROTATE_PAGE_CW> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->rotatePages(ctrl->getSelectedPageIndices(), 90);
+        auto& pages = ctrl->getPageController();
+        pages.rotatePages(pages.selectedPages(), 90);
     }
 };
 template <>
 struct ActionProperties<Action::ROTATE_PAGE_CCW> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->rotatePages(ctrl->getSelectedPageIndices(), 270);
+        auto& pages = ctrl->getPageController();
+        pages.rotatePages(pages.selectedPages(), 270);
     }
 };
 template <>
 struct ActionProperties<Action::ROTATE_PAGE_180> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
-        ctrl->rotatePages(ctrl->getSelectedPageIndices(), 180);
+        auto& pages = ctrl->getPageController();
+        pages.rotatePages(pages.selectedPages(), 180);
     }
 };
 template <>
@@ -632,7 +648,10 @@ struct ActionProperties<Action::CONFIGURE_PAGE_TEMPLATE> {
 };
 template <>
 struct ActionProperties<Action::DELETE_PAGE> {
-    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->deletePage(); }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
+        auto& pages = ctrl->getPageController();
+        pages.deletePages(pages.selectedPages());
+    }
 };
 
 template <>

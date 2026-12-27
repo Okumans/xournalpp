@@ -21,6 +21,7 @@
 
 #include "control/PageBackgroundChangeController.h"
 #include "control/files/DocumentOpener.h"
+#include "control/pages/PageController.h"
 #include "control/pagetype/PageTypeHandler.h"
 #include "model/PageType.h"
 #include "undo/UndoRedoHandler.h"
@@ -211,7 +212,7 @@ TEST_F(PageTypeMenuGtkTest, theMenuFollowsTheCurrentPage) {
     control->getPageBackgroundChangeController()->changeCurrentPageBackground(PageType(PageTypeFormat::Graph));
     EXPECT_EQ(menuState(), entryOf(PageTypeFormat::Graph));
 
-    control->deletePage();
+    control->getPageController().deletePages(control->getPageController().selectedPages());
     runMainLoop();
     EXPECT_EQ(menuState(), entryOf(PageTypeFormat::Ruled));
 }
@@ -234,7 +235,7 @@ TEST_F(PageTypeMenuGtkTest, theTypeForNewPagesStaysAsChosen) {
     choose(PageTypeFormat::Ruled);
 
     EXPECT_EQ(stateOf(NEW_PAGE_ACTION), entryOf(PageTypeFormat::Dotted));
-    control->insertNewPage(1, false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, false);
     runMainLoop();
     EXPECT_EQ(control->getDocument()->getPage(1)->getBackgroundType().format, PageTypeFormat::Dotted);
 }
