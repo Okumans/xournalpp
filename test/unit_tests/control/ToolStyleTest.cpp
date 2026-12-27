@@ -23,6 +23,8 @@
 #include "control/toolstyle/StyleDialogs.h"
 #include "control/toolstyle/ToolController.h"
 #include "control/toolstyle/ToolUi.h"
+#include "model/Document.h"
+#include "model/DocumentHandler.h"
 #include "model/LineStyle.h"
 #include "model/StrokeStyle.h"
 #include "undo/UndoRedoHandler.h"
@@ -93,7 +95,9 @@ protected:
     std::filesystem::path folder = makeFolder();
     Settings settings{folder / "settings.xml"};
     ToolHandler tools{&settings};
-    UndoRedoHandler undoRedo{nullptr};
+    DocumentHandler handler;
+    Document doc{&handler};
+    UndoRedoHandler undoRedo{doc, nullptr};
     xoj::events::AppEvents events{xoj::events::AppEvents::Host{
             [] { return false; }, [](std::function<void()> fn) { fn(); }, [] { return false; }}};
     FakeToolUi ui;
