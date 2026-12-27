@@ -14,6 +14,7 @@ constexpr const char* DATA = "plugins";
 constexpr const char* ON = "on";
 constexpr const char* HIDDEN = "buttonsHidden";
 constexpr const char* PERMISSIONS = "permissions";
+constexpr const char* PERMISSIONS_ADOPTED = "permissionsAdopted";
 
 std::string utf8(const fs::path& path) { return std::string(char_cast(path.u8string())); }
 
@@ -132,6 +133,16 @@ void PluginChoices::write(const std::vector<std::pair<PluginIdentity, PluginChoi
     data.setString("enabled", enabled);
     data.setString("disabled", disabled);
     data.setString(HIDDEN, hidden);
+    settings.customSettingsChanged(SettingsGroup::None);
+}
+
+bool PluginChoices::hasAdoptedPermissions() const {
+    bool adopted = false;
+    return settings.getCustomElement(DATA).getBool(PERMISSIONS_ADOPTED, adopted) && adopted;
+}
+
+void PluginChoices::markPermissionsAdopted() {
+    settings.getCustomElement(DATA).setBool(PERMISSIONS_ADOPTED, true);
     settings.customSettingsChanged(SettingsGroup::None);
 }
 

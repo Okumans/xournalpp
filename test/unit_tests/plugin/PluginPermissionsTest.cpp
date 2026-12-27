@@ -565,6 +565,17 @@ TEST(PluginPermissionsTest, pluginChoicesRoundTripsAllowedPermissionsIncludingEm
     std::string kept;
     EXPECT_TRUE(reread.getCustomElement("plugins").child("permissions").getString("uninstalled", kept));
     EXPECT_EQ(kept, "files");
+
+    EXPECT_FALSE(choices.hasAdoptedPermissions());
+    choices.markPermissionsAdopted();
+    EXPECT_TRUE(choices.hasAdoptedPermissions());
+    reread.save();
+    reread.flush();
+
+    Settings reread2(settingsFile);
+    ASSERT_TRUE(reread2.load());
+    xoj::plugin::PluginChoices choices2(reread2);
+    EXPECT_TRUE(choices2.hasAdoptedPermissions());
 }
 
 }  // namespace

@@ -378,6 +378,120 @@ TEST_F(PluginPermissionsDialogTest, managerAndQuestionDialogFit360PxWidth) {
     pump();
 }
 
+TEST_F(PluginPermissionsDialogTest, newlyCopiedDefaultEnabledPluginAfterFirstStartWaitsForApproval) {
+    // First start of this version: PreExisting is already on and must continue working without a question
+    addUserPlugin("PreExisting", "function initUi() xoj.commands.add{id='pre', label='Pre', run=function() end} end",
+                  "permissions=files", true);
+    start();
+    ASSERT_TRUE(messageDialogs().empty());
+    ASSERT_TRUE(plugins().isOn("PreExisting"));
+    ASSERT_TRUE(plugins().find("PreExisting")->isStarted());
+
+    // Persist the settings written by the first start so the second start reloads them verbatim
+    control->getSettings()->save();
+    control->getSettings()->flush();
+    const fs::path settingsFile = Util::getConfigFile("settings.xml");
+    const fs::path backupSettings = userPluginDir("settings-backup.xml");
+    fs::copy_file(settingsFile, backupSettings, fs::copy_options::overwrite_existing);
+    files.push_back(backupSettings);
+
+    // Tear down and copy new plugins with [default] enabled=true into the user's plugins folder
+    ToolFixture::tearDown();
+    addUserPlugin("NewlyCopied", "function initUi() xoj.commands.add{id='new', label='New', run=function() end} end",
+                  "permissions=files,edit", true);
+    addUserPlugin("NewlyCopiedUnlisted",
+                  "function initUi() xoj.commands.add{id='unlisted', label='Unlisted', run=function() end} end", "",
+                  true);
+    addUserPlugin("NewlyCopiedEmpty",
+                  "function initUi() xoj.commands.add{id='empty', label='Empty', run=function() end} end",
+                  "permissions=", true);
+
+    start([&](Settings& s) {
+        fs::copy_file(backupSettings, settingsFile, fs::copy_options::overwrite_existing);
+        ASSERT_TRUE(s.load());
+    });
+    pump();
+
+    // Pre-existing plugin and empty-permissions plugin run without asking
+    EXPECT_TRUE(plugins().isOn("PreExisting"));
+    EXPECT_TRUE(plugins().find("PreExisting")->isStarted());
+    EXPECT_TRUE(control->getCommands().find("PreExisting.pre") != nullptr);
+
+    EXPECT_TRUE(plugins().isOn("NewlyCopiedEmpty"));
+    EXPECT_TRUE(plugins().find("NewlyCopiedEmpty")->isStarted());
+    EXPECT_TRUE(control->getCommands().find("NewlyCopiedEmpty.empty") != nullptr);
+
+    // Newly copied plugins that ask for permissions must NOT start without approval
+    EXPECT_FALSE(plugins().isOn("NewlyCopied"));
+    EXPECT_FALSE(plugins().find("NewlyCopied")->isStarted());
+    EXPECT_EQ(control->getCommands().find("NewlyCopied.new"), nullptr);
+    EXPECT_FALSE(plugins().getPermissionProblem("NewlyCopied").empty());
+
+    EXPECT_FALSE(plugins().isOn("NewlyCopiedUnlisted"));
+    EXPECT_FALSE(plugins().find("NewlyCopiedUnlisted")->isStarted());
+    EXPECT_EQ(control->getCommands().find("NewlyCopiedUnlisted.unlisted"), nullptr);
+    EXPECT_FALSE(plugins().getPermissionProblem("NewlyCopiedUnlisted").empty());
+
+    // One short toast notifies the user
+    const auto toasts = toastTexts(window->getToastOverlay());
+    ASSERT_EQ(toasts.size(), 1U);
+    EXPECT_NE(toasts.front().find("2"), std::string::npos) << toasts.front();
+
+    // Manager shows the waiting-for-approval state and switching on opens the question dialog
+    auto manager = PluginManagerDriver(control.get());
+    EXPECT_FALSE(manager.isOn("NewlyCopied"));
+    const std::string sub = adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("NewlyCopied")));
+    EXPECT_NE(sub.find("approval"), std::string::npos) << sub;
+
+    manager.setOn("NewlyCopied", true);
+    AdwMessageDialog* dlg = singleQuestionDialog();
+    ASSERT_TRUE(dlg);
+    const std::string text = dialogAllText(dlg);
+    EXPECT_NE(text.find("Read and write your files"), std::string::npos) << text;
+    EXPECT_NE(text.find("Change the document by itself"), std::string::npos) << text;
+    adw_message_dialog_response(dlg, "enable");
+    pump();
+    EXPECT_TRUE(plugins().isOn("NewlyCopied"));
+    EXPECT_TRUE(plugins().find("NewlyCopied")->isStarted());
+    EXPECT_TRUE(plugins().getPermissionProblem("NewlyCopied").empty());
+    EXPECT_TRUE(control->getCommands().find("NewlyCopied.new") != nullptr);
+}
+
+TEST_F(PluginPermissionsDialogTest, directSetOnWithoutStoredApprovalRefusesToStart) {
+    addUserPlugin("Unapproved", "function initUi() xoj.commands.add{id='u', label='U', run=function() end} end",
+                  "permissions=files", false);
+    addUserPlugin("UnapprovedEmpty", "function initUi() xoj.commands.add{id='e', label='E', run=function() end} end",
+                  "permissions=", false);
+    start();
+
+    ASSERT_FALSE(plugins().isOn("Unapproved"));
+    ASSERT_FALSE(plugins().isOn("UnapprovedEmpty"));
+
+    // Bypassing the dialog via setOn must NOT start a user plugin with unapproved permissions
+    plugins().setOn("Unapproved", true);
+    pump();
+    EXPECT_FALSE(plugins().isOn("Unapproved"));
+    EXPECT_FALSE(plugins().find("Unapproved")->isStarted());
+    EXPECT_EQ(control->getCommands().find("Unapproved.u"), nullptr);
+    EXPECT_FALSE(plugins().getPermissionProblem("Unapproved").empty());
+    const auto toasts = toastTexts(window->getToastOverlay());
+    ASSERT_EQ(toasts.size(), 1U);
+    EXPECT_NE(toasts.front().find("Unapproved"), std::string::npos) << toasts.front();
+
+    // A plugin asking for no permissions needs no approval
+    plugins().setOn("UnapprovedEmpty", true);
+    pump();
+    EXPECT_TRUE(plugins().isOn("UnapprovedEmpty"));
+    EXPECT_TRUE(plugins().find("UnapprovedEmpty")->isStarted());
+
+    // Explicit approval starts the plugin
+    plugins().approveAndSetOn("Unapproved", xoj::plugin::PermissionSet::parse("files"));
+    pump();
+    EXPECT_TRUE(plugins().isOn("Unapproved"));
+    EXPECT_TRUE(plugins().find("Unapproved")->isStarted());
+    EXPECT_TRUE(plugins().getPermissionProblem("Unapproved").empty());
+}
+
 }  // namespace
 
 #endif

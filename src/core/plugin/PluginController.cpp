@@ -114,34 +114,33 @@ PluginController::PluginController(Control* control): control(control) {
         return std::tie(a.name, a.identity.copies.front().path) < std::tie(b.name, b.identity.copies.front().path);
     });
 
+    const bool adoptingOlderVersion = !choices->hasAdoptedPermissions();
     bool needSave = false;
     std::vector<std::string> escalated;
+    std::vector<std::string> awaitingApproval;
     for (size_t rank = 0; rank < slots.size(); ++rank) {
         Slot& slot = slots[rank];
         slot.choice = choices->read(slot.identity);
         slot.plugin->setRank(rank);
         slot.plugin->setHost(this);
 
-        if (slot.choice.on && !slot.shipped) {
-            const auto& requested = slot.plugin->getPermissions();
-            if (!slot.choice.allowedPermissions.has_value()) {
+        if (slot.choice.on) {
+            if (adoptingOlderVersion && !slot.shipped && !slot.choice.allowedPermissions.has_value()) {
                 // First start of this version with the plugin already on: take what it lists now as allowed
-                slot.choice.allowedPermissions = requested.serialize();
+                slot.choice.allowedPermissions = slot.plugin->getPermissions().serialize();
                 needSave = true;
-            } else {
-                const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot.choice.allowedPermissions);
-                if (!requested.isSubsetOf(allowed)) {
-                    slot.choice.on = false;
-                    slot.permissionProblem = describeEscalation(requested, allowed, false);
-                    escalated.push_back(slot.name);
-                    needSave = true;
-                } else if (!requested.sameGrant(allowed)) {
-                    slot.choice.allowedPermissions = requested.serialize();
-                    needSave = true;
-                }
+            }
+            const auto check = checkStartPermissions(slot, false, needSave);
+            if (check == StartPermission::ESCALATED) {
+                escalated.push_back(slot.name);
+            } else if (check == StartPermission::NEEDS_APPROVAL) {
+                awaitingApproval.push_back(slot.name);
             }
         }
         slot.plugin->setEnabled(slot.choice.on);
+    }
+    if (adoptingOlderVersion) {
+        choices->markPermissionsAdopted();
     }
     if (needSave) {
         save();
@@ -149,12 +148,23 @@ PluginController::PluginController(Control* control): control(control) {
     for (Slot& slot: slots) {
         slot.plugin->loadScript();
     }
-    if (!escalated.empty()) {
+    if (!escalated.empty() || !awaitingApproval.empty()) {
         std::string message;
-        if (escalated.size() == 1) {
-            message = FS(_F("\"{1}\" was not started: it asks for more permissions.") % escalated.front());
+        if (!escalated.empty() && !awaitingApproval.empty()) {
+            message = FS(_F("{1} plugins were not started: check their permissions in the plugin manager.") %
+                         (escalated.size() + awaitingApproval.size()));
+        } else if (!escalated.empty()) {
+            if (escalated.size() == 1) {
+                message = FS(_F("\"{1}\" was not started: it asks for more permissions.") % escalated.front());
+            } else {
+                message = FS(_F("{1} plugins were not started: they ask for more permissions.") % escalated.size());
+            }
         } else {
-            message = FS(_F("{1} plugins were not started: they ask for more permissions.") % escalated.size());
+            if (awaitingApproval.size() == 1) {
+                message = FS(_F("\"{1}\" was not started: waiting for your approval.") % awaitingApproval.front());
+            } else {
+                message = FS(_F("{1} plugins were not started: waiting for your approval.") % awaitingApproval.size());
+            }
         }
         showPermissionToast(std::move(message));
     }
@@ -325,6 +335,36 @@ void PluginController::showPermissionToast(std::string message) {
     }));
 }
 
+auto PluginController::checkStartPermissions(Slot& slot, bool wasRunning, bool& needSave) -> StartPermission {
+    if (slot.shipped) {
+        return StartPermission::ALLOWED;
+    }
+    const auto& requested = slot.plugin->getPermissions();
+    if (!slot.choice.allowedPermissions.has_value()) {
+        if (requested.isEmpty()) {
+            slot.choice.allowedPermissions = requested.serialize();
+            needSave = true;
+            return StartPermission::ALLOWED;
+        }
+        slot.choice.on = false;
+        slot.permissionProblem = _("Not started: waiting for your approval. Switch it on to review its permissions.");
+        needSave = true;
+        return StartPermission::NEEDS_APPROVAL;
+    }
+    const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot.choice.allowedPermissions);
+    if (!requested.isSubsetOf(allowed)) {
+        slot.choice.on = false;
+        slot.permissionProblem = describeEscalation(requested, allowed, wasRunning);
+        needSave = true;
+        return StartPermission::ESCALATED;
+    }
+    if (!requested.sameGrant(allowed)) {
+        slot.choice.allowedPermissions = requested.serialize();
+        needSave = true;
+    }
+    return StartPermission::ALLOWED;
+}
+
 void PluginController::apply(Slot& slot) {
     if (slot.plugin->isRunning()) {
         return;  // scriptReturned() comes back to this
@@ -356,26 +396,21 @@ void PluginController::apply(Slot& slot) {
         slot.plugin = makePlugin(slot, rank);
     }
     if (wanted) {
-        if (!slot.shipped) {
-            const auto& requested = slot.plugin->getPermissions();
-            if (slot.choice.allowedPermissions.has_value()) {
-                const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot.choice.allowedPermissions);
-                if (!requested.isSubsetOf(allowed)) {
-                    slot.choice.on = false;
-                    slot.permissionProblem = describeEscalation(requested, allowed, started);
-                    save();
-                    showPermissionToast(FS(_F("\"{1}\" was stopped: it asks for more permissions.") % slot.name));
-                    notify(slot.identity.id);
-                    return;
-                }
-                if (!requested.sameGrant(allowed)) {
-                    slot.choice.allowedPermissions = requested.serialize();
-                    save();
-                }
-            } else if (requested.isEmpty()) {
-                slot.choice.allowedPermissions = requested.serialize();
-                save();
+        bool needSave = false;
+        const auto check = checkStartPermissions(slot, started, needSave);
+        if (needSave) {
+            save();
+        }
+        if (check != StartPermission::ALLOWED) {
+            if (check == StartPermission::ESCALATED) {
+                showPermissionToast(
+                        started ? FS(_F("\"{1}\" was stopped: it asks for more permissions.") % slot.name) :
+                                  FS(_F("\"{1}\" was not started: it asks for more permissions.") % slot.name));
+            } else {
+                showPermissionToast(FS(_F("\"{1}\" was not started: waiting for your approval.") % slot.name));
             }
+            notify(slot.identity.id);
+            return;
         }
         slot.permissionProblem.clear();
         // Kept: a load which calls back finds the plugin in its place

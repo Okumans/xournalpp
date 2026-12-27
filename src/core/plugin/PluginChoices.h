@@ -55,6 +55,10 @@ public:
     /// Writes the choices of all `installed` plugins. Those of plugins which are not installed stay
     void write(const std::vector<std::pair<PluginIdentity, PluginChoice>>& installed);
 
+    /// Whether the choices of an older version (plugins already on before permissions existed) were taken over
+    bool hasAdoptedPermissions() const;
+    void markPermissionsAdopted();
+
 private:
     /// Whether the lists in the settings are still those which were written here
     bool listsAreOurs() const;

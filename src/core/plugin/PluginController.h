@@ -98,6 +98,12 @@ private:
         bool reloadedByItself = false;
     };
 
+    enum class StartPermission {
+        ALLOWED,
+        NEEDS_APPROVAL,
+        ESCALATED,
+    };
+
     void requestFromScript(Plugin& plugin, PluginRequest request) override;
     void scriptReturned(Plugin& plugin) override;
 
@@ -105,6 +111,8 @@ private:
     const Slot* slotOf(const std::string& id) const;
     Slot* slotOf(const Plugin& plugin);
     std::unique_ptr<Plugin> makePlugin(const Slot& slot, size_t rank);
+    /// Decides whether `slot` may start with its current permissions; updates choice/problem and sets `needSave`
+    StartPermission checkStartPermissions(Slot& slot, bool wasRunning, bool& needSave);
     /// Loads or unloads the script, so that it is as the user chose. Later, if the script runs at this moment
     void apply(Slot& slot);
     void applyLater(const std::string& id);
