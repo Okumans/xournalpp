@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from e2elib import T, frame_diff, region, scenario
+from e2elib import T, StrokeSpec, frame_diff, region, scenario
 from scenarios_canvas_accent import app_settings
 
 REPORT = """
@@ -253,3 +253,61 @@ def manager_light(t: T) -> None:
 def manager_dark(t: T) -> None:
     """The plugin manager in the dark theme."""
     manager_look(t, "dark", "forceDark")
+
+
+COLOR_BY_TAG = """
+function initUi()
+  app.registerUi{ menu = 'Tag', callback = 'tag', accelerator = '<Control><Shift>F8' }
+  app.registerUi{ menu = 'Color by tag', callback = 'color', accelerator = '<Control><Shift>F9' }
+end
+function tag()
+  xoj.document.edit('Tag', function()
+    for _, e in ipairs(xoj.document.selection()) do e.data = { tag = 'exam' } end
+  end)
+  report(#xoj.document.elements{ hasData = true })
+end
+function color()
+  local n = 0
+  xoj.document.edit('Color by tag', function()
+    for _, e in ipairs(xoj.document.elements{ hasData = true }) do
+      if e.data.tag == 'exam' then e.color = 0xff0000; n = n + 1 end
+    end
+  end)
+  report(n)
+end
+"""
+
+
+@scenario("plugins.color_by_tag", "plugins")
+def color_by_tag(t: T) -> None:
+    """Tags strokes, saves, starts the program again, finds the tagged strokes and colors them in one step."""
+    def line(y: float) -> StrokeSpec:
+        return {"pts": [(100, y), (300, y)], "color": "#0000ffff", "width": 3}
+
+    def colors() -> list[str]:
+        return [s.color for s in t.doc().strokes]
+
+    add_plugin(t, "Tags", COLOR_BY_TAG)
+    t.start(strokes=[line(100), line(200)])
+    t.combo("ctrl+a")
+    t.settle()
+    t.check(press(t, "ctrl+shift+F8") == ["2"], "both strokes are tagged")
+    t.tool("pen")
+    t.draw([(100, 300), (300, 300)])
+    t.settle()
+    t.save()
+    before = colors()
+    t.check(len(before) == 3, "a third stroke has no tag", str(before))
+    t.kill_app()
+
+    t.launch(t.doc_path)
+    t.settle()
+    t.check(press(t, "ctrl+shift+F9") == ["2"], "the new program finds the tagged ones")
+    t.save()
+    after = colors()
+    t.check([c[:7] for c in after[:2]] == ["#ff0000"] * 2 and after[2] == before[2], "they are red", str(after))
+    t.combo("ctrl+z")
+    t.settle()
+    t.save()
+    t.check(colors() == before, "one undo takes it back", str(colors()))
+    t.check(t.alive(), "application alive")

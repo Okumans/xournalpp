@@ -98,7 +98,7 @@ void LoadHandler::addDocument(std::u8string creator, int fileVersion) {
 
     this->doc = std::make_unique<Document>(&this->dHandler);
     this->write.emplace(DocumentWrite::unshared(*this->doc));
-    this->doc->setExtras(std::exchange(this->extras, {}));
+    this->doc->setExtras(*this->write, std::exchange(this->extras, {}));
 }
 
 void LoadHandler::finalizeDocument() {

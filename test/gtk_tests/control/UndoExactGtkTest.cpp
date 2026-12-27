@@ -869,3 +869,122 @@ TEST_F(UndoExactGtkTest, mergingAndMovingLayers) {
 }
 
 }  // namespace
+
+namespace {
+/// What plugins may have written: one which is there, one which is not, and a value which is broken
+const xoj::Extras::List DATA_OF_PLUGINS = {{"plugin.color-by-tag", R"({"tag":"exam"})"},
+                                           {"plugin.not__here", R"(["a",1,2.5])"},
+                                           {"plugin.broken", R"({"tag":)"}};
+
+/// Everything has data of plugins: the document, its page, two layers, and what is on them
+class DataOfPluginsGtkTest: public UndoExactGtkTest {
+protected:
+    void SetUp() override {
+        UndoExactGtkTest::SetUp();
+        if (IsSkipped() || HasFatalFailure()) {
+            return;
+        }
+        edit([&](const DocumentWrite& write) {
+            page->setExtras(write, named("page"));
+            layer()->setExtras(write, named("lower"));
+        });
+        stroke = addStroke(400);
+        stroke->setExtras(named("stroke"));
+        layers().addNewLayer(false);
+        edit([&](const DocumentWrite& write) { layer()->setExtras(write, named("upper")); });
+        auto words = std::make_unique<Text>();
+        words->setText("hello");
+        words->setFont(XojFont("Sans", 24));
+        text = add(std::move(words), 100, 100);
+        text->setExtras(named("text"));
+    }
+
+    static xoj::Extras named(const std::string& name) {
+        auto list = DATA_OF_PLUGINS;
+        list.emplace_back("plugin.name", name);
+        return xoj::Extras(std::move(list));
+    }
+    static std::string nameOf(const xoj::Extras& extras) {
+        const auto& list = extras.get();
+        return list.size() == DATA_OF_PLUGINS.size() + 1 &&
+                               std::equal(DATA_OF_PLUGINS.begin(), DATA_OF_PLUGINS.end(), list.begin()) ?
+                       list.back().second :
+                       "nothing";
+    }
+    /// "page[lower: stroke][upper: text]"
+    std::string names() const {
+        std::string all;
+        for (size_t i = 0; i < control->getDocument()->getPageCount(); ++i) {
+            const PageRef p = control->getDocument()->getPage(i);
+            all += (i ? " " : "") + nameOf(p->getExtras());
+            for (const Layer* l: p->getLayersView()) {
+                all += "[" + nameOf(l->getExtras()) + ":";
+                for (const Element* e: l->getElementsView()) {
+                    all += " " + nameOf(e->getExtras());
+                }
+                all += "]";
+            }
+        }
+        return all;
+    }
+
+    Stroke* stroke = nullptr;
+    Text* text = nullptr;
+};
+}  // namespace
+
+TEST_F(DataOfPluginsGtkTest, aPastedElementHasThem) {
+    expectExactUndoRedo([&] {
+        select({text});
+        copyAndPaste();
+    });
+    EXPECT_EQ(names(), "page[lower: stroke][upper: text text]");
+}
+
+TEST_F(DataOfPluginsGtkTest, aCopyOfALayerHasThem) {
+    expectExactUndoRedo([&] { layers().copyCurrentLayer(); });
+    EXPECT_EQ(names(), "page[lower: stroke][upper: text][upper: text]");
+}
+
+TEST_F(DataOfPluginsGtkTest, theLowerOfTwoMergedLayersKeepsItsOwn) {
+    expectExactUndoRedo([&] { layers().mergeCurrentLayerDown(); });
+    EXPECT_EQ(names(), "page[lower: stroke text]");
+}
+
+TEST_F(DataOfPluginsGtkTest, anElementTakesThemToAnotherLayer) {
+    expectExactUndoRedo([&] {
+        select({text});
+        control->moveSelectionToLayer(0);
+    });
+    EXPECT_EQ(names(), "page[lower: text stroke][upper:]");
+}
+
+TEST_F(DataOfPluginsGtkTest, aCopyOfAPageHasThem) {
+    control->getPageController().duplicatePages({0});
+    runMainLoop();
+    const std::string one = "page[lower: stroke][upper: text]";
+    EXPECT_EQ(names(), one + " " + one);
+    undo();
+    EXPECT_EQ(names(), one);
+    redo();
+    EXPECT_EQ(names(), one + " " + one);
+}
+
+TEST_F(DataOfPluginsGtkTest, everyPieceOfAnErasedStrokeHasThem) {
+    layers().switchToLay(1);
+    addUpright(150)->setExtras(named("cut"));
+    expectExactUndoRedo([&] { wipe(ERASER_TYPE_DEFAULT, {150}); });
+    EXPECT_EQ(names(), "page[lower: stroke cut cut][upper: text]");
+}
+
+TEST_F(DataOfPluginsGtkTest, anEditedTextKeepsThem) {
+    control->getToolController().selectTool(TOOL_TEXT);
+    expectExactUndoRedo([&] {
+        viewOf()->startText(105, 110);
+        TextEditor* editor = viewOf()->getTextEditor();
+        ASSERT_NE(editor, nullptr);
+        TextEditorTestPeer::commitString(editor, "more ");
+        viewOf()->endText();
+    });
+    EXPECT_EQ(names(), "page[lower: stroke][upper: text]");
+}

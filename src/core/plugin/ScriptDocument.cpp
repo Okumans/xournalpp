@@ -17,9 +17,11 @@ namespace xoj::plugin {
 namespace {
 constexpr const char* REGISTRY_KEY = "Xournalpp_Document";
 
-void listOf(const auto& all, const xoj::kinds::ElementKind* kind, std::vector<ElementId>& ids) {
+void listOf(const auto& all, const ScriptDocument::Wanted& wanted, const PluginData& data,
+            std::vector<ElementId>& ids) {
     for (const Element* e: all) {
-        if (!kind || &xoj::kinds::kindOf(*e) == kind) {
+        if ((!wanted.kind || &xoj::kinds::kindOf(*e) == wanted.kind) &&
+            (!wanted.hasData || (data.find(e->getExtras()) != nullptr) == *wanted.hasData)) {
             ids.push_back(e->getElementId());
         }
     }
@@ -30,8 +32,14 @@ size_t indexOf(const auto& ids, auto id) {
 }
 }  // namespace
 
-ScriptDocument::ScriptDocument(Document& doc, xoj::edit::DocumentEditor& editor, DocumentWindow* window):
-        doc(doc), editor(editor), window(window) {}
+ScriptDocument::ScriptDocument(Document& doc, xoj::edit::DocumentEditor& editor, DocumentWindow* window,
+                               std::string plugin):
+        doc(doc),
+        editor(editor),
+        window(window),
+        data(plugin),
+        // PluginController gives the path as id to the second plugin of a name: it says who the user is
+        idIsPath(plugin.find_first_of("/\\") != std::string::npos) {}
 
 ScriptDocument* ScriptDocument::of(lua_State* L) {
     lua_getfield(L, LUA_REGISTRYINDEX, REGISTRY_KEY);
@@ -109,6 +117,7 @@ auto ScriptDocument::edit(std::string text, const std::function<bool()>& fn) -> 
     return editor.edit(std::move(text), [&](xoj::edit::Transaction& t) {
         const Running running(*this);
         transaction = &t;
+        dataBytes.reset();
         return fn();
     });
 }
@@ -197,14 +206,14 @@ bool ScriptDocument::hasLayer(LayerId id) {
     return layers.contains(id);
 }
 
-void ScriptDocument::listElements(LayerId id, const xoj::kinds::ElementKind* kind, std::vector<ElementId>& ids) {
+void ScriptDocument::listElements(LayerId id, const Wanted& wanted, std::vector<ElementId>& ids) {
     if (transaction) {
-        listOf(transaction->getElements(id), kind, ids);
+        listOf(transaction->getElements(id), wanted, data, ids);
         return;
     }
     const Reading reading(*this);
     if (const auto it = layers.find(id); it != layers.end()) {
-        listOf(it->second.layer->getElementsView(), kind, ids);
+        listOf(it->second.layer->getElementsView(), wanted, data, ids);
     }
 }
 
@@ -223,8 +232,138 @@ std::optional<size_t> ScriptDocument::getPosition(ElementId id) {
         return std::nullopt;
     }
     std::vector<ElementId> ids;
-    listElements(layer, nullptr, ids);
+    listElements(layer, {}, ids);
     return indexOf(ids, id);
+}
+
+auto ScriptDocument::dataIn(const xoj::Extras* extras) const -> Data {
+    if (!extras) {
+        return {.exists = false};
+    }
+    const std::string* text = data.find(*extras);
+    return {.text = text ? std::optional(*text) : std::nullopt};
+}
+
+auto ScriptDocument::getData(WholeDocument) -> Data {
+    if (transaction) {
+        return dataIn(&transaction->getDocumentExtras());
+    }
+    const Reading reading(*this);
+    return dataIn(&doc.getExtras());
+}
+
+auto ScriptDocument::getData(PageId id) -> Data {
+    if (transaction) {
+        return dataIn(transaction->getExtras(id));
+    }
+    const Reading reading(*this);
+    const auto it = pages.find(id);
+    return dataIn(it == pages.end() ? nullptr : &it->second.page->getExtras());
+}
+
+auto ScriptDocument::getData(LayerId id) -> Data {
+    if (transaction) {
+        return dataIn(transaction->getExtras(id));
+    }
+    const Reading reading(*this);
+    const auto it = layers.find(id);
+    return dataIn(it == layers.end() ? nullptr : &it->second.layer->getExtras());
+}
+
+auto ScriptDocument::getData(ElementId id) -> Data {
+    Data found{.exists = false};
+    read(id, [&](const Element& e) { found = dataIn(&e.getExtras()); });
+    return found;
+}
+
+size_t ScriptDocument::countDataBytes() const {
+    size_t bytes = 0;
+    const auto add = [&](const xoj::Extras& extras) {
+        if (const std::string* text = data.find(extras)) {
+            bytes += text->size();
+        }
+    };
+    add(transaction->getDocumentExtras());
+    for (const PageId page: transaction->getPages()) {
+        add(*transaction->getExtras(page));
+        for (const LayerId layer: transaction->getLayers(page)) {
+            add(*transaction->getExtras(layer));
+            for (const Element* e: transaction->getElements(layer)) {
+                add(e->getExtras());
+            }
+        }
+    }
+    return bytes;
+}
+
+auto ScriptDocument::changeData(xoj::Extras& extras, const std::optional<std::string>& text) -> DataSet {
+    const std::string* old = data.find(extras);
+    const size_t before = old ? old->size() : 0;
+    const size_t after = text ? text->size() : 0;
+    if (text) {
+        // What a reader would leave out must not be written
+        if (idIsPath || !data.canBeWritten()) {
+            return DataSet::BAD_ID;
+        }
+        if (!old && extras.get().size() >= xoj::Extras::MAX_COUNT) {
+            return DataSet::TOO_MANY;
+        }
+    }
+    if (!dataBytes) {
+        dataBytes = countDataBytes();
+    }
+    // Copies which the user made may take more already: then it must not grow
+    if (after > before && (after > xoj::PluginData::MAX_VALUE_BYTES ||
+                           *dataBytes - before + after > xoj::PluginData::MAX_BYTES_PER_DOCUMENT)) {
+        return DataSet::TOO_LARGE;
+    }
+    *dataBytes = *dataBytes - before + after;
+    extras = data.with(extras, text);
+    return DataSet::DONE;
+}
+
+auto ScriptDocument::setData(WholeDocument, const std::optional<std::string>& text) -> DataSet {
+    xoj::Extras extras = transaction->getDocumentExtras();
+    const DataSet result = changeData(extras, text);
+    return result != DataSet::DONE || transaction->setDocumentExtras(std::move(extras)) ? result : DataSet::REFUSED;
+}
+
+template <class Id>
+auto ScriptDocument::setExtrasOf(Id id, const std::optional<std::string>& text) -> DataSet {
+    const xoj::Extras* now = transaction->getExtras(id);
+    xoj::Extras extras = now ? *now : xoj::Extras();
+    // It is asked first: what was refused must not count
+    if (!transaction->setExtras(id, extras)) {
+        return DataSet::REFUSED;
+    }
+    const DataSet result = changeData(extras, text);
+    transaction->setExtras(id, std::move(extras));
+    return result;
+}
+auto ScriptDocument::setData(PageId id, const std::optional<std::string>& text) -> DataSet {
+    return setExtrasOf(id, text);
+}
+auto ScriptDocument::setData(LayerId id, const std::optional<std::string>& text) -> DataSet {
+    return setExtrasOf(id, text);
+}
+
+auto ScriptDocument::setData(ElementId id, const std::optional<std::string>& text) -> DataSet {
+    const Element* now = transaction->find(id);
+    if (!now) {
+        return DataSet::REFUSED;
+    }
+    if (dataIn(&now->getExtras()).text == text) {
+        return DataSet::DONE;  // It needs no copy
+    }
+    Element* e = transaction->change(id);
+    return e ? setData(*e, text) : DataSet::REFUSED;
+}
+
+auto ScriptDocument::setData(Element& element, const std::optional<std::string>& text) -> DataSet {
+    xoj::Extras extras = element.getExtras();
+    const DataSet result = changeData(extras, text);
+    element.setExtras(std::move(extras));
+    return result;
 }
 
 }  // namespace xoj::plugin

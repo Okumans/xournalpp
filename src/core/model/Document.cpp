@@ -758,6 +758,11 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
     return copy;
 }
 
+void Document::setExtras(const DocumentWrite& write, xoj::Extras value) {
+    check(write);
+    this->extras = std::move(value);
+}
+
 void Document::setCreateBackupOnSave(bool backup) { this->createBackupOnSave = backup; }
 
 auto Document::shouldCreateBackupOnSave() const -> bool { return this->createBackupOnSave; }

@@ -28,6 +28,7 @@
 #include "model/Ids.h"                 // for ElementId, LayerId, PageId
 #include "model/PageBackground.h"      // for PageBackground
 #include "model/PageTransform.h"       // for PageSize
+#include "model/PluginData.h"          // for PluginData
 
 extern "C" {
 #include <lua.h>  // for lua_State
@@ -69,7 +70,8 @@ public:
 class ScriptDocument {
 public:
     /// @param window may be nullptr
-    ScriptDocument(Document& doc, xoj::edit::DocumentEditor& editor, DocumentWindow* window);
+    /// @param plugin its id, for the data which it keeps in the document
+    ScriptDocument(Document& doc, xoj::edit::DocumentEditor& editor, DocumentWindow* window, std::string plugin);
     ScriptDocument(const ScriptDocument&) = delete;
     ScriptDocument& operator=(const ScriptDocument&) = delete;
 
@@ -108,8 +110,12 @@ public:
     std::optional<LayerInfo> getLayer(LayerId layer);
     bool hasLayer(LayerId layer);
 
+    struct Wanted {
+        const xoj::kinds::ElementKind* kind = nullptr;  ///< nullptr: every one
+        std::optional<bool> hasData;                    ///< of this plugin
+    };
     /// Adds those of the layer to `ids`, bottom first
-    void listElements(LayerId layer, const xoj::kinds::ElementKind* kind, std::vector<ElementId>& ids);
+    void listElements(LayerId layer, const Wanted& wanted, std::vector<ElementId>& ids);
     LayerId getLayerOf(ElementId element);
     /// Its place on the layer. The lowest one is 0
     std::optional<size_t> getPosition(ElementId element);
@@ -127,7 +133,36 @@ public:
         return e && (read(*e), true);
     }
 
+    // What this plugin keeps in the document. Each is a text (JSON), which is not looked into here
+
+    /// In the place of an id
+    struct WholeDocument {};
+    struct Data {
+        bool exists = true;  ///< Whether there is such a thing
+        std::optional<std::string> text{};
+    };
+    Data getData(WholeDocument);
+    Data getData(PageId page);
+    Data getData(LayerId layer);
+    Data getData(ElementId element);
+
+    enum class DataSet { DONE, REFUSED /* see Transaction::whyNot() */, TOO_LARGE, TOO_MANY, BAD_ID };
+    /// While an edit runs. No text: there is no data afterwards
+    DataSet setData(WholeDocument, const std::optional<std::string>& text);
+    DataSet setData(PageId page, const std::optional<std::string>& text);
+    DataSet setData(LayerId layer, const std::optional<std::string>& text);
+    DataSet setData(ElementId element, const std::optional<std::string>& text);
+    /// The same for an element which is still to be inserted
+    DataSet setData(Element& element, const std::optional<std::string>& text);
+
 private:
+    /// The extras which the thing gets, in the place of `extras`
+    DataSet changeData(xoj::Extras& extras, const std::optional<std::string>& text);
+    template <class Id>
+    DataSet setExtrasOf(Id id, const std::optional<std::string>& text);
+    size_t countDataBytes() const;
+    Data dataIn(const xoj::Extras* extras) const;
+
     struct Place {
         const Layer* layer = nullptr;
         const Element* element = nullptr;
@@ -158,6 +193,12 @@ private:
     xoj::edit::DocumentEditor& editor;
     DocumentWindow* window;
     xoj::edit::Transaction* transaction = nullptr;
+
+    xoj::PluginData data;
+    bool idIsPath;  ///< The plugin has no id which may be written into a document
+    /// Of the edit which runs: what the data of this plugin take, counted when the first is set. What else the edit
+    /// removes is not taken off: that could not be told without counting again each time
+    std::optional<size_t> dataBytes;
 
     /// The version of the document for which the tables are right
     std::optional<uint64_t> version;

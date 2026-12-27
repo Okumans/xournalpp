@@ -499,7 +499,7 @@ void Plugin::loadScript() {
     if (control && control->getDocument()) {
         documentWindow = std::make_unique<xoj::plugin::PluginDocumentWindow>(*control);
         document = std::make_unique<xoj::plugin::ScriptDocument>(*control->getDocument(), control->getDocumentEditor(),
-                                                                 documentWindow.get());
+                                                                 documentWindow.get(), id);
         xoj::plugin::ScriptDocument::setFor(lua.get(), document.get());
     }
 

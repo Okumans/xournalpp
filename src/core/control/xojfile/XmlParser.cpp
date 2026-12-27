@@ -1,6 +1,6 @@
 #include "control/xojfile/XmlParser.h"
 
-#include <algorithm>     // for all_of
+#include <algorithm>     // for all_of, find
 #include <cctype>        // for isspace
 #include <charconv>      // for from_chars
 #include <cstddef>       // for size_t
@@ -13,7 +13,7 @@
 #include <string>        // for stod, string
 #include <string_view>   // for string_view
 #include <system_error>  // for errc
-#include <utility>       // for move
+#include <utility>       // for exchange, move
 #include <vector>        // for vector
 
 #include <glib.h>        // for GMarkupParseContext, g_warning...
@@ -194,12 +194,6 @@ constexpr bool keepsExtras(TagType tag) {
             return false;
     }
 }
-
-/// How much is kept of what a file says beyond what is known. A file may hold anything
-constexpr size_t MAX_EXTRAS_PER_TAG = 64;
-constexpr size_t MAX_EXTRA_NAME = 256;
-constexpr size_t MAX_EXTRA_VALUE = 64 * 1024;
-constexpr size_t MAX_EXTRAS_PER_DOCUMENT = 32 * 1024 * 1024;
 }  // namespace
 
 auto XmlParser::knownAttributes(TagType tag) -> std::span<const char8_t* const> {
@@ -248,12 +242,19 @@ auto XmlParser::collectExtras(TagType tag, const char** names, const char** valu
             continue;
         }
         const std::string_view name = *names;
-        if (std::ranges::any_of(list, [&](const auto& kept) { return kept.first == name; })) {
-            continue;  // As for the known ones, the first of a name counts
+        if (const auto it = std::ranges::find(list, name, &xoj::Extras::List::value_type::first); it != list.end()) {
+            // As for the known ones, the first of a name counts
+            if (it->second != *values && !std::exchange(this->extrasRepeated, true)) {
+                this->builder.logError(FS(_F("The file has two different values for \"{1}\" in one place. The second "
+                                             "one was left out: save under another name to keep the file as it is.") %
+                                          std::string(name)));
+            }
+            continue;
         }
         const size_t length = name.size() + std::strlen(*values);
-        if (list.size() >= MAX_EXTRAS_PER_TAG || name.size() > MAX_EXTRA_NAME ||
-            length - name.size() > MAX_EXTRA_VALUE || this->extrasSize + length > MAX_EXTRAS_PER_DOCUMENT) {
+        if (list.size() >= xoj::Extras::MAX_COUNT || name.size() > xoj::Extras::MAX_NAME_BYTES ||
+            length - name.size() > xoj::Extras::MAX_VALUE_BYTES ||
+            this->extrasSize + length > xoj::Extras::MAX_BYTES_PER_DOCUMENT) {
             dropped = true;
             continue;
         }
@@ -463,7 +464,7 @@ void XmlParser::parseBgSolid(const XmlParserHelper::AttributeMap& attributeMap) 
             bg.format = *format;
         } else {
             bg.format = PageTypeFormat::Plain;
-            if (optStyle->size() <= MAX_EXTRA_VALUE) {
+            if (optStyle->size() <= xoj::Extras::MAX_VALUE_BYTES) {
                 bg.unknownStyle = *optStyle;
             } else {
                 this->builder.logError(_("A page style with an overlong name was left out."));
