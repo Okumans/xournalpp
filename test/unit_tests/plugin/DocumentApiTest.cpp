@@ -591,9 +591,12 @@ TEST_F(DocumentApiTest, theErrorOfTheFunctionReachesTheCallerUnchanged) {
         local ok, e = pcall(xoj.document.edit, "Edit", function() error({ code = 7 }) end)
         report(ok, e.code)
         report(pcall(xoj.document.edit, "Edit", function() error("no", 0) end))
-        report(pcall(xoj.document.edit, "Edit", function() error() end))
+        -- Without a value: nil up to Lua 5.4, a text of Lua from 5.5 on
+        local _, plain = pcall(function() error() end)
+        local done, none = pcall(xoj.document.edit, "Edit", function() error() end)
+        report(done, none == plain)
     )"),
-              (Lines{"false 7", "false no", "false nil"}));
+              (Lines{"false 7", "false no", "false true"}));
     expectNothingHappened();
 }
 
