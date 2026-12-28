@@ -35,4 +35,8 @@ std::optional<Underline> StrokeInteraction::underline(const Element& e) const {
     return Underline{left, right, points[0].y};
 }
 
+bool StrokeInteraction::eraserTouches(const Element& e, double x, double y, double halfSize) const {
+    return static_cast<const Stroke&>(e).intersects(x, y, halfSize);
+}
+
 }  // namespace xoj::interaction

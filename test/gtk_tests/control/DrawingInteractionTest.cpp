@@ -205,7 +205,8 @@ TEST_F(DrawingInteractionTest, selectionCursorTracksHoverPressAndReleaseAcrossTo
             event.state = GDK_SHIFT_MASK;
             event.type = MOTION_EVENT;
             mouse.move(event);
-            expectCursor(tool == TOOL_SELECT_RECT ? "crosshair" : "default");
+            // Smart Select moves the selection with Shift too, the others add to it
+            expectCursor(tool == TOOL_SMART_SELECT ? "all-scroll" : tool == TOOL_SELECT_RECT ? "crosshair" : "default");
             event.state = GdkModifierType(0);
             mouse.move(event);
             expectCursor("all-scroll");

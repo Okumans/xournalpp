@@ -20,6 +20,8 @@ class StrokeInteraction final: public ElementInteraction {
 public:
     std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
     std::optional<Underline> underline(const Element& e) const override;
+    EraserEffect eraserEffect(const Element&) const override { return EraserEffect::Cut; }
+    bool eraserTouches(const Element& e, double x, double y, double halfSize) const override;
 };
 
 }  // namespace xoj::interaction

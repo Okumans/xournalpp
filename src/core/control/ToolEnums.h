@@ -100,7 +100,6 @@ enum ToolType {
 
 auto isSelectToolType(ToolType type) -> bool;
 auto isSelectToolTypeSingleLayer(ToolType type) -> bool;
-auto isSmartSelectToolType(ToolType type) -> bool;
 
 /**
  * @brief Whether or not the tool needs the selection to be cleared when selected

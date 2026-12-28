@@ -56,8 +56,8 @@ PickLayer layerOf(std::vector<const Element*> backToFront, Layer::Index id = 0) 
     return PickLayer{std::move(backToFront), id};
 }
 
-const HitContext PICK{1.0, TOOL_SMART_SELECT, HitPurpose::Pick};
-const HitContext ACTIVATE{1.0, TOOL_SMART_SELECT, HitPurpose::Activate};
+const HitContext PICK{1.0, HitPurpose::Pick};
+const HitContext ACTIVATE{1.0, HitPurpose::Activate};
 }  // namespace
 
 TEST(PickAt, NothingUnderThePress) {
@@ -232,7 +232,7 @@ TEST(PickAt, EndpointOutranksMidpoint) {
 TEST(PickAt, HandleRadiusIsScreenPixels) {
     // At zoom 2, 11 screen px = 5.5 pt hits and 13 screen px = 6.5 pt misses (the radius is 12 screen px)
     auto line = Shape::makeLinear(ShapeKind::Line, {{0, 0}, {100, 0}}, Color(0xff000000U), ShapeStyle{});
-    const HitContext zoom2{2.0, TOOL_SMART_SELECT, HitPurpose::Pick};
+    const HitContext zoom2{2.0, HitPurpose::Pick};
     const std::vector<ElementHandle> near{{HandleRole::Endpoint, 0, {55.5, 300}}};
     const std::vector<ElementHandle> far{{HandleRole::Endpoint, 0, {56.5, 300}}};
     const std::vector<HandleSet> nearSet{{line.get(), near}};
@@ -256,7 +256,7 @@ TEST(PickAt, BindNearestOutlineNestedShapes) {
     text->move(90, 90);
 
     // Press in small box's border band (x = 115, outline at x = 120): small box wins even when behind big box
-    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const HitContext bindZoom1{1.0, HitPurpose::Bind};
     const std::vector<PickLayer> nested{layerOf({small.get(), big.get()})};
     const auto pickedNested = pickAt(nested, 115, 100, bindZoom1);
     ASSERT_TRUE(pickedNested);
@@ -270,7 +270,7 @@ TEST(PickAt, BindNearestOutlineNestedShapes) {
     EXPECT_FALSE(pickAt(justBig, 160 + xoj::interaction::BIND_SNAP_PX + 2.0, 100, bindZoom1));
 
     // At zoom 2, BIND_SNAP_PX - 2 screen px hits, BIND_SNAP_PX + 2 screen px misses
-    const HitContext bindZoom2{2.0, TOOL_NONE, HitPurpose::Bind};
+    const HitContext bindZoom2{2.0, HitPurpose::Bind};
     EXPECT_EQ(pickAt(justBig, 160 + (xoj::interaction::BIND_SNAP_PX - 2.0) / 2.0, 100, bindZoom2).element, big.get());
     EXPECT_FALSE(pickAt(justBig, 160 + (xoj::interaction::BIND_SNAP_PX + 2.0) / 2.0, 100, bindZoom2));
 
@@ -306,7 +306,7 @@ TEST(PickAt, BindOpaqueOcclusionAndTopmostTieBreak) {
     auto smallBack = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 40, 40, 0}, Color(0xff000000U), hollowStyle);
     auto bigOpaqueFront =
             Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 120, 100, 0}, Color(0xff000000U), opaqueStyle);
-    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const HitContext bindZoom1{1.0, HitPurpose::Bind};
     const std::vector<PickLayer> occluded{layerOf({smallBack.get(), bigOpaqueFront.get()})};
     EXPECT_FALSE(pickAt(occluded, 100, 100, bindZoom1));
     EXPECT_FALSE(pickAt(occluded, 115, 100, bindZoom1));
@@ -345,7 +345,7 @@ TEST(PickAt, BindTexImageWholeInteriorAndSnapBand) {
     ASSERT_TRUE(tex->loadData(makePickTestPngBytes(120, 80)));
     tex->move(100, 100);  // raw [100..220] x [100..180], padded [96..224] x [96..184]
 
-    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const HitContext bindZoom1{1.0, HitPurpose::Bind};
     const std::vector<PickLayer> layers{layerOf({tex.get()})};
     // Deep interior binds
     EXPECT_EQ(pickAt(layers, 160, 140, bindZoom1).element, tex.get());
@@ -361,7 +361,7 @@ TEST(PickAt, BindImageBorderBandsOnlyAndSmallImageAllInterior) {
     large->setNaturalSize({120.0, 80.0});
     large->move(100, 100);  // [100..220] x [100..180]
 
-    const HitContext bindZoom1{1.0, TOOL_NONE, HitPurpose::Bind};
+    const HitContext bindZoom1{1.0, HitPurpose::Bind};
     const std::vector<PickLayer> largeLayer{layerOf({large.get()})};
     // All 4 border bands within BIND_SNAP_PX bind
     EXPECT_EQ(pickAt(largeLayer, 100 + BIND_SNAP_PX - 2.0, 140, bindZoom1).element, large.get());

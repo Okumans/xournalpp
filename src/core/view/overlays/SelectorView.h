@@ -33,6 +33,8 @@ public:
      */
     void draw(cairo_t* cr) const override;
     bool isViewOf(const OverlayBase* overlay) const override;
+    /// Only the part of the page under the outline is composed again
+    Range getOverlayBounds() const override;
 
     static constexpr struct FlagDirtyRegionRequest {
     } FLAG_DIRTY_REGION = {};

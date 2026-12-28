@@ -389,6 +389,12 @@ void PdfFloatingToolbox::userCancelSelection() {
     this->theMainWindow->getXournal()->requestFocus();
 }
 
+void PdfFloatingToolbox::dropSelection() {
+    if (hasSelection()) {
+        userCancelSelection();
+    }
+}
+
 void PdfFloatingToolbox::highlightCb(GtkButton* button, PdfFloatingToolbox* pft) {
     int markerOpacity = pft->theMainWindow->getControl()->getToolHandler()->getSelectPDFTextMarkerOpacity();
     pft->createStrokes(PdfMarkerStyle::POS_TEXT_MIDDLE, PdfMarkerStyle::WIDTH_TEXT_HEIGHT, markerOpacity);

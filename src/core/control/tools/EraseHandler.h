@@ -22,7 +22,6 @@ class Element;
 class Document;
 class Layer;
 class Range;
-class Shape;
 class LegacyRedrawable;
 class Stroke;
 class ToolHandler;
@@ -50,8 +49,7 @@ private:
     /// Elements to take off the layer as a whole
     using Whole = std::vector<const Element*>;
 
-    void eraseStroke(Layer* l, Stroke* s, double x, double y, Range& range, Whole& whole);
-    void eraseShape(Shape* s, double x, double y, Range& range, Whole& whole);
+    void cutStroke(Layer* l, Stroke* s, double x, double y, Range& range);
     /// Ends the erasure of the cut strokes, which stay on their layer as they were
     void forgetCuts();
 

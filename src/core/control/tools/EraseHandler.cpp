@@ -9,12 +9,12 @@
 
 #include "control/ToolEnums.h"            // for ERASER_TYPE_DELETE_STROKE
 #include "control/ToolHandler.h"          // for ToolHandler
+#include "control/interaction/ElementInteraction.h"  // for interactionFor, EraserEffect
 #include "gui/LegacyRedrawable.h"         // for Redrawable
 #include "model/Document.h"               // for Document
 #include "model/DocumentWrite.h"          // for DocumentWrite
 #include "model/Element.h"                // for Element, ELEMENT_STROKE
 #include "model/Layer.h"                  // for Layer
-#include "model/Shape.h"                  // for Shape
 #include "model/Stroke.h"                 // for Stroke
 #include "model/XojPage.h"                // for XojPage
 #include "model/eraser/ErasableStroke.h"  // for ErasableStroke
@@ -24,6 +24,8 @@
 #include "util/Range.h"                   // for Range
 #include "util/SmallVector.h"             // for SmallVector
 #include "util/i18n.h"                    // for _
+
+using xoj::interaction::EraserEffect;
 
 EraseHandler::EraseHandler(UndoRedoHandler* undo, Document* doc, const PageRef& page, ToolHandler* handler,
                            LegacyRedrawable* view):
@@ -67,24 +69,24 @@ void EraseHandler::erase(double x, double y) {
 
     Layer* l = page->getSelectedLayer();
 
-    SmallVector<Stroke*, 8> candidates;
-    SmallVector<Shape*, 4> shapeCandidates;
+    const bool cuts = this->handler->getEraserType() != ERASER_TYPE_DELETE_STROKE;
+    SmallVector<Element*, 8> candidates;
     for (const auto& e: l->getElements()) {
-        if (!e->getBoundingBox().intersects(eraserRect)) {
-            continue;
-        }
-        if (e->getType() == ELEMENT_STROKE) {
-            candidates.push_back(static_cast<Stroke*>(e.get()));
-        } else if (e->getType() == ELEMENT_SHAPE) {
-            shapeCandidates.push_back(static_cast<Shape*>(e.get()));
+        if (e->getBoundingBox().intersects(eraserRect)) {
+            candidates.push_back(e.get());
         }
     }
     Whole whole;
-    for (Stroke* s: candidates) {
-        eraseStroke(l, s, x, y, rerenderRange, whole);
-    }
-    for (Shape* s: shapeCandidates) {
-        eraseShape(s, x, y, rerenderRange, whole);
+    for (Element* e: candidates) {
+        const auto& interaction = xoj::interaction::interactionFor(*e);
+        const auto effect = interaction.eraserEffect(*e);
+        auto* stroke = effect == EraserEffect::Cut ? static_cast<Stroke*>(e) : nullptr;
+        if (stroke && (cuts || stroke->getErasable())) {
+            cutStroke(l, stroke, x, y, rerenderRange);
+        } else if (effect != EraserEffect::None && interaction.eraserTouches(*e, x, y, halfEraserSize)) {
+            whole.push_back(e);
+            rerenderRange = rerenderRange.unite(Range(e->getBoundingBox()));
+        }
     }
     if (!whole.empty()) {
         this->recorder.remove(this->page, *l, whole);
@@ -96,54 +98,26 @@ void EraseHandler::erase(double x, double y) {
     }
 }
 
-void EraseHandler::eraseStroke(Layer* l, Stroke* s, double x, double y, Range& range, Whole& whole) {
-    ErasableStroke* erasable = s->getErasable();
-    if (!erasable) {
-        if (this->handler->getEraserType() == ERASER_TYPE_DELETE_STROKE) {
-            if (!s->intersects(x, y, halfEraserSize)) {
-                // The stroke does not intersect the eraser square
-                return;
-            }
-
-            whole.push_back(s);
-            range = range.unite(Range(s->getBoundingBox()));
-        } else {  // Default eraser
-            const double paddingCoeff = PADDING_COEFFICIENT_CAP[s->getStrokeCapStyle()];
-            const PaddedBox paddedEraserBox{{x, y}, halfEraserSize, halfEraserSize + paddingCoeff * s->getWidth()};
-            auto intersectionParameters = s->intersectWithPaddedBox(paddedEraserBox);
-
-            if (intersectionParameters.empty()) {
-                // The stroke does not intersect the eraser square
-                return;
-            }
-
-            {
-                const DocumentWrite write(*doc);
-                erasable = new ErasableStroke(*s);
-                s->setErasable(erasable);
-            }
-            this->cut.emplace_back(l, s);
-            erasable->beginErasure(intersectionParameters, range);
-        }
-    } else {
-        /**
-         * This stroke has already been touched by the eraser
-         * (Necessarily the default eraser)
-         */
-        const double paddingCoeff = PADDING_COEFFICIENT_CAP[s->getStrokeCapStyle()];
-        const PaddedBox paddedEraserBox{{x, y}, halfEraserSize, halfEraserSize + paddingCoeff * s->getWidth()};
+void EraseHandler::cutStroke(Layer* l, Stroke* s, double x, double y, Range& range) {
+    const double paddingCoeff = PADDING_COEFFICIENT_CAP[s->getStrokeCapStyle()];
+    const PaddedBox paddedEraserBox{{x, y}, halfEraserSize, halfEraserSize + paddingCoeff * s->getWidth()};
+    if (ErasableStroke* erasable = s->getErasable()) {
+        // This stroke has already been touched by the eraser
         erasable->erase(paddedEraserBox, range);
-    }
-}
-
-void EraseHandler::eraseShape(Shape* s, double x, double y, Range& range, Whole& whole) {
-    // Whatever the eraser type, a shape is never cut: it is deleted whole, like ERASER_TYPE_DELETE_STROKE does
-    if (s->distanceTo(x, y) > halfEraserSize) {
         return;
     }
-
-    whole.push_back(s);
-    range = range.unite(Range(s->getBoundingBox()));
+    const auto intersectionParameters = s->intersectWithPaddedBox(paddedEraserBox);
+    if (intersectionParameters.empty()) {
+        // The stroke does not intersect the eraser square
+        return;
+    }
+    auto* erasable = [&] {
+        const DocumentWrite write(*doc);
+        s->setErasable(new ErasableStroke(*s));
+        return s->getErasable();
+    }();
+    this->cut.emplace_back(l, s);
+    erasable->beginErasure(intersectionParameters, range);
 }
 
 std::unique_ptr<UndoAction> EraseHandler::finalize() {
