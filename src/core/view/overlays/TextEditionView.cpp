@@ -14,13 +14,23 @@ using namespace xoj::view;
 static constexpr double EPSILON = 1e-4;
 static constexpr double WRAP_LINE_DASH_LENGTH = 2.;
 
+/// In pixels: how far the frame and the cursor may reach beyond the boxes of the text
 static double computeMargin(const TextEditor* te) {
     const auto& m = te->getTextElement()->getTransformation();
     const auto v = m.applyToVector(xoj::util::Point<double>(1, 1));
     const auto w = m.applyToVector(xoj::util::Point<double>(1, -1));
-    return std::max({std::abs(v.x), std::abs(w.x), std::abs(v.y), std::abs(w.y)}) *
-           std::max(TextEditionView::BORDER_WIDTH_IN_PIXELS + TextEditionView::PADDING_IN_PIXELS,
-                    TextEditionView::INSERTION_CURSOR_WIDTH_IN_PIXELS);
+    const double scaled = std::max({std::abs(v.x), std::abs(w.x), std::abs(v.y), std::abs(w.y)}) *
+                          std::max(TextEditionView::BORDER_WIDTH_IN_PIXELS + TextEditionView::PADDING_IN_PIXELS,
+                                   TextEditionView::INSERTION_CURSOR_WIDTH_IN_PIXELS);
+    // The frame's padding is not scaled with the text: it reaches along both axes of the text, however small that is
+    const auto x = m.applyToVector(xoj::util::Point<double>(1, 0));
+    const auto y = m.applyToVector(xoj::util::Point<double>(0, 1));
+    const double sx = x.distance({0, 0});
+    const double sy = y.distance({0, 0});
+    const double reach = std::max(std::abs(x.x) / sx + std::abs(y.x) / sy, std::abs(x.y) / sx + std::abs(y.y) / sy);
+    const double fixed =
+            reach * (TextEditionView::PADDING_IN_PIXELS + 0.5 * TextEditionView::BORDER_WIDTH_IN_PIXELS) + 1.0;
+    return std::max(scaled, fixed);
 }
 
 TextEditionView::TextEditionView(const TextEditor* textEditor, Repaintable* parent):
@@ -139,6 +149,12 @@ void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
     for (auto& words: linkedWordsOf(textElement->getTransformation(), layout)) {
         UnderlineLook(std::move(words.lines)).paint(cr, zoom, this->textEditor->getLinkColor(), LinkState::Rest);
     }
+}
+
+Range TextEditionView::getOverlayBounds() const {
+    Range rg = this->textEditor->getContentBoundingBox();
+    rg.addPadding(this->repaintMargin / this->parent->getZoom());
+    return rg;
 }
 
 bool TextEditionView::isViewOf(const OverlayBase* overlay) const { return overlay == this->textEditor; }

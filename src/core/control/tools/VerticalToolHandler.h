@@ -89,6 +89,8 @@ public:
     inline double getEndY() const { return endY; }
     inline Side getSide() const { return spacingSide; }
     double getPageWidth() const;
+    /// The bounding box of the elements which are moved, where they were when the gesture took them
+    inline const Range& getElementsBounds() const { return ownedElementsOriginalBoundingBox; }
 
     inline auto getViewPool() const -> std::shared_ptr<xoj::util::DispatchPool<xoj::view::VerticalToolView>> {
         return viewPool;

@@ -41,8 +41,17 @@
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
 #include "util/Rectangle.h"
+#include "view/overlays/OverlayView.h"
 
 struct PageViewTestPeer {
+    /// The views which draw over the page, the lowest first
+    static std::vector<const xoj::view::OverlayView*> overlayViews(const XojPageView* v) {
+        std::vector<const xoj::view::OverlayView*> out;
+        for (const auto& view: v->overlayViews) {
+            out.push_back(view.get());
+        }
+        return out;
+    }
     /// The boxes the search marks on this page at the moment
     static std::vector<XojPdfRectangle> searchBoxes(XojPageView* v) {
         return v->search ? v->search->getResults() : std::vector<XojPdfRectangle>{};

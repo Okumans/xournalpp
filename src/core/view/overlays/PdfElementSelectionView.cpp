@@ -25,11 +25,7 @@ void PdfElementSelectionView::draw(cairo_t* cr) const {
     }
 }
 
-Range PdfElementSelectionView::getOverlayBounds() const {
-    const Range region = this->selection->getRegionBbox();
-    // An invalid range would mean "the whole page"
-    return region.isValid() ? region : Range(0, 0, 0, 0);
-}
+Range PdfElementSelectionView::getOverlayBounds() const { return this->selection->getRegionBbox(); }
 
 bool PdfElementSelectionView::isViewOf(const OverlayBase* overlay) const { return overlay == this->selection; }
 

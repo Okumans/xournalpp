@@ -32,10 +32,11 @@ public:
     virtual bool isViewOf(const OverlayBase* overlay) const = 0;
 
     /**
-     * @brief Everything draw() may paint, in page coordinates, line widths and antialiasing included. The canvas
-     * composites its overlay tiles only there. An invalid Range means "not known": the whole page.
+     * @brief Everything draw() may paint at this moment, in page coordinates, line widths and antialiasing included.
+     * The canvas composites its overlay tiles only there, so what is painted outside is left on the screen or never
+     * shown. An invalid Range means that it paints nothing.
      */
-    [[nodiscard]] virtual Range getOverlayBounds() const { return {}; }
+    [[nodiscard]] virtual Range getOverlayBounds() const = 0;
 
 protected:
     Repaintable* parent;

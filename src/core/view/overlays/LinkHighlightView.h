@@ -33,6 +33,7 @@ public:
 
     void draw(cairo_t* cr) const override;
     bool isViewOf(const OverlayBase* overlay) const override;
+    Range getOverlayBounds() const override;
 
     /**
      * Listener interface

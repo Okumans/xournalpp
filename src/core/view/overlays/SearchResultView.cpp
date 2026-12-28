@@ -33,6 +33,16 @@ void SearchResultView::draw(cairo_t* cr) const {
     }
 }
 
+Range SearchResultView::getOverlayBounds() const {
+    Range rg;
+    for (const XojPdfRectangle& rect: this->searchControl->getResults()) {
+        rg.addPoint(rect.x1, rect.y1);
+        rg.addPoint(rect.x2, rect.y2);
+    }
+    rg.addPadding(BORDER_WIDTH_IN_PIXELS / this->parent->getZoom());
+    return rg;
+}
+
 bool SearchResultView::isViewOf(const OverlayBase* overlay) const { return overlay == this->searchControl; }
 
 void SearchResultView::on(SearchResultView::SearchChangedNotification) {
