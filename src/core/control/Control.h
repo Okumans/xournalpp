@@ -37,7 +37,6 @@
 #include "util/Registration.h"
 #include "util/raii/AliveFlag.h"
 
-
 struct ThemePreset;
 class GeometryToolController;
 class AudioController;

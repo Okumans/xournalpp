@@ -274,6 +274,22 @@ TEST(DamagedPoints, aFileLosesAnElementWithADamagedPlaceOrSize) {
     }
 }
 
+/// They have a place on a page, but Pango counts in 1/1024 of a point, as int
+TEST(DamagedPoints, aFileLosesATextWhichCannotBeLaidOut) {
+    const std::string start = R"(<text font="Sans" x="10" y="20" color="#000000ff" )";
+    for (const std::string bad: {"5e9", "1e11", "-1e11"}) {
+        SCOPED_TRACE(bad);
+        for (const std::string& sizes: {"size=\"12\" wrap=\"" + bad + "\"", "size=\"" + bad + "\""}) {
+            const auto kept = keptOf(start + sizes + ">a</text>");
+            EXPECT_EQ(kept.elements, 0U) << sizes;
+            EXPECT_FALSE(kept.keepsItsFile) << sizes;
+        }
+        // The word stays, without its style
+        const auto styled = keptOf(start + "size=\"12\" styles=\"0-1:U2Fucw==:" + bad + "\">ab</text>");
+        EXPECT_EQ(styled.elements, 1U);
+    }
+}
+
 TEST(DamagedPoints, theClipboardRefusesADamagedPlaceOrSize) {
     const auto paste = [](const Element& e) {
         ObjectOutputStream out(new BinObjectEncoding());

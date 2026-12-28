@@ -19,7 +19,6 @@
 #include "model/AudioContent.h"  // for AudioContent
 #include "model/Element.h"        // for ELEMENT_TEXT, Eleme...
 #include "model/Font.h"           // for XojFont
-#include "model/Point.h"          // for Point
 #include "model/TextHighlightAttribute.h"  // for newHighlightAttribute
 #include "model/TextLinkAttribute.h"       // for newLinkAttribute
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle
@@ -39,7 +38,7 @@ using xoj::util::Rectangle;
 namespace {
 
 auto isValidFont(const XojFont& font) -> bool {
-    return !font.getName().empty() && std::isfinite(font.getSize()) && font.getSize() > 0;
+    return !font.getName().empty() && XojFont::canLayOut(font.getSize()) && font.getSize() > 0;
 }
 
 auto isUtf8Boundary(std::string_view text, size_t offset) -> bool {
@@ -397,7 +396,7 @@ void Text::setFontFamily(size_t start, size_t end, const std::string& family) {
 }
 
 void Text::setFontSize(size_t start, size_t end, double size) {
-    if (!std::isfinite(size) || size <= 0) {
+    if (!XojFont::canLayOut(size) || size <= 0) {
         return;
     }
     transformStyleRange(start, end, [size](StyleRun& run) { run.font = Text::withSize(run.font, size); });
@@ -596,7 +595,7 @@ auto Text::deserializeStyleRuns(std::string_view serialized, const LinkFromText&
                 const std::string sizeString(sizeText);
                 const double size = g_ascii_strtod(sizeString.c_str(), &sizeEnd);
                 const bool goodSize =
-                        sizeEnd == sizeString.c_str() + sizeString.size() && std::isfinite(size) && size > 0;
+                        sizeEnd == sizeString.c_str() + sizeString.size() && XojFont::canLayOut(size) && size > 0;
                 std::optional<Color> color;
                 bool goodColor = true;
                 if (thirdColon != std::string_view::npos) {
@@ -931,7 +930,8 @@ void Text::serialize(ObjectOutputStream& out) const {
 }
 
 auto Text::hasPlace() const -> bool {
-    return RectangularElement::hasPlace() && Point::isPlace(this->wrapWidth, this->font.getSize());
+    return RectangularElement::hasPlace() && XojFont::canLayOut(this->wrapWidth) &&
+           XojFont::canLayOut(this->font.getSize());
 }
 
 void Text::readSerialized(ObjectInputStream& in) {
