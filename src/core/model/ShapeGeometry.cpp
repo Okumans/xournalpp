@@ -5,6 +5,8 @@
 #include <cstddef>    // for size_t
 #include <limits>     // for numeric_limits
 
+#include "Point.h"  // for Point
+
 namespace xoj::shape {
 namespace {
 constexpr double kRoundRatio = 0.25;
@@ -179,6 +181,10 @@ double tangentAngle(P dir, const std::vector<P>& samples, bool fromStart) {
     return 0.0;
 }
 }  // namespace
+
+bool Frame::hasPlace() const {
+    return Point::isPlace(centre.x, centre.y) && Point::isPlace(width, height) && std::isfinite(angle);
+}
 
 auto catmullRomSegments(const std::vector<P>& pts) -> std::vector<CubicBezier> {
     std::vector<CubicBezier> segs;

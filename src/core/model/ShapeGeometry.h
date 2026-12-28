@@ -24,6 +24,9 @@ struct Frame {
     double width = 0, height = 0, angle = 0;
 
     bool operator==(const Frame&) const = default;
+
+    /// False if a number of it is damaged, see Point::isPlace()
+    bool hasPlace() const;
 };
 
 struct OutlinePath {

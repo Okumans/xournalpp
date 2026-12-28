@@ -32,6 +32,7 @@
 #include "util/OutputStream.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "AnswerQuestion.h"
 #include "config.h"
 #include "filesystem.h"
 
@@ -568,8 +569,7 @@ protected:
         runMainLoop();
         GtkWidget* dialog =
                 findInDialogs(control->getGtkWindow(), [](GtkWidget* w) { return ADW_IS_MESSAGE_DIALOG(w); });
-        ASSERT_NE(dialog, nullptr);
-        adw_message_dialog_response(ADW_MESSAGE_DIALOG(dialog), response);
+        ASSERT_NO_FATAL_FAILURE(xoj::test::answerQuestion(GTK_WINDOW(dialog), response));
         runMainLoop();
         EXPECT_EQ(state(), done);
     }

@@ -3,6 +3,7 @@
 #include <algorithm>     // for all_of, find
 #include <cctype>        // for isspace
 #include <charconv>      // for from_chars
+#include <cmath>         // for isfinite
 #include <cstddef>       // for size_t
 #include <cstdint>       // for uint64_t
 #include <cstring>       // for strlen
@@ -562,7 +563,8 @@ void XmlParser::parseStrokeTag(const XmlParserHelper::AttributeMap& attributeMap
 
     double pressure{};
     while (parseDouble(it, end, pressure)) {
-        this->pressureBuffer.emplace_back(pressure);
+        // The builder leaves out what has no pressure
+        this->pressureBuffer.emplace_back(std::isfinite(pressure) ? pressure : 0.);
     }
 
     // fill
@@ -595,6 +597,8 @@ void XmlParser::parseStrokeTag(const XmlParserHelper::AttributeMap& attributeMap
     this->tempTimestamp = 0;
 }
 
+static std::string damagedPoints() { return _("Found points with damaged coordinates. Discarding them"); }
+
 void XmlParser::parseStrokeText(std::string_view text) {
     std::vector<Point> pointVector;
     pointVector.reserve(this->pressureBuffer.size() + 1);  // The last point has no pressure value
@@ -626,6 +630,13 @@ void XmlParser::parseStrokeText(std::string_view text) {
                                      "Discarding remaining pressure points") %
                                   this->pressureBuffer.size() % (pointVector.size() - 1)));
         pointVector.back().z = Point::NO_PRESSURE;  // The last point should have no pressure
+    }
+
+    if (std::erase_if(pointVector, [](const Point& p) { return !p.hasPlace(); }) > 0) {
+        this->builder.logError(damagedPoints());
+        if (!pointVector.empty()) {
+            pointVector.back().z = Point::NO_PRESSURE;  // It may not have been the last one before
+        }
     }
 
     this->builder.setStrokePoints(std::move(pointVector), !this->pressureBuffer.empty());
@@ -758,6 +769,9 @@ void XmlParser::parseShapePointsText(std::string_view text) {
             break;
         }
         pts.emplace_back(x, y);
+    }
+    if (std::erase_if(pts, [](const auto& p) { return !Point::isPlace(p.x, p.y); }) > 0) {
+        this->builder.logError(damagedPoints());
     }
     if (!pts.empty()) {
         this->builder.setShapePoints(std::move(pts));
