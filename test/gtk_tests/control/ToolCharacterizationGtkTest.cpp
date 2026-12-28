@@ -23,12 +23,14 @@
 #include <gtk/gtk.h>
 
 #include "../PageViewTestPeer.h"
+#include "../TextEditorTestPeer.h"
 #include "control/Control.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
+#include "control/toolstyle/ToolController.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
@@ -50,8 +52,6 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/raii/GObjectSPtr.h"
 
-#include "../TextEditorTestPeer.h"
-#include "control/toolstyle/ToolController.h"
 #include "ToolFixture.h"
 
 namespace {

@@ -1155,7 +1155,7 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
     this->requestedZoom = zoom;
     this->requestedDpiScale = dpiScale;
-    this->requestedLook = {this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT,
+    this->requestedLook = {this->xournal->getControl()->getToolHandler()->activeCanvasTool().fadesSilentElements(),
                            this->settings->getCanvasColor(CanvasRole::LinkHighlight), hiddenElements()};
 }
 

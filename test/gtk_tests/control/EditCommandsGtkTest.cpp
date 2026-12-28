@@ -322,7 +322,6 @@ protected:
         choose(TOOL_SMART_SELECT);
         auto* bar = window->getPdfToolbox();
         bar->newSelection(55, 590);
-        bar->getSelection()->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
         bar->getSelection()->currentPos(300, 605, XojPdfPageSelectionStyle::Linear);
         ASSERT_TRUE(bar->getSelection()->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
         bar->show(200, 200);

@@ -132,8 +132,11 @@ public:
     virtual LinkClicks linkClicks() const {
         return toolSpec.isPdfSelection ? LinkClicks::ALWAYS : LinkClicks::WITH_CTRL;
     }
-    /// It edits text itself: a double press on a text does not need another tool for that
+    /// It edits text itself: a double press on a text does not need another tool for that, and the palette colours
+    /// the text being written
     virtual bool editsText() const { return false; }
+    /// New text boxes are its own: the formatting chosen while it is active is what the next one starts with
+    virtual bool formatsNewText() const { return false; }
     /// What it selects gets the floating bar (PdfFloatingToolbox::showForObjectSelection)
     virtual bool showsSelectionBar() const { return false; }
     /// The pointer changes while the button is down

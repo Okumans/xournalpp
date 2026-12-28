@@ -20,6 +20,7 @@
 #include "control/Control.h"  // for Control
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
+#include "control/canvastool/CanvasTool.h"
 #include "control/settings/Settings.h"
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/stylebar/StyleBarModel.h"       // for uniform
@@ -2483,7 +2484,7 @@ void TextEditor::finalizeEdition() {
     for (auto action: {Action::TEXT_BOLD, Action::TEXT_ITALIC, Action::TEXT_UNDERLINE, Action::TEXT_STRIKETHROUGH,
                        Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT}) {
         db->setActionState(action, false);
-        db->enableAction(action, th->getToolType() == TOOL_TEXT);
+        db->enableAction(action, th->activeCanvasTool().formatsNewText());
     }
     // Unlike the others no formatting a new text box can start with
     db->setActionState(Action::TEXT_HIGHLIGHT, false);
@@ -2491,7 +2492,7 @@ void TextEditor::finalizeEdition() {
     // As Control::setClipboardHandlerSelection() does
     auto* window = this->control->getWindow();
     db->enableAction(Action::EDIT_LINK, window && window->getXournal()->getSelection());
-    if (th->getToolType() == TOOL_TEXT) {
+    if (th->activeCanvasTool().formatsNewText()) {
         // Back to the formatting the next new text box starts with
         this->control->getStyleController().syncTextDefaultActions();
     }

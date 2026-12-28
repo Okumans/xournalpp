@@ -199,7 +199,7 @@ void ToolController::toolChanged() {
         ui.setActionState(Action::TEXT_JUSTIFY, toolHandler.getActiveTool()->getTextJustify());
     }
 
-    const bool enableTextFormatting = type == TOOL_TEXT;
+    const bool enableTextFormatting = toolHandler.activeCanvasTool().formatsNewText();
     for (auto action: {Action::TEXT_BOLD, Action::TEXT_ITALIC, Action::TEXT_UNDERLINE, Action::TEXT_STRIKETHROUGH,
                        Action::TEXT_SUPERSCRIPT, Action::TEXT_SUBSCRIPT}) {
         ui.setActionEnabled(action, enableTextFormatting);

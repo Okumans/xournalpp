@@ -9,7 +9,6 @@
 #include <gdk/gdk.h>  // for GdkRGBA, gdk_cairo_set_source_rgba
 
 #include "control/Control.h"      // for Control
-#include "control/ToolHandler.h"  // for ToolHandler
 #include "gui/PageView.h"         // for XojPageView
 #include "gui/XournalView.h"      // for XournalView
 #include "model/Document.h"       // for Document
@@ -35,7 +34,6 @@ PdfElemSelection::PdfElemSelection(double x, double y, Control* control):
         this->selectionPageNr = pNr;
     }
 
-    this->toolType = control->getToolHandler()->getToolType();
 }
 
 PdfElemSelection::~PdfElemSelection() {
@@ -137,4 +135,3 @@ auto PdfElemSelection::getSelectionPageNr() const -> size_t { return selectionPa
 
 auto PdfElemSelection::isFinalized() const -> bool { return this->finalized; }
 
-void PdfElemSelection::setToolType(ToolType tType) { this->toolType = tType; }

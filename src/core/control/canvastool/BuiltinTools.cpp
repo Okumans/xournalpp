@@ -212,6 +212,7 @@ public:
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::textStyle(); }
     ToolCursor cursor(const CursorState& state) const override { return state.hidden ? CRSR_BLANK_CURSOR : CRSR_XTERM; }
     bool editsText() const override { return true; }
+    bool formatsNewText() const override { return true; }
     std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
         return std::make_unique<TextGesture>(&c.control, c.page, c.view);
     }
