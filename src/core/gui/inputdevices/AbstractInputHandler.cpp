@@ -90,6 +90,7 @@ auto AbstractInputHandler::getInputDataRelativeToCurrentPage(XojPageView* page, 
     pos.timestamp = event.timestamp;
 
     pos.deviceId = event.deviceId;
+    pos.deviceClass = event.deviceClass;
 
     return pos;
 }

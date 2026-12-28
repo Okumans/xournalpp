@@ -71,10 +71,12 @@ enum class LinkClicks {
 /// How a tool which is not one of the application's own is shown. Those have their places in menu and toolbar.
 struct ToolPresentation {
     std::string icon;         ///< The name of an icon, or the absolute path of an image
+    std::string description;  ///< The tooltip of its button (empty: its name)
     CommandGroup group;       ///< Who added it: its submenu and the switch for its toolbar buttons
     std::string accelerator;  ///< Selects it, in the whole window
     std::string canvasKey;    ///< Selects it while the canvas has the keyboard
     bool toolbarButton = true;
+    CommandPlace place{};  ///< Among the commands of the others, see CommandSpec::place
 };
 
 /// The keys which are held down
