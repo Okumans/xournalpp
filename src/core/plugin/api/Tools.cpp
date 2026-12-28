@@ -232,12 +232,12 @@ static int applib_toolsAdd(lua_State* L) {
  * Example: dot:select()
  */
 static int applib_toolSelect(lua_State* L) {
+    Control* control = controlWithWindow(L);  // its error would skip the destructor of a string
     const std::string id = idOfHandle(L);
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-    if (!plugin->hasTool(id)) {
-        return luaL_error(L, "The tool \"%s\" was removed", id.c_str());
+    if (!Plugin::getPluginFromLua(L)->hasTool(id)) {
+        throw ScriptError("The tool \"" + id + "\" was removed");
     }
-    controlWithWindow(L)->getToolController().selectTool(std::string_view(id));
+    control->getToolController().selectTool(std::string_view(id));
     return 0;
 }
 

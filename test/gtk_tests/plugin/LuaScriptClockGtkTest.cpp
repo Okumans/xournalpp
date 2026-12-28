@@ -55,6 +55,25 @@ end
     EXPECT_EQ(elementCount(), before + 1);
 }
 
+TEST_F(LuaScriptClockTest, aLoopOfEditsIsStoppedAllTheSame) {
+    // 15 seconds of applying. An endless loop would freeze the program for good
+    TestPlugin& plugin = load(R"LUA(
+function run()
+  for i = 1, 100 do
+    xoj.document.edit('Add', function()
+      xoj.document.currentPage():layer(1):insert{ kind = 'text', text = 'x', x = 1, y = 1 }
+    end)
+  end
+  report('done')
+end
+)LUA",
+                              "timeLimit=0.05\n");
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(plugin.call("run"));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(8));
+    EXPECT_EQ(plugin.output(), std::vector<std::string>{});
+}
+
 }  // namespace
 
 #endif

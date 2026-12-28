@@ -10,9 +10,8 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
               "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
               "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
-              "settingsFunctions": "xoj.settings.", "imageFunctions": "xoj.",
-    "toolsFunctions": "xoj.tools.",
-    "toolMethods": "Tool:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
+              "settingsFunctions": "xoj.settings.", "imageFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
+              "toolMethods": "Tool:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
               "layerMethods": "Layer:", "elementMethods": "Element:"}
 
 # The fields of the handles of xoj.document: name -> (type, what it is). The names are checked against the sources
@@ -70,7 +69,7 @@ ELEMENT_PROPERTIES = {
     "endHead": ("string", "see startHead"),
     "tool": ("string", "read only, what a stroke was drawn with: \"pen\", \"highlighter\", \"eraser\""),
     "shape": ("string", "read only: \"rectangle\", \"diamond\", \"ellipse\", \"line\", \"arrow\""),
-    "points": ("{x:number, y:number, pressure:number|nil}[]", "a copy: set it as a whole"),
+    "points": ("{x:number, y:number, width:number|nil}[]", "a copy: set it as a whole. width: of the line there, for all or none"),
     "text": ("string", "new words have one look"),
     "font": ("{name:string, size:number}", "of the words without one of their own. A copy: set it as a whole"),
     "textFont": ("{name:string, size:number}|userdata", "of all words"),

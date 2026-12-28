@@ -1140,7 +1140,7 @@ local Layer = {}
 ---@field endHead string|nil see startHead
 ---@field tool string|nil read only, what a stroke was drawn with: "pen", "highlighter", "eraser"
 ---@field shape string|nil read only: "rectangle", "diamond", "ellipse", "line", "arrow"
----@field points {x:number, y:number, pressure:number|nil}[]|nil a copy: set it as a whole
+---@field points {x:number, y:number, width:number|nil}[]|nil a copy: set it as a whole. width: of the line there, for all or none
 ---@field text string|nil new words have one look
 ---@field font {name:string, size:number}|nil of the words without one of their own. A copy: set it as a whole
 ---@field textFont {name:string, size:number}|userdata|nil of all words
