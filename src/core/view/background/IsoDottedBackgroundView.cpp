@@ -4,12 +4,16 @@
 #include "view/background/BackgroundView.h"               // for view
 #include "view/background/BaseIsometricBackgroundView.h"  // for BaseIsometr...
 
+#include "PatternValues.h"  // for dotWidth
+
 using namespace xoj::view;
 
 IsoDottedBackgroundView::IsoDottedBackgroundView(double pageWidth, double pageHeight, Color backgroundColor,
                                                  const BackgroundConfig& config):
         BaseIsometricBackgroundView(pageWidth, pageHeight, backgroundColor, config, DEFAULT_LINE_WIDTH) {}
 
+
+auto IsoDottedBackgroundView::strokeWidth() const -> double { return dotWidth(lineWidth, triangleSize); }
 
 void IsoDottedBackgroundView::paintGrid(cairo_t* cr, int cols, int rows, double xstep, double ystep, double xOffset,
                                         double yOffset) const {

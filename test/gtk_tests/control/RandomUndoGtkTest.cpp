@@ -828,7 +828,7 @@ Done goToPage(Editor& ed, Random& r) {
 }
 
 Done background(Editor& ed, Random& r) {
-    const PageType type(r.coin() ? PageTypeFormat::Lined : PageTypeFormat::Graph);
+    const PageType type(r.coin() ? "lined" : "graph");
     ed.control->getPageBackgroundChangeController()->changeBackground({ed.control->getCurrentPage()}, type);
     ed.pump();
     return "";
@@ -894,7 +894,7 @@ Done transformPages(Editor& ed, Random& r) {
 
 Done paper(Editor& ed, Random& r) {
     auto& papers = *ed.control->getPageBackgroundChangeController();
-    const PageType type(std::array{PageTypeFormat::Plain, PageTypeFormat::Graph, PageTypeFormat::Dotted}[r.index(3)]);
+    const PageType type(std::array{"plain", "graph", "dotted"}[r.index(3)]);
     const double width = r.between(300, 800);
     const double height = r.between(300, 900);
     const int what = r.below(5);

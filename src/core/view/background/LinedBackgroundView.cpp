@@ -6,6 +6,8 @@
 #include "view/background/BackgroundView.h"       // for view
 #include "view/background/RuledBackgroundView.h"  // for RuledBackgroundView
 
+#include "PatternValues.h"  // for loadSpacing, loadLineWidth, loadMargin
+
 using namespace background_config_strings;
 using namespace xoj::view;
 
@@ -19,7 +21,7 @@ LinedBackgroundView::LinedBackgroundView(double pageWidth, double pageHeight, Co
         vLineColor = getColorOr(config, CFG_ALT_FOREGROUND_COLOR_2, ALT_DEFAULT_V_LINE_COLOR);
     }
 
-    config.loadValue(CFG_MARGIN, margin);
+    loadMargin(config, margin);
     if (margin < 0) {
         // A negative value puts the margin line on the right hand side
         margin += pageWidth;

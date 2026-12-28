@@ -43,7 +43,7 @@ public:
     }
     void updatePageNumbers() override {}
     void updateCursor() override {}
-    void showPageType(const PageType& type) override { shownTypes.push_back(type.format); }
+    void showPageType(const PageType& type) override { shownTypes.push_back(type.id); }
     void setActionEnabled(Action action, bool enabled) override { actions[action] = enabled; }
     void showError(const std::string& message) override { errors.push_back(message); }
 
@@ -55,7 +55,7 @@ public:
     std::vector<std::string> errors;
     int inputFinished = 0;
     int selectionEnded = 0;
-    std::vector<PageTypeFormat> shownTypes;
+    std::vector<std::string> shownTypes;
 };
 
 class PageControllerTest: public testing::Test {
@@ -192,10 +192,10 @@ TEST_F(PageControllerTest, aBackgroundKeepsThePaperColorAndLeavesOutPagesWhichAr
     const PageRef gone = std::make_shared<XojPage>(1, 1);
     const PageRef page = doc.getPage(1);
     pages.setBackgroundColor(page, Color(0xff000003U));
-    pages.setBackground({page, gone}, {PageType(PageTypeFormat::Graph)});
-    EXPECT_EQ(page->getBackgroundType().format, PageTypeFormat::Graph);
+    pages.setBackground({page, gone}, {PageType("graph")});
+    EXPECT_EQ(page->getBackgroundType().id, "graph");
     EXPECT_EQ(page->getBackgroundColor(), Color(0xff000003U));
-    EXPECT_NE(gone->getBackgroundType().format, PageTypeFormat::Graph);
+    EXPECT_NE(gone->getBackgroundType().id, "graph");
     EXPECT_NE(undoRedo.undoDescription().find("Page background changed"), std::string::npos);
 }
 

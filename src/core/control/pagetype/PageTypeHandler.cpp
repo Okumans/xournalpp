@@ -1,21 +1,18 @@
 #include "PageTypeHandler.h"
 
 #include <algorithm>
-#include <string_view>
 #include <utility>
 
 #include "gui/GladeSearchpath.h"
 #include "util/PathUtil.h"
-#include "util/StringUtils.h"
 #include "util/XojMsgBox.h"
 #include "util/i18n.h"
+#include "view/background/PagePattern.h"
 
-static void addPageTypeInfo(const std::string& name, PageTypeFormat format, const std::string& config,
-                            std::vector<std::unique_ptr<PageTypeInfo>>& types) {
+static void addPageTypeInfo(std::string name, PageType page, std::vector<std::unique_ptr<PageTypeInfo>>& types) {
     auto pt = std::make_unique<PageTypeInfo>();
     pt->name = std::move(name);
-    pt->page.format = format;
-    pt->page.config = std::move(config);
+    pt->page = std::move(page);
 
     types.emplace_back(std::move(pt));
 }
@@ -28,20 +25,25 @@ PageTypeHandler::PageTypeHandler(GladeSearchpath* gladeSearchPath) {
         std::string msg = FS(_F("Could not load pagetemplates.ini file"));
         XojMsgBox::showErrorToUser(nullptr, msg);
 
-        // On failure load the hardcoded and predefined values
-        addPageTypeInfo(_("Plain"), PageTypeFormat::Plain, "", types);
-        addPageTypeInfo(_("Ruled"), PageTypeFormat::Ruled, "", types);
-        addPageTypeInfo(_("Ruled with vertical line"), PageTypeFormat::Lined, "", types);
-        addPageTypeInfo(_("Staves"), PageTypeFormat::Staves, "", types);
-        addPageTypeInfo(_("Graph"), PageTypeFormat::Graph, "", types);
-        addPageTypeInfo(_("Dotted"), PageTypeFormat::Dotted, "", types);
-        addPageTypeInfo(_("Isometric Dotted"), PageTypeFormat::IsoDotted, "", types);
-        addPageTypeInfo(_("Isometric Graph"), PageTypeFormat::IsoGraph, "", types);
+        // On failure the application's own patterns, as they are
+        for (const auto& pattern: xoj::view::pagePatterns()) {
+            if (xoj::view::isBuiltinPagePattern(pattern->id())) {
+                addPageTypeInfo(pattern->name(), PageType(std::string(pattern->id())), types);
+            }
+        }
+    }
+
+    // The file cannot know of a registered pattern: it gets an entry of its own
+    for (const auto& pattern: xoj::view::pagePatterns()) {
+        const bool listed = std::ranges::any_of(types, [&](const auto& t) { return t->page.id == pattern->id(); });
+        if (!listed && !xoj::view::isBuiltinPagePattern(pattern->id())) {
+            addPageTypeInfo(pattern->name(), PageType(std::string(pattern->id())), types);
+        }
     }
 
     // Special types
-    addPageTypeInfo(_("With PDF background"), PageTypeFormat::Pdf, "", specialTypes);
-    addPageTypeInfo(_("Image"), PageTypeFormat::Image, "", specialTypes);
+    addPageTypeInfo(_("With PDF background"), PageType(PageType::PDF), specialTypes);
+    addPageTypeInfo(_("Image"), PageType(PageType::IMAGE), specialTypes);
 }
 
 PageTypeHandler::~PageTypeHandler() = default;
@@ -86,7 +88,7 @@ void PageTypeHandler::loadFormat(GKeyFile* config, const char* group) {
         g_free(cconfig);
     }
 
-    addPageTypeInfo(strName, getPageTypeFormatForString(strFormat), strConfig, types);
+    addPageTypeInfo(strName, PageType(xoj::view::pageStyleNamed(strFormat), strConfig), types);
 }
 
 auto PageTypeHandler::getPageTypes() -> const std::vector<std::unique_ptr<PageTypeInfo>>& { return this->types; }
@@ -98,78 +100,4 @@ auto PageTypeHandler::getInfoOn(const PageType& pt) const -> const PageTypeInfo*
     const auto& vector = pt.isSpecial() ? specialTypes : types;
     auto it = std::find_if(vector.begin(), vector.end(), [&](const auto& info) { return info->page == pt; });
     return it == vector.end() ? nullptr : it->get();
-}
-
-auto PageTypeHandler::findPageTypeFormat(std::string_view format) -> std::optional<PageTypeFormat> {
-    // ":copy" was once written by mistake: it stands for no style
-    if (format == "plain" || format == ":copy") {
-        return PageTypeFormat::Plain;
-    }
-    if (format == "ruled") {
-        return PageTypeFormat::Ruled;
-    }
-    if (format == "lined") {
-        return PageTypeFormat::Lined;
-    }
-    if (format == "staves") {
-        return PageTypeFormat::Staves;
-    }
-    if (format == "graph") {
-        return PageTypeFormat::Graph;
-    }
-    if (format == "dotted") {
-        return PageTypeFormat::Dotted;
-    }
-    if (format == "isodotted") {
-        return PageTypeFormat::IsoDotted;
-    }
-    if (format == "isograph") {
-        return PageTypeFormat::IsoGraph;
-    }
-    if (format == ":pdf") {
-        return PageTypeFormat::Pdf;
-    }
-    if (format == ":image") {
-        return PageTypeFormat::Image;
-    }
-    return std::nullopt;
-}
-
-auto PageTypeHandler::getPageTypeFormatForString(std::string_view format) -> PageTypeFormat {
-    if (const auto found = findPageTypeFormat(format)) {
-        return *found;
-    }
-    g_warning("PageTypeHandler::getPageTypeFormatForString: unknown PageType: \"" SV_FMT "\". Replacing with "
-              "PageTypeFormat::Plain",
-              SV_ARG(format));
-    return PageTypeFormat::Plain;
-}
-
-auto PageTypeHandler::getStringForPageTypeFormat(const PageTypeFormat& format) -> std::string {
-    switch (format) {
-        case PageTypeFormat::Plain:
-            return "plain";
-        case PageTypeFormat::Ruled:
-            return "ruled";
-        case PageTypeFormat::Lined:
-            return "lined";
-        case PageTypeFormat::Staves:
-            return "staves";
-        case PageTypeFormat::Graph:
-            return "graph";
-        case PageTypeFormat::Dotted:
-            return "dotted";
-        case PageTypeFormat::IsoDotted:
-            return "isodotted";
-        case PageTypeFormat::IsoGraph:
-            return "isograph";
-        case PageTypeFormat::Pdf:
-            return ":pdf";
-        case PageTypeFormat::Image:
-            return ":image";
-    }
-    g_warning("PageTypeHandler::getStringForPageTypeFormat: unknown PageType: %d. Replacing with "
-              "PageTypeFormat::Ruled",
-              static_cast<int>(format));
-    return "ruled";
 }

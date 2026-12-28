@@ -16,6 +16,7 @@
 #include "util/Color.h"  // for Color
 
 #include "OneColorBackgroundView.h"  // for OneColorBackgroundView
+#include "SnapGrid.h"                // for SnapGrid
 
 class BackgroundConfig;
 
@@ -26,6 +27,9 @@ public:
     virtual ~RuledBackgroundView() = default;
 
     virtual void draw(cairo_t* cr) const override;
+
+    /// The grid of the settings, from the first line
+    static SnapGrid snapGrid(double, double, const BackgroundConfig&) { return {0.0, HEADER_SIZE}; }
 
 protected:
     double lineSpacing = 24.0;  // Between two horizontal lines

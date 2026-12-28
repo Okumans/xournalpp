@@ -7,7 +7,6 @@
 
 #include <glib.h>  // for g_warning
 
-#include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
 
 using std::string;
 using std::stringstream;
@@ -18,7 +17,7 @@ PageTemplateSettings::PageTemplateSettings():
         pageWidth(595.275591),
         pageHeight(841.889764),
         backgroundColor(Colors::white) {
-    backgroundType.format = PageTypeFormat::Lined;
+    backgroundType.id = PageType::LINED;
 }
 
 PageTemplateSettings::~PageTemplateSettings() = default;
@@ -120,7 +119,8 @@ auto PageTemplateSettings::parse(const std::string& tpl) -> bool {
                 g_warning("PageTemplateSettings::parse: Invalid backgroundColor value \"%s\"", value.c_str());
             }
         } else if (key == "backgroundType") {
-            this->backgroundType.format = PageTypeHandler::getPageTypeFormatForString(value);
+            // Kept as it is, like the style of a file: the pattern may be one which is not there now
+            this->backgroundType.id = value == ":copy" || value.empty() ? PageType::PLAIN : value;
         } else if (key == "backgroundTypeConfig") {
             this->backgroundType.config = value;
         }
@@ -138,7 +138,7 @@ auto PageTemplateSettings::toString() const -> string {
     str += string("copyLastPageSize=") + (copyLastPageSize ? "true" : "false") + "\n";
     str += string("copyLastPageSettings=") + (copyLastPageSettings ? "true" : "false") + "\n";
     str += string("size=") + std::to_string(pageWidth) + "x" + std::to_string(pageHeight) + "\n";
-    str += string("backgroundType=") + PageTypeHandler::getStringForPageTypeFormat(backgroundType.format) + "\n";
+    str += string("backgroundType=") + backgroundType.id + "\n";
 
     if (!backgroundType.config.empty()) {
         str += string("backgroundTypeConfig=") + backgroundType.config + "\n";

@@ -172,7 +172,7 @@ struct Notebook {
     void addImagePage() const {
         auto page = std::make_shared<XojPage>(120.0, 90.0);
         page->setBackgroundImage(xoj::test::writeTo(*page), makeImage(60, 45));
-        page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageTypeFormat::Image});
+        page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageType::IMAGE});
         annotate(*page);
         doc().addPage(xoj::test::writeTo(doc()), page);
     }

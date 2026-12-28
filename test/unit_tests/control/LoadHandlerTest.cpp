@@ -500,22 +500,22 @@ TEST(ControlLoadHandler, testPageType) {
     ASSERT_EQ(size_t{11}, doc->getPageCount());
 
     // Non-standard page types
-    auto rightLined = PageType(PageTypeFormat::Lined);
+    auto rightLined = PageType("lined");
     rightLined.config = "m1=-72";
-    auto graphWithBorder = PageType(PageTypeFormat::Graph);
+    auto graphWithBorder = PageType("graph");
     graphWithBorder.config = "m1=40,rm=1";
 
-    checkPageType(doc.get(), 0, "p1", PageType(PageTypeFormat::Plain));
-    checkPageType(doc.get(), 1, "p2", PageType(PageTypeFormat::Ruled));
-    checkPageType(doc.get(), 2, "p3", PageType(PageTypeFormat::Lined));
+    checkPageType(doc.get(), 0, "p1", PageType("plain"));
+    checkPageType(doc.get(), 1, "p2", PageType("ruled"));
+    checkPageType(doc.get(), 2, "p3", PageType("lined"));
     checkPageType(doc.get(), 3, "p4", rightLined);
-    checkPageType(doc.get(), 4, "p5", PageType(PageTypeFormat::Staves));
-    checkPageType(doc.get(), 5, "p6", PageType(PageTypeFormat::Graph));
-    checkPageType(doc.get(), 6, "p7", PageType(PageTypeFormat::Dotted));
-    checkPageType(doc.get(), 7, "p8", PageType(PageTypeFormat::IsoDotted));
-    checkPageType(doc.get(), 8, "p9", PageType(PageTypeFormat::IsoGraph));
+    checkPageType(doc.get(), 4, "p5", PageType("staves"));
+    checkPageType(doc.get(), 5, "p6", PageType("graph"));
+    checkPageType(doc.get(), 6, "p7", PageType("dotted"));
+    checkPageType(doc.get(), 7, "p8", PageType("isodotted"));
+    checkPageType(doc.get(), 8, "p9", PageType("isograph"));
     checkPageType(doc.get(), 9, "p10", graphWithBorder);
-    checkPageType(doc.get(), 10, "p11", PageType(PageTypeFormat::Image));
+    checkPageType(doc.get(), 10, "p11", PageType(PageType::IMAGE));
 
     EXPECT_TRUE(doc->getPage(10)->getBackgroundImage().isAttached());
     EXPECT_EQ(doc->getPage(10)->getBackgroundImage().getFilepath().filename(), "pages.xopp.bg_1.png");
@@ -526,12 +526,12 @@ TEST(ControlLoadHandler, testPageTypeZipped) {
     ASSERT_TRUE(doc);
 
     EXPECT_EQ((size_t)6, doc->getPageCount());
-    checkPageType(doc.get(), 0, "p1", PageType(PageTypeFormat::Plain));
-    checkPageType(doc.get(), 1, "p2", PageType(PageTypeFormat::Ruled));
-    checkPageType(doc.get(), 2, "p3", PageType(PageTypeFormat::Lined));
-    checkPageType(doc.get(), 3, "p4", PageType(PageTypeFormat::Staves));
-    checkPageType(doc.get(), 4, "p5", PageType(PageTypeFormat::Graph));
-    checkPageType(doc.get(), 5, "p6", PageType(PageTypeFormat::Image));
+    checkPageType(doc.get(), 0, "p1", PageType("plain"));
+    checkPageType(doc.get(), 1, "p2", PageType("ruled"));
+    checkPageType(doc.get(), 2, "p3", PageType("lined"));
+    checkPageType(doc.get(), 3, "p4", PageType("staves"));
+    checkPageType(doc.get(), 4, "p5", PageType("graph"));
+    checkPageType(doc.get(), 5, "p6", PageType(PageType::IMAGE));
 
     EXPECT_EQ(doc->getPage(5)->getBackgroundImage().getFilepath(), "attachments/bg_1.png");
 }
@@ -541,9 +541,9 @@ TEST(ControlLoadHandler, testPageTypeFormatCopyFix) {
     ASSERT_TRUE(doc);
 
     EXPECT_EQ((size_t)3, doc->getPageCount());
-    checkPageType(doc.get(), 0, "p1", PageType(PageTypeFormat::Lined));
-    checkPageType(doc.get(), 1, "p2", PageType(PageTypeFormat::Plain));  // PageTypeFormat::Copy in the file
-    checkPageType(doc.get(), 2, "p3", PageType(PageTypeFormat::Plain));  // PageTypeFormat::Plain in the file
+    checkPageType(doc.get(), 0, "p1", PageType("lined"));
+    checkPageType(doc.get(), 1, "p2", PageType("plain"));  // Copy in the file
+    checkPageType(doc.get(), 2, "p3", PageType("plain"));  // Plain in the file
 }
 
 TEST(ControlLoadHandler, testLayers) {
