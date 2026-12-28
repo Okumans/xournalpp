@@ -1117,6 +1117,11 @@ auto XojPageView::onKeyPressEvent(const KeyEvent& event) -> bool {
             endText();
             return true;
         }
+        if (this->currentSequenceDeviceId && this->inputHandler &&
+            this->inputHandler->persistence() == InputHandler::Persistence::NONE) {
+            cancelGestureOfPress();  // and nothing else: the rest of the press does nothing
+            return true;
+        }
 
         return false;
     }
