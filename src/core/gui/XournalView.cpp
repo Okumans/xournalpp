@@ -1004,6 +1004,12 @@ void XournalView::cancelActiveToolInput() const {
     }
 }
 
+void XournalView::dropGesturesOf(const xoj::canvastool::CanvasTool& tool) const {
+    for (auto& v: this->viewPages) {
+        v->dropGesturesOf(tool);
+    }
+}
+
 bool XournalView::hasGestureHoldingElements() const {
     return std::any_of(this->viewPages.begin(), this->viewPages.end(),
                        [](const auto& v) { return v->gestureHoldsElements(); });

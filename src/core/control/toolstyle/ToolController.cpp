@@ -133,13 +133,21 @@ void ToolController::selectDefaultTool() {
     ButtonConfig* cfg = settings.getButtonConfig(Button::BUTTON_DEFAULT);
     cfg->applyConfigToToolbarTool(&toolHandler);
 
-    if (toolHandler.getToolType() != TOOL_NONE) {
-        selectTool(toolHandler.getToolType());
+    selectTool(std::string_view(toolHandler.activeCanvasTool().id()));
+}
+
+void ToolController::toolRemoved(const xoj::canvastool::CanvasTool& tool, bool inUse) {
+    ui.dropGesturesOf(tool);
+    if (inUse) {
+        ui.cancelToolInput();
     }
 }
 
 void ToolController::toolChanged() {
     this->events.note(xoj::events::Event::TOOL);
+    if (!ui.hasActions()) {
+        return;  // While the program starts; initWindow() selects the tool again
+    }
     ToolType type = toolHandler.getToolType();
 
     ui.setActionState(Action::SELECT_TOOL, type);

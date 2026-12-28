@@ -62,6 +62,10 @@ namespace xoj::gui {
 class MediaAnimationController;
 }  // namespace xoj::gui
 
+namespace xoj::canvastool {
+class CanvasTool;
+}
+
 class XournalView: public DocumentListener, public ZoomListener {
 public:
     XournalView(GtkScrolledWindow* parent, Control* control, ScrollHandling* scrollHandling);
@@ -115,6 +119,8 @@ public:
 
     void endSplineAllPages() const;
     void cancelActiveToolInput() const;
+    /// XojPageView::dropGesturesOf() on every page
+    void dropGesturesOf(const xoj::canvastool::CanvasTool& tool) const;
     /// See InputContext::hasActiveInput()
     bool hasActiveInput() const;
     /// For commands about to edit the document: ends the input (eraser, vertical space) which holds some of its

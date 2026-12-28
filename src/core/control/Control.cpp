@@ -16,45 +16,47 @@
 #include <utility>       // for move
 #include <vector>        // for vector
 
-#include "control/AudioController.h"                // for Audi...
-#include "control/ClipboardHandler.h"               // for Clip...
-#include "control/CompassController.h"              // for Comp...
-#include "control/LinkFollower.h"                   // for LinkFollower
-#include "control/NavigationHistory.h"              // for Navi...
-#include "control/RecentManager.h"                  // for RecentManager
-#include "control/ScrollHandler.h"                  // for Scro...
-#include "control/SetsquareController.h"            // for Sets...
-#include "control/Tool.h"                           // for Tool
-#include "control/ToolHandler.h"                    // for Tool...
-#include "control/WorkRecovery.h"                   // for WorkRecovery
-#include "control/actions/ActionDatabase.h"         // for Acti...
-#include "control/commands/CommandRegistry.h"       // for CommandRegistry
-#include "control/commands/PlaceholderRegistry.h"   // for PlaceholderRegistry
-#include "control/edit/DocumentEditor.h"            // for DocumentEditor
-#include "control/edit/WindowWork.h"                // for WindowWork
-#include "control/events/AppEvents.h"               // for AppEvents
-#include "control/events/DocumentEventSource.h"     // for DocumentEventSource
-#include "control/exportformat/ExportFormat.h"      // for ExportFormat
-#include "control/files/Autosave.h"                 // for Autosave
-#include "control/files/DocumentCloser.h"           // for DocumentCloser
-#include "control/files/DocumentOpener.h"           // for DocumentOpener
-#include "control/files/DocumentReplacer.h"         // for DocumentReplacer
-#include "control/files/DocumentSaver.h"            // for DocumentSaver
-#include "control/files/FileDialogs.h"              // for FileDialogs
-#include "control/files/GuiLoadBenchmark.h"         // for GuiLoadBenchmark
-#include "control/files/MissingPdfQuestion.h"       // for MissingPdfQuestion
-#include "control/files/WindowTitle.h"              // for WindowTitle
-#include "control/jobs/BaseExportJob.h"             // for Base...
-#include "control/jobs/CustomExportJob.h"           // for Cust...
-#include "control/jobs/ExportParameters.h"          // for Cust...
-#include "control/jobs/PdfExportJob.h"              // for PdfE...
-#include "control/jobs/SaveJob.h"                   // for SaveJob
-#include "control/jobs/Scheduler.h"                 // for JOB_...
-#include "control/jobs/XournalScheduler.h"          // for Xour...
-#include "control/layer/LayerController.h"          // for Laye...
-#include "control/pages/PageController.h"           // for PageController
-#include "control/pagetype/PageTypeHandler.h"       // for Page...
-#include "control/settings/MetadataManager.h"       // for Meta...
+#include "control/AudioController.h"               // for Audi...
+#include "control/ClipboardHandler.h"              // for Clip...
+#include "control/CompassController.h"             // for Comp...
+#include "control/LinkFollower.h"                  // for LinkFollower
+#include "control/NavigationHistory.h"             // for Navi...
+#include "control/RecentManager.h"                 // for RecentManager
+#include "control/ScrollHandler.h"                 // for Scro...
+#include "control/SetsquareController.h"           // for Sets...
+#include "control/Tool.h"                          // for Tool
+#include "control/ToolHandler.h"                   // for Tool...
+#include "control/WorkRecovery.h"                  // for WorkRecovery
+#include "control/actions/ActionDatabase.h"        // for Acti...
+#include "control/canvastool/CanvasTool.h"         // for CanvasTool
+#include "control/canvastool/ToolCommands.h"       // for ToolCommands
+#include "control/commands/CommandRegistry.h"      // for CommandRegistry
+#include "control/commands/PlaceholderRegistry.h"  // for PlaceholderRegistry
+#include "control/edit/DocumentEditor.h"           // for DocumentEditor
+#include "control/edit/WindowWork.h"               // for WindowWork
+#include "control/events/AppEvents.h"              // for AppEvents
+#include "control/events/DocumentEventSource.h"    // for DocumentEventSource
+#include "control/exportformat/ExportFormat.h"     // for ExportFormat
+#include "control/files/Autosave.h"                // for Autosave
+#include "control/files/DocumentCloser.h"          // for DocumentCloser
+#include "control/files/DocumentOpener.h"          // for DocumentOpener
+#include "control/files/DocumentReplacer.h"        // for DocumentReplacer
+#include "control/files/DocumentSaver.h"           // for DocumentSaver
+#include "control/files/FileDialogs.h"             // for FileDialogs
+#include "control/files/GuiLoadBenchmark.h"        // for GuiLoadBenchmark
+#include "control/files/MissingPdfQuestion.h"      // for MissingPdfQuestion
+#include "control/files/WindowTitle.h"             // for WindowTitle
+#include "control/jobs/BaseExportJob.h"            // for Base...
+#include "control/jobs/CustomExportJob.h"          // for Cust...
+#include "control/jobs/ExportParameters.h"         // for Cust...
+#include "control/jobs/PdfExportJob.h"             // for PdfE...
+#include "control/jobs/SaveJob.h"                  // for SaveJob
+#include "control/jobs/Scheduler.h"                // for JOB_...
+#include "control/jobs/XournalScheduler.h"         // for Xour...
+#include "control/layer/LayerController.h"         // for Laye...
+#include "control/pages/PageController.h"          // for PageController
+#include "control/pagetype/PageTypeHandler.h"      // for Page...
+#include "control/settings/MetadataManager.h"      // for Meta...
 #include "control/settings/Settings.h"
 #include "control/settings/ThemePreset.h"
 #include "control/settings/ViewModes.h"           // for ViewM..
@@ -226,6 +228,9 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->documentEditor = std::make_unique<xoj::edit::DocumentEditor>(*this->doc, *this->undoRedo, *this->windowWork);
     this->commands = std::make_unique<CommandRegistry>([this]() { endGesturesHoldingElements(); });
     this->placeholders = std::make_unique<PlaceholderRegistry>();
+    this->toolCommands = std::make_unique<xoj::canvastool::ToolCommands>(
+            *this->toolHandler, *this->commands,
+            [this](const std::string& id) { this->toolController->selectTool(std::string_view(id)); });
     this->pluginController = new PluginController(this);
     this->pluginController->registerToolbar();
 }
@@ -307,6 +312,7 @@ void Control::createFileClasses() {
 
 Control::~Control() {
     aliveFlag.invalidate();
+    this->toolHandler->close();  // The plugins' tools go away below; the window is gone or going
     this->events->close();
     this->styleDialogs.reset();  // Closes them: they must not answer any more
     this->styleController->cancelRecolor();
@@ -328,6 +334,7 @@ Control::~Control() {
     this->autosave.reset();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
+    this->toolCommands.reset();
     delete this->pluginController;
     this->pluginController = nullptr;
     delete this->clipboardHandler;
@@ -426,7 +433,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
                                      [this](SettingsGroup changed) { onSettingsChanged(changed); });
     this->navHistory = std::make_unique<NavigationHistory>(this);
 
-    toolController->selectTool(toolHandler->getToolType());
+    toolController->selectTool(std::string_view(toolHandler->activeCanvasTool().id()));
     this->sidebar = new Sidebar(win, this);
 
     XojMsgBox::setDefaultWindow(getGtkWindow());
@@ -457,6 +464,8 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
     this->statusLine = std::make_unique<StatusLine>(*this, *win);
 
     this->autosave->enableAutosave(settings->isAutosaveEnabled());
+    // The plugins are loaded: a tool which is added from now on is not the one of the last time
+    this->toolHandler->stopAwaitingTool();
 }
 
 void Control::detachStatusLine() { this->statusLine.reset(); }

@@ -61,6 +61,9 @@ class BaseExportJob;
 class LayerController;
 class PlaceholderRegistry;
 class CommandRegistry;
+namespace xoj::canvastool {
+class ToolCommands;
+}
 class PluginController;
 class Document;
 class DocumentCloser;
@@ -518,6 +521,8 @@ private:
     std::unique_ptr<xoj::edit::WindowWork> windowWork;
     std::unique_ptr<xoj::edit::DocumentEditor> documentEditor;
     std::unique_ptr<CommandRegistry> commands;
+    /// After the commands: it adds to them
+    std::unique_ptr<xoj::canvastool::ToolCommands> toolCommands;
     std::unique_ptr<PlaceholderRegistry> placeholders;
 
     /**

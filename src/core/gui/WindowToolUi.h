@@ -32,6 +32,7 @@ public:
     void clearSelectionEndText() override;
     void selectElement(const PageRef& page, Layer* layer, Element* element) override;
     void cancelToolInput() override;
+    void dropGesturesOf(const xoj::canvastool::CanvasTool& tool) override;
     void endTextAllPages() override;
     void endLinkAllPages() override;
     void endSplineAllPages() override;
