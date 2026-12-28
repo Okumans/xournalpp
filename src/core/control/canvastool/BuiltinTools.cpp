@@ -11,6 +11,8 @@
 #include "control/tools/LaserPointerHandler.h"
 #include "control/tools/LatexGesture.h"
 #include "control/tools/PlayObjectGesture.h"
+#include "control/tools/SelectAreaGesture.h"
+#include "control/tools/SelectObjectGesture.h"
 #include "control/tools/ShapeToolHandler.h"
 #include "control/tools/SplineHandler.h"
 #include "control/tools/StrokeHandler.h"
@@ -145,10 +147,36 @@ public:
     }
 };
 
+class SelectAreaTool: public BuiltinTool {
+public:
+    using Outline = SelectAreaGesture::Outline;
+    using Layers = SelectAreaGesture::Layers;
+
+    SelectAreaTool(ToolType type, Outline outline, Layers layers):
+            BuiltinTool(type), outline(outline), layers(layers) {}
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<SelectAreaGesture>(&c.control, c.page, c.view, outline, layers);
+    }
+
+private:
+    Outline outline;
+    Layers layers;
+};
+
+class SelectObjectTool: public BuiltinTool {
+public:
+    SelectObjectTool(): BuiltinTool(TOOL_SELECT_OBJECT, CRSR_DEFAULT) {}
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<SelectObjectGesture>(&c.control, c.page, c.view);
+    }
+};
+
 class SmartSelectTool: public BuiltinTool {
 public:
     SmartSelectTool(): BuiltinTool(TOOL_SMART_SELECT) {}
     OpacityFeature fillOpacity() const override { return OPACITY_SELECT_PDF_TEXT_MARKER; }
+    /// Shift can mean a move, a box or text: that is known only when the pointer has moved
+    SelectionAtPress selectionAtPress(const HeldKeys&) const override { return SelectionAtPress::STAYS; }
     bool followsLinksOnClick() const override { return true; }
     bool altPicksColor(DrawingType) const override { return false; }
     ToolCursor cursor(const CursorState& state) const override {
@@ -217,6 +245,8 @@ public:
 }  // namespace
 
 std::unique_ptr<CanvasTool> makeBuiltinTool(ToolType type) {
+    using Outline = SelectAreaTool::Outline;
+    using Layers = SelectAreaTool::Layers;
     switch (type) {
         case TOOL_PEN:
             return std::make_unique<FreehandTool>(type, StrokeTool::PEN);
@@ -247,7 +277,15 @@ std::unique_ptr<CanvasTool> makeBuiltinTool(ToolType type) {
         case TOOL_SELECT_PDF_TEXT_LINEAR:
             return std::make_unique<BuiltinTool>(type, CRSR_XTERM);
         case TOOL_SELECT_OBJECT:
-            return std::make_unique<BuiltinTool>(type, CRSR_DEFAULT);
+            return std::make_unique<SelectObjectTool>();
+        case TOOL_SELECT_RECT:
+            return std::make_unique<SelectAreaTool>(type, Outline::BOX, Layers::ACTIVE);
+        case TOOL_SELECT_REGION:
+            return std::make_unique<SelectAreaTool>(type, Outline::LASSO, Layers::ACTIVE);
+        case TOOL_SELECT_MULTILAYER_RECT:
+            return std::make_unique<SelectAreaTool>(type, Outline::BOX, Layers::ALL);
+        case TOOL_SELECT_MULTILAYER_REGION:
+            return std::make_unique<SelectAreaTool>(type, Outline::LASSO, Layers::ALL);
         case TOOL_PLAY_OBJECT:
             return std::make_unique<PlayObjectTool>();
         default:

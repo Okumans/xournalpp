@@ -25,6 +25,7 @@
 #include "control/tools/LatexGesture.h"
 #include "control/tools/PdfElemSelection.h"
 #include "control/tools/PlayObjectGesture.h"
+#include "control/tools/SelectAreaGesture.h"
 #include "control/tools/Selector.h"
 #include "control/tools/ShapeToolHandler.h"
 #include "control/tools/SplineHandler.h"
@@ -78,7 +79,14 @@ struct PageViewTestPeer {
     static std::string gesture(XojPageView* v, Control* control) {
         std::string out;
         auto add = [&out](const std::string& name) { out += (out.empty() ? "" : "+") + name; };
-        auto handler = [](InputHandler* h) -> std::string {
+        auto outline = [](const Selector* s) {
+            return std::string(dynamic_cast<const LassoSelector*>(s) ? "lasso" : "rect") +
+                   (s->isMultiLayerSelection() ? "+layers" : "");
+        };
+        auto handler = [&outline](InputHandler* h) -> std::string {
+            if (const auto* area = dynamic_cast<SelectAreaGesture*>(h)) {
+                return outline(area->getArea());
+            }
             return dynamic_cast<ShapeToolHandler*>(h)        ? "shape" :
                    dynamic_cast<SplineHandler*>(h)           ? "spline" :
                    dynamic_cast<CoordinateSystemHandler*>(h) ? "coordinates" :
@@ -98,8 +106,7 @@ struct PageViewTestPeer {
             add(handler(gesture.get()));
         }
         if (v->selector) {
-            add(std::string(dynamic_cast<LassoSelector*>(v->selector.get()) ? "lasso" : "rect") +
-                (v->selector->isMultiLayerSelection() ? "+layers" : ""));
+            add(outline(v->selector.get()));
         }
         if (v->smartSelectActive) {
             add("smart");

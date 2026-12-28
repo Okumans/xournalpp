@@ -17,6 +17,7 @@
 #include <optional>  // for optional
 #include <set>       // for set
 #include <string>    // for string
+#include <utility>   // for pair
 
 #include <config-test.h>
 #include <glib.h>
@@ -26,6 +27,8 @@
 #include "control/Tool.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
+#include "control/canvastool/BuiltinTools.h"
+#include "control/canvastool/CanvasTool.h"
 #include "control/settings/ButtonConfig.h"
 #include "control/settings/Settings.h"
 #include "control/stylebar/StyleBarModel.h"
@@ -697,6 +700,27 @@ TEST(ToolCharacterization, shortcuts) {
         SCOPED_TRACE(row.name);
         const auto it = expected.find(row.type);
         EXPECT_EQ(keys[row.type], it == expected.end() ? "" : it->second);
+    }
+}
+
+/// What a press does with the selected elements: without a key, and with Shift
+TEST(ToolCharacterization, selectionAtPress) {
+    using xoj::canvastool::SelectionAtPress;
+    using Pair = std::pair<SelectionAtPress, SelectionAtPress>;
+    constexpr auto ENDS = SelectionAtPress::ENDS;
+    constexpr auto STAYS = SelectionAtPress::STAYS;
+    constexpr auto PASSED_OVER = SelectionAtPress::PASSED_OVER;
+    const std::map<ToolType, Pair> expected{{TOOL_HAND, {PASSED_OVER, PASSED_OVER}},
+                                            {TOOL_SMART_SELECT, {STAYS, STAYS}},
+                                            {TOOL_SELECT_RECT, {ENDS, PASSED_OVER}},
+                                            {TOOL_SELECT_REGION, {ENDS, PASSED_OVER}},
+                                            {TOOL_SELECT_OBJECT, {ENDS, PASSED_OVER}}};
+    for (const Row& row: ROWS) {
+        SCOPED_TRACE(row.name);
+        const auto tool = xoj::canvastool::makeBuiltinTool(row.type);
+        const auto it = expected.find(row.type);
+        const Pair answer{tool->selectionAtPress({}), tool->selectionAtPress({.shift = true})};
+        EXPECT_EQ(answer, it == expected.end() ? Pair(ENDS, ENDS) : it->second);
     }
 }
 

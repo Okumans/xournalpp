@@ -996,26 +996,32 @@ auto ToolHandler::getToolThickness(ToolType type) const -> const double* {
  */
 void ToolHandler::setSelectionEditTools(bool setColor, bool setSize, bool setFill, bool setLineStyle) {
     // For all selection tools, apply the features
-    for (auto& t: tools) {
-        const ToolType type = t->getToolType();
-        if (!isSelectToolType(type)) {
-            continue;
+    auto apply = [&](Tool* t) {
+        const auto& spec = t->getCanvasTool().spec();
+        if (!spec.isSelect) {
+            return;
         }
-        // Smart Select always keeps its PDF marker color capability. Its other
-        // editing capabilities follow the currently selected objects.
-        const bool smartSelect = isSmartSelectToolType(type);
-        t->setCapability(TOOL_CAP_COLOR, smartSelect ? true : setColor);
+        // A select tool with a colour of its own (Smart Select: of the PDF marker) keeps it. Its other editing
+        // capabilities follow the currently selected objects.
+        const bool ownColor = (spec.capabilities & TOOL_CAP_COLOR) != 0;
+        t->setCapability(TOOL_CAP_COLOR, ownColor || setColor);
         t->setCapability(TOOL_CAP_SIZE, setSize);
         t->setCapability(TOOL_CAP_FILL, setFill);
         t->setCapability(TOOL_CAP_LINE_STYLE, setLineStyle);
         t->setSize(TOOL_SIZE_NONE);
-        if (!smartSelect) {
+        if (!ownColor) {
             t->setColor(Colors::white);
         }
         t->setFill(false);
+    };
+    for (auto& t: this->tools) {
+        apply(t.get());
+    }
+    for (auto& t: this->addedTools) {
+        apply(t.get());
     }
 
-    if (isSelectToolType(this->activeTool->type) || this->activeTool->type == TOOL_PLAY_OBJECT) {
+    if (this->activeCanvasTool().spec().isSelect || this->activeTool->type == TOOL_PLAY_OBJECT) {
         this->styleListener->toolColorChanged();
         this->styleListener->toolSizeChanged();
         this->styleListener->toolFillChanged();
