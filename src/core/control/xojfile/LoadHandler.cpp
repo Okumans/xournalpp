@@ -357,9 +357,10 @@ void LoadHandler::setStrokePoints(std::vector<Point> pointVector, bool hasPressu
         return;
     }
 
-    if (hasPressure && !pointVector.empty() && !std::ranges::all_of(
-                               pointVector | std::views::take(pointVector.size() - 1),
-                               [](double pressure) { return pressure > 0; }, &Point::z)) {
+    if (hasPressure && !pointVector.empty() &&
+        !std::ranges::all_of(
+                pointVector | std::views::take(pointVector.size() - 1), [](double pressure) { return pressure > 0; },
+                &Point::z)) {
         // Warning: this may delete this->stroke if no positive pressure values are provided
         // Do not dereference this->stroke after that without checking first
         fixNullPressureValues(std::move(pointVector));

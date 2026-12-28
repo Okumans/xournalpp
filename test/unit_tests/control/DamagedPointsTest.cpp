@@ -39,9 +39,10 @@ struct Loaded {
 
 Loaded loadElement(const std::string& element) {
     const fs::path file = fs::path(g_get_tmp_dir()) / ("xoj-damaged-" + std::to_string(getpid()) + ".xopp");
-    std::ofstream(file) << R"(<?xml version="1.0" standalone="no"?><xournal creator="xournalpp 1.3.0" fileversion="4">)"
-                        << R"(<page width="595" height="842"><background type="solid" color="#ffffffff" style="plain"/>)"
-                        << "<layer>" << element << "</layer></page></xournal>";
+    std::ofstream(file)
+            << R"(<?xml version="1.0" standalone="no"?><xournal creator="xournalpp 1.3.0" fileversion="4">)"
+            << R"(<page width="595" height="842"><background type="solid" color="#ffffffff" style="plain"/>)"
+            << "<layer>" << element << "</layer></page></xournal>";
     std::vector<std::string> errors;
     LoadHandler handler(&errors);
     const auto doc = handler.loadDocument(file);
@@ -128,8 +129,7 @@ TEST(DamagedPoints, aFileLosesOnlyTheDamagedPointsOfALine) {
     };
     using P = xoj::util::Point<double>;
     const auto pointsOf = [](const Loaded& loaded) {
-        return loaded.shapes.size() == 1 ? dynamic_cast<const Shape&>(*loaded.shapes[0]).getPoints() :
-                                           std::vector<P>{};
+        return loaded.shapes.size() == 1 ? dynamic_cast<const Shape&>(*loaded.shapes[0]).getPoints() : std::vector<P>{};
     };
     EXPECT_EQ(pointsOf(line("10 10 20 20")), (std::vector<P>{{10, 10}, {20, 20}}));
     for (const std::string bad: {"nan", "inf", "-1e100"}) {
