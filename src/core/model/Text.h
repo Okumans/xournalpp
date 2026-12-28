@@ -204,6 +204,7 @@ public:
     // Serialize interface
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
+    bool hasPlace() const override;
 
     /// Return the un-transformed Pango layout bounds (in Text local coordinates).
     xoj::util::Rectangle<double> getEffectiveBounds() const {

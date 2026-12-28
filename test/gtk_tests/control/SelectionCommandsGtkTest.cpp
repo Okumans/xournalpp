@@ -25,6 +25,7 @@
 #include "../../unit_tests/control/XoppXml.h"
 #include "../PageViewTestPeer.h"
 #include "../plugin/LuaApiFixture.h"
+#include "control/ClipboardController.h"
 #include "control/CrashHandler.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
@@ -311,7 +312,7 @@ protected:
     void paste(const std::string& data) {
         ObjectInputStream in;
         ASSERT_TRUE(in.read(data.data(), data.size()));
-        static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+        control->getClipboardController().clipboardPasteXournal(in);
         pump();
     }
 

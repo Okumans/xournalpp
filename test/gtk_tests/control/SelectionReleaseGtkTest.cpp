@@ -22,6 +22,7 @@
 #include <gtk/gtk.h>
 
 #include "../../unit_tests/control/XoppXml.h"
+#include "control/ClipboardController.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/UndoRedoController.h"
@@ -808,7 +809,7 @@ TEST_F(SelectionReleaseGtk, copyAndPasteOfATurnedAndResizedSelection) {
         ObjectInputStream in;
         ASSERT_TRUE(in.read(data->str, data->len));
         control->getUndoRedoHandler()->clearContents();
-        static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+        control->getClipboardController().clipboardPasteXournal(in);
         g_string_free(data, true);
 
         // The same somewhere else

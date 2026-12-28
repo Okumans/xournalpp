@@ -35,6 +35,12 @@ Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitC
 
 bool ElementInteraction::activate(const Element&, const ActivateContext&) const { return false; }
 
+EraserEffect ElementInteraction::eraserEffect(const Element&) const { return EraserEffect::None; }
+
+bool ElementInteraction::eraserTouches(const Element& e, double x, double y, double halfSize) const {
+    return e.distanceTo(x, y) <= halfSize;
+}
+
 std::vector<xoj::view::LinkedWords> ElementInteraction::linkedWords(const Element&) const { return {}; }
 
 std::optional<Underline> ElementInteraction::underline(const Element&) const { return std::nullopt; }

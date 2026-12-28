@@ -70,6 +70,16 @@ const ElementKind& kindOf(const Element& e) {
     return kind ? *kind : unknown;
 }
 
+std::vector<const ElementKind*> allKinds() {
+    std::vector<const ElementKind*> result;
+    for (const auto& entry: table()) {
+        if (const ElementKind* kind = entry.load(std::memory_order_acquire)) {
+            result.push_back(kind);
+        }
+    }
+    return result;
+}
+
 const ElementKind* findKind(std::string_view id) {
     for (const auto& entry: table()) {
         const ElementKind* kind = entry.load(std::memory_order_acquire);

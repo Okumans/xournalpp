@@ -27,7 +27,6 @@
 
 #include <cairo.h>  // for cairo_t
 
-#include "control/ToolEnums.h"  // for ToolType
 #include "model/PageRef.h"      // for PageRef
 #include "model/ShapeTypes.h"   // for ShapeKind
 #include "undo/UndoAction.h"    // for UndoActionPtr
@@ -56,8 +55,6 @@ constexpr double CLASSIC_ACTIVATE_RADIUS = 5.0;
 
 struct HitContext {
     double zoom;
-    /// Reserved for per-tool hit rules; no implementation reads it yet (phase 5 may)
-    ToolType tool;
     HitPurpose purpose = HitPurpose::Pick;
     /// Snap radius for HitPurpose::Bind, in screen pixels (divided by zoom).
     double bindSnapPx = BIND_SNAP_PX;
@@ -71,7 +68,6 @@ struct ActivateContext {
     /// The press in page coordinates
     double x;
     double y;
-    ToolType tool;
 };
 
 /// How a selection made of this one element is drawn and grabbed. A multi-selection is always Frame.
@@ -160,6 +156,13 @@ public:
     virtual std::optional<ElementHandle> activeHandle() const;
 };
 
+/// What the eraser does with an element it touches
+enum class EraserEffect : std::uint8_t {
+    None,
+    Cut,   ///< Takes away what is under it, or the whole if it is set to delete strokes. For Stroke only
+    Whole  ///< Takes it away whole, however it is set
+};
+
 /// A level line, from left to right
 struct Underline {
     double left;
@@ -195,6 +198,13 @@ public:
     /// The line that `e` draws under words of the PDF in the background, if it is one (as the bar for selected PDF text
     /// makes them). A link on it is one on these words: see xoj::pdf::wordsAbove(). Default: none.
     virtual std::optional<Underline> underline(const Element& e) const;
+
+    /// Default: None, the eraser passes over it.
+    virtual EraserEffect eraserEffect(const Element& e) const;
+
+    /// Whether an eraser which reaches `halfSize` far from (x, y) in every direction touches `e`. Asked only if it has
+    /// an effect and reaches its bounding box. Default: the distance to `e`.
+    virtual bool eraserTouches(const Element& e, double x, double y, double halfSize) const;
 
     /// How a selection made of `e` alone looks. Default: Frame.
     virtual SelectionLook selectionLook(const Element& e) const;

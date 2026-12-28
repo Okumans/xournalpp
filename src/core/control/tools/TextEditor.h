@@ -127,8 +127,10 @@ public:
     void setIMFocus(bool focused);
     /// Commit any open input-method composition into the buffer and reset the IM context.
     void commitImContext();
-    void mousePressed(double x, double y);  ///< Coordinates are in Page coordinates
-    void mouseMoved(double x, double y);    ///< Coordinates are in Page coordinates
+    /// The cursor goes there. Coordinates are in Page coordinates, as in the next two
+    void placeCursor(double x, double y);
+    void mousePressed(double x, double y);  ///< The start of a drag which marks text
+    void mouseMoved(double x, double y);
     void mouseReleased();
 
     bool isEventInEditor(double x, double y) const;  ///< Coordinates are in Page coordinates
@@ -295,8 +297,8 @@ private:
     void formatRange(size_t start, size_t end, const std::function<void(size_t, size_t)>& formatter);
 
     /// The style chosen for the text typed next, where it differs from the text around the cursor. It is forgotten when
-    /// the cursor moves. A new style that can be chosen before typing needs a member here and a line in applyTo() and
-    /// in applyTypingStyle().
+    /// the cursor moves in a text which is not empty. A new style that can be chosen before typing needs a member here
+    /// and a line in applyTo() and in applyTypingStyle().
     struct TypingStyle {
         std::optional<XojFont> font;
         std::optional<Color> color;

@@ -2,6 +2,7 @@
 
 #include "control/Control.h"           // for Control
 #include "control/ToolHandler.h"       // for ToolHandler
+#include "control/canvastool/CanvasTool.h"  // for CanvasTool
 #include "control/tools/TextEditor.h"  // for TextEditor
 #include "gui/PageView.h"              // for XojPageView
 #include "gui/XournalView.h"           // for XournalView
@@ -31,34 +32,15 @@ std::vector<xoj::view::LinkedWords> TextInteraction::linkedWords(const Element& 
 bool TextInteraction::activate(const Element&, const ActivateContext& ctx) const {
     XojPageView& view = ctx.view;
     XournalView* xournal = view.getXournal();
-    const bool keepSmartSelect = ctx.tool == TOOL_SMART_SELECT;
-    if (keepSmartSelect) {
-        // The second press started a Smart Select gesture and may have put the object selection into move mode.
-        // End that gesture before entering the text editor, but keep Smart Select as the active toolbar tool.
-        view.cancelSmartSelect();
-    }
+    view.cancelPress();  // The second press of the double click may have started a box or a lasso
     xournal->clearSelection();
-    if (keepSmartSelect) {
-        view.startText(ctx.x, ctx.y);
-        // startText constructs an editor for an existing text object, whose initialization simulates a press.
-        // This Smart Select double-click is not a text drag, so clear that synthetic press before hover motion
-        // is delivered.
-        if (TextEditor* editor = view.getTextEditor()) {
-            editor->mouseReleased();
-            editor->selectAtCursor(TextEditor::SelectType::WORD);
-        }
-    } else {
-        ToolHandler* toolHandler = xournal->getControl()->getToolHandler();
-        view.cancelPress();  // The second press of the double click may have started a box or a lasso
-        toolHandler->selectTool(TOOL_TEXT);
-        toolHandler->fireToolChanged();
-        // Simulate a button press; there's too many things that we could forget to do if we manually call
-        // startText
-        view.onButtonPressEvent(ctx.pos);
-        if (TextEditor* editor = view.getTextEditor()) {
-            editor->selectAtCursor(TextEditor::SelectType::WORD);
-        }
+    ToolHandler* tools = xournal->getControl()->getToolHandler();
+    if (!tools->activeCanvasTool().editsText()) {
+        tools->selectTool(TOOL_TEXT);
+        tools->fireToolChanged();
     }
+    view.startText(ctx.x, ctx.y);
+    view.getTextEditor()->selectAtCursor(TextEditor::SelectType::WORD);
     return true;
 }
 

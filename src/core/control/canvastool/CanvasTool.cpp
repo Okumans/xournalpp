@@ -15,7 +15,7 @@ CanvasTool::CanvasTool(std::string id, const xoj::tool::ToolSpec& spec): identif
 CanvasTool::~CanvasTool() = default;
 
 SelectionAtPress CanvasTool::selectionAtPress(const HeldKeys& keys) const {
-    const bool adds = keys.shift && toolSpec.isSelectSingleLayer;
+    const bool adds = keys.shift && toolSpec.isSelect;
     return adds || pansView() ? SelectionAtPress::PASSED_OVER : SelectionAtPress::ENDS;
 }
 

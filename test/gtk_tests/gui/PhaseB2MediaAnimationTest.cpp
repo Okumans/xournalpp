@@ -324,7 +324,8 @@ protected:
         const Image* ptr = img.get();
 
         if (pushUndo) {
-            xoj::undo::insertAsStep(*control, page, *layer, std::move(img));
+            xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer,
+                                    std::move(img));
         } else {
             layer->addElement(DocumentWrite(*control->getDocument()), std::move(img));
         }

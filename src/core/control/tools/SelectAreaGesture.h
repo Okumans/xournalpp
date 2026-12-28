@@ -22,8 +22,11 @@ class SelectAreaGesture: public InputHandler {
 public:
     enum class Outline { BOX, LASSO };
     enum class Layers { ACTIVE, ALL };
+    /// When what is found is added to the selection
+    enum class Adds { WITH_SHIFT, ALWAYS };  ///< Shift counts at the release
 
-    SelectAreaGesture(Control* control, const PageRef& page, XojPageView& view, Outline outline, Layers layers);
+    SelectAreaGesture(Control* control, const PageRef& page, XojPageView& view, Outline outline, Layers layers,
+                      Adds adds = Adds::WITH_SHIFT);
     ~SelectAreaGesture() override;
 
     void onButtonPressEvent(const PositionInputData& pos, double zoom) override;
@@ -40,5 +43,6 @@ private:
     XojPageView& view;
     const Outline outline;
     const Layers layers;
+    const Adds adds;
     std::unique_ptr<Selector> area;
 };

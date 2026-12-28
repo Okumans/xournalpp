@@ -49,6 +49,7 @@ public:
 
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
+    bool hasPlace() const override;
 
     static constexpr double PADDING = 2.0;  // space around text including painted border
 

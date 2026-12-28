@@ -40,6 +40,7 @@ public:
     virtual void currentPos(double x, double y) = 0;
     virtual bool userTapped(double zoom) const = 0;
     virtual const std::vector<BoundaryPoint>& getBoundary() const = 0;
+    const Range& getBounds() const { return bbox; }
 
     /**
      * Extend the selector geometry to infinity at page edges.

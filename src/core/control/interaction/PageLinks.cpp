@@ -7,7 +7,6 @@
 #include <shared_mutex>  // for shared_lock
 #include <utility>       // for move
 
-#include "control/ToolEnums.h"      // for TOOL_NONE
 #include "model/Document.h"         // for Document
 #include "model/Element.h"          // for Element
 #include "model/Layer.h"            // for Layer
@@ -228,8 +227,7 @@ std::optional<FoundLink> linkAmong(std::span<const PickLayer> layers, double x, 
         std::copy_if(layer.elements.begin(), layer.elements.end(), std::back_inserter(linked.elements),
                      [](const Element* e) { return e->getLink() != nullptr; });
     }
-    const auto picked =
-            pickAt(whole, x, y, HitContext{zoom, TOOL_NONE, purpose}, {.interior = purpose == HitPurpose::Activate});
+    const auto picked = pickAt(whole, x, y, HitContext{zoom, purpose}, {.interior = purpose == HitPurpose::Activate});
 
     const auto pickedLink = [&]() {
         const Element& e = *picked.element;

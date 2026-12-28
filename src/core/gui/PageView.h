@@ -28,6 +28,7 @@
 #include "control/interaction/PageLinks.h"  // for PageLinks, FoundLink
 #include "gui/inputdevices/DeviceId.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "gui/inputdevices/PositionInputData.h"  // for PositionInputData
 #include "model/Ids.h"                // for ElementId
 #include "model/LinkTarget.h"         // for LinkTargetPtr
 #include "model/PageListener.h"       // for PageListener
@@ -51,7 +52,6 @@
 class InputHandler;
 class Layer;
 class SearchControl;
-class Selector;
 class Settings;
 class Text;
 class TextEditor;
@@ -61,7 +61,6 @@ namespace xoj::canvastool {
 class CanvasTool;
 }
 class Element;
-class PositionInputData;
 class Range;
 class TexImage;
 class XojPdfRectangle;
@@ -254,15 +253,14 @@ public:  // event handler
     const std::optional<xoj::view::BindHighlight>& getHoverBindHighlight() const { return hoverBindHighlight; }
 
 private:
-    /// Double-click with a select tool off the selection: activates the topmost element under (x, y)
+    /// Double-click without Shift and Ctrl: opens the selected element at (x, y), or with a select tool the topmost one
     /// @return false if there is nothing that opens
-    bool activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType);
+    bool openElementAt(const PositionInputData& pos, double x, double y);
+    bool activateTopmostAt(const PositionInputData& pos, double x, double y);
 
 public:  // verbs for xoj::interaction::ElementInteraction::activate
     /// Opens (or moves the cursor of) the text editor at (x, y) in page coordinates
     void startText(double x, double y);
-    /// Ends a Smart Select gesture in progress without applying it
-    void cancelSmartSelect();
     /// The press which is under way does nothing more: another one takes its place before the release
     void cancelPress();
     /// Opens the LaTeX editor for the selected TeX image when the button of this press is released
@@ -274,6 +272,14 @@ public:  // verbs for xoj::interaction::ElementInteraction::activate
      * the shape is not on the page (any more).
      */
     bool startShapeLabel(ElementId shape, double x, double y);
+
+public:  // for the gestures
+    /// Whether the PDF page has text at (x, y), in page coordinates
+    bool hasPdfTextAt(double x, double y);
+    /// Shows the PDF toolbox at the location of an input event
+    void showPdfToolbox(const PositionInputData& pos);
+    /// Shows this page's link elements as the Link tool needs it, and ends that on the other pages
+    LinkHandler& startLink();
 
     /**
      * This event fires after onButtonPressEvent and also
@@ -302,14 +308,7 @@ public:  // listener
     void elementsChanged(const std::vector<const Element*>& elements, const Range& range) override;
 
 private:
-    enum class SmartSelectState { Undecided, ObjectMove, Rectangle, PdfText };
-
-    void startSmartSelectDelegate(double x, double y);
-    void finalizeSmartSelect(const PositionInputData& pos);
-    bool smartSelectTextAtPress();
     std::shared_ptr<XojPdfPage> getHitTestPage();
-
-    void startLink();
 
     void drawLoadingPage(cairo_t* cr);
     void markBufferFullDirtyLocked();
@@ -324,15 +323,27 @@ private:
     void clearLinkHover();
     void setLinkHoverLook(std::shared_ptr<const xoj::view::LinkLook> look);
 
-    /**
-     * Shows the PDF toolbox at the location of an input event
-     */
-    void showPdfToolbox(const PositionInputData& pos);
+    /// Who a gesture belongs to
+    struct GestureOwner {
+        /// CanvasTool::gestureFamily() of the tool which started it, if a tool's factory did
+        const void* family = nullptr;
+        /// The tool which made it and the one which gave it input last
+        const xoj::canvastool::CanvasTool* maker = nullptr;
+        const xoj::canvastool::CanvasTool* user = nullptr;
+    };
 
     /// Starts a gesture of the tool's factory. @return false if the tool has none
     bool startToolGesture(const xoj::canvastool::CanvasTool& tool, const PositionInputData& pos);
     /// The input sequence of the current gesture is over: drop it, keep it or set it aside, as it says
     void settleGesture();
+    /// Makes a new gesture the running one and gives it the press
+    void beginGesture(std::shared_ptr<InputHandler> gesture, const GestureOwner& owner, const PositionInputData& pos);
+    void replaceGesture(std::shared_ptr<InputHandler> gesture, const GestureOwner& owner);
+    /// Gives a new gesture the press which is under way, and shows its preview
+    void pressNewGesture(const std::shared_ptr<InputHandler>& gesture);
+    /// Gives the running gesture a motion. It can hand over to its successor.
+    /// @return whether the gesture took the event
+    bool moveGesture(const PositionInputData& pos);
     /// Drops the gesture if it is still the running one and says that it has done its work
     void dropIfFinished(const std::shared_ptr<InputHandler>& gesture);
     /// Ends the running gesture, if there is one, because something else starts
@@ -344,8 +355,6 @@ private:
     void removeViewsOf(const InputHandler& gesture);
 
     void deleteView(xoj::view::OverlayView* v);
-    /// Forgets the rectangle of Smart Select which is being drawn
-    void dropSelector();
 
 private:
     PageRef page;
@@ -357,22 +366,17 @@ private:
     Layer* shapeRecognizerLayer = nullptr;
     /// The gesture which takes the input. Shared with the event it handles: it can be dropped from inside its own call
     std::shared_ptr<InputHandler> inputHandler;
-    /// Who a gesture belongs to
-    struct GestureOwner {
-        /// CanvasTool::gestureFamily() of the tool which started it, if a tool's factory did
-        const void* family = nullptr;
-        /// The tool which made it and the one which gave it input last
-        const xoj::canvastool::CanvasTool* maker = nullptr;
-        const xoj::canvastool::CanvasTool* user = nullptr;
-    };
     GestureOwner gestureOwner;
+    /// The press which started the last gesture, for its successor
+    struct GesturePress {
+        PositionInputData pos;
+        double zoom;
+    };
+    std::optional<GesturePress> gesturePress;
     /// Finished gestures which are still visible. Before overlayViews: their views are destroyed first
     std::vector<std::pair<GestureOwner, std::shared_ptr<InputHandler>>> lingeringGestures;
 
     std::vector<std::unique_ptr<xoj::view::OverlayView>> overlayViews;
-
-    /// The rectangle of Smart Select
-    std::unique_ptr<Selector> selector;
 
     /**
      * The text editor
@@ -481,13 +485,6 @@ private:
     bool hoverPdfText = false;
     std::shared_ptr<XojPdfPage> hitTestPage;
     std::optional<size_t> hitTestPageNumber;
-
-    bool smartSelectActive = false;
-    SmartSelectState smartSelectState = SmartSelectState::Undecided;
-    double smartSelectStartX = 0;
-    double smartSelectStartY = 0;
-    bool smartSelectShift = false;
-    bool smartSelectAlt = false;
 
 
     friend class RenderJob;

@@ -4,23 +4,14 @@
 #include <string>  // for string, allocator, ope...
 
 #include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
-#include "control/xml/XmlImageNode.h"          // for XmlImageNode
 #include "control/xml/XmlNode.h"               // for XmlNode
 #include "control/xml/XmlTextNode.h"           // for XmlTextNode
 #include "control/xojfile/XmlAttrs.h"          // for xml_attrs
 #include "control/xojfile/XmlTags.h"           // for xml_tags
-#include "model/Image.h"                       // for Image
 #include "model/PageType.h"                    // for PageTypeFormat, PageType
 #include "model/XojPage.h"                     // for XojPage
-#include "util/PlaceholderString.h"            // for PlaceholderString
-#include "util/i18n.h"                         // for _F, FS
 
 #include "config.h"  // for PROJECT_STRING, PROJEC...
-
-class AudioContent;
-class Stroke;
-class XmlAudioNode;
-class XmlPointNode;
 
 XojExportHandler::XojExportHandler() = default;
 
@@ -28,36 +19,15 @@ XojExportHandler::~XojExportHandler() = default;
 
 bool XojExportHandler::allowZipContainer() const { return false; }
 
-bool XojExportHandler::allowElementLinks() const { return false; }
-
-bool XojExportHandler::allowExtras() const { return false; }
-
-void XojExportHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
-    this->pageNumber = static_cast<size_t>(id) + 1;
-    SaveHandler::visitPage(root, p, doc, id, target);
-}
-
-void XojExportHandler::visitImage(XmlImageNode* image, const Image* i) {
-    if (auto surface = i->getStaticImage()) {
-        image->setImage(surface.get());
-    } else {
-        // Xournal reads PNG only, and leaving the picture out unnoticed would lose it
-        refuse(FS(_F("Nothing was exported: a picture on page {1} cannot be read, so it cannot be written to a "
-                     ".xoj file. Delete that picture, or save the document as .xopp instead.") %
-                  this->pageNumber));
-    }
-}
-
-void XojExportHandler::visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages) {
-    visitShapeAsStrokes(layer, s, pages);
-}
-
-/**
- * Export the fill attributes
- */
-void XojExportHandler::visitStrokeExtended(XmlPointNode* stroke, const Stroke* s) {
-    // Fill is not exported in .xoj
-    // Line style is also not supported
+xoj::xojfile::FileTarget XojExportHandler::fileTarget() const {
+    // Xournal knows no shapes, fill, dashes, recordings or pictures but PNG, and rejects a file with an attribute it
+    // does not know
+    return {.shapes = false,
+            .strokeExtensions = false,
+            .audio = false,
+            .elementLinks = false,
+            .extras = false,
+            .encodedPictures = false};
 }
 
 void XojExportHandler::writeHeader() {
@@ -72,7 +42,7 @@ void XojExportHandler::writeHeader() {
 void XojExportHandler::writeSolidBackground(XmlNode* background, ConstPageRef p) {
     using xoj::xml_attrs::BackgroundType;
     background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::SOLID]);
-    background->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(p->getBackgroundColor()));
+    background->setAttrib(xoj::xml_attrs::COLOR_STR, xoj::xojfile::colorString(p->getBackgroundColor()));
 
     PageTypeFormat bgFormat = p->getBackgroundType().format;
     std::string format;
@@ -84,10 +54,6 @@ void XojExportHandler::writeSolidBackground(XmlNode* background, ConstPageRef p)
     }
 
     background->setAttrib(xoj::xml_attrs::STYLE_STR, format);
-}
-
-void XojExportHandler::writeAudio(XmlNode* node, const AudioContent& audio) {
-    // Do nothing since audio is not supported by Xournal
 }
 
 void XojExportHandler::writeBackgroundName(XmlNode* background, ConstPageRef p) {
