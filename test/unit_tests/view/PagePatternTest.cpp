@@ -23,6 +23,7 @@
 #include <config-test.h>
 #include <gtest/gtest.h>
 
+#include "control/settings/PageTemplateSettings.h"
 #include "control/settings/Settings.h"
 #include "control/tools/SnapToGridInputHandler.h"
 #include "control/xojfile/SaveHandler.h"
@@ -332,6 +333,17 @@ TEST(PagePatternRegistry, aNewPatternIsDrawnSnappedToSavedLoadedAndExported) {
     registration.reset();
     EXPECT_EQ(pixelAt(render(picture, tmp.path()).get(), 40, 0), 0xffffffffU);
     EXPECT_EQ(xoj::view::shownPageStyle(doc->getPage(0)->getBackgroundType()), "plain");
+}
+
+/// The template for new pages may name the pattern of a plugin which is not loaded (yet)
+TEST(PagePatternRegistry, theTemplateForNewPagesKeepsAPatternWhichIsNotThere) {
+    PageTemplateSettings model;
+    ASSERT_TRUE(model.parse("xoj/template\nbackgroundType=hexdots\nbackgroundTypeConfig=r1=40\n"));
+    EXPECT_EQ(model.getBackgroundType(), PageType("hexdots", "r1=40"));
+    EXPECT_NE(model.toString().find("backgroundType=hexdots\n"), std::string::npos) << model.toString();
+
+    ASSERT_TRUE(model.parse("xoj/template\nbackgroundType=:copy\n"));
+    EXPECT_EQ(model.getBackgroundType().id, "plain");
 }
 
 struct NamedPattern: xoj::view::PagePattern {
