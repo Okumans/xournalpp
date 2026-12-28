@@ -357,7 +357,7 @@ void LoadHandler::setStrokePoints(std::vector<Point> pointVector, bool hasPressu
         return;
     }
 
-    if (hasPressure && !std::ranges::all_of(
+    if (hasPressure && !pointVector.empty() && !std::ranges::all_of(
                                pointVector | std::views::take(pointVector.size() - 1),
                                [](double pressure) { return pressure > 0; }, &Point::z)) {
         // Warning: this may delete this->stroke if no positive pressure values are provided
@@ -456,6 +456,11 @@ void LoadHandler::finalizeShape() {
     }
     if (!this->shape->isClosed() && this->shape->getPoints().size() < 2) {
         g_warning("LoadHandler: Ignoring linear shape with less than two points");
+        this->shape.reset();
+        return;
+    }
+    if (this->shape->isClosed() && !this->shape->getFrame().hasPlace()) {
+        logError(_("Ignoring a shape with damaged coordinates"));
         this->shape.reset();
         return;
     }

@@ -28,6 +28,10 @@ namespace xoj::stylebar {
 enum class OrderChange;
 }
 
+namespace xoj::canvastool {
+class CanvasTool;
+}
+
 /// The window implements it. A test replaces it, so that the commands run without a window.
 class ToolUi {
 public:
@@ -63,6 +67,8 @@ public:
     virtual void selectElement(const PageRef& page, Layer* layer, Element* element) = 0;
     /// The gesture running on the canvas is dropped
     virtual void cancelToolInput() = 0;
+    /// Cancel and drop what a tool which is going away has going on on the canvas, leaving nothing behind
+    virtual void dropGesturesOf(const xoj::canvastool::CanvasTool& tool) = 0;
     virtual void endTextAllPages() = 0;
     virtual void endLinkAllPages() = 0;
     virtual void endSplineAllPages() = 0;

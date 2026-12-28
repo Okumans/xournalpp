@@ -136,6 +136,11 @@ public:
     void endSpline();
 
     void cancelActiveToolInput();
+    /**
+     * The tool is going away: its gestures (also one which is being edited, or lingers) are cancelled and dropped.
+     * Nothing of them is kept, unlike what cancelActiveToolInput() does.
+     */
+    void dropGesturesOf(const xoj::canvastool::CanvasTool& tool);
     /// Whether the running gesture holds elements of the document (InputHandler::holdsElements)
     bool gestureHoldsElements() const;
     /// The view is about to be destroyed: takes back what a running gesture did outside of it. What the gesture holds
@@ -340,10 +345,17 @@ private:
     Layer* shapeRecognizerLayer = nullptr;
     /// The gesture which takes the input
     std::unique_ptr<InputHandler> inputHandler;
-    /// CanvasTool::gestureFamily() of the tool which started it, if a tool's factory did
-    const void* gestureFamily = nullptr;
-    /// Finished gestures which are still visible, by their family. Before overlayViews: their views are destroyed first
-    std::vector<std::pair<const void*, std::unique_ptr<InputHandler>>> lingeringGestures;
+    /// Who a gesture belongs to
+    struct GestureOwner {
+        /// CanvasTool::gestureFamily() of the tool which started it, if a tool's factory did
+        const void* family = nullptr;
+        /// The tool which made it and the one which gave it input last
+        const xoj::canvastool::CanvasTool* maker = nullptr;
+        const xoj::canvastool::CanvasTool* user = nullptr;
+    };
+    GestureOwner gestureOwner;
+    /// Finished gestures which are still visible. Before overlayViews: their views are destroyed first
+    std::vector<std::pair<GestureOwner, std::unique_ptr<InputHandler>>> lingeringGestures;
 
     std::vector<std::unique_ptr<xoj::view::OverlayView>> overlayViews;
 

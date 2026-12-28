@@ -15,133 +15,23 @@
 #include "control/ToolHandler.h"
 #include "control/canvastool/CanvasTool.h"
 #include "control/canvastool/CanvasToolRegistry.h"
-#include "control/tools/InputHandler.h"
 #include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/inputdevices/InputContext.h"
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/widgets/XournalWidget.h"
-#include "model/PageRef.h"
-#include "model/Point.h"
-#include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
-#include "util/DispatchPool.h"
-#include "util/Range.h"
 #include "util/raii/CairoWrappers.h"
-#include "view/Repaintable.h"
-#include "view/overlays/OverlayView.h"
 
 #include "DocumentEdit.h"
+#include "StampTool.h"
 #include "ToolFixture.h"
 #include "WaitFor.h"
 
 namespace {
+using xoj::test::Log;
+using xoj::test::STAMP_ID;
+using xoj::test::StampTool;
 using xoj::test::waitFor;
-
-/// What the tool saw
-using Log = std::vector<std::string>;
-
-class StampHandler;
-
-/// A red box from the press to the pointer
-class StampView: public xoj::view::OverlayView, public xoj::util::Listener<StampView> {
-public:
-    StampView(const StampHandler& handler, xoj::view::Repaintable* parent);
-    ~StampView() noexcept override { unregisterFromPool(); }
-    void draw(cairo_t* cr) const override;
-    bool isViewOf(const OverlayBase* overlay) const override;
-
-    void on(const Range& damaged) { parent->flagDirtyRegion(damaged); }
-    void deleteOn(const Range& damaged) { parent->deleteOverlayView(this, damaged); }  // deletes *this
-
-private:
-    const StampHandler& handler;
-};
-
-class StampHandler: public InputHandler {
-public:
-    StampHandler(Control* control, const PageRef& page, Log& log): InputHandler(control, page), log(log) {}
-
-    void onButtonPressEvent(const PositionInputData& pos, double zoom) override {
-        log.emplace_back("press");
-        start = end = Point(pos.x / zoom, pos.y / zoom);
-    }
-    bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override {
-        log.emplace_back("move");
-        end = Point(pos.x / zoom, pos.y / zoom);
-        pool->dispatch(box());
-        return true;
-    }
-    void onButtonReleaseEvent(const PositionInputData&, double) override {
-        log.emplace_back("release");
-        auto s = std::make_unique<Stroke>();
-        s->setWidth(2);
-        s->addPoint(start);
-        s->addPoint(end);
-        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page,
-                                *page->getSelectedLayer(), std::move(s));
-        page->firePageChanged();
-        pool->dispatchAndClear(box());
-    }
-    void onSequenceCancelEvent() override {
-        log.emplace_back("cancel");
-        pool->dispatchAndClear(box());
-    }
-    void onButtonDoublePressEvent(const PositionInputData&, double) override {}
-    bool onKeyPressEvent(const KeyEvent&) override { return false; }
-    bool onKeyReleaseEvent(const KeyEvent&) override { return false; }
-
-    std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override {
-        return std::make_unique<StampView>(*this, parent);
-    }
-
-    Range box() const {
-        Range r(start.x, start.y);
-        r.addPoint(end.x, end.y);
-        return r;
-    }
-
-    std::shared_ptr<xoj::util::DispatchPool<StampView>> pool = std::make_shared<xoj::util::DispatchPool<StampView>>();
-
-private:
-    Log& log;
-    Point start;
-    Point end;
-};
-
-StampView::StampView(const StampHandler& handler, xoj::view::Repaintable* parent):
-        OverlayView(parent), handler(handler) {
-    registerToPool(handler.pool);
-}
-
-void StampView::draw(cairo_t* cr) const {
-    xoj::util::CairoSaveGuard saveGuard(cr);
-    const Range r = handler.box();
-    cairo_set_source_rgb(cr, 1, 0, 0);
-    cairo_rectangle(cr, r.minX, r.minY, r.getWidth(), r.getHeight());
-    cairo_fill(cr);
-}
-
-bool StampView::isViewOf(const OverlayBase* overlay) const { return overlay == &handler; }
-
-constexpr const char* STAMP_ID = "test.stamp";
-
-class StampTool: public xoj::canvastool::CanvasTool {
-public:
-    explicit StampTool(Log& log): CanvasTool(STAMP_ID, spec_()), log(log) {}
-
-    std::unique_ptr<InputHandler> createGesture(const xoj::canvastool::GestureContext& c) const override {
-        return std::make_unique<StampHandler>(&c.control, c.page, log);
-    }
-
-private:
-    static xoj::tool::ToolSpec spec_() {
-        xoj::tool::ToolSpec spec;
-        spec.displayName = "Stamp";
-        spec.requiresClearedSelection = true;
-        return spec;
-    }
-    Log& log;
-};
 
 class RegisteredToolGtk: public ::testing::Test, public ToolFixture {
 protected:
@@ -150,7 +40,9 @@ protected:
             GTEST_SKIP() << "Requires a GTK display";
         }
         setUp();
-        ASSERT_NE(control->getToolHandler()->getToolRegistry().add(std::make_unique<StampTool>(log)), nullptr);
+        auto added = control->getToolHandler()->getToolRegistry().add(std::make_unique<StampTool>(log));
+        ASSERT_TRUE(added);
+        stamp = std::move(*added);
     }
     void TearDown() override { tearDown(); }
 
@@ -179,6 +71,7 @@ protected:
     }
 
     Log log;
+    xoj::util::Registration stamp;  ///< The tool goes with it
 };
 
 TEST_F(RegisteredToolGtk, isSelectedById) {
@@ -193,7 +86,7 @@ TEST_F(RegisteredToolGtk, isSelectedById) {
 }
 
 TEST_F(RegisteredToolGtk, anIdIsTakenOnce) {
-    EXPECT_EQ(control->getToolHandler()->getToolRegistry().add(std::make_unique<StampTool>(log)), nullptr);
+    EXPECT_FALSE(control->getToolHandler()->getToolRegistry().add(std::make_unique<StampTool>(log)));
 }
 
 TEST_F(RegisteredToolGtk, pressMoveAndReleaseDrawAPreviewAndMakeOneUndoStep) {

@@ -1,11 +1,13 @@
 #include "ButtonConfig.h"
 
+#include <utility>  // for move
+
 #include "control/Tool.h"         // for Tool
 #include "control/ToolHandler.h"  // for ToolHandler
 
 ButtonConfig::ButtonConfig(ToolType action, std::optional<Color> color, ToolSize size, DrawingType drawingType,
                            EraserType eraserMode, StrokeType strokeType):
-        action(action),
+        toolId(xoj::tool::builtinToolId(action)),
         color(color),
         size(size),
         eraserMode(eraserMode),
@@ -23,16 +25,24 @@ auto ButtonConfig::getDrawingType() const -> DrawingType { return this->drawingT
 
 auto ButtonConfig::getShapeKind() const -> std::optional<ShapeToolKind> { return this->shapeKind; }
 
-auto ButtonConfig::getAction() const -> ToolType { return this->action; }
+auto ButtonConfig::getAction() const -> ToolType { return xoj::tool::builtinToolType(this->toolId); }
+
+auto ButtonConfig::getToolId() const -> const std::string& { return this->toolId; }
+
+void ButtonConfig::setTool(std::string id, std::string name) {
+    this->toolId = std::move(id);
+    this->toolName = std::move(name);
+}
 
 void ButtonConfig::initButton(ToolHandler* toolHandler, Button button) const {
-    toolHandler->resetButtonTool(this->action, button);
+    toolHandler->resetButtonTool(std::string_view(this->toolId), button);
 
-    if (this->action == TOOL_NONE) {
-        return;
+    const Tool* found = toolHandler->findTool(this->toolId);
+    if (!found) {
+        return;  // no tool, or one which is not there
     }
-
-    const Tool& t = toolHandler->getTool(this->action);
+    const Tool& t = *found;
+    const ToolType action = getAction();
 
     if (t.hasCapability(TOOL_CAP_SIZE) && this->size != TOOL_SIZE_NONE) {
         toolHandler->setButtonSize(this->size, button);
@@ -45,23 +55,22 @@ void ButtonConfig::initButton(ToolHandler* toolHandler, Button button) const {
     }
 
     // No TOOL_CAP_BLA for that
-    if ((this->action == TOOL_PEN || this->action == TOOL_HIGHLIGHTER) &&
-        this->drawingType != DRAWING_TYPE_DONT_CHANGE) {
+    if ((action == TOOL_PEN || action == TOOL_HIGHLIGHTER) && this->drawingType != DRAWING_TYPE_DONT_CHANGE) {
         toolHandler->setButtonDrawingType(this->drawingType, button);
     }
-    if (this->action == TOOL_ERASER && this->eraserMode != ERASER_TYPE_NONE) {
+    if (action == TOOL_ERASER && this->eraserMode != ERASER_TYPE_NONE) {
         toolHandler->setButtonEraserType(this->eraserMode, button);
     }
 }
 
 void ButtonConfig::applyConfigToToolbarTool(ToolHandler* toolHandler) const {
-    if (this->action == TOOL_NONE) {
+    if (!toolHandler->selectTool(std::string_view(this->toolId))) {
         return;
     }
-    toolHandler->selectTool(this->action);
     const Tool* t = toolHandler->getActiveTool();
+    const ToolType action = getAction();
 
-    if (this->action == TOOL_SHAPE && this->shapeKind) {
+    if (action == TOOL_SHAPE && this->shapeKind) {
         toolHandler->setShapeKind(*this->shapeKind);
     }
 
@@ -76,20 +85,21 @@ void ButtonConfig::applyConfigToToolbarTool(ToolHandler* toolHandler) const {
     }
 
     // No TOOL_CAP_BLA for that
-    if ((this->action == TOOL_PEN || this->action == TOOL_HIGHLIGHTER) &&
-        this->drawingType != DRAWING_TYPE_DONT_CHANGE) {
+    if ((action == TOOL_PEN || action == TOOL_HIGHLIGHTER) && this->drawingType != DRAWING_TYPE_DONT_CHANGE) {
         toolHandler->setDrawingType(this->drawingType);
     }
-    if (this->action == TOOL_ERASER && this->eraserMode != ERASER_TYPE_NONE) {
+    if (action == TOOL_ERASER && this->eraserMode != ERASER_TYPE_NONE) {
         toolHandler->setEraserType(this->eraserMode);
     }
 }
 
 auto ButtonConfig::applyNoChangeSettings(ToolHandler* toolHandler, Button button) const -> bool {
-    if (this->action == TOOL_NONE) {
+    const Tool* found = toolHandler->findTool(this->toolId);
+    if (!found) {
         return false;
     }
-    Tool const& t = toolHandler->getTool(this->action);
+    const Tool& t = *found;
+    const ToolType action = getAction();
 
     if (t.hasCapability(TOOL_CAP_SIZE) && this->size == TOOL_SIZE_NONE) {
         toolHandler->setButtonSize(t.getSize(), button);
@@ -102,14 +112,13 @@ auto ButtonConfig::applyNoChangeSettings(ToolHandler* toolHandler, Button button
     }
 
     // No TOOL_CAP_BLA for that
-    if ((this->action == TOOL_PEN || this->action == TOOL_HIGHLIGHTER) &&
-        this->drawingType == DRAWING_TYPE_DONT_CHANGE) {
+    if ((action == TOOL_PEN || action == TOOL_HIGHLIGHTER) && this->drawingType == DRAWING_TYPE_DONT_CHANGE) {
         toolHandler->setButtonDrawingType(t.getDrawingType(), button);
     }
-    if (this->action == TOOL_ERASER && this->eraserMode == ERASER_TYPE_NONE) {
+    if (action == TOOL_ERASER && this->eraserMode == ERASER_TYPE_NONE) {
         toolHandler->setButtonEraserType(t.getEraserType(), button);
     }
-    if (this->action == TOOL_SHAPE) {
+    if (action == TOOL_SHAPE) {
         // Corners and fill come from the toolbar's Shape tool; so does the kind, unless the button sets its own
         toolHandler->setButtonShapeSettings(button, this->shapeKind);
     }

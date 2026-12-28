@@ -14,6 +14,7 @@
 
 #include "control/AudioController.h"             // for AudioController
 #include "control/Control.h"                     // for Control
+#include "control/ToolHandler.h"                 // for ToolHandler
 #include "control/settings/Settings.h"           // for Settings, SElement
 #include "control/settings/SettingsEnums.h"      // for STYLUS_CURSOR_ARROW
 #include "control/tools/StrokeStabilizerEnum.h"  // for AveragingMethod, Pre...
@@ -401,10 +402,11 @@ void SettingsDialog::applyOnClose(bool runCallback) {
 }
 
 void SettingsDialog::initMouseButtonEvents(GladeSearchpath* gladeSearchPath) {
-    auto emplaceButton = [gladeSearchPath, &btns = buttonConfigs, settings = settings, &bld = builder](
-                                 const char* group, Button button, const char* title = nullptr,
-                                 bool withDevice = false) {
-        btns.emplace_back(std::make_unique<ButtonConfigGui>(gladeSearchPath, bld.get(group), settings, button,
+    auto emplaceButton = [gladeSearchPath, &btns = buttonConfigs, settings = settings, &bld = builder,
+                          &tools = control->getToolHandler()->getToolRegistry()](const char* group, Button button,
+                                                                                 const char* title = nullptr,
+                                                                                 bool withDevice = false) {
+        btns.emplace_back(std::make_unique<ButtonConfigGui>(gladeSearchPath, bld.get(group), settings, tools, button,
                                                             withDevice, title));
     };
 

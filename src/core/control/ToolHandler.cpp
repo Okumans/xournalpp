@@ -28,7 +28,20 @@ class LineStyle;
 
 ToolListener::~ToolListener() = default;
 
-ToolHandler::ToolHandler(Settings* settings): settings(settings) { initTools(); }
+namespace {
+/// Under "tools" in the settings: the settings of the tools which are not the application's own, by their id
+constexpr const char* ADDED_TOOLS = "registered";
+
+constexpr std::array<Button, 9> TOOL_BUTTONS{
+        Button::BUTTON_ERASER,     Button::BUTTON_STYLUS_ONE,   Button::BUTTON_STYLUS_TWO,
+        Button::BUTTON_MOUSE_LEFT, Button::BUTTON_MOUSE_MIDDLE, Button::BUTTON_MOUSE_RIGHT,
+        Button::BUTTON_MOUSE_4,    Button::BUTTON_MOUSE_5,      Button::BUTTON_TOUCH};
+}  // namespace
+
+ToolHandler::ToolHandler(Settings* settings): settings(settings) {
+    initTools();
+    listening = canvasTools.listen(*this);
+}
 
 ToolHandler::ToolHandler(ToolListener* stateChangeListener, Settings* settings): ToolHandler(settings) {
     setListeners(*stateChangeListener, *stateChangeListener);
@@ -124,14 +137,87 @@ bool ToolHandler::selectTool(std::string_view id) {
         selectTool(type);
         return true;
     }
-    auto it = std::find_if(this->addedTools.begin(), this->addedTools.end(),
-                           [canvasTool](const auto& t) { return &t->getCanvasTool() == canvasTool; });
-    if (it == this->addedTools.end()) {
-        it = this->addedTools.insert(it, std::make_unique<Tool>(*canvasTool));
-    }
-    this->toolbarSelectedTool = it->get();
+    this->toolbarSelectedTool = findTool(id);
     this->activeTool = this->toolbarSelectedTool;
     return true;
+}
+
+auto ToolHandler::findTool(std::string_view id) const -> Tool* {
+    if (const ToolType type = xoj::tool::builtinToolType(id); type != TOOL_NONE) {
+        return &getTool(type);
+    }
+    const auto it = std::find_if(this->addedTools.begin(), this->addedTools.end(),
+                                 [id](const auto& t) { return t->getCanvasTool().id() == id; });
+    return it == this->addedTools.end() ? nullptr : it->get();
+}
+
+void ToolHandler::toolAdded(const xoj::canvastool::CanvasTool& tool) {
+    auto& added = *this->addedTools.emplace_back(std::make_unique<Tool>(tool));
+    readAddedToolState(added);
+
+    for (Button button: TOOL_BUTTONS) {
+        const ButtonConfig* cfg = settings->getButtonConfig(button);
+        if (cfg->getToolId() == tool.id()) {
+            cfg->initButton(this, button);
+        }
+    }
+
+    if (this->awaitedTool == tool.id()) {
+        this->awaitedTool.clear();
+        this->toolbarSelectedTool = &added;
+        this->activeTool = &added;
+        if (this->changeListener) {
+            fireToolChanged();
+        }
+    }
+}
+
+void ToolHandler::toolRemoved(const xoj::canvastool::CanvasTool& tool) {
+    const auto it = std::find_if(this->addedTools.begin(), this->addedTools.end(),
+                                 [&tool](const auto& t) { return &t->getCanvasTool() == &tool; });
+    if (it == this->addedTools.end()) {
+        return;
+    }
+    const bool inUse = &this->activeTool->getCanvasTool() == &tool;
+    if (!this->closed && this->changeListener) {
+        this->changeListener->toolRemoved(tool, inUse);
+    }
+
+    // Its settings stay, for the next time it is there
+    SElement& s = settings->getCustomElement("tools").child(ADDED_TOOLS).child(tool.id());
+    s.clear();
+    writeToolState(s, **it);
+    settings->customSettingsChanged(SettingsGroup::None);
+
+    // Alive until no pointer to it is left
+    const std::unique_ptr<Tool> removed = std::move(*it);
+    this->addedTools.erase(it);
+
+    for (Button button: TOOL_BUTTONS) {
+        if (const Tool* t = getButtonTool(button); t && &t->getCanvasTool() == &tool) {
+            resetButtonTool(std::string_view(), button);
+        }
+    }
+
+    const bool toolbarGone = this->toolbarSelectedTool == removed.get();
+    if (toolbarGone) {
+        // The default tool of the settings; the one of a fresh configuration if that is not there either
+        Tool* temporary = this->activeTool == removed.get() ? nullptr : this->activeTool;
+        this->toolbarSelectedTool = &getTool(TOOL_SMART_SELECT);
+        this->activeTool = this->toolbarSelectedTool;
+        if (!this->closed && this->styleListener) {
+            settings->getButtonConfig(Button::BUTTON_DEFAULT)->applyConfigToToolbarTool(this);
+        }
+        if (temporary) {
+            this->activeTool = temporary;
+        }
+    } else if (this->activeTool == removed.get()) {
+        this->activeTool = this->toolbarSelectedTool;
+    }
+
+    if (!this->closed && this->changeListener && (inUse || toolbarGone)) {
+        fireToolChanged();
+    }
 }
 
 void ToolHandler::fireToolChanged() const {
@@ -603,92 +689,104 @@ auto ToolHandler::getTools() const -> std::array<std::unique_ptr<Tool>, TOOL_COU
 
 void ToolHandler::saveState() const {
     SElement& s = settings->getCustomElement("tools");
-    s.clear();
+    // The entries of the tools which are there are written anew. Those of others (a plugin which is off, a newer
+    // version) stay as they are.
+    s.attributes().clear();
 
     s.setString("current", this->activeTool->getName());
 
     for (auto&& tool: tools) {
         SElement& st = s.child(tool->getName());
-        if (tool->hasCapability(TOOL_CAP_COLOR)) {
-            st.setIntHex("color", int(uint32_t(tool->getColor())));
-        }
-
-        static constexpr unsigned int DRAWING_TYPE_CAPS =
-                TOOL_CAP_RECOGNIZER | TOOL_CAP_SPLINE | TOOL_CAP_COORDINATE_SYSTEM;
-        if (tool->capabilities & DRAWING_TYPE_CAPS) {
-            st.setString("drawingType", drawingTypeToString(tool->getDrawingType()).data());
-        }
-
-        if (tool->hasCapability(TOOL_CAP_SIZE)) {
-            std::string value;
-            switch (tool->getSize()) {
-                case TOOL_SIZE_VERY_FINE:
-                    value = "VERY_FINE";
-                    break;
-                case TOOL_SIZE_FINE:
-                    value = "THIN";
-                    break;
-                case TOOL_SIZE_MEDIUM:
-                    value = "MEDIUM";
-                    break;
-                case TOOL_SIZE_THICK:
-                    value = "BIG";
-                    break;
-                case TOOL_SIZE_VERY_THICK:
-                    value = "VERY_BIG";
-                    break;
-                default:
-                    value = "";
-            }
-
-            st.setString("size", value);
-        }
-
-        if (tool->hasCapability(TOOL_CAP_FILL)) {
-            st.setInt("fill", tool->getFill());
-            st.setInt("fillAlpha", tool->getFillAlpha());
-        }
-
-        if (tool->hasCapability(TOOL_CAP_LINE_STYLE)) {
-            st.setString("style", StrokeStyle::formatStyle(tool->getLineStyle()));
-        }
-
-        if (tool->type == TOOL_ERASER) {
-            if (this->getEraserType() == ERASER_TYPE_DELETE_STROKE) {
-                st.setString("type", "deleteStroke");
-            } else if (this->getEraserType() == ERASER_TYPE_WHITEOUT) {
-                st.setString("type", "whiteout");
-            } else  // ERASER_TYPE_DEFAULT
-            {
-                st.setString("type", "default");
-            }
-        }
-
-        if (tool->hasCapability(TOOL_CAP_ALIGN)) {
-            st.setInt("align", static_cast<int>(tool->getTextAlignment()));
-        }
-
-        if (tool->hasCapability(TOOL_CAP_JUSTIFY)) {
-            st.setBool("justify", tool->getTextJustify());
-        }
-
-        if (tool->type == TOOL_TEXT) {
-            st.setIntHex("textHighlightColor", int(uint32_t(tool->textHighlightColor)));
-        }
-
-        if (tool->type == TOOL_SHAPE) {
-            st.setString("shapeKind", std::string(getShapeToolKindSpec(tool->shapeKind).name));
-            st.setString("shapeCorners", std::string(toString(tool->shapeCorners)));
-            if (tool->shapeFillColor) {
-                st.setIntHex("shapeFillColor", int(uint32_t(*tool->shapeFillColor)));
-            }
-            st.setString("shapeHeadStyle", std::string(toString(tool->shapeHeadStyle)));
-            st.setString("shapePathMode", std::string(toString(tool->shapePathMode)));
-            st.setDouble("shapeOpacity", tool->shapeOpacity);
-        }
+        st.clear();
+        writeToolState(st, *tool);
+    }
+    for (auto&& tool: addedTools) {
+        SElement& st = s.child(ADDED_TOOLS).child(tool->getCanvasTool().id());
+        st.clear();
+        writeToolState(st, *tool);
     }
 
     settings->customSettingsChanged(SettingsGroup::None);
+}
+
+void ToolHandler::writeToolState(SElement& st, const Tool& tool) const {
+    static constexpr unsigned int DRAWING_TYPE_CAPS =
+            TOOL_CAP_RECOGNIZER | TOOL_CAP_SPLINE | TOOL_CAP_COORDINATE_SYSTEM;
+    if (tool.hasCapability(TOOL_CAP_COLOR)) {
+        st.setIntHex("color", int(uint32_t(tool.getColor())));
+    }
+
+    if (tool.capabilities & DRAWING_TYPE_CAPS) {
+        st.setString("drawingType", drawingTypeToString(tool.getDrawingType()).data());
+    }
+
+    if (tool.hasCapability(TOOL_CAP_SIZE)) {
+        std::string value;
+        switch (tool.getSize()) {
+            case TOOL_SIZE_VERY_FINE:
+                value = "VERY_FINE";
+                break;
+            case TOOL_SIZE_FINE:
+                value = "THIN";
+                break;
+            case TOOL_SIZE_MEDIUM:
+                value = "MEDIUM";
+                break;
+            case TOOL_SIZE_THICK:
+                value = "BIG";
+                break;
+            case TOOL_SIZE_VERY_THICK:
+                value = "VERY_BIG";
+                break;
+            default:
+                value = "";
+        }
+
+        st.setString("size", value);
+    }
+
+    if (tool.hasCapability(TOOL_CAP_FILL)) {
+        st.setInt("fill", tool.getFill());
+        st.setInt("fillAlpha", tool.getFillAlpha());
+    }
+
+    if (tool.hasCapability(TOOL_CAP_LINE_STYLE)) {
+        st.setString("style", StrokeStyle::formatStyle(tool.getLineStyle()));
+    }
+
+    if (tool.type == TOOL_ERASER) {
+        if (getEraserType() == ERASER_TYPE_DELETE_STROKE) {
+            st.setString("type", "deleteStroke");
+        } else if (getEraserType() == ERASER_TYPE_WHITEOUT) {
+            st.setString("type", "whiteout");
+        } else  // ERASER_TYPE_DEFAULT
+        {
+            st.setString("type", "default");
+        }
+    }
+
+    if (tool.hasCapability(TOOL_CAP_ALIGN)) {
+        st.setInt("align", static_cast<int>(tool.getTextAlignment()));
+    }
+
+    if (tool.hasCapability(TOOL_CAP_JUSTIFY)) {
+        st.setBool("justify", tool.getTextJustify());
+    }
+
+    if (tool.type == TOOL_TEXT) {
+        st.setIntHex("textHighlightColor", int(uint32_t(tool.textHighlightColor)));
+    }
+
+    if (tool.type == TOOL_SHAPE) {
+        st.setString("shapeKind", std::string(getShapeToolKindSpec(tool.shapeKind).name));
+        st.setString("shapeCorners", std::string(toString(tool.shapeCorners)));
+        if (tool.shapeFillColor) {
+            st.setIntHex("shapeFillColor", int(uint32_t(*tool.shapeFillColor)));
+        }
+        st.setString("shapeHeadStyle", std::string(toString(tool.shapeHeadStyle)));
+        st.setString("shapePathMode", std::string(toString(tool.shapePathMode)));
+        st.setDouble("shapeOpacity", tool.shapeOpacity);
+    }
 }
 
 void ToolHandler::loadState() {
@@ -697,146 +795,162 @@ void ToolHandler::loadState() {
     std::string selectedTool;
     if (s.getString("current", selectedTool)) {
         // Shape kind of the first pen/highlighter found in a former shape drawing mode (settings before TOOL_SHAPE)
-        // Not a std::optional: GCC reports its value as maybe uninitialized here
-        ShapeToolKind migratedShapeKind{};
-        bool migrateShapeKind = false;
+        std::optional<ShapeToolKind> migratedShapeKind;
 
+        this->awaitedTool = selectedTool;
         for (auto&& tool: tools) {
             SElement& st = s.child(tool->getName());
 
             if (selectedTool == tool->getName()) {
                 this->activeTool = tool.get();
                 this->toolbarSelectedTool = tool.get();
+                this->awaitedTool.clear();
             }
-
-            int iColor{};
-            if (tool->hasCapability(TOOL_CAP_COLOR) && st.getInt("color", iColor)) {
-                tool->setColor(Color(as_unsigned(iColor)));
-            }
-
-            std::string drawingType;
-            if (st.getString("drawingType", drawingType)) {
-                DrawingType type = drawingTypeFromString(drawingType);
-                if (auto kind = shapeToolKindForDrawingType(type);
-                    kind && (tool->type == TOOL_PEN || tool->type == TOOL_HIGHLIGHTER)) {
-                    // Shapes are drawn with the Shape tool now
-                    g_message("Settings: the %s drawing type \"%s\" moved to the Shape tool", tool->getName().c_str(),
-                              drawingType.c_str());
-                    type = DRAWING_TYPE_DEFAULT;
-                    if (!migrateShapeKind) {
-                        migratedShapeKind = *kind;
-                        migrateShapeKind = true;
-                    }
-                }
-                tool->setDrawingType(type);
-            }
-
-            int fill = -1;
-            if (st.getInt("fill", fill)) {
-                tool->setFill(fill);
-            }
-            int fillAlpha = -1;
-            if (st.getInt("fillAlpha", fillAlpha)) {
-                tool->setFillAlpha(fillAlpha);
-            }
-
-            std::string style;
-            if (st.getString("style", style)) {
-                tool->setLineStyle(StrokeStyle::parseStyle(style));
-            }
-
-            std::string value;
-            if (tool->hasCapability(TOOL_CAP_SIZE) && st.getString("size", value)) {
-                if (value == "VERY_FINE") {
-                    tool->setSize(TOOL_SIZE_VERY_FINE);
-                } else if (value == "THIN") {
-                    tool->setSize(TOOL_SIZE_FINE);
-                } else if (value == "MEDIUM") {
-                    tool->setSize(TOOL_SIZE_MEDIUM);
-                } else if (value == "BIG") {
-                    tool->setSize(TOOL_SIZE_THICK);
-                } else if (value == "VERY_BIG") {
-                    tool->setSize(TOOL_SIZE_VERY_THICK);
-                } else {
-                    g_warning("Settings::Unknown tool size: %s\n", value.c_str());
-                }
-            }
-
-            if (tool->type == TOOL_ERASER) {
-                std::string type;
-
-                if (st.getString("type", type)) {
-                    if (type == "deleteStroke") {
-                        tool->setEraserType(ERASER_TYPE_DELETE_STROKE);
-                    } else if (type == "whiteout") {
-                        tool->setEraserType(ERASER_TYPE_WHITEOUT);
-                    } else {
-                        tool->setEraserType(ERASER_TYPE_DEFAULT);
-                    }
-                }
-            }
-
-            int align;
-            if (tool->hasCapability(TOOL_CAP_ALIGN) && st.getInt("align", align)) {
-                TextAlignment al = static_cast<TextAlignment::Value>(align);
-                al.validate();
-                tool->setTextAlignment(al);
-            }
-
-            bool justify;
-            if (tool->hasCapability(TOOL_CAP_JUSTIFY) && st.getBool("justify", justify)) {
-                tool->setTextJustify(justify);
-            }
-
-            if (int iHighlight{}; tool->type == TOOL_TEXT && st.getInt("textHighlightColor", iHighlight)) {
-                // An invisible highlight would make the button do nothing
-                if (const Color highlight(as_unsigned(iHighlight)); highlight.alpha != 0) {
-                    tool->textHighlightColor = highlight;
-                }
-            }
-
-            if (tool->type == TOOL_SHAPE) {
-                std::string str;
-                if (st.getString("shapeKind", str)) {
-                    if (auto kind = shapeToolKindFromString(str)) {
-                        tool->shapeKind = *kind;
-                        migrateShapeKind = false;  // saved by a version with the Shape tool: keep it
-                    }
-                }
-                if (st.getString("shapeCorners", str)) {
-                    if (auto corners = shapeCornersFromString(str)) {
-                        tool->shapeCorners = *corners;
-                    }
-                }
-                if (int iFill{}; st.getInt("shapeFillColor", iFill)) {
-                    tool->shapeFillColor = Color(as_unsigned(iFill));
-                }
-                if (st.getString("shapeHeadStyle", str)) {
-                    tool->shapeHeadStyle = arrowHeadFromString(str).value_or(ArrowHead::Arrow);
-                }
-                if (st.getString("shapePathMode", str)) {
-                    tool->shapePathMode = pathModeFromString(str).value_or(PathMode::Curved);
-                }
-                if (double opacity{}; st.getDouble("shapeOpacity", opacity)) {
-                    tool->shapeOpacity = clampShapeOpacity(opacity);
-                }
+            readToolState(st, *tool, migratedShapeKind);
+        }
+        for (auto&& tool: addedTools) {
+            readAddedToolState(*tool);
+            if (selectedTool == tool->getCanvasTool().id()) {
+                this->activeTool = tool.get();
+                this->toolbarSelectedTool = tool.get();
+                this->awaitedTool.clear();
             }
         }
 
-        if (migrateShapeKind) {
-            getTool(TOOL_SHAPE).shapeKind = migratedShapeKind;
+        if (migratedShapeKind) {
+            getTool(TOOL_SHAPE).shapeKind = *migratedShapeKind;
+        }
+    }
+}
+
+void ToolHandler::readAddedToolState(Tool& tool) const {
+    auto& entries = settings->getCustomElement("tools").children();
+    if (auto added = entries.find(ADDED_TOOLS); added != entries.end()) {
+        auto& byId = added->second.children();
+        if (auto it = byId.find(tool.getCanvasTool().id()); it != byId.end()) {
+            std::optional<ShapeToolKind> unused;
+            readToolState(it->second, tool, unused);
+        }
+    }
+}
+
+void ToolHandler::readToolState(SElement& st, Tool& tool, std::optional<ShapeToolKind>& migratedShapeKind) const {
+    int iColor{};
+    if (tool.hasCapability(TOOL_CAP_COLOR) && st.getInt("color", iColor)) {
+        tool.setColor(Color(as_unsigned(iColor)));
+    }
+
+    std::string drawingType;
+    if (st.getString("drawingType", drawingType)) {
+        DrawingType type = drawingTypeFromString(drawingType);
+        if (auto kind = shapeToolKindForDrawingType(type);
+            kind && (tool.type == TOOL_PEN || tool.type == TOOL_HIGHLIGHTER)) {
+            // Shapes are drawn with the Shape tool now
+            g_message("Settings: the %s drawing type \"%s\" moved to the Shape tool", tool.getName().c_str(),
+                      drawingType.c_str());
+            type = DRAWING_TYPE_DEFAULT;
+            if (!migratedShapeKind) {
+                migratedShapeKind = *kind;
+            }
+        }
+        tool.setDrawingType(type);
+    }
+
+    int fill = -1;
+    if (st.getInt("fill", fill)) {
+        tool.setFill(fill);
+    }
+    int fillAlpha = -1;
+    if (st.getInt("fillAlpha", fillAlpha)) {
+        tool.setFillAlpha(fillAlpha);
+    }
+
+    std::string style;
+    if (st.getString("style", style)) {
+        tool.setLineStyle(StrokeStyle::parseStyle(style));
+    }
+
+    std::string value;
+    if (tool.hasCapability(TOOL_CAP_SIZE) && st.getString("size", value)) {
+        if (value == "VERY_FINE") {
+            tool.setSize(TOOL_SIZE_VERY_FINE);
+        } else if (value == "THIN") {
+            tool.setSize(TOOL_SIZE_FINE);
+        } else if (value == "MEDIUM") {
+            tool.setSize(TOOL_SIZE_MEDIUM);
+        } else if (value == "BIG") {
+            tool.setSize(TOOL_SIZE_THICK);
+        } else if (value == "VERY_BIG") {
+            tool.setSize(TOOL_SIZE_VERY_THICK);
+        } else {
+            g_warning("Settings::Unknown tool size: %s\n", value.c_str());
+        }
+    }
+
+    if (tool.type == TOOL_ERASER) {
+        std::string type;
+
+        if (st.getString("type", type)) {
+            if (type == "deleteStroke") {
+                tool.setEraserType(ERASER_TYPE_DELETE_STROKE);
+            } else if (type == "whiteout") {
+                tool.setEraserType(ERASER_TYPE_WHITEOUT);
+            } else {
+                tool.setEraserType(ERASER_TYPE_DEFAULT);
+            }
+        }
+    }
+
+    int align;
+    if (tool.hasCapability(TOOL_CAP_ALIGN) && st.getInt("align", align)) {
+        TextAlignment al = static_cast<TextAlignment::Value>(align);
+        al.validate();
+        tool.setTextAlignment(al);
+    }
+
+    bool justify;
+    if (tool.hasCapability(TOOL_CAP_JUSTIFY) && st.getBool("justify", justify)) {
+        tool.setTextJustify(justify);
+    }
+
+    if (int iHighlight{}; tool.type == TOOL_TEXT && st.getInt("textHighlightColor", iHighlight)) {
+        // An invisible highlight would make the button do nothing
+        if (const Color highlight(as_unsigned(iHighlight)); highlight.alpha != 0) {
+            tool.textHighlightColor = highlight;
+        }
+    }
+
+    if (tool.type == TOOL_SHAPE) {
+        std::string str;
+        if (st.getString("shapeKind", str)) {
+            if (auto kind = shapeToolKindFromString(str)) {
+                tool.shapeKind = *kind;
+                migratedShapeKind.reset();  // saved by a version with the Shape tool: keep it
+            }
+        }
+        if (st.getString("shapeCorners", str)) {
+            if (auto corners = shapeCornersFromString(str)) {
+                tool.shapeCorners = *corners;
+            }
+        }
+        if (int iFill{}; st.getInt("shapeFillColor", iFill)) {
+            tool.shapeFillColor = Color(as_unsigned(iFill));
+        }
+        if (st.getString("shapeHeadStyle", str)) {
+            tool.shapeHeadStyle = arrowHeadFromString(str).value_or(ArrowHead::Arrow);
+        }
+        if (st.getString("shapePathMode", str)) {
+            tool.shapePathMode = pathModeFromString(str).value_or(PathMode::Curved);
+        }
+        if (double opacity{}; st.getDouble("shapeOpacity", opacity)) {
+            tool.shapeOpacity = clampShapeOpacity(opacity);
         }
     }
 }
 
 void ToolHandler::loadButtonSettings() {
-    std::vector<Button> buttons{Button::BUTTON_ERASER,     Button::BUTTON_STYLUS_ONE,   Button::BUTTON_STYLUS_TWO,
-                                Button::BUTTON_MOUSE_LEFT, Button::BUTTON_MOUSE_MIDDLE, Button::BUTTON_MOUSE_RIGHT,
-                                Button::BUTTON_MOUSE_4,    Button::BUTTON_MOUSE_5,      Button::BUTTON_TOUCH};
-    ButtonConfig* cfg;
-    for (auto b: buttons) {
-        cfg = settings->getButtonConfig(b);
-        cfg->initButton(this, b);
+    for (Button b: TOOL_BUTTONS) {
+        settings->getButtonConfig(b)->initButton(this, b);
     }
 }
 
@@ -959,7 +1073,16 @@ auto ToolHandler::getButtonTool(Button button) const -> Tool* {
 }
 
 void ToolHandler::resetButtonTool(ToolType type, Button button) {
-    auto t = xoj::tool::isValidToolType(type) ? std::make_unique<Tool>(getTool(type)) : nullptr;
+    resetButtonTool(std::string_view(xoj::tool::builtinToolId(type)), button);
+}
+
+void ToolHandler::resetButtonTool(std::string_view id, Button button) {
+    const Tool* toolbar = findTool(id);
+    auto t = toolbar ? std::make_unique<Tool>(*toolbar) : nullptr;
+    // The active tool must not be left pointing to the one which is replaced
+    if (const Tool* old = getButtonTool(button); old && this->activeTool == old) {
+        this->activeTool = this->toolbarSelectedTool;
+    }
     switch (button) {
         case Button::BUTTON_ERASER:
             this->eraserButtonTool = std::move(t);

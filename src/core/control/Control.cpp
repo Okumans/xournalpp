@@ -28,6 +28,8 @@
 #include "control/ToolHandler.h"                    // for Tool...
 #include "control/WorkRecovery.h"                   // for WorkRecovery
 #include "control/actions/ActionDatabase.h"         // for Acti...
+#include "control/canvastool/CanvasTool.h"           // for CanvasTool
+#include "control/canvastool/ToolCommands.h"         // for ToolCommands
 #include "control/commands/CommandRegistry.h"       // for CommandRegistry
 #include "control/commands/PlaceholderRegistry.h"   // for PlaceholderRegistry
 #include "control/edit/DocumentEditor.h"            // for DocumentEditor
@@ -215,6 +217,9 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->documentEditor = std::make_unique<xoj::edit::DocumentEditor>(*this->doc, *this->undoRedo, *this->windowWork);
     this->commands = std::make_unique<CommandRegistry>([this]() { endGesturesHoldingElements(); });
     this->placeholders = std::make_unique<PlaceholderRegistry>();
+    this->toolCommands = std::make_unique<xoj::canvastool::ToolCommands>(
+            *this->toolHandler, *this->commands,
+            [this](const std::string& id) { this->toolController->selectTool(std::string_view(id)); });
     this->pluginController = new PluginController(this);
     this->pluginController->registerToolbar();
 }
@@ -299,6 +304,7 @@ void Control::createFileClasses() {
 
 Control::~Control() {
     aliveFlag.invalidate();
+    this->toolHandler->close();  // The plugins' tools go away below; the window is gone or going
     this->events->close();
     this->styleDialogs.reset();  // Closes them: they must not answer any more
     this->styleController->cancelRecolor();
@@ -320,6 +326,7 @@ Control::~Control() {
     this->autosave.reset();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
+    this->toolCommands.reset();
     delete this->pluginController;
     this->pluginController = nullptr;
     this->clipboard->detach();
@@ -417,7 +424,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
                                      [this](SettingsGroup changed) { onSettingsChanged(changed); });
     this->navHistory = std::make_unique<NavigationHistory>(this);
 
-    toolController->selectTool(toolHandler->getToolType());
+    toolController->selectTool(std::string_view(toolHandler->activeCanvasTool().id()));
     this->sidebar = new Sidebar(win, this);
 
     XojMsgBox::setDefaultWindow(getGtkWindow());
@@ -448,6 +455,8 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
     this->statusLine = std::make_unique<StatusLine>(*this, *win);
 
     this->autosave->enableAutosave(settings->isAutosaveEnabled());
+    // The plugins are loaded: a tool which is added from now on is not the one of the last time
+    this->toolHandler->stopAwaitingTool();
 }
 
 void Control::detachStatusLine() { this->statusLine.reset(); }

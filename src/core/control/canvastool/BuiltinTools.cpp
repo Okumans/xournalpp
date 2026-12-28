@@ -21,13 +21,11 @@ namespace xoj::canvastool {
 
 namespace {
 
-std::string builtinId(ToolType type) { return "xournalpp." + std::string(xoj::tool::getToolSpec(type).name); }
-
 /// A tool of the application, which takes its fixed answers from the ToolSpec of its type
 class BuiltinTool: public CanvasTool {
 public:
     explicit BuiltinTool(ToolType type, AVAILABLECURSORS pointer = CRSR_TCROSS):
-            CanvasTool(builtinId(type), xoj::tool::getToolSpec(type)), pointer(pointer) {}
+            CanvasTool(xoj::tool::builtinToolId(type), xoj::tool::getToolSpec(type)), pointer(pointer) {}
 
     ToolCursor cursor(const CursorState&) const override { return pointer; }
 

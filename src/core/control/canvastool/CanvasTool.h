@@ -16,10 +16,11 @@
 #include <optional>  // for optional
 #include <string>    // for string
 
-#include "control/ToolEnums.h"  // for ToolSpec, DrawingType
-#include "gui/CursorIds.h"      // for AVAILABLECURSORS
-#include "model/PageRef.h"      // for PageRef
-#include "model/Stroke.h"       // for StrokeTool
+#include "control/ToolEnums.h"                 // for ToolSpec, DrawingType
+#include "control/commands/CommandRegistry.h"  // for CommandGroup
+#include "gui/CursorIds.h"                     // for AVAILABLECURSORS
+#include "model/PageRef.h"                     // for PageRef
+#include "model/Stroke.h"                      // for StrokeTool
 
 class Control;
 class InputHandler;
@@ -57,6 +58,15 @@ enum class HoverFeedback {
     BIND_TARGET    ///< the shape a new line would bind to
 };
 
+/// How a tool which is not one of the application's own is shown. Those have their places in menu and toolbar.
+struct ToolPresentation {
+    std::string icon;         ///< The name of an icon, or the absolute path of an image
+    CommandGroup group;       ///< Who added it: its submenu and the switch for its toolbar buttons
+    std::string accelerator;  ///< Selects it, in the whole window
+    std::string canvasKey;    ///< Selects it while the canvas has the keyboard
+    bool toolbarButton = true;
+};
+
 /// Where a gesture runs
 struct GestureContext {
     XojPageView& view;
@@ -79,6 +89,7 @@ public:
     const std::string& id() const { return identifier; }
     const xoj::tool::ToolSpec& spec() const { return toolSpec; }
 
+    virtual ToolPresentation presentation() const { return {}; }
     virtual ToolCursor cursor(const CursorState&) const { return CRSR_TCROSS; }
     /// What the style row offers for it; nullptr: it has no style row
     virtual const xoj::stylebar::ToolStyle* style() const { return nullptr; }

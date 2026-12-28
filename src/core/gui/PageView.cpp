@@ -545,7 +545,7 @@ void XojPageView::cancelActiveToolInput() {
     this->cancelSmartSelect();
     this->dropSelector();
 
-    for (auto& [family, gesture]: this->lingeringGestures) {
+    for (auto& [owner, gesture]: this->lingeringGestures) {
         gesture->onSequenceCancelEvent();
     }
     if (this->inputHandler) {
@@ -557,6 +557,25 @@ void XojPageView::cancelActiveToolInput() {
             settleGesture();
         }
     }
+}
+
+void XojPageView::dropGesturesOf(const xoj::canvastool::CanvasTool& tool) {
+    auto isOf = [&tool](const GestureOwner& owner) { return owner.maker == &tool || owner.user == &tool; };
+    auto drop = [this](std::unique_ptr<InputHandler>& gesture) {
+        gesture->onSequenceCancelEvent();
+        eraseViewsOf(this->overlayViews, gesture.get());
+        gesture.reset();
+    };
+    if (this->inputHandler && isOf(this->gestureOwner)) {
+        drop(this->inputHandler);
+    }
+    std::erase_if(this->lingeringGestures, [&](auto& entry) {
+        const bool gone = isOf(entry.first);
+        if (gone) {
+            drop(entry.second);
+        }
+        return gone;
+    });
 }
 
 bool XojPageView::gestureHoldsElements() const { return this->inputHandler && this->inputHandler->holdsElements(); }
@@ -587,15 +606,18 @@ void XojPageView::dropGesture(const InputHandler* gesture) {
 
 bool XojPageView::startToolGesture(const xoj::canvastool::CanvasTool& tool, const PositionInputData& pos) {
     const void* family = tool.gestureFamily();
-    if (this->inputHandler && this->gestureFamily == family &&
+    if (this->inputHandler && this->gestureOwner.family == family &&
         this->inputHandler->persistence() == InputHandler::Persistence::EDITING) {
+        this->gestureOwner.user = &tool;
         this->inputHandler->onButtonPressEvent(pos, this->xournal->getZoom());  // the next point of a spline
         return true;
     }
     std::unique_ptr<InputHandler> gesture;
+    GestureOwner owner{family, &tool, &tool};
     auto lingering = std::find_if(this->lingeringGestures.begin(), this->lingeringGestures.end(),
-                                  [family](const auto& entry) { return entry.first == family; });
+                                  [family](const auto& entry) { return entry.first.family == family; });
     if (lingering != this->lingeringGestures.end()) {
+        owner.maker = lingering->first.maker;
         gesture = std::move(lingering->second);
         this->lingeringGestures.erase(lingering);
     }
@@ -624,7 +646,7 @@ bool XojPageView::startToolGesture(const xoj::canvastool::CanvasTool& tool, cons
         }
     }
     this->inputHandler = std::move(gesture);
-    this->gestureFamily = family;
+    this->gestureOwner = owner;
     this->inputHandler->onButtonPressEvent(pos, this->xournal->getZoom());
     if (isNew) {  // a lingering gesture still has its view
         if (auto view = this->inputHandler->createView(this)) {
@@ -639,7 +661,7 @@ void XojPageView::settleGesture() {
         case InputHandler::Persistence::EDITING:
             break;
         case InputHandler::Persistence::LINGERING:
-            this->lingeringGestures.emplace_back(this->gestureFamily, std::move(this->inputHandler));
+            this->lingeringGestures.emplace_back(this->gestureOwner, std::move(this->inputHandler));
             break;
         case InputHandler::Persistence::NONE:
             xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
@@ -1234,7 +1256,7 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
         this->inputHandler->onSequenceCancelEvent();
         settleGesture();
     } else {
-        for (auto& [family, gesture]: this->lingeringGestures) {
+        for (auto& [owner, gesture]: this->lingeringGestures) {
             gesture->onSequenceCancelEvent();
         }
     }

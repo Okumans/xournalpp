@@ -240,8 +240,7 @@ double xoj::view::StrokeContourDashes::addToCairo(cairo_t* cr, double globalDash
         length += p.lineLengthTo(q);
     }
     const double dashPeriod = std::accumulate(dashPattern.begin(), dashPattern.end(), 0.);
-    // Not "greater": also for a length which is no number
-    if (!(length / dashPeriod * static_cast<double>(dashPattern.size()) <= MAX_DASHES)) {
+    if (length / dashPeriod * static_cast<double>(dashPattern.size()) > MAX_DASHES) {
         StrokeContour(path).addToCairo(cr);
         return globalDashOffset + length;
     }

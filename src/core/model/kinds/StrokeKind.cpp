@@ -89,7 +89,7 @@ bool setPoints(Element& e, const PropertyValue& value) {
     const bool pressure = points->front().z != Point::NO_PRESSURE;
     for (const Point& p: *points) {
         // Either all points have a pressure or none
-        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+        if (!p.hasPlace() || !std::isfinite(p.z) ||
             (p.z != Point::NO_PRESSURE) != pressure) {
             return false;
         }

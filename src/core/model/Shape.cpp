@@ -17,8 +17,9 @@
 #include "util/serializing/ObjectInputStream.h"     // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"    // for ObjectOutputStream
 
-#include "Font.h"  // for XojFont
-#include "Text.h"  // for Text
+#include "Font.h"   // for XojFont
+#include "Point.h"  // for Point
+#include "Text.h"   // for Text
 
 using xoj::shape::Frame;
 using xoj::shape::OutlinePath;
@@ -473,12 +474,14 @@ void Shape::readSerialized(ObjectInputStream& in) {
     frame.width = in.readDouble();
     frame.height = in.readDouble();
     frame.angle = in.readDouble();
-    if (!std::isfinite(frame.centre.x) || !std::isfinite(frame.centre.y) || !std::isfinite(frame.width) ||
-        !std::isfinite(frame.height) || !std::isfinite(frame.angle)) {
-        throw InputStreamException("A shape frame must be finite", __FILE__, __LINE__);
+    if (!frame.hasPlace()) {
+        throw InputStreamException("A shape with a damaged frame", __FILE__, __LINE__);
     }
 
     in.readData(points);
+    if (!std::ranges::all_of(points, [](const auto& p) { return Point::isPlace(p.x, p.y); })) {
+        throw InputStreamException("A shape with damaged coordinates", __FILE__, __LINE__);
+    }
     if (!isClosed() && points.size() < 2) {
         throw InputStreamException("A linear shape needs at least 2 points, got " + std::to_string(points.size()),
                                    __FILE__, __LINE__);

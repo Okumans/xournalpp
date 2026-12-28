@@ -33,6 +33,7 @@
 #include "util/i18n.h"                            // for FC, FORMAT_STR
 #include "util/raii/CairoWrappers.h"
 #include "util/serdesstream.h"                    // for serdes_stream
+#include "util/serializing/InputStreamException.h"  // for InputStreamException
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 
@@ -206,6 +207,9 @@ void Stroke::readSerialized(ObjectInputStream& in) {
     this->capStyle = static_cast<StrokeCapStyle::Value>(in.readInt());
 
     in.readData(editPoints());
+    if (!std::ranges::all_of(readPoints(), &Point::hasPlace)) {
+        throw InputStreamException("A stroke with damaged coordinates", __FILE__, __LINE__);
+    }
     this->lineStyle.readSerialized(in);
 
     in.endObject();
