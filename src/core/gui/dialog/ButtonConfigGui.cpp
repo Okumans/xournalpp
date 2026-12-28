@@ -251,6 +251,7 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkWidget* gr
     } else {
         auto* expander = ADW_EXPANDER_ROW(mainRow);
         adw_preferences_row_set_title(ADW_PREFERENCES_ROW(mainRow), title);
+        adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(mainRow), false);  // its subtitle may come from a plugin
         for (GtkWidget* row: rows) {
             if (!withDevice && (row == cbDevice || row == cbDisableDrawing)) {
                 continue;

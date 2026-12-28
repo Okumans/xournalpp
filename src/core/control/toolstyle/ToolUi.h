@@ -28,11 +28,11 @@ namespace xoj::stylebar {
 enum class OrderChange;
 }
 
-/// The window implements it. A test replaces it, so that the commands run without a window.
 namespace xoj::canvastool {
 class CanvasTool;
 }
 
+/// The window implements it. A test replaces it, so that the commands run without a window.
 class ToolUi {
 public:
     virtual ~ToolUi() = default;

@@ -265,4 +265,27 @@ TEST_F(RemovedToolGtk, thePreferencesSayThatAButtonsToolIsNotThere) {
     EXPECT_EQ(shown(), "Stamp");
 }
 
+/// The name comes from a plugin, and rows take their texts for markup unless they are told not to
+TEST_F(RemovedToolGtk, thePreferencesShowAnyNameOfATool) {
+    const char* name = "Pens & <Rulers>";
+    auto stamp = add(STAMP_ID, name);
+    setButton(BUTTON_STYLUS_ONE, STAMP_ID, name);
+    xoj::util::GObjectSPtr<GtkWidget> group(adw_preferences_group_new(), xoj::util::refsink);
+    ButtonConfigGui gui(&paths, group.get(), control->getSettings(), tools().getToolRegistry(), BUTTON_STYLUS_ONE,
+                        false, "Stylus");
+    auto shows = [name](GtkWidget* root, auto&& self) -> bool {
+        if (GTK_IS_LABEL(root) && gtk_widget_has_css_class(root, "subtitle") &&
+            std::string(gtk_label_get_text(GTK_LABEL(root))) == name) {
+            return true;
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            if (self(c, self)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    EXPECT_TRUE(shows(group.get(), shows));
+}
+
 }  // namespace
