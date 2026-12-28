@@ -74,7 +74,7 @@
 {"emptyLayer", [&] { edit([&](const DocumentWrite& write) { page->addLayer(write, new Layer()); page->setSelectedLayerId(write, 3); }); selectAround(B1, C2); },
  {"-", "-", "bc2", "bc2", "-", "-"}},
 {"hiddenLayer", [&] { edit([&](const DocumentWrite& write) { page->setLayerVisible(write, 2, false); }); selectAround({40, 70}, {230, 330}); },
- {"bc2", "bc2", "a1", "a1", "-", "bc2"}},
+ {"-", "-", "a1", "a1", "-", "-"}},
 {"clickOnAHiddenLayer", [&] { edit([&](const DocumentWrite& write) { page->setLayerVisible(write, 2, false); }); click(B); },
  {"-", "-", "-", "-", "-", "-"}},
 {"backgroundIsTheLayer", [&] { edit([&](const DocumentWrite& write) { page->setSelectedLayerId(write, 0); }); selectAround(B1, C2); },
