@@ -59,7 +59,7 @@ using Handler = bool (*)(Control* control, GtkWidget* canvas, const Entry& entry
 struct Entry {
     Kind kind;
     const char* keyLabel;           ///< Key cap text. nullptr for ACCEL rows: the keys are the accelerators of `action`
-    const char* description;        ///< N_()
+    const char* description;        ///< N_(); TOOL_NAME: the name of the tool in `target`
     const char* group;              ///< N_()
     const char* action;             ///< Prefixed action name the key triggers (BARE) or the sheet row is about (ACCEL)
     gint64 target = NO_TARGET;      ///< uint64 target of the menu item the key stands for, or NO_TARGET
@@ -77,6 +77,9 @@ bool runFill(Control* control, GtkWidget* canvas, const Entry& entry, guint keyv
 bool runShortcutSheet(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 bool runPickColor(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
 bool runAction(Control* control, GtkWidget* canvas, const Entry& entry, guint keyval);
+
+/// A row of a tool which says nothing but the tool's name
+constexpr const char* TOOL_NAME = nullptr;
 
 constexpr Entry toolKey(guint keyval, const char* label, const char* description, ToolType tool, bool hint = true) {
     return {Kind::BARE,  label, description, GROUP_TOOLS, "win.select-tool", tool, {KeySpan{keyval, keyval}},
@@ -103,16 +106,16 @@ constexpr Entry shiftedToolKey(guint keyval, const char* label, const char* desc
 }
 
 constexpr Entry registry[] = {
-        toolKey(GDK_KEY_v, "V", N_("Smart Select"), TOOL_SMART_SELECT),
-        toolKey(GDK_KEY_g, "G", N_("Hand"), TOOL_HAND),
-        toolKey(GDK_KEY_p, "P", N_("Freehand pen (leaves shapes)"), TOOL_PEN),
-        toolKey(GDK_KEY_h, "H", N_("Highlighter"), TOOL_HIGHLIGHTER),
-        toolKey(GDK_KEY_e, "E", N_("Eraser"), TOOL_ERASER),
-        toolKey(GDK_KEY_i, "I", N_("Text"), TOOL_TEXT),
+        toolKey(GDK_KEY_v, "V", TOOL_NAME, TOOL_SMART_SELECT),
+        toolKey(GDK_KEY_g, "G", TOOL_NAME, TOOL_HAND),
+        toolKey(GDK_KEY_p, "P", N_("Pen (leaves shapes)"), TOOL_PEN),
+        toolKey(GDK_KEY_h, "H", TOOL_NAME, TOOL_HIGHLIGHTER),
+        toolKey(GDK_KEY_e, "E", TOOL_NAME, TOOL_ERASER),
+        toolKey(GDK_KEY_i, "I", TOOL_NAME, TOOL_TEXT),
         toolKey(GDK_KEY_t, "T", N_("Text (same as I)"), TOOL_TEXT, /*hint=*/false),
-        toolKey(GDK_KEY_m, "M", N_("LaTeX"), TOOL_LATEX),
-        shiftedToolKey(GDK_KEY_i, "Shift+I", N_("Image"), TOOL_IMAGE),
-        toolKey(GDK_KEY_l, "L", N_("Laser Pointer"), TOOL_LASER_POINTER_PEN),
+        toolKey(GDK_KEY_m, "M", TOOL_NAME, TOOL_LATEX),
+        shiftedToolKey(GDK_KEY_i, "Shift+I", TOOL_NAME, TOOL_IMAGE),
+        toolKey(GDK_KEY_l, "L", TOOL_NAME, TOOL_LASER_POINTER_PEN),
         shapeKey(GDK_KEY_r, "R", N_("Rectangle"), "win.tool-draw-rectangle"),
         shapeKey(GDK_KEY_o, "O", N_("Ellipse / Circle"), "win.tool-draw-ellipse"),
         shapeKey(GDK_KEY_a, "A", N_("Arrow"), "win.tool-draw-arrow"),
@@ -298,11 +301,16 @@ guint latinKeyvalForKeycode(GdkDisplay* display, guint keycode, int targetLevel,
 
 }  // namespace
 
+const char* describe(const Entry& entry) {
+    return entry.description ? _(entry.description) :
+                               xoj::tool::getToolDisplayName(static_cast<ToolType>(entry.target));
+}
+
 std::vector<BareKeyBinding> bareKeyBindings() {
     std::vector<BareKeyBinding> bindings;
     for (const auto& entry: registry) {
         if (entry.kind == Kind::BARE) {
-            bindings.push_back({entry.keyLabel, _(entry.description), _(entry.group), entry.action, entry.target});
+            bindings.push_back({entry.keyLabel, describe(entry), _(entry.group), entry.action, entry.target});
         }
     }
     return bindings;
@@ -311,7 +319,7 @@ std::vector<BareKeyBinding> bareKeyBindings() {
 std::vector<SheetEntry> sheetEntries() {
     std::vector<SheetEntry> rows;
     for (const auto& entry: registry) {
-        rows.push_back({entry.keyLabel, _(entry.description), _(entry.group), entry.action, entry.kind == Kind::BARE});
+        rows.push_back({entry.keyLabel, describe(entry), _(entry.group), entry.action, entry.kind == Kind::BARE});
     }
     for (const auto& s: TextEditor::shortcuts()) {
         rows.push_back({s.keys, s.description, _(GROUP_TEXT_EDITING), nullptr, false});

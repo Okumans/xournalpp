@@ -43,9 +43,9 @@ constexpr std::array<ToolSpec, TOOL_END_ENTRY> TOOL_SPECS{{
          false, false, false, false, true, false, false},
         {TOOL_SELECT_REGION, "selectRegion", N_("Select Region"), TOOL_CAP_NONE, Colors::black, std::nullopt, true,
          true, false, false, false, false, true, false, false},
-        {TOOL_SELECT_MULTILAYER_RECT, "selectMultiLayerRect", N_("Select Rectangle Across Layers"), TOOL_CAP_NONE,
+        {TOOL_SELECT_MULTILAYER_RECT, "selectMultiLayerRect", N_("Select Multi-Layer Rectangle"), TOOL_CAP_NONE,
          Colors::black, std::nullopt, true, false, false, false, false, false, true, false, false},
-        {TOOL_SELECT_MULTILAYER_REGION, "selectMultiLayerRegion", N_("Select Region Across Layers"), TOOL_CAP_NONE,
+        {TOOL_SELECT_MULTILAYER_REGION, "selectMultiLayerRegion", N_("Select Multi-Layer Region"), TOOL_CAP_NONE,
          Colors::black, std::nullopt, true, false, false, false, false, false, true, false, false},
         {TOOL_SELECT_OBJECT, "selectObject", N_("Select Object"), TOOL_CAP_NONE, Colors::black, std::nullopt, true,
          true, false, false, false, false, true, false, false},
@@ -261,6 +261,8 @@ Action xoj::tool::drawingTypeAction(DrawingType type) {
             return Action::ENUMERATOR_COUNT;
     }
 }
+
+const char* xoj::tool::getToolDisplayName(ToolType type) { return _(getToolSpec(type).displayName); }
 
 bool xoj::tool::isPdfSelectionTool(ToolType toolType) { return getToolSpec(toolType).isPdfSelection; }
 

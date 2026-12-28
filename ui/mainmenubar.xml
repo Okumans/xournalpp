@@ -586,13 +586,13 @@
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;e</attribute>
     </item>
     <item>
-     <attribute name="label" translatable="yes">Select Linear Text</attribute>
+     <attribute name="label" translatable="yes">Select Linear PDF Text</attribute>
      <attribute name="action">win.select-tool</attribute>
      <attribute name="target" type="t">20</attribute> <!-- TOOL_SELECT_PDF_TEXT_LINEAR -->
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;w</attribute>
     </item>
     <item>
-     <attribute name="label" translatable="yes">Select Text In Rectangle</attribute>
+     <attribute name="label" translatable="yes">Select PDF Text in Rectangle</attribute>
      <attribute name="action">win.select-tool</attribute>
      <attribute name="target" type="t">21</attribute> <!-- TOOL_SELECT_PDF_TEXT_RECT -->
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;y</attribute>
@@ -744,7 +744,7 @@
      <attribute name="class">audio</attribute> <!-- Gets removed when audio is disabled -->
     </item>
     <item>
-     <attribute name="label" translatable="yes">H_and Tool</attribute>
+     <attribute name="label" translatable="yes">H_and</attribute>
      <attribute name="action">win.select-tool</attribute>
      <attribute name="target" type="t">13</attribute> <!-- TOOL_HAND -->
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;a</attribute>

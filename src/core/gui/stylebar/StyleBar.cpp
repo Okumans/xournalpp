@@ -1371,9 +1371,9 @@ GtkWidget* StyleBar::buildDrawingMode() {
     };
     std::vector<ToggleSpec> specs;
     specs.push_back(spec(DRAWING_TYPE_DEFAULT, "xopp-tool-pencil", _("Freehand drawing")));
-    specs.push_back(spec(DRAWING_TYPE_COORDINATE_SYSTEM, "xopp-draw-coordinate-system", _("Draw coordinate system")));
-    specs.push_back(spec(DRAWING_TYPE_SPLINE, "xopp-draw-spline", _("Draw spline")));
-    specs.push_back(spec(DRAWING_TYPE_SHAPE_RECOGNIZER, "xopp-shape-recognizer", _("Stroke recognizer")));
+    specs.push_back(spec(DRAWING_TYPE_COORDINATE_SYSTEM, "xopp-draw-coordinate-system", _("Draw Coordinate System")));
+    specs.push_back(spec(DRAWING_TYPE_SPLINE, "xopp-draw-spline", _("Draw Spline")));
+    specs.push_back(spec(DRAWING_TYPE_SHAPE_RECOGNIZER, "xopp-shape-recognizer", _("Shape Recognizer")));
     GtkWidget* toggles = buildToggles(std::move(specs));
     static constexpr const char* NAMES[] = {"styleBarDrawDefault", "styleBarDrawCoord", "styleBarDrawSpline",
                                             "styleBarDrawRecognizer"};
