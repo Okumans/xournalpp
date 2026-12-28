@@ -49,7 +49,7 @@ Picked handleAt(std::span<const HandleSet> sets, double x, double y, const HitCo
 
 /// The topmost element whose inside holds the press, searched front to back; an occluding hit ends the search
 Picked interiorAt(std::span<const PickLayer> layers, double x, double y, const HitContext& ctx) {
-    const HitContext activate{ctx.zoom, ctx.tool, HitPurpose::Activate};
+    const HitContext activate{ctx.zoom, HitPurpose::Activate};
     for (std::size_t l = 0; l < layers.size(); ++l) {
         const auto& elements = layers[l].elements;
         for (std::size_t i = elements.size(); i-- > 0;) {

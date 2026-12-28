@@ -823,7 +823,7 @@ bool XojPageView::activateTopmostAt(const PositionInputData& pos, double x, doub
         const auto layers = xoj::interaction::pickLayers(
                 *this->page,
                 !this->xournal->getControl()->getToolHandler()->activeCanvasTool().spec().isSelectSingleLayer);
-        const xoj::interaction::HitContext ctx{this->xournal->getZoom(), toolType, xoj::interaction::HitPurpose::Pick};
+        const xoj::interaction::HitContext ctx{this->xournal->getZoom(), xoj::interaction::HitPurpose::Pick};
         if (const auto picked = xoj::interaction::pickAt(layers, x, y, ctx, {.interior = true})) {
             found = picked.element;
             foundLayer = layers[picked.layer].layerId;
@@ -880,7 +880,7 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
         // HitPurpose::Activate: the element is already selected, so the press can be generous (the classic rule uses
         // CLASSIC_ACTIVATE_RADIUS, a shape its screen-pixel tolerance) and the hollow inside of a shape counts too
         // (a double-click there edits its label). The elements are back to front, as pickAt wants them.
-        const xoj::interaction::HitContext hitCtx{zoom, toolType, xoj::interaction::HitPurpose::Activate};
+        const xoj::interaction::HitContext hitCtx{zoom, xoj::interaction::HitPurpose::Activate};
         xoj::interaction::PickLayer selected;
         selected.elements.assign(elements.begin(), elements.end());
         const Element* found =

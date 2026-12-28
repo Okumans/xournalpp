@@ -2,7 +2,6 @@
 
 #include <span>  // for span
 
-#include "control/ToolEnums.h"   // for TOOL_NONE
 #include "model/Element.h"       // for Element
 #include "model/Layer.h"         // for Layer
 #include "model/Shape.h"         // for Shape
@@ -26,10 +25,10 @@ std::optional<BindCandidate> findBindCandidate(const Layer& layer, double x, dou
         pl.elements.push_back(e);
     }
 
-    const Picked picked = pickAt(std::span(&pl, 1), x, y, HitContext{zoom, TOOL_NONE, HitPurpose::Bind, BIND_SNAP_PX});
+    const Picked picked = pickAt(std::span(&pl, 1), x, y, HitContext{zoom, HitPurpose::Bind, BIND_SNAP_PX});
     const Element* chosen = picked ? picked.element : nullptr;
     if (!chosen && stickyTarget != 0 && stickyTarget != otherEndTarget) {
-        const HitContext hysteresisCtx{zoom, TOOL_NONE, HitPurpose::Bind, BIND_HYSTERESIS_PX};
+        const HitContext hysteresisCtx{zoom, HitPurpose::Bind, BIND_HYSTERESIS_PX};
         for (const Element* e: view) {
             if (!e || e == exclude) {
                 continue;

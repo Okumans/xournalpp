@@ -56,8 +56,6 @@ constexpr double CLASSIC_ACTIVATE_RADIUS = 5.0;
 
 struct HitContext {
     double zoom;
-    /// Reserved for per-tool hit rules; no implementation reads it yet (phase 5 may)
-    ToolType tool;
     HitPurpose purpose = HitPurpose::Pick;
     /// Snap radius for HitPurpose::Bind, in screen pixels (divided by zoom).
     double bindSnapPx = BIND_SNAP_PX;
