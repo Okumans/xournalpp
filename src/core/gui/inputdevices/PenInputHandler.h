@@ -48,6 +48,13 @@ protected:
     /// Where Ctrl was held at a press on the selection: without a drag, the release follows a link there
     std::optional<xoj::util::Point<double>> selectionCtrlPress;
 
+    /// A press on the selection which takes a copy along once it is dragged, and not before
+    struct CopyPress {
+        xoj::util::Point<double> absolute;  ///< to tell a drag from a click
+        xoj::util::Point<double> onPage;    ///< where the drag is taken up again, with the copy
+    };
+    std::optional<CopyPress> selectionCopyPress;
+
     PressureMode pressureMode{PressureMode::NO_PRESSURE};
 
     /**

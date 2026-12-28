@@ -135,13 +135,15 @@ private:
     void remove(const std::shared_ptr<Entry>& entry);
     void activate(std::shared_ptr<Entry> entry);
     void updateEnabled(const Entry& entry);
+    /// Keeps the window, or nullptr, in `window`: it becomes nullptr by itself when the window is gone
+    void setWindow(GtkApplicationWindow* win);
     void notify(void (CommandListener::*message)(const Command&), const Command& command);
 
     std::function<void()> prepareRun;
     std::vector<std::shared_ptr<Entry>> entries;
     std::vector<std::string> actionsBefore;  ///< Those which had accelerators when the window got the commands
     std::vector<CommandListener*> listeners;
-    GtkApplicationWindow* window = nullptr;
+    GtkApplicationWindow* window = nullptr;  ///< A weak pointer, see setWindow()
     bool blocked = false;
     xoj::util::AliveFlag aliveFlag;
 };

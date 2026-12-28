@@ -365,6 +365,7 @@ items = {
   {{5}, "item 1: an item is a table"},
   {{{kind = "circle"}}, "item 1 (circle): "},
   {{{kind = "path"}}, "item 1 (path): a path needs \"points\" or \"steps\""},
+  {{{kind = "shape", shape = "rectangle", x = 2e5, y = 0, width = 1, height = 1}}, "item 1 (shape): "},
   {{{kind = "path", points = {{x = 1}}}}, "item 1 (path): point 1 needs x and y"},
   {{{kind = "path", points = {{x = 1, y = 0/0}}}}, "item 1 (path): point 1"},
   {{{kind = "path", steps = {{"arc", 1, 2}}}}, "item 1 (path): step 1: a step is"},
@@ -394,7 +395,7 @@ end
                 static_cast<std::vector<std::string>*>(data)->emplace_back(message);
             },
             &messages);
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 17; ++i) {
         SCOPED_TRACE("list " + std::to_string(i + 1));
         messages.clear();
         press();
@@ -447,6 +448,35 @@ end
     EXPECT_EQ(calls(), (Lines{"press", "move", "release"}));
     EXPECT_EQ(elementCount(), before + 1) << "the edit after the dialog was opened";
     EXPECT_FALSE(control->getToolController().selectTool(TOOL));
+}
+
+TEST_F(LuaToolsGtk, releaseAddsItsToolAnewWithTheSameId) {
+    stamp(R"lua(
+function arm()
+  trouble = function(name)
+    if name ~= "release" then return end
+    local function add(label)
+      return xoj.tools.add{id = "stamp", label = label, press = function() report("new-press") return {} end}
+    end
+    tool:remove()
+    local gone = add("Gone at once")
+    gone:remove()
+    tool = add("Anew")
+    report("twice", pcall(add, "Twice"))
+    tool:select()
+  end
+end
+)lua");
+    waitForPage();
+    ASSERT_TRUE(plugin->call("arm"));
+    press();
+    release(100, 100);
+    const auto label = [&] { return std::string(control->getToolHandler()->activeCanvasTool().spec().displayName); };
+    ASSERT_TRUE(waitFor([&] { return label() == "Anew"; }, 10)) << label() << "\n" << plugin->output().back();
+    EXPECT_TRUE(said("twice false")) << "one tool of this id at a time";
+    press();
+    release(100, 100);
+    EXPECT_EQ(plugin->output().back(), "new-press");
 }
 
 TEST_F(LuaToolsGtk, thePluginGoesDuringAGesture) {

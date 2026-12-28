@@ -297,6 +297,8 @@ std::optional<std::shared_ptr<const Drawing>> readPreview(lua_State* L, int inde
     }
     std::vector<DrawingItem> items;
     items.reserve(count);
+    std::vector<std::string> names;  ///< How each is called in a message, by what the script asked for
+    names.reserve(count);
     for (size_t i = 1; i <= count; ++i) {
         std::string where = "item " + std::to_string(i);
         try {
@@ -312,14 +314,15 @@ std::optional<std::shared_ptr<const Drawing>> readPreview(lua_State* L, int inde
             where += " (" + kind + ")";
             items.push_back(kind == "path" ? readPath(L, table) : itemOfElement(L, table));
             lua_settop(L, table - 1);
+            names.push_back(where);
         } catch (const ScriptError& e) {
             throw ScriptError(where + ": " + e.what());
         }
     }
-    std::string problem;
+    Drawing::Problem problem;
     auto drawing = Drawing::make(std::move(items), problem);
     if (!drawing) {
-        throw ScriptError(problem);
+        throw ScriptError(problem.item ? names[*problem.item] + ": " + problem.what : problem.what);
     }
     return drawing;
 }

@@ -123,6 +123,9 @@ void SaveJob::afterRun() {
         callback(false);
     } else {
         this->control->getDocumentSaver().resetSavedStatus(this->savedState);
+        if (const auto& warning = this->handler.getWarningMessage(); !warning.empty()) {
+            XojMsgBox::showMessageToUser(control->getGtkWindow(), warning, GTK_MESSAGE_WARNING);
+        }
         callback(true);
     }
 }

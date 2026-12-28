@@ -88,6 +88,8 @@ public:
     void updatePrunedPdfCache(Document* doc) const;
 
     const std::string& getErrorMessage();
+    /// What the user should know although the file is written, or an empty string. Known after prepareSave()
+    const std::string& getWarningMessage() const { return this->warningMessage; }
 
 protected:
     /// The value of the fileversion attribute written by writeHeader()
@@ -127,6 +129,9 @@ protected:
     int attachBgId;
 
     std::string errorMessage;
+    std::string warningMessage;
+    /// Of the unknown attributes written, to be compared with what loading keeps
+    size_t extrasBytes = 0;
     /// Why the target of prepareSave() must not be written, empty if it may be
     std::string refusal;
 

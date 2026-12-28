@@ -13,6 +13,7 @@
 
 #include <memory>  // for unique_ptr
 #include <optional>
+#include <string>
 
 #include <gdk/gdk.h>  // for GdkEventKey
 
@@ -56,7 +57,7 @@ struct StraightLineConstraintState {
     std::optional<Point> endpoint;
     const Layer* endpointLayer = nullptr;
     const Stroke* endpointStroke = nullptr;
-    ToolType endpointTool = TOOL_NONE;
+    std::string endpointTool;  ///< Id of the tool which drew it
 
     void reset() {
         this->axis = Axis::Undecided;

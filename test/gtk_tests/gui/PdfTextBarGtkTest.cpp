@@ -24,12 +24,14 @@
 #include "control/tools/PdfElemSelection.h"
 #include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
+#include "gui/PageView.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
 #include "model/DocumentWrite.h"
 #include "model/LinkTarget.h"
 #include "model/Stroke.h"
 #include "undo/UndoRedoHandler.h"
+#include "view/overlays/PdfElementSelectionView.h"
 
 #include "SidebarGtkFixture.h"
 
@@ -343,6 +345,32 @@ GtkWidget* findNamed(GtkWidget* root, const std::string& name) {
     }
     return nullptr;
 }
+
+/// The canvas composes only the part of the page under the selection again, also before anything is selected
+TEST_F(PdfTextBarGtkTest, theSelectionOfPdfTextSaysWhereItIs) {
+    ASSERT_NO_FATAL_FAILURE(openLines(20));
+    auto* page = window->getXournal()->getViewFor(0);
+    page->addOverlayView(
+            std::make_unique<xoj::view::PdfElementSelectionView>(bar()->newSelection(55, 60), page, Color(0xff0000U)));
+    auto* selection = bar()->getSelection();
+    const Range empty = page->getOverlayBoundsInLayout({0, 0}, 2.0);
+    EXPECT_LE(empty.getWidth(), 16);
+    EXPECT_LE(empty.getHeight(), 16);
+
+    selection->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
+    selection->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
+    ASSERT_TRUE(selection->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
+    const Range region = selection->getRegionBbox();
+    ASSERT_GT(region.getWidth(), 0);
+    const Range area = page->getOverlayBoundsInLayout({0, 0}, 2.0);
+    EXPECT_LE(area.minX, 2 * region.minX);
+    EXPECT_LE(area.minY, 2 * region.minY);
+    EXPECT_GE(area.maxX, 2 * region.maxX);
+    EXPECT_GE(area.maxY, 2 * region.maxY);
+    EXPECT_LE(area.getWidth(), 2 * region.getWidth() + 16);
+    EXPECT_LE(area.getHeight(), 2 * region.getHeight() + 16);
+}
+
 }  // namespace
 
 TEST_F(PdfTextBarGtkTest, theLinkIsAnUnderlineMadeInOneStep) {

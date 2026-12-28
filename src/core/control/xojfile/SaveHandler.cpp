@@ -77,6 +77,8 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->pdfStorage = PdfStorage::NONE;
     this->zipContainer = false;
     this->hasPluginData = false;
+    this->warningMessage.clear();
+    this->extrasBytes = 0;
     this->audioEntries.clear();
     this->audioEntryNames.clear();
     this->content = fileTarget();
@@ -151,6 +153,10 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     }
     if (this->hasPluginData) {
         this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR, fileFormatVersion());
+    }
+    if (this->extrasBytes > xoj::Extras::MAX_BYTES_PER_DOCUMENT) {
+        this->warningMessage = _("The file is saved, but it holds more data unknown to this version than can be read "
+                                 "again. The next time it is opened, some of that data will be left out.");
     }
     this->savedDocument = nullptr;
 }
@@ -322,6 +328,9 @@ const PageNumbers& SaveHandler::pages() const { return *this->savedDocument; }
 void SaveHandler::writeExtras(XmlNode& node, const xoj::Extras& extras) {
     if (this->content.extras) {
         node.addExtras(extras);
+        for (const auto& [name, value]: extras.get()) {
+            this->extrasBytes += name.size() + value.size();
+        }
         this->hasPluginData = this->hasPluginData || xoj::hasPluginData(extras);
     }
 }

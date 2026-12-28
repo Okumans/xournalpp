@@ -49,6 +49,9 @@ static auto heldKeys(const InputEvent& event) -> xoj::canvastool::HeldKeys {
 
 #define WIDGET_SCROLL_BORDER 25
 
+/// A press which has moved less than this on the screen is still a click
+constexpr double CLICK_DISTANCE = 5.0;
+
 PenInputHandler::PenInputHandler(InputContext* inputContext): AbstractInputHandler(inputContext) {}
 
 PenInputHandler::~PenInputHandler() {
@@ -117,6 +120,7 @@ void PenInputHandler::cancelActiveInput() {
     this->temporaryPan = false;
     this->inputStartedOutsidePageArea = false;
     this->sequenceStartPage = nullptr;
+    this->selectionCopyPress.reset();
     this->modifier2 = false;
     this->modifier3 = false;
     this->modifier4 = false;
@@ -229,8 +233,9 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
                 selection->getSelectionTypeForPos(selectionPos.x, selectionPos.y, xournal->view->getZoom());
         if (selType) {
 
+            this->selectionCopyPress.reset();
             if (selType == CURSOR_SELECTION_MOVE && modifier3) {
-                selection->copySelection();
+                this->selectionCopyPress = {event.absolute, {selectionPos.x, selectionPos.y}};
             }
 
             xournal->view->getCursor()->setMouseDown(true);
@@ -471,6 +476,18 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 
         PositionInputData pos = this->getInputDataRelativeToCurrentPage(view, event);
 
+        if (const auto press = this->selectionCopyPress; press && selection->isMoving()) {
+            if (press->absolute.distance(event.absolute) < CLICK_DISTANCE) {
+                this->updateLastEvent(event);
+                return true;
+            }
+            this->selectionCopyPress.reset();
+            selection->cancelDrag();
+            selection->copySelection();
+            // The drag starts again where it was pressed: it is the copy which the pointer holds
+            selection->mouseDown(CURSOR_SELECTION_MOVE, press->onPage.x, press->onPage.y);
+        }
+
         if (xournal->selection->isMoving()) {
             selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown(), pos.isControlDown());
         } else {
@@ -575,6 +592,7 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
     EditSelection* selection = xournal->view->getSelection();
 
     cursor->setMouseDown(false);
+    this->selectionCopyPress.reset();
     if (!this->inputRunning && !this->sequenceStartPage && !this->temporaryPan) {
         return false;
     }
@@ -620,7 +638,7 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
                             (event.state & GDK_CONTROL_MASK) != 0});
         // Ctrl+click follows a link, also the one of an object that is selected
         if (const auto press = std::exchange(this->selectionCtrlPress, std::nullopt);
-            press && press->distance(event.absolute) < 5.0) {
+            press && press->distance(event.absolute) < CLICK_DISTANCE) {
             const double zoom = xournal->view->getZoom();
             const PositionInputData pos = getInputDataRelativeToCurrentPage(selection->getView(), event);
             if (const auto target = selection->getLinkAt(pos.x / zoom, pos.y / zoom)) {

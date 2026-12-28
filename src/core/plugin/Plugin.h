@@ -149,6 +149,8 @@ public:
     const std::string& getId() const { return id; }
     /// For a plugin whose id another one of the same kind of folder has
     void setId(std::string newId) { id = std::move(newId); }
+    /// For a plugin which cannot be run at all: getLoadProblem() tells why
+    void refuse(std::string why) { loadProblem = std::move(why); }
 
     /// Where its commands are among those of the other plugins, see CommandSpec::place
     void setRank(size_t newRank) { rank = newRank; }
@@ -258,6 +260,8 @@ public:
     /// Does nothing for a tool which is not there
     void removeTool(const std::string& id);
     bool hasTool(const std::string& id) const;
+    /// @return false if there is no such tool
+    bool selectTool(const std::string& id);
 
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
@@ -322,6 +326,9 @@ public:
     lua_State* getLuaState() const { return lua.get(); }
 
 private:
+    /// Gives the tool to the application. @return why it cannot be, or nullptr
+    const char* registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script);
+
     /// Before a command or an answer: nothing may hold elements of the document
     void prepareUserCall();
     /// Keeps the answer until the application is no longer blocked
@@ -414,6 +421,12 @@ private:
         xoj::util::Registration registration;  ///< Of the tool which knows the script weakly
     };
     std::map<std::string, ScriptToolEntry> tools;  ///< By their id
+    struct PendingTool {
+        std::shared_ptr<xoj::plugin::ToolScript> script;
+        bool select = false;  ///< The script has chosen it already
+    };
+    /// Added under the id of a tool which was removed during a call of a tool: they wait until that one is gone
+    std::map<std::string, PendingTool> replacements;
     xoj::util::GSourceURef toolSweep;
 
     std::string name;             ///< Plugin name

@@ -65,6 +65,8 @@ public:
 
     /// What the user chose
     bool isOn(const std::string& id) const;
+    /// False for a plugin which cannot be run at all, see Plugin::getLoadProblem(). setOn() leaves it off
+    bool canBeSwitchedOn(const std::string& id) const;
     void setOn(const std::string& id, bool on);
     void setButtonsHidden(const std::string& id, bool hidden);
     /// Loads a plugin which is on again, with what its folder has now
@@ -94,6 +96,8 @@ private:
         std::string permissionProblem;
         bool reloadWanted = false;
         bool restartAdvised = false;
+        /// Never loaded, and nothing of it is kept in the settings: it has no id of its own
+        bool refused = false;
         /// Loaded because the script asked for it: it may not ask again while it is loaded, or it would never end
         bool reloadedByItself = false;
     };

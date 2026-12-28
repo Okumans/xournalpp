@@ -693,7 +693,8 @@ void ToolHandler::saveState() const {
     // version) stay as they are.
     s.attributes().clear();
 
-    s.setString("current", this->activeTool->getName());
+    // Not the active one: that can be the tool of a held button
+    s.setString("current", this->toolbarSelectedTool->getName());
 
     for (auto&& tool: tools) {
         SElement& st = s.child(tool->getName());
@@ -755,9 +756,9 @@ void ToolHandler::writeToolState(SElement& st, const Tool& tool) const {
     }
 
     if (tool.type == TOOL_ERASER) {
-        if (getEraserType() == ERASER_TYPE_DELETE_STROKE) {
+        if (tool.getEraserType() == ERASER_TYPE_DELETE_STROKE) {
             st.setString("type", "deleteStroke");
-        } else if (getEraserType() == ERASER_TYPE_WHITEOUT) {
+        } else if (tool.getEraserType() == ERASER_TYPE_WHITEOUT) {
             st.setString("type", "whiteout");
         } else  // ERASER_TYPE_DEFAULT
         {

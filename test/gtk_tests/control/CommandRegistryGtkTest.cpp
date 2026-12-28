@@ -86,6 +86,17 @@ TEST_F(CommandRegistryTest, anIdIsTakenOnceAndIsFreeAfterTheRemoval) {
     EXPECT_TRUE(commands().add(makeSpec("a.b")));
 }
 
+TEST_F(CommandRegistryTest, aWindowWhichIsGoneWithoutBeingDetachedIsForgotten) {
+    CommandRegistry registry([] {});
+    auto* gone = GTK_APPLICATION_WINDOW(gtk_application_window_new(app));
+    registry.attachWindow(gone);
+    gtk_window_destroy(GTK_WINDOW(gone));
+    pump();
+    auto registration = registry.add(makeSpec("a.late"));
+    EXPECT_TRUE(registration);
+    pump();
+}
+
 /// Ids which differ only in characters which an action cannot have in its name
 TEST_F(CommandRegistryTest, everyCommandHasAnActionOfItsOwn) {
     std::vector<std::string> ran;

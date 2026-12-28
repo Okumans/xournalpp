@@ -1,10 +1,9 @@
 #include "PdfElementSelectionView.h"
 
 #include "control/tools/PdfElemSelection.h"
+#include "util/Range.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/Repaintable.h"
-
-class Range;
 
 using namespace xoj::view;
 
@@ -24,6 +23,12 @@ void PdfElementSelectionView::draw(cairo_t* cr) const {
         Util::cairo_set_source_rgbi(cr, selectionColor, SELECTION_OPACITY);
         cairo_fill(cr);
     }
+}
+
+Range PdfElementSelectionView::getOverlayBounds() const {
+    const Range region = this->selection->getRegionBbox();
+    // An invalid range would mean "the whole page"
+    return region.isValid() ? region : Range(0, 0, 0, 0);
 }
 
 bool PdfElementSelectionView::isViewOf(const OverlayBase* overlay) const { return overlay == this->selection; }

@@ -21,6 +21,7 @@
 #include "control/commands/CommandRegistry.h"      // for CommandRegistry, CommandSpec
 #include "control/commands/PlaceholderRegistry.h"  // for PlaceholderRegistry
 #include "control/events/AppEvents.h"              // for AppEvents
+#include "control/toolstyle/ToolController.h"      // for ToolController
 #include "gui/MainWindow.h"                        // for MainWindow
 #include "gui/Toast.h"                             // for showToast
 #include "gui/XournalView.h"                       // for XournalView
@@ -321,29 +322,55 @@ const char* Plugin::addTool(xoj::plugin::ToolDefinition definition) {
     }
     sweepTools();
     const std::string toolId = definition.id;
-    if (tools.contains(toolId)) {
+    const auto old = tools.find(toolId);
+    // The removed one is still there: the new one takes its place when it goes
+    const bool replaces = old != tools.end() && old->second.script->isRemoved();
+    if (replacements.contains(toolId) || (old != tools.end() && !replaces)) {
         return "there is a tool with this id already";
     }
-    if (tools.size() >= MAX_TOOLS) {
+    if (!replaces && tools.size() >= MAX_TOOLS) {
         return "a plugin has at most 16 tools";
     }
     definition.group = {this->id, name};
     definition.place = currentPlace();
     auto script = std::make_shared<xoj::plugin::ToolScript>(*this, std::move(definition));
+    if (replaces) {
+        replacements.emplace(toolId, PendingTool{std::move(script)});
+        return nullptr;
+    }
+    return registerTool(toolId, std::move(script));
+}
+
+const char* Plugin::registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script) {
     auto registration = control->getToolHandler()->getToolRegistry().add(xoj::plugin::makeScriptTool(script));
     if (!registration) {
         return "its id cannot be written to the files of the toolbar and the settings";
     }
-    tools.emplace(toolId, ScriptToolEntry{std::move(script), std::move(*registration)});
+    tools.emplace(id, ScriptToolEntry{std::move(script), std::move(*registration)});
     return nullptr;
 }
 
 bool Plugin::hasTool(const std::string& id) const {
     const auto tool = tools.find(id);
-    return tool != tools.end() && !tool->second.script->isRemoved();
+    return replacements.contains(id) || (tool != tools.end() && !tool->second.script->isRemoved());
+}
+
+bool Plugin::selectTool(const std::string& id) {
+    if (!hasTool(id)) {
+        return false;
+    }
+    if (const auto pending = replacements.find(id); pending != replacements.end()) {
+        pending->second.select = true;  // The one which is there now is about to go
+    } else {
+        control->getToolController().selectTool(std::string_view(id));
+    }
+    return true;
 }
 
 void Plugin::removeTool(const std::string& id) {
+    if (replacements.erase(id) > 0) {
+        return;
+    }
     const auto tool = tools.find(id);
     if (tool == tools.end()) {
         return;
@@ -369,8 +396,14 @@ void Plugin::removeTool(const std::string& id) {
 }
 
 void Plugin::sweepTools() {
-    if (toolCalls == 0) {
-        std::erase_if(tools, [](const auto& tool) { return tool.second.script->isRemoved(); });
+    if (toolCalls != 0) {
+        return;
+    }
+    std::erase_if(tools, [](const auto& tool) { return tool.second.script->isRemoved(); });
+    for (auto& [id, pending]: std::exchange(replacements, {})) {
+        if (!closing && !registerTool(id, std::move(pending.script)) && pending.select) {
+            control->getToolController().selectTool(std::string_view(id));
+        }
     }
 }
 

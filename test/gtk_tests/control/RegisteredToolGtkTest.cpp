@@ -15,6 +15,7 @@
 #include "control/ToolHandler.h"
 #include "control/canvastool/CanvasTool.h"
 #include "control/canvastool/CanvasToolRegistry.h"
+#include "control/tools/StrokeHandler.h"
 #include "control/toolstyle/ToolController.h"  // for ToolController
 #include "gui/inputdevices/InputContext.h"
 #include "gui/inputdevices/InputEvents.h"
@@ -83,6 +84,53 @@ TEST_F(RegisteredToolGtk, isSelectedById) {
     EXPECT_EQ(tools->activeCanvasTool().id(), STAMP_ID);
     ASSERT_TRUE(control->getToolController().selectTool("xournalpp.pen"));
     EXPECT_EQ(tools->getToolType(), TOOL_PEN);
+}
+
+/// A tool which draws strokes as the pen does
+class InkTool: public xoj::canvastool::CanvasTool {
+public:
+    explicit InkTool(const char* id): CanvasTool(id, spec_()) {}
+    std::optional<StrokeTool> strokeTool() const override { return StrokeTool::PEN; }
+    std::unique_ptr<InputHandler> createGesture(const xoj::canvastool::GestureContext& c) const override {
+        return std::make_unique<StrokeHandler>(&c.control, c.page, c.view.getStraightLineConstraint(),
+                                               c.view.getShapeRecognizer());
+    }
+
+private:
+    static xoj::tool::ToolSpec spec_() {
+        xoj::tool::ToolSpec spec;
+        spec.displayName = "Ink";
+        spec.requiresClearedSelection = true;
+        spec.capabilities = TOOL_CAP_COLOR | TOOL_CAP_SIZE;
+        return spec;
+    }
+};
+
+TEST_F(RegisteredToolGtk, aShiftClickConnectsOnlyToALineOfTheSameTool) {
+    auto& registry = control->getToolHandler()->getToolRegistry();
+    auto first = registry.add(std::make_unique<InkTool>("test.ink"));
+    auto second = registry.add(std::make_unique<InkTool>("test.other-ink"));
+    ASSERT_TRUE(first && second);
+    auto lastStroke = [&] {
+        const auto all = page->getSelectedLayer()->getElementsView();
+        return static_cast<const Stroke*>(*all.rbegin());
+    };
+    auto shiftClick = [&](double x, double y) {
+        view->onButtonPressEvent(pos(x, y, GDK_SHIFT_MASK));
+        view->onButtonReleaseEvent(pos(x, y, GDK_SHIFT_MASK));
+    };
+
+    ASSERT_TRUE(control->getToolController().selectTool("test.ink"));
+    view->onButtonPressEvent(pos(100, 100));
+    view->onMotionNotifyEvent(pos(200, 100));
+    view->onButtonReleaseEvent(pos(200, 100));
+
+    ASSERT_TRUE(control->getToolController().selectTool("test.other-ink"));
+    shiftClick(300, 150);
+    EXPECT_NEAR(lastStroke()->getPoint(0).x, 300, 1) << "a line of its own, not one from the other tool's end";
+
+    shiftClick(300, 250);
+    EXPECT_NEAR(lastStroke()->getPoint(0).y, 150, 1) << "its own end is continued";
 }
 
 TEST_F(RegisteredToolGtk, anIdIsTakenOnce) {

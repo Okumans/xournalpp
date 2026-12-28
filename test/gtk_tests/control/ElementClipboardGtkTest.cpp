@@ -8,6 +8,8 @@
  */
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -404,6 +406,40 @@ TEST_F(ElementClipboardGtk, brokenClipboardPastesNothingAndSaysSo) {
         EXPECT_NE(messages(), "");
         EXPECT_EQ(elements().size(), before);
         EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+    }
+}
+
+/// The numbers which say where the selection was: the elements are placed by them
+TEST_F(ElementClipboardGtk, aDamagedPositionOfTheSelectionPastesNothing) {
+    fill(false);
+    select(elements());
+    const std::string data = bytesOfSelection();
+    control->clearSelectionEndText();
+    const size_t before = elements().size();
+    control->getUndoRedoHandler()->clearContents();
+
+    // The frame, the box it snaps with and the angle; then the two boxes the elements were written in
+    std::vector<size_t> numbers;
+    for (size_t at = data.find("_d", data.find("EditSelection")); at != std::string::npos && numbers.size() < 17;
+         at = data.find("_d", at + 2 + sizeof(double))) {
+        numbers.push_back(at + 2);
+    }
+    ASSERT_EQ(numbers.size(), 17u);
+
+    for (size_t n = 0; n < numbers.size(); ++n) {
+        for (const double value: {std::nan(""), static_cast<double>(INFINITY), 1e100}) {
+            if (n == 8 && value == 1e100) {
+                continue;  // An angle: any finite one is one
+            }
+            SCOPED_TRACE("number " + std::to_string(n) + ": " + std::to_string(value).substr(0, 8));
+            std::string damaged = data;
+            std::memcpy(damaged.data() + numbers[n], &value, sizeof(value));
+            closeDialogs();
+            pasteBytes(damaged);
+            EXPECT_NE(messages(), "");
+            ASSERT_EQ(elements().size(), before);
+            ASSERT_FALSE(control->getUndoRedoHandler()->canUndo());
+        }
     }
 }
 

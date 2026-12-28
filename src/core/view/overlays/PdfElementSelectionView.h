@@ -37,6 +37,8 @@ public:
 
     bool isViewOf(const OverlayBase* overlay) const override;
 
+    Range getOverlayBounds() const override;
+
     /**
      * Listener interface
      */

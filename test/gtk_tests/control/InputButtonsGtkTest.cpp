@@ -6,8 +6,10 @@
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
@@ -269,6 +271,63 @@ TEST_F(InputButtonsGtk, touchDrawingIgnoresPalmDuringPenMoveAndEraserGestures) {
         sendAt(INPUT_DEVICE_PEN, BUTTON_RELEASE_EVENT, 200, 100);
         EXPECT_EQ(strokes(), 1u) << "palm must not start a touch stroke or cancel the pen stroke";
     }
+}
+
+TEST_F(InputButtonsGtk, theRightButtonCopiesASelectionOnlyWhenItIsDragged) {
+    addStroke(200);
+    choose(TOOL_SELECT_RECT);
+    send(BUTTON_PRESS_EVENT, 1, 40);
+    send(MOTION_EVENT, 0, 240);
+    send(BUTTON_RELEASE_EVENT, 1, 240);
+    ASSERT_NE(xournal->getSelection(), nullptr);
+    auto* undo = control->getUndoRedoHandler();
+    undo->clearContents();
+
+    for (bool stylus: {false, true}) {
+        SCOPED_TRACE(stylus ? "pen button" : "right mouse button");
+        deviceClass = stylus ? INPUT_DEVICE_PEN : INPUT_DEVICE_MOUSE;
+        const guint button = stylus ? 3 : 1;
+        if (stylus) {
+            control->getSettings()->setInputSystemTPCButtonEnabled(false);
+        }
+        // A click, and one of a hand which is not quite still
+        for (double jitter: {0.0, 2.0}) {
+            SCOPED_TRACE("moved by " + std::to_string(jitter));
+            if (stylus) {
+                send(BUTTON_PRESS_EVENT, button, 130);
+                send(BUTTON_PRESS_EVENT, 1, 130);
+            } else {
+                send(BUTTON_PRESS_EVENT, 3, 130);
+            }
+            send(MOTION_EVENT, 0, 130 + jitter);
+            if (stylus) {
+                send(BUTTON_RELEASE_EVENT, 1, 130 + jitter);
+                send(BUTTON_RELEASE_EVENT, button, 130 + jitter);
+            } else {
+                send(BUTTON_RELEASE_EVENT, 3, 130 + jitter);
+            }
+            ASSERT_NE(xournal->getSelection(), nullptr);
+            EXPECT_FALSE(undo->canUndo()) << undo->undoDescription();
+            EXPECT_EQ(xournal->getSelection()->getElementsView().size(), 1u);
+        }
+    }
+
+    // A drag takes a copy along, and leaves the original where it is
+    deviceClass = INPUT_DEVICE_MOUSE;
+    send(BUTTON_PRESS_EVENT, 3, 130);
+    send(MOTION_EVENT, 0, 160);
+    send(MOTION_EVENT, 0, 430);
+    send(BUTTON_RELEASE_EVENT, 3, 430);
+    control->clearSelectionEndText();
+    pump();
+    ASSERT_EQ(strokes(), 2u);
+    std::vector<double> left;
+    for (const Element* e: page->getSelectedLayer()->getElementsView()) {
+        left.push_back(e->getBoundingBox().x);
+    }
+    std::sort(left.begin(), left.end());
+    EXPECT_NEAR(left[0], 58.0, 1.0);
+    EXPECT_NEAR(left[1], 358.0, 1.0) << "the copy has moved as far as the pointer";
 }
 
 }  // namespace

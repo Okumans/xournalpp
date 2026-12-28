@@ -101,15 +101,11 @@ static int applib_image(lua_State* L) {
     item.type = DrawingItem::Type::Image;
     item.box = {0, 0, 1, 1};
     item.image = image->bytes;
-    std::string problem;
+    Drawing::Problem problem;
     image->unpacked = Drawing::make({item}, problem);
     if (!image->unpacked) {
         // Without the place in the drawing which was made to try it
-        constexpr std::string_view item = "item 1 (image): ";
-        if (problem.starts_with(item)) {
-            problem.erase(0, item.size());
-        }
-        throw ScriptError("\"" + std::string(name) + "\": " + problem);
+        throw ScriptError("\"" + std::string(name) + "\": " + problem.what);
     }
     cairo_surface_t* surface = image->unpacked->imageOf(0);
     image->width = cairo_image_surface_get_width(surface);

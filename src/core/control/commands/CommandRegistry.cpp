@@ -29,6 +29,7 @@ CommandRegistry::CommandRegistry(std::function<void()> prepareRun): prepareRun(s
 
 CommandRegistry::~CommandRegistry() {
     aliveFlag.invalidate();
+    setWindow(nullptr);
     // The window may still have the actions
     for (const auto& entry: entries) {
         g_signal_handlers_disconnect_by_data(entry->action.get(), entry.get());
@@ -150,8 +151,18 @@ void CommandRegistry::remove(const std::shared_ptr<Entry>& entry) {
     notify(&CommandListener::commandRemoved, entry->command);
 }
 
-void CommandRegistry::attachWindow(GtkApplicationWindow* win) {
+void CommandRegistry::setWindow(GtkApplicationWindow* win) {
+    if (window) {
+        g_object_remove_weak_pointer(G_OBJECT(window), reinterpret_cast<gpointer*>(&window));
+    }
     window = win;
+    if (window) {
+        g_object_add_weak_pointer(G_OBJECT(window), reinterpret_cast<gpointer*>(&window));
+    }
+}
+
+void CommandRegistry::attachWindow(GtkApplicationWindow* win) {
+    setWindow(win);
     char** before = gtk_application_list_action_descriptions(applicationOf(window));
     actionsBefore.clear();
     for (char** a = before; a && *a; ++a) {
@@ -163,7 +174,7 @@ void CommandRegistry::attachWindow(GtkApplicationWindow* win) {
     }
 }
 
-void CommandRegistry::detachWindow() { window = nullptr; }
+void CommandRegistry::detachWindow() { setWindow(nullptr); }
 
 auto CommandRegistry::findEntry(std::string_view id) const -> Entry* {
     const auto it =
