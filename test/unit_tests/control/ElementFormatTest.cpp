@@ -42,6 +42,7 @@ public:
     ElementGeometryPtr rememberGeometry() const override { return nullptr; }
     double distanceTo(double, double) const override { return 0; }
     bool isInSelection(ShapeContainer*) const override { return false; }
+    bool hasPlace() const override { return true; }
     ElementPtr clone() const override { return std::make_unique<Sticker>(); }
 
 private:

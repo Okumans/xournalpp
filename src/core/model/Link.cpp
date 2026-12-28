@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "model/Font.h"                           // for XojFont
+#include "model/Point.h"                          // for Point
 #include "util/Color.h"                           // for Colors
 #include "util/Point.h"                           // for Point
 #include "util/Rectangle.h"                       // for Rectangle
@@ -52,6 +53,10 @@ void Link::serialize(ObjectOutputStream& out) const {
     out.endObject();
 }
 
+auto Link::hasPlace() const -> bool {
+    return RectangularElement::hasPlace() && Point::isPlace(this->font.getSize(), 0);
+}
+
 void Link::readSerialized(ObjectInputStream& in) {
     in.readObject("Link");
 
@@ -63,6 +68,9 @@ void Link::readSerialized(ObjectInputStream& in) {
     this->alignment.validate();
 
     font.readSerialized(in);
+    if (!hasPlace()) {
+        throw InputStreamException("A link with a damaged size", __FILE__, __LINE__);
+    }
 
     in.endObject();
 }

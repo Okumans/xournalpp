@@ -19,6 +19,7 @@
 #include "model/AudioContent.h"  // for AudioContent
 #include "model/Element.h"        // for ELEMENT_TEXT, Eleme...
 #include "model/Font.h"           // for XojFont
+#include "model/Point.h"          // for Point
 #include "model/TextHighlightAttribute.h"  // for newHighlightAttribute
 #include "model/TextLinkAttribute.h"       // for newLinkAttribute
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle
@@ -929,6 +930,10 @@ void Text::serialize(ObjectOutputStream& out) const {
     out.endObject();
 }
 
+auto Text::hasPlace() const -> bool {
+    return RectangularElement::hasPlace() && Point::isPlace(this->wrapWidth, this->font.getSize());
+}
+
 void Text::readSerialized(ObjectInputStream& in) {
     in.readObject("Text");
 
@@ -943,6 +948,9 @@ void Text::readSerialized(ObjectInputStream& in) {
     this->align = static_cast<TextAlignment::Value>(in.readInt());
     this->align.validate();
     this->justify = in.readInt() != 0;
+    if (!hasPlace()) {  // Before anything lays it out
+        throw InputStreamException("A text with a damaged size", __FILE__, __LINE__);
+    }
 
     this->styleRuns.clear();
     if (in.nextObjectIs("TextStyles")) {
