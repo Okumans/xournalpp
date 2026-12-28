@@ -3,9 +3,11 @@
 #include <algorithm>  // for clamp
 #include <memory>     // for make_shared
 
+#include "model/Point.h"  // for Point
 #include "util/Point.h"
-#include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
-#include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
+#include "util/serializing/InputStreamException.h"  // for InputStreamException
+#include "util/serializing/ObjectInputStream.h"     // for ObjectInputStream
+#include "util/serializing/ObjectOutputStream.h"    // for ObjectOutputStream
 
 static constexpr auto SERIALIZATION_NAME = "RectangularElement";
 
@@ -112,6 +114,12 @@ void RectangularElement::serialize(ObjectOutputStream& out) const {
     out.endObject();
 }
 
+auto RectangularElement::hasPlace() const -> bool {
+    const auto& m = this->transformationMatrix;
+    return Point::isPlace(m.xx, m.yx) && Point::isPlace(m.xy, m.yy) && Point::isPlace(m.shift.x, m.shift.y) &&
+           Point::isPlace(this->naturalSize.width, this->naturalSize.height);
+}
+
 void RectangularElement::readSerialized(ObjectInputStream& in) {
     in.readObject(SERIALIZATION_NAME);
 
@@ -127,6 +135,10 @@ void RectangularElement::readSerialized(ObjectInputStream& in) {
     setTransformation(m);
     naturalSize.width = in.readDouble();
     naturalSize.height = in.readDouble();
+    // Not the override of a subclass: its own numbers are not read yet
+    if (!RectangularElement::hasPlace()) {
+        throw InputStreamException("An element with damaged coordinates", __FILE__, __LINE__);
+    }
 
     in.endObject();
 }

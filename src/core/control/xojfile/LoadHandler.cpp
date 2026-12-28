@@ -329,6 +329,10 @@ bool LoadHandler::readStyles(Text& text, const std::string& styles) {
 }
 
 void LoadHandler::addToLayer(ElementPtr element) {
+    if (!element->hasPlace()) {
+        logError(_("Ignoring an element with damaged coordinates"));
+        return;
+    }
     element->setLink(this->elementLink);
     this->layer->addElement(*this->write, std::move(element));
 }

@@ -52,6 +52,10 @@ void Link::serialize(ObjectOutputStream& out) const {
     out.endObject();
 }
 
+auto Link::hasPlace() const -> bool {
+    return RectangularElement::hasPlace() && XojFont::canLayOut(this->font.getSize());
+}
+
 void Link::readSerialized(ObjectInputStream& in) {
     in.readObject("Link");
 
@@ -63,6 +67,9 @@ void Link::readSerialized(ObjectInputStream& in) {
     this->alignment.validate();
 
     font.readSerialized(in);
+    if (!hasPlace()) {
+        throw InputStreamException("A link with a damaged size", __FILE__, __LINE__);
+    }
 
     in.endObject();
 }

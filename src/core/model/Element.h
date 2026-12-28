@@ -78,6 +78,10 @@ public:
 public:
     ElementType getType() const;
 
+    /// False if a number which places or sizes the element is damaged ("nan", "inf", 1e100). Such an element does not
+    /// get into a document, see Point::isPlace()
+    virtual bool hasPlace() const = 0;
+
     /// Names this element, see Ids.h. (getId() of the kinds which have one is the ShapeId.)
     ElementId getElementId() const { return id; }
 

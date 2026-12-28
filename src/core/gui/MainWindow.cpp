@@ -12,6 +12,7 @@
 #include <gtk/gtk.h>
 
 #include "control/AudioController.h"         // for AudioController
+#include "control/ClipboardController.h"     // for ClipboardController
 #include "control/Control.h"                 // for Control
 #include "control/DeviceListHelper.h"        // for getSourceMapping
 #include "control/ScrollHandler.h"           // for ScrollHandler
@@ -169,8 +170,9 @@ void finishDropSlot(const std::shared_ptr<DropBatchState>& batch) {
         if (!img) {
             continue;
         }
-        batch->win->getControl()->pasteImage(std::move(img), static_cast<double>(inserted) * DROP_CASCADE_STEP_X,
-                                             static_cast<double>(inserted) * DROP_CASCADE_STEP_Y);
+        batch->win->getControl()->getClipboardController().insertImage(
+                std::move(img), static_cast<double>(inserted) * DROP_CASCADE_STEP_X,
+                static_cast<double>(inserted) * DROP_CASCADE_STEP_Y);
         ++inserted;
     }
 
@@ -913,7 +915,8 @@ auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* v
             gsize len = 0;
             const void* raw = g_bytes_get_data(pngBytes, &len);
             if (raw && len > 0) {
-                win->control->clipboardPasteImageData(std::string(static_cast<const char*>(raw), len));
+                win->control->getClipboardController().clipboardPasteImageData(
+                        std::string(static_cast<const char*>(raw), len));
                 g_bytes_unref(pngBytes);
                 return TRUE;
             }
@@ -925,7 +928,7 @@ auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* v
     if (G_VALUE_HOLDS(value, G_TYPE_STRING)) {
         const char* text = g_value_get_string(value);
         if (text) {
-            win->control->clipboardPasteText(text);
+            win->control->getClipboardController().clipboardPasteText(text);
             return TRUE;
         }
         return FALSE;

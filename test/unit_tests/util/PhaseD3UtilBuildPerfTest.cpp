@@ -27,6 +27,7 @@
 #include <glib.h>
 #include <gtest/gtest.h>
 
+#include "control/xml/XmlNode.h"
 #include "control/xml/XmlPointNode.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/Point.h"
@@ -51,7 +52,7 @@ using namespace std::string_view_literals;
 
 class TestSaveHandler final: public SaveHandler {
 public:
-    using SaveHandler::visitStroke;
+    using SaveHandler::visitElement;
 };
 
 class MemoryOutputStream final: public OutputStream {
@@ -156,12 +157,13 @@ TEST(PhaseD3UtilBuildPerf, xmlPointNodeBufferedWriteMatchesExactOutput) {
         }
         s.setPointVector(pts);
 
-        XmlPointNode node(u8"stroke"sv);
+        XmlNode layer(u8"layer"sv);
         TestSaveHandler saver;
-        saver.visitStroke(&node, &s);
+        saver.visitElement(layer, s);
+        ASSERT_EQ(layer.getChildren().size(), 1U);
 
         MemoryOutputStream out;
-        node.writeOut(&out);
+        layer.getChildren()[0]->writeOut(&out);
 
         const std::string expectedXml = "<stroke tool=\"pen\" color=\"#000000ff\" width=\"2.5\" capStyle=\"round\">" +
                                         expectedCoords + "</stroke>\n";
@@ -178,12 +180,13 @@ TEST(PhaseD3UtilBuildPerf, xmlPointNodeBufferedWriteMatchesExactOutput) {
         s.setWidth(1.5);
         s.setPointVector({Point(1.0, 2.0, 0.5), Point(3.0, 4.0, 0.8), Point(5.0, 6.0, Point::NO_PRESSURE)});
 
-        XmlPointNode node(u8"stroke"sv);
+        XmlNode layer(u8"layer"sv);
         TestSaveHandler saver;
-        saver.visitStroke(&node, &s);
+        saver.visitElement(layer, s);
+        ASSERT_EQ(layer.getChildren().size(), 1U);
 
         MemoryOutputStream out;
-        node.writeOut(&out);
+        layer.getChildren()[0]->writeOut(&out);
 
         const std::string expectedXml =
                 "<stroke tool=\"pen\" color=\"#ff0000ff\" width=\"1.5 0.5 0.8\" capStyle=\"round\">"

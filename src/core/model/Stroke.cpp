@@ -192,6 +192,10 @@ void Stroke::serialize(ObjectOutputStream& out) const {
     out.endObject();
 }
 
+auto Stroke::hasPlace() const -> bool {
+    return Point::isPlace(this->width, 0) && std::ranges::all_of(readPoints(), &Point::hasPlace);
+}
+
 void Stroke::readSerialized(ObjectInputStream& in) {
     in.readObject("Stroke");
 
@@ -207,7 +211,7 @@ void Stroke::readSerialized(ObjectInputStream& in) {
     this->capStyle = static_cast<StrokeCapStyle::Value>(in.readInt());
 
     in.readData(editPoints());
-    if (!std::ranges::all_of(readPoints(), &Point::hasPlace)) {
+    if (!hasPlace()) {
         throw InputStreamException("A stroke with damaged coordinates", __FILE__, __LINE__);
     }
     this->lineStyle.readSerialized(in);

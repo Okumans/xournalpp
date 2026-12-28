@@ -22,6 +22,7 @@
 
 #include "../LatexControllerTestPeer.h"
 #include "../TextEditorTestPeer.h"
+#include "control/ClipboardController.h"
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
@@ -322,7 +323,7 @@ protected:
         deselect();
         ObjectInputStream in;
         ASSERT_TRUE(in.read(data->str, data->len));
-        static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+        control->getClipboardController().clipboardPasteXournal(in);
         g_string_free(data, true);
     }
 
@@ -450,7 +451,8 @@ TEST_F(UndoExactGtkTest, drawingOnTheLayerWhichReplacedTheDeletedOne) {
     expectExactUndoRedo(
             [&] {
                 layers().deleteCurrentLayer();
-                xoj::undo::insertAsStep(*control, page, *layer(), makeStroke(150));
+                xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer(),
+                                        makeStroke(150));
             },
             {}, 2);
 }
@@ -816,7 +818,8 @@ TEST_F(UndoExactGtkTest, paperColorCanBeUndone) {
 
 // MODEL-9
 TEST_F(UndoExactGtkTest, insertingALinkIsNamed) {
-    xoj::undo::insertAsStep(*control, page, *layer(), std::make_unique<Link>());
+    xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer(),
+                            std::make_unique<Link>());
     EXPECT_NE(control->getUndoRedoHandler()->undoDescription().find("link"), std::string::npos)
             << control->getUndoRedoHandler()->undoDescription();
 }
