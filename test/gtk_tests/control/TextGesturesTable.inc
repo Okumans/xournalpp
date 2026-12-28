@@ -168,7 +168,7 @@
 {"twoFingersBox", [&] { interrupted({40, 270}, {230, 330}, "twoFingers"); },
  {"rect/- /- -", "pdftext/- /- -", "pdftext/- /- -", "text/- || text/- || - || still:text still drawn"}},
 {"twoFingersElement", [&] { interrupted(PLAIN, {PLAIN.x + 60, PLAIN.y + 30}, "twoFingers"); },
- {"moves/p1 moves/p1 p1 undo:Undo: Move", "pdftext/- /- -", "pdftext/- /- -", "text/- || text/- || - || still:text still drawn"}},
+ {"moves/p1 /p1 p1", "pdftext/- /- -", "pdftext/- /- -", "text/- || text/- || - || still:text still drawn"}},
 {"twoFingersOpenText", [&] { doublePress(TEXT); release(TEXT); interrupted(TEXT, TEXT_END, "twoFingers"); },
  {"text/- |o<ne two three>| text/- |o<ne two three>| - |o<ne two three>| still:text still drawn", "pdftext/- /- -", "pdftext/- /- -", "text/- |o<ne two three>| text/- |o<ne two three>| - |o<ne two three>| still:text still drawn"}},
 {"anotherToolText", [&] { interrupted(T1, T2_END, "anotherTool"); },

@@ -14,6 +14,7 @@
 #include "control/settings/ButtonConfig.h"     // for ButtonConfig
 #include "control/settings/Settings.h"         // for Settings
 #include "control/settings/SettingsEnums.h"    // for BUTTON_TOUCH, Button
+#include "control/tools/EditSelection.h"       // for EditSelection
 #include "gui/MainWindow.h"                    // for MainWindow
 #include "gui/PageView.h"                      // for XojPageView
 #include "gui/XournalView.h"                   // for XournalView
@@ -111,6 +112,9 @@ auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
 
             if (currentPage) {
                 currentPage->onSequenceCancelEvent(event.deviceId);
+            }
+            if (EditSelection* selection = this->inputContext->getXournal()->selection) {
+                selection->cancelDrag();  // a cancelled sequence is not a release: the elements go back
             }
         }
 
