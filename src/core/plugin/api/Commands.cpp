@@ -16,51 +16,22 @@
 
 #include "control/Control.h"                   // for Control
 #include "control/actions/ActionDatabase.h"    // for ActionDatabase
-#include "control/commands/CanvasShortcut.h"   // for parseShortcut
 #include "control/commands/CommandRegistry.h"  // for CommandRegistry, CommandSpec
 #include "enums/Action.enum.h"                 // for Action_fromString
 #include "plugin/Plugin.h"                     // for Plugin
 #include "util/StringUtils.h"                  // for StringUtils
 
 #include "Common.h"
+#include "Options.h"
 #include "Tables.h"
 
+using xoj::plugin::api::booleanField;
+using xoj::plugin::api::checkOwnId;
+using xoj::plugin::api::keyField;
+using xoj::plugin::api::requiredStringField;
+using xoj::plugin::api::stringField;
+
 namespace {
-
-/// Leaves the field on the stack, so that the text stays valid. nullptr if there is none
-const char* stringField(lua_State* L, const char* key) {
-    const int type = lua_getfield(L, 1, key);
-    if (type != LUA_TNIL && type != LUA_TSTRING) {
-        luaL_error(L, "\"%s\" must be a string", key);
-    }
-    return lua_tostring(L, -1);
-}
-
-const char* requiredStringField(lua_State* L, const char* key) {
-    const char* text = stringField(L, key);
-    if (!text || !*text) {
-        luaL_error(L, "A command needs \"%s\"", key);
-    }
-    return text;
-}
-
-const char* keyField(lua_State* L, const char* key) {
-    const char* text = stringField(L, key);
-    if (text && !xoj::commands::parseShortcut(text)) {
-        luaL_error(L, "\"%s\" is not a key: \"%s\"", key, text);
-    }
-    return text;
-}
-
-bool booleanField(lua_State* L, const char* key, bool fallback) {
-    const int type = lua_getfield(L, 1, key);
-    if (type != LUA_TNIL && type != LUA_TBOOLEAN) {
-        luaL_error(L, "\"%s\" must be true or false", key);
-    }
-    const bool value = type == LUA_TNIL ? fallback : lua_toboolean(L, -1);
-    lua_pop(L, 1);
-    return value;
-}
 
 std::string orEmpty(const char* text) { return text ? text : ""; }
 
@@ -113,13 +84,9 @@ static int applib_commandsAdd(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
 
     // A Lua error skips destructors: everything is checked before there are objects
-    const char* id = requiredStringField(L, "id");
-    for (const char* c = id; *c; ++c) {
-        if (!g_ascii_isalnum(*c) && *c != '-' && *c != '_' && *c != '.') {
-            return luaL_error(L, "The id \"%s\" has other characters than letters, digits, \"-\", \"_\" and \".\"", id);
-        }
-    }
-    const char* label = requiredStringField(L, "label");
+    const char* id = requiredStringField(L, "id", "A command");
+    checkOwnId(L, id);
+    const char* label = requiredStringField(L, "label", "A command");
     const char* description = stringField(L, "description");
     const char* icon = stringField(L, "icon");
     const char* accelerator = keyField(L, "accelerator");
