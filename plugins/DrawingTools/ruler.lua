@@ -10,4 +10,4 @@ local function measure(e)
 end
 
 -- No release: the ruler leaves nothing on the page
-xoj.tools.add{ id = "ruler", label = "Ruler", color = 0x1a5fb4, press = measure, move = measure }
+xoj.tools.add{ id = "ruler", label = "Ruler", icon = "xopp-setsquare", color = 0x1a5fb4, press = measure, move = measure }

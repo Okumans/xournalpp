@@ -21,7 +21,7 @@ local function preview(e)
 end
 
 xoj.tools.add{
-  id = "note", label = "Arrow with note", color = 0x000000, widths = { 0.5, 1, 1.5, 2.5, 5 },
+  id = "note", label = "Arrow with note", icon = "xopp-draw-arrow", color = 0x000000, widths = { 0.5, 1, 1.5, 2.5, 5 },
   press = preview,
   move = preview,
   release = function(e)
