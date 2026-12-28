@@ -312,6 +312,22 @@ TEST_F(GestureInterruptionGtk, cancelledBoxOrLassoIsForgotten) {
     }
 }
 
+/// The click makes the layer of the element the active one, which needs the document for itself
+TEST_F(GestureInterruptionGtk, aClickAcrossLayersDoesNotWaitForItself) {
+    drawTwo();
+    activate(Action::LAYER_NEW_ABOVE_CURRENT);
+    for (ToolType type: {TOOL_SELECT_MULTILAYER_RECT, TOOL_SELECT_MULTILAYER_REGION}) {
+        SCOPED_TRACE(static_cast<int>(type));
+        control->getLayerController()->switchToLay(2);
+        choose(type);
+        press(300, 200);
+        release(300, 200);
+        ASSERT_NE(xournal->getSelection(), nullptr);
+        EXPECT_EQ(xournal->getSelection()->getElementsView().size(), 1U);
+        EXPECT_EQ(page->getSelectedLayerId(), 1U);
+    }
+}
+
 /// Commands other than undo which edit the layer end an eraser or vertical space drag first
 TEST_F(GestureInterruptionGtk, commandsWhileAGestureHoldsElements) {
     struct Command {
