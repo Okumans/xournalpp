@@ -68,6 +68,8 @@ public:
     void setToolType(ToolType toolType);
 
     const cairo_region_t* getSelectedRegion() const { return selectedTextRegion.get(); }
+    /// The extents of the region, in page coordinates. Invalid while nothing is selected
+    Range getRegionBbox() const;
 
     /// Returns the selection style corresponding to the given tool type.
     static XojPdfPageSelectionStyle selectionStyleForToolType(ToolType type);
@@ -79,8 +81,6 @@ public:
 private:
     /// Assigns the selected text region to the current selection bounds.
     void selectTextRegion(XojPdfPageSelectionStyle style);
-
-    Range getRegionBbox() const;
 
     XojPdfPageSPtr pdf;
 
