@@ -119,6 +119,7 @@ protected:
 
     void reset() override {
         tellsPage = true;
+        tellsWords = true;
         window->getPdfToolbox()->cancelSelection();
         GestureTableFixture::reset();
     }
@@ -131,7 +132,7 @@ protected:
             for (char& c: words) {
                 c = c == '\n' ? '/' : c;
             }
-            out += " [" + words + "]";
+            out += " [" + (tellsWords ? words : "?") + "]";
         }
         if (!toolbox->isHidden()) {
             out += " bar";
@@ -186,6 +187,10 @@ protected:
     /// Whether the current page is part of the outcome: it is where a link leads. While a drag leaves the page it
     /// changes at some moment, when the canvas scrolls.
     bool tellsPage = true;
+
+    /// Whether the marked words of the PDF are part of the outcome. A double press beside all text marks the nearest
+    /// word with Poppler 24.02, and none with 26.12.
+    bool tellsWords = true;
 
     /// Nothing is opened: what a release would open is a dialog
     void giveUp() {
