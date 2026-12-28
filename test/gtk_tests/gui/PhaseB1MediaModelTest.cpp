@@ -13,7 +13,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "TinyJpeg.h"
 #include "../SelectNew.h"
 #include "control/ClipboardHandler.h"
 #include "control/Control.h"
@@ -36,6 +35,7 @@
 #include "util/raii/GObjectSPtr.h"
 #include "util/serializing/ObjectInputStream.h"
 
+#include "TinyJpeg.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 
