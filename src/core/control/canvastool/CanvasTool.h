@@ -55,7 +55,17 @@ struct CursorState {
 enum class HoverFeedback {
     NONE,
     ERASE_TARGET,  ///< the element a press would delete
-    BIND_TARGET    ///< the shape a new line would bind to
+    BIND_TARGET,   ///< the shape a new line would bind to
+    PICK_TARGET,   ///< the element or the PDF text a press would take hold of
+    LINK_ELEMENT   ///< the link element, with its target
+};
+
+/// Which clicks on a link follow it
+enum class LinkClicks {
+    WITH_CTRL,
+    ALWAYS,
+    BESIDE_ELEMENTS,  ///< A plain click takes hold of an element, also of a linked one; other links it follows
+    NEVER             ///< The tool has its own ways with links
 };
 
 /// How a tool which is not one of the application's own is shown. Those have their places in menu and toolbar.
@@ -117,8 +127,13 @@ public:
     virtual bool pansView() const { return false; }
     /// Asked at the press and while the pointer moves. By default the tools which add to a selection with Shift do so.
     virtual SelectionAtPress selectionAtPress(const HeldKeys& keys) const;
-    /// A plain click on a PDF link follows it; other tools need Ctrl
-    virtual bool followsLinksOnClick() const { return toolSpec.isPdfSelection; }
+    virtual LinkClicks linkClicks() const {
+        return toolSpec.isPdfSelection ? LinkClicks::ALWAYS : LinkClicks::WITH_CTRL;
+    }
+    /// It edits text itself: a double press on a text does not need another tool for that
+    virtual bool editsText() const { return false; }
+    /// What it selects gets the floating bar (PdfFloatingToolbox::showForObjectSelection)
+    virtual bool showsSelectionBar() const { return false; }
     /// The pointer changes while the button is down
     virtual bool pointerFollowsButton() const { return false; }
     /// Strokes snap to the set square and the compass

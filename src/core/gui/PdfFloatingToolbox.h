@@ -67,6 +67,8 @@ public:
     void cancelSelection();
     /// cancelSelection(), then the canvas takes the keyboard (after the toolbox's own buttons and canvas gestures)
     void userCancelSelection();
+    /// userCancelSelection() if there is a selection: another one starts, or a gesture took it back
+    void dropSelection();
 
     /// Track selection style used for unfinalized selections
     XojPdfPageSelectionStyle selectionStyle = XojPdfPageSelectionStyle::Linear;

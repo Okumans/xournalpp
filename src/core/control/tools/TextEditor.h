@@ -127,8 +127,10 @@ public:
     void setIMFocus(bool focused);
     /// Commit any open input-method composition into the buffer and reset the IM context.
     void commitImContext();
-    void mousePressed(double x, double y);  ///< Coordinates are in Page coordinates
-    void mouseMoved(double x, double y);    ///< Coordinates are in Page coordinates
+    /// The cursor goes there. Coordinates are in Page coordinates, as in the next two
+    void placeCursor(double x, double y);
+    void mousePressed(double x, double y);  ///< The start of a drag which marks text
+    void mouseMoved(double x, double y);
     void mouseReleased();
 
     bool isEventInEditor(double x, double y) const;  ///< Coordinates are in Page coordinates

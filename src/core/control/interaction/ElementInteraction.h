@@ -27,7 +27,6 @@
 
 #include <cairo.h>  // for cairo_t
 
-#include "control/ToolEnums.h"  // for ToolType
 #include "model/PageRef.h"      // for PageRef
 #include "model/ShapeTypes.h"   // for ShapeKind
 #include "undo/UndoAction.h"    // for UndoActionPtr
@@ -69,7 +68,6 @@ struct ActivateContext {
     /// The press in page coordinates
     double x;
     double y;
-    ToolType tool;
 };
 
 /// How a selection made of this one element is drawn and grabbed. A multi-selection is always Frame.

@@ -23,14 +23,18 @@
 #include "control/tools/ImageSizeSelection.h"
 #include "control/tools/LaserPointerHandler.h"
 #include "control/tools/LatexGesture.h"
+#include "control/tools/LinkGesture.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/tools/PdfTextGesture.h"
 #include "control/tools/PlayObjectGesture.h"
 #include "control/tools/SelectAreaGesture.h"
 #include "control/tools/Selector.h"
 #include "control/tools/ShapeToolHandler.h"
+#include "control/tools/SmartSelectGesture.h"
 #include "control/tools/SplineHandler.h"
 #include "control/tools/StrokeHandler.h"
 #include "control/tools/TextEditor.h"
+#include "control/tools/TextGesture.h"
 #include "control/tools/VerticalToolHandler.h"
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
@@ -79,7 +83,7 @@ struct PageViewTestPeer {
     /// The gesture in progress on the page view: "" for none
     static std::string gesture(XojPageView* v, Control* control) {
         std::string out;
-        auto add = [&out](const std::string& name) { out += (out.empty() ? "" : "+") + name; };
+        auto add = [&out](const std::string& name) { out += (out.empty() || name.empty() ? "" : "+") + name; };
         auto outline = [](const Selector* s) {
             return std::string(dynamic_cast<const LassoSelector*>(s) ? "lasso" : "rect") +
                    (s->isMultiLayerSelection() ? "+layers" : "");
@@ -97,7 +101,11 @@ struct PageViewTestPeer {
                    dynamic_cast<ImageSizeSelection*>(h)      ? "image" :
                    dynamic_cast<LatexGesture*>(h)            ? "latex" :
                    dynamic_cast<EraseGesture*>(h)            ? "eraser" :
+                   dynamic_cast<SmartSelectGesture*>(h)      ? "smart" :
                    dynamic_cast<PlayObjectGesture*>(h)       ? "" :
+                   dynamic_cast<LinkGesture*>(h)             ? "" :
+                   dynamic_cast<PdfTextGesture*>(h)          ? "" :  // see "pdftext" below
+                   dynamic_cast<TextGesture*>(h)             ? "" :  // see "text" below
                                                                typeid(*h).name();
         };
         if (v->inputHandler) {
@@ -106,16 +114,8 @@ struct PageViewTestPeer {
         for (const auto& [family, gesture]: v->lingeringGestures) {
             add(handler(gesture.get()));
         }
-        if (v->selector) {
-            add(outline(v->selector.get()));
-        }
-        using Smart = XojPageView::SmartSelectState;
-        if (v->smartSelectActive && v->smartSelectState == Smart::Undecided) {
-            add("smart");
-        }
         if (auto* toolbox = control->getWindow()->getPdfToolbox();
-            (toolbox->getSelection() && !toolbox->getSelection()->isFinalized()) ||
-            (v->smartSelectActive && v->smartSelectState == Smart::PdfText)) {
+            toolbox->getSelection() && !toolbox->getSelection()->isFinalized()) {
             add("pdftext");
         }
         if (const auto* selection = v->xournal->getSelection(); selection && selection->isMoving()) {

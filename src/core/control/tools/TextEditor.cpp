@@ -259,7 +259,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
 
     if (this->originalTextElement || this->labelBefore) {
         // If editing a preexisting text (or label), put the cursor at the right location
-        this->mousePressed(x, y);
+        this->placeCursor(x, y);
     } else if (this->cursorBlink) {
         blinkCallback(this);
     } else {
@@ -1847,9 +1847,13 @@ void TextEditor::markPos(double x, double y, bool extendSelection) {
 }
 
 void TextEditor::mousePressed(double x, double y) {
-    this->resetImContext();
     this->mouseDown = true;
     this->multiClickAnchor.reset();
+    placeCursor(x, y);
+}
+
+void TextEditor::placeCursor(double x, double y) {
+    this->resetImContext();
     // Todo select if SHIFT is pressed
     auto p = this->textElement->getTransformation().inverse() * xoj::util::Point<double>(x, y);
     this->markPos(p.x, p.y, false);

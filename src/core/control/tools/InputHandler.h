@@ -80,12 +80,21 @@ public:
      * as the pointer is pressed a second time.
      */
     virtual void onButtonDoublePressEvent(const PositionInputData&, double) {}
+    /// The pointer is pressed a third time
+    virtual void onButtonTriplePressEvent(const PositionInputData&, double) {}
 
     /**
      * Asked after a press and a motion: the gesture has done its work although the button is still down. The page view
      * drops it at once; it gets neither the release nor a cancel. The rest of the input sequence does nothing.
      */
     virtual bool isFinished() const { return false; }
+
+    /**
+     * Asked after a motion: the gesture which goes on instead, once this one knows what the user is doing. The page
+     * view drops this one, which gets neither the release nor a cancel, and gives the new one the press this one got,
+     * and then the motion. nullptr: this one goes on.
+     */
+    virtual std::unique_ptr<InputHandler> successor() { return nullptr; }
 
     /**
      * This method is called when an action taken by the pointer is canceled.

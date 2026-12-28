@@ -676,7 +676,7 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
             cursor->setMouseSelectionType(
                     activeSelection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom()));
         }
-        if (isSmartSelectToolType(toolHandler->getToolType())) {
+        if (tool.showsSelectionBar()) {
             auto scroll = xournal->view->getScrollHandling()->getPosition();
             xournal->view->getControl()->getWindow()->getPdfToolbox()->showForObjectSelection(
                     round_cast<int>(event.relative.x - scroll.x), round_cast<int>(event.relative.y - scroll.y));
