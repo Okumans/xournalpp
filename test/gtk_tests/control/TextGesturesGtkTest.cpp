@@ -230,7 +230,7 @@ protected:
     void onPageWithoutPdf(const std::function<void()>& run) {
         view = xournal->getViewFor(1);
         page = view->getPage();
-        edit([&](const DocumentWrite& write) { page->setBackgroundType(write, PageType(PageTypeFormat::Plain)); });
+        edit([&](const DocumentWrite& write) { page->setBackgroundType(write, PageType(PageType::PLAIN)); });
         ASSERT_EQ(page->getPdfPageNr(), npos);
         run();
         notes += outcome() + " then ";
