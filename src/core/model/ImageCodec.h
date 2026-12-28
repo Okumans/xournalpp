@@ -75,6 +75,14 @@ std::span<const char* const> supportedClipboardImageMimes();
 /// Lightweight zero-pixel-decode container sniffing (magic bytes, dimensions, animation flags/blocks).
 ImageProbeInfo probeEncodedImage(std::string_view bytes);
 
+/**
+ * The number of pixels in the header of a PNG or JPEG file; nothing if it is not there, or for another format.
+ *
+ * No loader is asked: it may be a process of its own (glycin) which reads the pixels too, and which can end on a huge
+ * or damaged picture before it has told the size.
+ */
+std::optional<uint64_t> pixelCountOfHeader(std::string_view bytes);
+
 /// Converts a GdkPixbuf into an ARGB32 Cairo image surface (CLI-safe).
 xoj::util::raii::CairoSurfaceSPtr surfaceFromPixbuf(GdkPixbuf* pixbuf);
 

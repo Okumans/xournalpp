@@ -21,6 +21,7 @@
 #include "gui/inputdevices/InputEvents.h"
 #include "gui/inputdevices/PositionInputData.h"
 #include "gui/widgets/XournalWidget.h"
+#include "model/Drawing.h"
 #include "model/PageRef.h"
 #include "model/Point.h"
 #include "undo/ElementSteps.h"
@@ -29,6 +30,7 @@
 #include "util/Range.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/Repaintable.h"
+#include "view/overlays/DrawingOverlayView.h"
 #include "view/overlays/OverlayView.h"
 
 #include "DocumentEdit.h"
@@ -55,10 +57,14 @@ private:
     const StampHandler& handler;
 };
 
+/// How the tool shows its preview: with a view of its own, or as a Drawing (as tools of plugins will)
+enum class StampPreview { OWN_VIEW, DRAWING };
+
 class StampHandler: public InputHandler {
 public:
-    StampHandler(Control* control, const PageRef& page, Log& log, Persistence kept = Persistence::NONE):
-            InputHandler(control, page), log(log), kept(kept) {}
+    StampHandler(Control* control, const PageRef& page, Log& log, Persistence kept = Persistence::NONE,
+                 StampPreview preview = StampPreview::OWN_VIEW):
+            InputHandler(control, page), log(log), kept(kept), previewKind(preview) {}
 
     /// Unless it is NONE, the preview stays after the release
     Persistence persistence() const override { return kept; }
@@ -71,6 +77,7 @@ public:
         log.emplace_back("move");
         end = Point(pos.x / zoom, pos.y / zoom);
         pool->dispatch(box());
+        showDrawing();
         return true;
     }
     void onButtonReleaseEvent(const PositionInputData&, double) override {
@@ -84,17 +91,22 @@ public:
         page->firePageChanged();
         if (kept == Persistence::NONE) {
             pool->dispatchAndClear(box());
+            drawingPreview.show(nullptr);
         }
     }
     void onSequenceCancelEvent() override {
         log.emplace_back("cancel");
         pool->dispatchAndClear(box());
+        drawingPreview.show(nullptr);
     }
     void onButtonDoublePressEvent(const PositionInputData&, double) override {}
     bool onKeyPressEvent(const KeyEvent&) override { return false; }
     bool onKeyReleaseEvent(const KeyEvent&) override { return false; }
 
     std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const override {
+        if (previewKind == StampPreview::DRAWING) {
+            return drawingPreview.createView(*this, parent);
+        }
         return std::make_unique<StampView>(*this, parent);
     }
 
@@ -107,8 +119,23 @@ public:
     std::shared_ptr<xoj::util::DispatchPool<StampView>> pool = std::make_shared<xoj::util::DispatchPool<StampView>>();
 
 private:
+    void showDrawing() {
+        if (previewKind != StampPreview::DRAWING) {
+            return;
+        }
+        const Range r = box();
+        DrawingItem item;
+        item.path = {PathStep::move(r.minX, r.minY), PathStep::line(r.maxX, r.minY), PathStep::line(r.maxX, r.maxY),
+                     PathStep::line(r.minX, r.maxY), PathStep::close()};
+        item.fill = Color{255, 0, 0};
+        std::string error;
+        drawingPreview.show(Drawing::make({item}, error));
+    }
+
     Log& log;
     Persistence kept;
+    StampPreview previewKind;
+    xoj::view::DrawingPreview drawingPreview;
     Point start;
     Point end;
 };
@@ -133,11 +160,12 @@ inline constexpr const char* STAMP_ID = "test.stamp";
 class StampTool: public xoj::canvastool::CanvasTool {
 public:
     explicit StampTool(Log& log, const char* id = STAMP_ID, const char* name = "Stamp",
-                       InputHandler::Persistence kept = InputHandler::Persistence::NONE):
-            CanvasTool(id, spec_(name)), log(log), kept(kept) {}
+                       InputHandler::Persistence kept = InputHandler::Persistence::NONE,
+                       StampPreview preview = StampPreview::OWN_VIEW):
+            CanvasTool(id, spec_(name)), log(log), kept(kept), previewKind(preview) {}
 
     std::unique_ptr<InputHandler> createGesture(const xoj::canvastool::GestureContext& c) const override {
-        return std::make_unique<StampHandler>(&c.control, c.page, log, kept);
+        return std::make_unique<StampHandler>(&c.control, c.page, log, kept, previewKind);
     }
 
 private:
@@ -150,6 +178,7 @@ private:
     }
     Log& log;
     InputHandler::Persistence kept;
+    StampPreview previewKind;
 };
 
 }  // namespace xoj::test

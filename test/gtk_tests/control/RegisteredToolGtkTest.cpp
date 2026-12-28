@@ -108,6 +108,39 @@ TEST_F(RegisteredToolGtk, pressMoveAndReleaseDrawAPreviewAndMakeOneUndoStep) {
     EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
 }
 
+/// As a tool of a plugin will: the preview is a Drawing
+TEST_F(RegisteredToolGtk, aDrawingAsPreviewComesAndGoesWithTheGesture) {
+    constexpr const char* ID = "test.drawing-stamp";
+    auto added = control->getToolHandler()->getToolRegistry().add(std::make_unique<StampTool>(
+            log, ID, "Drawing stamp", InputHandler::Persistence::NONE, xoj::test::StampPreview::DRAWING));
+    ASSERT_TRUE(added);
+    const auto drawingStamp = std::move(*added);
+    ASSERT_TRUE(control->getToolController().selectTool(ID));
+    pump();
+    waitForPage();
+    const size_t before = elementCount();
+
+    view->onButtonPressEvent(pos(100, 100));
+    view->onMotionNotifyEvent(pos(200, 160));
+    EXPECT_TRUE(isRedAt(150, 130));
+    view->onMotionNotifyEvent(pos(130, 120));
+    EXPECT_FALSE(isRedAt(150, 130)) << "replaced by a smaller one";
+    EXPECT_TRUE(isRedAt(115, 110));
+    view->onButtonReleaseEvent(pos(130, 120));
+    EXPECT_FALSE(isRedAt(115, 110));
+    EXPECT_EQ(elementCount(), before + 1);
+
+    view->onButtonPressEvent(pos(100, 100));
+    view->onMotionNotifyEvent(pos(200, 160));
+    view->onSequenceCancelEvent(device);
+    EXPECT_FALSE(isRedAt(150, 130));
+
+    view->onButtonPressEvent(pos(100, 100));
+    view->onMotionNotifyEvent(pos(200, 160));
+    ASSERT_TRUE(control->getToolController().selectTool("xournalpp.pen"));
+    EXPECT_FALSE(isRedAt(150, 130)) << "gone with the gesture";
+}
+
 TEST_F(RegisteredToolGtk, aCancelledSequenceLeavesNothing) {
     choose();
     waitForPage();

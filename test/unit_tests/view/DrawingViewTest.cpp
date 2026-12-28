@@ -1,0 +1,693 @@
+/*
+ * Xournal++
+ *
+ * A Drawing is a picture as data: what it refuses, what it paints, where it paints, on the canvas, in a PDF, on several
+ * threads and as the preview of a gesture
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <random>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <cairo-pdf.h>
+#include <cairo.h>
+#include <gtest/gtest.h>
+#include <pango/pangocairo.h>
+#include <poppler.h>
+#ifdef ENABLE_QPDF
+#include <qpdf/Pl_Buffer.hh>
+#include <qpdf/QPDF.hh>
+#include <qpdf/QPDFObjectHandle.hh>
+#include <qpdf/QPDFPageDocumentHelper.hh>
+#include <qpdf/QPDFPageObjectHelper.hh>
+#endif
+#include <zlib.h>
+
+#include "model/Drawing.h"
+#include "model/OverlayBase.h"
+#include "util/Range.h"
+#include "util/raii/CairoWrappers.h"
+#include "util/raii/GObjectSPtr.h"
+#include "view/DrawingView.h"
+#include "view/Repaintable.h"
+#include "view/View.h"
+#include "view/overlays/DrawingOverlayView.h"
+
+namespace {
+
+constexpr Color RED{255, 0, 0};
+constexpr Color GREEN{0, 255, 0};
+constexpr Color BLUE{0, 0, 255};
+constexpr Color BLACK{0, 0, 0};
+constexpr Color HALF_RED{255, 0, 0, 128};
+constexpr double NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
+constexpr double INF = std::numeric_limits<double>::infinity();
+
+using Items = std::vector<DrawingItem>;
+
+auto path(std::vector<PathStep> steps, std::optional<Color> stroke, std::optional<Color> fill = {}, double width = 1) {
+    DrawingItem item;
+    item.type = DrawingItem::Type::Path;
+    item.path = std::move(steps);
+    item.stroke = stroke;
+    item.fill = fill;
+    item.width = width;
+    return item;
+}
+auto rect(double x, double y, double w, double h, std::optional<Color> stroke, std::optional<Color> fill = {},
+          double width = 1) {
+    return path({PathStep::move(x, y), PathStep::line(x + w, y), PathStep::line(x + w, y + h), PathStep::line(x, y + h),
+                 PathStep::close()},
+                stroke, fill, width);
+}
+auto ellipse(double x, double y, double w, double h, std::optional<Color> stroke, std::optional<Color> fill = {},
+             double width = 1) {
+    DrawingItem item;
+    item.type = DrawingItem::Type::Ellipse;
+    item.box = {x, y, w, h};
+    item.stroke = stroke;
+    item.fill = fill;
+    item.width = width;
+    return item;
+}
+auto words(std::string text, double x, double y, double size, double wrap = 0, const char* family = "Sans") {
+    DrawingItem item;
+    item.type = DrawingItem::Type::Text;
+    item.text = std::move(text);
+    item.box = {x, y, wrap, 0};
+    item.font = XojFont(family, size);
+    item.fill = BLACK;
+    return item;
+}
+auto picture(std::shared_ptr<const std::string> bytes, double x, double y, double w, double h) {
+    DrawingItem item;
+    item.type = DrawingItem::Type::Image;
+    item.image = std::move(bytes);
+    item.box = {x, y, w, h};
+    return item;
+}
+
+std::shared_ptr<const Drawing> made(Items items) {
+    std::string error;
+    auto drawing = Drawing::make(std::move(items), error);
+    EXPECT_TRUE(drawing) << error;
+    return drawing;
+}
+
+/// A PNG of `w` x `h` pixels: red left, blue right
+std::shared_ptr<const std::string> png(int w, int h) {
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+    cairo_set_source_rgb(cr.get(), 1, 0, 0);
+    cairo_paint(cr.get());
+    cairo_set_source_rgb(cr.get(), 0, 0, 1);
+    cairo_rectangle(cr.get(), w / 2, 0, w - w / 2, h);
+    cairo_fill(cr.get());
+    auto bytes = std::make_shared<std::string>();
+    cairo_surface_write_to_png_stream(
+            surface.get(),
+            [](void* out, const unsigned char* data, unsigned int length) {
+                static_cast<std::string*>(out)->append(reinterpret_cast<const char*>(data), length);
+                return CAIRO_STATUS_SUCCESS;
+            },
+            bytes.get());
+    return bytes;
+}
+
+/// The start of a PNG which says it has `w` x `h` pixels: the header, and the start of the pixels
+std::shared_ptr<const std::string> pngStart(uint32_t w, uint32_t h) {
+    const auto be = [](uint32_t v) { return std::string{char(v >> 24), char(v >> 16), char(v >> 8), char(v)}; };
+    const auto chunk = [&](const std::string& typeAndData) {
+        const auto crc = static_cast<uint32_t>(
+                crc32(0, reinterpret_cast<const Bytef*>(typeAndData.data()), static_cast<uInt>(typeAndData.size())));
+        return be(static_cast<uint32_t>(typeAndData.size() - 4)) + typeAndData + be(crc);
+    };
+    return std::make_shared<std::string>("\x89PNG\r\n\x1a\n" +
+                                         chunk("IHDR" + be(w) + be(h) + std::string{8, 6, 0, 0, 0}) +
+                                         chunk("IDAT" + std::string{0x78, 0x01, 0x00}));
+}
+
+/// A page from `origin` of `size` points, painted at `zoom` on a display with `dpi` device pixels per unit
+struct Canvas {
+    Canvas(double size, double zoom = 1, int dpi = 1, double origin = 0):
+            zoom(zoom),
+            dpi(dpi),
+            origin(origin),
+            surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, static_cast<int>(std::ceil(size * zoom * dpi)),
+                                               static_cast<int>(std::ceil(size * zoom * dpi))),
+                    xoj::util::adopt) {
+        cairo_surface_set_device_scale(surface.get(), dpi, dpi);
+        cr = xoj::util::CairoSPtr(cairo_create(surface.get()), xoj::util::adopt);
+        cairo_scale(cr.get(), zoom, zoom);
+        cairo_translate(cr.get(), -origin, -origin);
+    }
+    void draw(const Drawing& d) {
+        xoj::view::drawDrawing(d, xoj::view::Context::createDefault(cr.get(), dpi));
+        EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
+    }
+    int width() const { return cairo_image_surface_get_width(surface.get()); }
+    int height() const { return cairo_image_surface_get_height(surface.get()); }
+    uint32_t pixel(int x, int y) const {
+        cairo_surface_flush(surface.get());
+        const auto* row =
+                cairo_image_surface_get_data(surface.get()) + y * cairo_image_surface_get_stride(surface.get());
+        return reinterpret_cast<const uint32_t*>(row)[x];
+    }
+    /// The pixel at a point of the page
+    uint32_t at(double x, double y) const {
+        return pixel(static_cast<int>((x - origin) * zoom * dpi), static_cast<int>((y - origin) * zoom * dpi));
+    }
+    std::vector<uint32_t> pixels() const {
+        std::vector<uint32_t> result;
+        for (int y = 0; y < height(); ++y) {
+            for (int x = 0; x < width(); ++x) {
+                result.push_back(pixel(x, y));
+            }
+        }
+        return result;
+    }
+
+    double zoom;
+    int dpi;
+    double origin;
+    xoj::util::CairoSurfaceSPtr surface;
+    xoj::util::CairoSPtr cr;
+};
+
+bool refused(Items items, const std::string& expected = {}) {
+    std::string error;
+    const auto drawing = Drawing::make(std::move(items), error);
+    EXPECT_FALSE(drawing);
+    EXPECT_FALSE(error.empty());
+    EXPECT_NE(error.find(expected), std::string::npos) << error;
+    return !drawing;
+}
+
+struct ZoomCase {
+    double zoom;
+    int dpi;
+};
+constexpr ZoomCase ZOOMS[] = {{1, 1}, {2, 1}, {1, 2}, {2, 2}};
+
+}  // namespace
+
+TEST(Drawing, refusesNumbersWhichHaveNoPlace) {
+    for (const double bad: {NOT_A_NUMBER, INF, -INF, 1e5 + 1, 1e300}) {
+        refused({path({PathStep::move(bad, 0)}, RED)});
+        refused({path({PathStep::move(0, 0), PathStep::line(0, bad)}, RED)});
+        refused({path({PathStep::move(0, 0), PathStep::curve({bad, 0}, {0, 0}, 1, 1)}, RED)});
+        refused({path({PathStep::move(0, 0), PathStep::curve({0, 0}, {0, bad}, 1, 1)}, RED)});
+        refused({ellipse(bad, 0, 1, 1, RED)});
+        refused({ellipse(0, 0, bad, 1, RED)});
+        refused({words("a", 0, bad, 10)});
+        refused({words("a", 0, 0, 10, bad)});
+        refused({picture(png(2, 2), 0, 0, 1, bad)});
+    }
+    refused({ellipse(1e5, 0, 1e5, 1, RED)}, "box");
+    refused({ellipse(0, 0, -1, 1, RED)}, "negative");
+    refused({rect(0, 0, 1, 1, RED, {}, 0)}, "width");
+    refused({rect(0, 0, 1, 1, RED, {}, -1)}, "width");
+    refused({rect(0, 0, 1, 1, RED, {}, NOT_A_NUMBER)}, "width");
+    refused({rect(0, 0, 1, 1, RED, {}, 1001)}, "width");
+    refused({words("a", 0, 0, 0)}, "font size");
+    refused({words("a", 0, 0, 1001)}, "font size");
+    refused({words("a", 0, 0, NOT_A_NUMBER)}, "font size");
+    refused({words("a", 0, 0, 1e12)}, "font size");
+    // Without a stroke, the width of a path does not matter
+    EXPECT_TRUE(made({rect(0, 0, 1, 1, {}, RED, NOT_A_NUMBER)}));
+}
+
+TEST(Drawing, refusesBadTextAndPaths) {
+    refused({words("\xff\xfe", 0, 0, 10)}, "UTF-8");
+    refused({words(std::string("a\0b", 3), 0, 0, 10)}, "UTF-8");
+    refused({words("a", 0, 0, 10, 0, "\xc3")}, "UTF-8");
+    refused({words("a", 0, 0, 10, 0, "")}, "font");
+    refused({words("a", 0, 0, 10, 0, std::string(201, 'x').c_str())}, "font");
+    auto outlined = words("a", 0, 0, 10);
+    outlined.stroke = RED;
+    refused({outlined}, "stroke");
+    auto invisible = words("a", 0, 0, 10);
+    invisible.fill.reset();
+    refused({invisible}, "fill");
+    auto framed = picture(png(2, 2), 0, 0, 1, 1);
+    framed.stroke = RED;
+    refused({framed}, "stroke");
+    refused({path({PathStep::line(1, 1)}, RED)}, "move");
+    refused({path({PathStep::close()}, RED)}, "move");
+    // Glyphs far beyond the place limit
+    refused({words(std::string(200, 'W'), 0, 0, 1000)}, "too large");
+    refused({words(std::string(200, '\n'), 0, 0, 1000)}, "too large");
+}
+
+TEST(Drawing, saysWhichItemIsWrong) {
+    std::string error;
+    Drawing::make({rect(0, 0, 1, 1, RED), ellipse(0, 0, -1, 1, RED)}, error);
+    EXPECT_EQ(error.rfind("item 2 (ellipse): ", 0), 0U) << error;
+    EXPECT_TRUE(Drawing::make({}, error));
+    EXPECT_TRUE(error.empty());
+}
+
+TEST(Drawing, refusesMoreThanItsLimits) {
+    const auto dot = ellipse(0, 0, 1, 1, RED);  // no path steps
+    EXPECT_TRUE(made(Items(Drawing::MAX_ITEMS, dot)));
+    refused(Items(Drawing::MAX_ITEMS + 1, dot), "items");
+
+    std::vector<PathStep> steps{PathStep::move(0, 0)};
+    steps.resize(Drawing::MAX_PATH_STEPS, PathStep::line(1, 1));
+    EXPECT_TRUE(made({path(steps, RED)}));
+    refused({path(steps, RED), path({PathStep::move(0, 0)}, RED)}, "steps");
+
+    const std::string half(Drawing::MAX_TEXT_BYTES / 2, 'a');
+    EXPECT_TRUE(made({words(half, 0, 0, 1, 100), words(half, 0, 0, 1, 100)}));
+    refused({words(half, 0, 0, 1, 100), words(half + "a", 0, 0, 1, 100)}, "bytes");
+}
+
+TEST(Drawing, refusesPicturesItCannotRead) {
+    refused({picture(nullptr, 0, 0, 1, 1)}, "picture");
+    refused({picture(std::make_shared<const std::string>(), 0, 0, 1, 1)}, "picture");
+    refused({picture(std::make_shared<const std::string>("not a picture"), 0, 0, 1, 1)}, "PNG and JPEG");
+    refused({picture(std::make_shared<const std::string>("<svg xmlns='http://www.w3.org/2000/svg'/>"), 0, 0, 1, 1)},
+            "PNG and JPEG");
+    const auto whole = png(64, 64);
+    refused({picture(std::make_shared<const std::string>(whole->substr(0, 40)), 0, 0, 1, 1)}, "cannot be read");
+    // 100 000 x 100 000 pixels in a file of 50 bytes: nothing is unpacked
+    refused({picture(pngStart(100000, 100000), 0, 0, 1, 1)}, "megapixels");
+    refused({picture(pngStart(5000, 5000), 0, 0, 1, 1)}, "megapixels");
+    // All pictures together count, but the same bytes are unpacked once
+    const auto big = png(3000, 3000);
+    const auto holder = made({picture(big, 0, 0, 1, 1), picture(big, 2, 2, 1, 1)});
+    ASSERT_TRUE(holder);
+    EXPECT_EQ(made({picture(big, 0, 0, 1, 1)})->imageOf(0), holder->imageOf(0)) << "unpacked once";
+    refused({picture(big, 0, 0, 1, 1), picture(png(2900, 2900), 2, 2, 1, 1)}, "megapixels");
+    // Also when the second one is unpacked already
+    const auto other = png(2900, 2900);
+    const auto holdsOther = made({picture(other, 0, 0, 1, 1)});
+    refused({picture(big, 0, 0, 1, 1), picture(other, 2, 2, 1, 1)}, "megapixels");
+    refused({picture(std::make_shared<const std::string>("\x89PNG\r\n\x1a\n" + std::string(17 << 20, 'x')), 0, 0, 1,
+                     1)},
+            "16 MiB");
+}
+
+TEST(Drawing, paintsWhatIsInTheList) {
+    const auto d = made({rect(10, 10, 40, 40, {}, RED), rect(30, 30, 40, 40, {}, GREEN),
+                         ellipse(100, 10, 40, 40, BLUE, RED, 8),
+                         path({PathStep::move(10, 100), PathStep::line(90, 100), PathStep::line(90, 150)}, {}, BLUE),
+                         rect(100, 100, 40, 40, {}, HALF_RED), picture(png(2, 2), 150, 150, 40, 40)});
+    for (const auto& [zoom, dpi]: ZOOMS) {
+        SCOPED_TRACE(testing::Message() << "zoom " << zoom << " dpi " << dpi);
+        Canvas c(200, zoom, dpi);
+        c.draw(*d);
+        EXPECT_EQ(c.at(20, 20), 0xffff0000U);
+        EXPECT_EQ(c.at(40, 40), 0xff00ff00U) << "later items are on top";
+        EXPECT_EQ(c.at(120, 30), 0xffff0000U) << "inside the ellipse";
+        EXPECT_EQ(c.at(120, 10), 0xff0000ffU) << "its outline, above the fill";
+        EXPECT_EQ(c.at(98, 30), 0xff0000ffU) << "the outline is centred on the line";
+        EXPECT_EQ(c.at(94, 30), 0U) << "half the line width and no more";
+        EXPECT_EQ(c.at(70, 120), 0xff0000ffU) << "an open path is filled as if closed";
+        EXPECT_EQ(c.at(20, 120), 0U);
+        EXPECT_EQ(c.at(120, 120), 0x80800000U);
+        EXPECT_EQ(c.at(151, 170), 0xffff0000U) << "the picture reaches its box";
+        EXPECT_EQ(c.at(188, 170), 0xff0000ffU);
+        EXPECT_EQ(c.at(148, 170), 0U) << "and not beyond it";
+        EXPECT_EQ(c.at(192, 170), 0U);
+        EXPECT_EQ(c.at(170, 148), 0U);
+        EXPECT_EQ(c.at(170, 192), 0U);
+    }
+}
+
+TEST(Drawing, roundCapsAndJoinsAndNoDashes) {
+    const auto d = made({path({PathStep::move(50, 50), PathStep::line(100, 50)}, RED, {}, 20)});
+    Canvas c(200);
+    c.draw(*d);
+    EXPECT_EQ(c.at(41, 50), 0xffff0000U) << "a round cap reaches half the width beyond the end";
+    EXPECT_EQ(c.at(41, 41), 0U) << "but not into the corner";
+}
+
+TEST(Drawing, wrapsAndPlacesText) {
+    const auto one = made({words("one two three four five six", 20, 30, 20)});
+    const auto wrapped = made({words("one two three four five six", 20, 30, 20, 80)});
+    EXPECT_NEAR(one->bounds().minY, 29, 6);
+    EXPECT_NEAR(one->bounds().minX, 19, 4);
+    EXPECT_LT(wrapped->bounds().maxX, 20 + 80 + 4);
+    EXPECT_GT(wrapped->bounds().getHeight(), 2.5 * one->bounds().getHeight());
+    const auto lines = made({words("a\nb\nc", 20, 30, 20)});
+    EXPECT_GT(lines->bounds().getHeight(), 2.5 * one->bounds().getHeight() / 1.2);
+}
+
+TEST(Drawing, anEmptyOrInvisibleThingHasNoBounds) {
+    EXPECT_FALSE(made({})->bounds().isValid());
+    EXPECT_FALSE(made({ellipse(5, 5, 0, 10, RED), picture(png(2, 2), 5, 5, 10, 0), path({}, RED),
+                       rect(0, 0, 5, 5, {}, {}), rect(0, 0, 5, 5, Color{1, 2, 3, 0}), words("", 0, 0, 10)})
+                         ->bounds()
+                         .isValid());
+    EXPECT_FALSE(made({})->repaintBounds(1).isValid());
+    Canvas c(100);
+    c.draw(*made({ellipse(5, 5, 0, 10, RED), ellipse(5, 5, 1e-300, 1e-300, RED), picture(png(2, 2), 5, 5, 10, 0)}));
+    EXPECT_EQ(c.pixels(), std::vector<uint32_t>(c.pixels().size(), 0));
+}
+
+TEST(Drawing, boundsContainCapsJoinsAndCurves) {
+    const auto d = made({path({PathStep::move(50, 50), PathStep::curve({50, 0}, {100, 0}, 100, 50)}, RED, {}, 10)});
+    EXPECT_DOUBLE_EQ(d->bounds().minX, 45);
+    EXPECT_DOUBLE_EQ(d->bounds().maxX, 105);
+    EXPECT_DOUBLE_EQ(d->bounds().maxY, 55);
+    EXPECT_LE(d->bounds().minY, 12.5);
+    EXPECT_GT(d->repaintBounds(0.5).maxX, d->repaintBounds(4).maxX) << "a pixel is bigger when zoomed out";
+}
+
+/// Paints random lists and looks for pixels outside the bounds. XOPP_DRAWING_SEEDS sets how many
+TEST(Drawing, nothingIsPaintedOutsideTheBounds) {
+    const char* seeds = std::getenv("XOPP_DRAWING_SEEDS");
+    const unsigned count = seeds ? static_cast<unsigned>(std::atoi(seeds)) : 150;
+    const auto photo = png(5, 3);
+    for (unsigned seed = 0; seed < count; ++seed) {
+        std::mt19937 rng(seed);
+        const auto number = [&](double from, double to) {
+            return std::uniform_real_distribution<double>(from, to)(rng);
+        };
+        const auto pick = [&](int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
+        const auto colour = [&]() -> std::optional<Color> {
+            if (pick(4) == 0) {
+                return std::nullopt;
+            }
+            return Color{uint8_t(pick(256)), uint8_t(pick(256)), uint8_t(pick(256)), uint8_t(pick(3) ? 255 : 90)};
+        };
+        const auto point = [&] { return xoj::util::Point<double>(number(0, 100), number(0, 100)); };
+        const auto width = [&] { return pick(3) ? number(0.1, 4) : number(4, 40); };
+
+        Items items;
+        for (int i = pick(4) + 1; i > 0; --i) {
+            switch (pick(4)) {
+                case 0: {
+                    std::vector<PathStep> steps{PathStep::move(point().x, point().y)};
+                    for (int s = pick(8); s > 0; --s) {
+                        const auto p = point();
+                        switch (pick(5)) {
+                            case 0:
+                                steps.push_back(PathStep::move(p.x, p.y));
+                                break;
+                            case 1:
+                                steps.push_back(PathStep::curve(point(), point(), p.x, p.y));
+                                break;
+                            case 2:
+                                steps.push_back(PathStep::close());
+                                break;
+                            default:
+                                steps.push_back(PathStep::line(p.x, p.y));
+                        }
+                    }
+                    items.push_back(path(std::move(steps), colour(), colour(), width()));
+                    break;
+                }
+                case 1:
+                    items.push_back(
+                            ellipse(point().x, point().y, number(0, 60), number(0, 60), colour(), colour(), width()));
+                    break;
+                case 2: {
+                    static const char* const WORDS[] = {"fjord",     "Äpfel\nAV", "WWW",       "j",
+                                                        "g fly off", "ที่นี่",        "italic ff", "  padded  "};
+                    static const char* const FONTS[] = {"Sans", "Excalifont", "Serif Bold Italic", "Monospace Italic"};
+                    items.push_back(words(WORDS[pick(8)], point().x, point().y,
+                                          pick(3) ? number(4, 20) : number(0.1, 3), pick(3) ? 0 : number(1, 60),
+                                          FONTS[pick(4)]));
+                    break;
+                }
+                default:
+                    items.push_back(picture(photo, point().x, point().y, number(0, 60), number(0, 60)));
+            }
+        }
+        const auto d = made(std::move(items));
+        ASSERT_TRUE(d);
+        const double zoom = std::vector<double>{0.3, 1, 2, 4.7}[static_cast<size_t>(pick(4))];
+        const int dpi = 1 + pick(2);
+        Canvas c(400, zoom, dpi, -150);
+        c.draw(*d);
+        const Range bounds = d->repaintBounds(zoom);
+        const double step = 1.0 / (zoom * dpi);
+        size_t outside = 0;
+        Range seen;
+        for (int y = 0; y < c.height(); ++y) {
+            for (int x = 0; x < c.width(); ++x) {
+                if (c.pixel(x, y) == 0) {
+                    continue;
+                }
+                const double px = x * step + c.origin;
+                const double py = y * step + c.origin;
+                if (!bounds.isValid() || px < bounds.minX || py < bounds.minY || px + step > bounds.maxX ||
+                    py + step > bounds.maxY) {
+                    ++outside;
+                    seen.addPoint(px, py);
+                }
+            }
+        }
+        ASSERT_EQ(outside, 0U) << "seed " << seed << " zoom " << zoom << " dpi " << dpi << ": painted from "
+                               << seen.minX << "," << seen.minY << " to " << seen.maxX << "," << seen.maxY
+                               << ", bounds " << bounds.minX << "," << bounds.minY << " to " << bounds.maxX << ","
+                               << bounds.maxY;
+    }
+}
+
+TEST(Drawing, severalThreadsPaintOneDrawing) {
+    const auto d = made({rect(5, 5, 90, 90, BLUE, HALF_RED, 3), words("shared words", 10, 20, 14, 60, "Excalifont"),
+                         picture(png(32, 32), 10, 50, 40, 40), ellipse(20, 20, 50, 30, GREEN)});
+    Canvas expected(100, 2);
+    expected.draw(*d);
+    const auto reference = expected.pixels();
+
+    std::vector<std::thread> threads;
+    std::vector<int> differences(4, 0);
+    for (size_t t = 0; t < differences.size(); ++t) {
+        threads.emplace_back([&, t] {
+            for (int i = 0; i < 100; ++i) {
+                Canvas c(100, 2);
+                xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(c.cr.get()));
+                differences[t] += c.pixels() != reference;
+            }
+        });
+    }
+    for (auto& t: threads) {
+        t.join();
+    }
+    EXPECT_EQ(differences, std::vector<int>(4, 0));
+}
+
+TEST(Drawing, staysTextAndLinesInAPdf) {
+    const auto photo = png(8, 8);
+    const auto d = made(
+            {path({PathStep::move(10, 10), PathStep::line(100, 10), PathStep::curve({120, 10}, {120, 40}, 100, 40)},
+                  RED, {}, 2),
+             words("kept as words", 10, 60, 14), picture(photo, 10, 100, 40, 40), picture(photo, 60, 100, 40, 40)});
+    std::string pdf;
+    {
+        auto gone = made(d->items());
+        xoj::util::CairoSurfaceSPtr surface(cairo_pdf_surface_create_for_stream(
+                                                    [](void* out, const unsigned char* data, unsigned int length) {
+                                                        static_cast<std::string*>(out)->append(
+                                                                reinterpret_cast<const char*>(data), length);
+                                                        return CAIRO_STATUS_SUCCESS;
+                                                    },
+                                                    &pdf, 200, 200),
+                                            xoj::util::adopt);
+        xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+        xoj::view::drawDrawing(*gone, xoj::view::Context::createDefault(cr.get()));
+        ASSERT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
+        gone.reset();  // before the file is written, which holds the picture
+        cairo_show_page(cr.get());
+    }
+
+    GError* error = nullptr;
+    GBytes* bytes = g_bytes_new(pdf.data(), pdf.size());
+    xoj::util::GObjectSPtr<PopplerDocument> doc(poppler_document_new_from_bytes(bytes, nullptr, &error),
+                                                xoj::util::adopt);
+    g_bytes_unref(bytes);
+    ASSERT_TRUE(doc) << error->message;
+    xoj::util::GObjectSPtr<PopplerPage> page(poppler_document_get_page(doc.get(), 0), xoj::util::adopt);
+    char* text = poppler_page_get_text(page.get());
+    EXPECT_NE(std::string(text).find("kept as words"), std::string::npos) << text;
+    g_free(text);
+
+#ifdef ENABLE_QPDF
+    QPDF q;
+    q.processMemoryFile("drawing", pdf.data(), pdf.size());
+    auto first = QPDFPageDocumentHelper(q).getAllPages().front();
+    Pl_Buffer contents("contents");
+    first.pipeContents(&contents);
+    contents.finish();
+    const auto stream = contents.getString();
+    EXPECT_NE(stream.find(" l\n"), std::string::npos) << "a line is a line:\n" << stream;
+    EXPECT_NE(stream.find(" c\n"), std::string::npos) << "a curve is a curve";
+    EXPECT_EQ(first.getImages().size(), 1U) << "the same picture is held once";
+#endif
+}
+
+namespace {
+
+/// A screen which paints only what it is told: what is left over shows that something was not told
+class Screen: public xoj::view::Repaintable {
+public:
+    Range getVisiblePart() const override { return Range(0, 0, 200, 200); }
+    double getZoom() const override { return zoom; }
+    ZoomControl* getZoomControl() const override { return nullptr; }
+    double getWidth() const override { return 200; }
+    double getHeight() const override { return 200; }
+    xoj::util::Point<double> toWidgetCoordinates(const xoj::util::Point<double>& p) const override { return p; }
+    xoj::util::Rectangle<double> toWidgetCoordinates(const xoj::util::Rectangle<double>& r) const override { return r; }
+    void flagDirtyRegion(const Range& rg) const override { dirty.push_back(rg); }
+    void drawAndDeleteToolView(xoj::view::ToolView*, const Range&) override { ADD_FAILURE(); }
+    void deleteOverlayView(xoj::view::OverlayView* v, Range rg) override {
+        EXPECT_EQ(v, view.get());
+        view.reset();
+        dirty.push_back(rg);
+    }
+    cairo_operator_t getHighlighterOperator() const override { return CAIRO_OPERATOR_MULTIPLY; }
+
+    /// Paints the dirty places again, as the canvas does
+    void refresh() {
+        for (const Range& rg: dirty) {
+            xoj::util::CairoSaveGuard guard(canvas.cr.get());
+            cairo_rectangle(canvas.cr.get(), rg.minX, rg.minY, rg.getWidth(), rg.getHeight());
+            cairo_clip(canvas.cr.get());
+            cairo_set_operator(canvas.cr.get(), CAIRO_OPERATOR_CLEAR);
+            cairo_paint(canvas.cr.get());
+            cairo_set_operator(canvas.cr.get(), CAIRO_OPERATOR_OVER);
+            if (view) {
+                view->draw(canvas.cr.get());
+            }
+        }
+        dirty.clear();
+    }
+
+    /// What the screen would look like if it was painted as a whole
+    std::vector<uint32_t> fresh() {
+        Canvas c(200, zoom);
+        if (view) {
+            view->draw(c.cr.get());
+        }
+        return c.pixels();
+    }
+
+    double zoom = 1;
+    Canvas canvas{200, 1};
+    std::unique_ptr<xoj::view::OverlayView> view;
+    mutable std::vector<Range> dirty;
+};
+
+class Gesture: public OverlayBase {};
+
+}  // namespace
+
+TEST(DrawingPreview, leavesNoTracesWhenTheDrawingMovesShrinksOrGoes) {
+    Screen screen;
+    Gesture gesture;
+    auto preview = std::make_unique<xoj::view::DrawingPreview>();
+    const auto shape = [](double x, double size) {
+        return made({rect(x, x, size, size, RED, BLUE, 7), words("tag", x, x + size + 2, 9)});
+    };
+    preview->show(shape(10, 60));  // at the press, before there is a view
+    screen.view = preview->createView(gesture, &screen);
+    ASSERT_TRUE(screen.view->isViewOf(&gesture));
+    screen.refresh();
+    EXPECT_EQ(screen.canvas.pixels(), screen.fresh());
+    EXPECT_NE(screen.canvas.at(40, 40), 0U);
+    EXPECT_TRUE(screen.view->getOverlayBounds().contains(xoj::util::Rectangle<double>(10, 10, 60, 70)));
+
+    for (const auto& next:
+         {shape(100, 60), shape(110, 20), made({}), shape(5, 190), std::shared_ptr<const Drawing>()}) {
+        preview->show(next);
+        screen.refresh();
+        EXPECT_EQ(screen.canvas.pixels(), screen.fresh());
+        const Range bounds = screen.view->getOverlayBounds();
+        ASSERT_TRUE(bounds.isValid()) << "an invalid range would mean the whole page";
+    }
+
+    preview->show(shape(50, 50));
+    screen.refresh();
+    preview.reset();  // the gesture ends
+    screen.refresh();
+    EXPECT_FALSE(screen.view);
+    EXPECT_EQ(screen.canvas.pixels(), screen.fresh());
+    EXPECT_EQ(screen.canvas.at(60, 60), 0U);
+}
+
+/**
+ * 60 replacements a second of 200 items at zoom 2 on an A4 page: the list is made, shown and painted each time. Run by
+ * hand (--gtest_also_run_disabled_tests), in a build without assertions; it prints the times.
+ */
+TEST(DrawingSpeed, DISABLED_replacingTwoHundredItems) {
+    const auto photo = png(64, 64);
+    const auto items = [&](int shift) {
+        Items list;
+        for (int i = 0; i < 200; ++i) {
+            const double x = 20 + (i % 10) * 55 + shift % 7;
+            const double y = 20 + (i / 10) * 40;
+            switch (i % 4) {
+                case 0:
+                    list.push_back(rect(x, y, 45, 30, BLACK, HALF_RED, 2));
+                    break;
+                case 1:
+                    list.push_back(ellipse(x, y, 45, 30, BLUE, GREEN, 2));
+                    break;
+                case 2:
+                    list.push_back(words("label " + std::to_string(i), x, y, 11));
+                    break;
+                default:
+                    list.push_back(path(
+                            {PathStep::move(x, y), PathStep::curve({x + 15, y + 30}, {x + 30, y - 10}, x + 45, y + 20)},
+                            RED, {}, 3));
+            }
+        }
+        list.back() = picture(photo, 500, 780, 60, 60);
+        return list;
+    };
+    const auto ms = [](auto from, auto to) { return std::chrono::duration<double, std::milli>(to - from).count(); };
+    constexpr int ROUNDS = 120;
+    double making = 0, painting = 0;
+    Canvas c(842, 2);
+    for (int i = 0; i < ROUNDS; ++i) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto d = made(items(i));
+        const auto built = std::chrono::steady_clock::now();
+        cairo_set_operator(c.cr.get(), CAIRO_OPERATOR_CLEAR);
+        cairo_paint(c.cr.get());
+        xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(c.cr.get()));
+        cairo_surface_flush(c.surface.get());
+        making += ms(start, built);
+        painting += ms(built, std::chrono::steady_clock::now());
+    }
+    std::printf("200 items at zoom 2: make %.2f ms, clear and paint %.2f ms per replacement\n", making / ROUNDS,
+                painting / ROUNDS);
+
+    // The limits, at their worst
+    const auto timed = [&](const char* what, Items list) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto d = made(std::move(list));
+        const auto built = std::chrono::steady_clock::now();
+        Canvas page(842, 2);
+        xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(page.cr.get()));
+        cairo_surface_flush(page.surface.get());
+        std::printf("%s: make %.1f ms, paint %.1f ms\n", what, ms(start, built),
+                    ms(built, std::chrono::steady_clock::now()));
+    };
+    std::mt19937 rng(1);
+    std::uniform_real_distribution<double> at(0, 595);
+    std::vector<PathStep> scribble{PathStep::move(0, 0)};
+    while (scribble.size() < Drawing::MAX_PATH_STEPS) {
+        scribble.push_back(PathStep::line(at(rng), at(rng) * 1.4));
+    }
+    timed("4000 crossing lines, stroked", {path(scribble, RED, {}, 3)});
+    timed("4000 crossing lines, filled", {path(scribble, {}, HALF_RED)});
+    timed("1000 page-sized translucent ellipses", Items(Drawing::MAX_ITEMS, ellipse(0, 0, 595, 842, {}, HALF_RED)));
+    timed("10000 bytes of text", {words(std::string(Drawing::MAX_TEXT_BYTES, 'x'), 0, 0, 8, 595)});
+}
