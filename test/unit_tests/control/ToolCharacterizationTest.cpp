@@ -713,6 +713,8 @@ TEST(ToolCharacterization, selectionAtPress) {
                                             {TOOL_SMART_SELECT, {STAYS, STAYS}},
                                             {TOOL_SELECT_RECT, {ENDS, PASSED_OVER}},
                                             {TOOL_SELECT_REGION, {ENDS, PASSED_OVER}},
+                                            {TOOL_SELECT_MULTILAYER_RECT, {ENDS, PASSED_OVER}},
+                                            {TOOL_SELECT_MULTILAYER_REGION, {ENDS, PASSED_OVER}},
                                             {TOOL_SELECT_OBJECT, {ENDS, PASSED_OVER}}};
     for (const Row& row: ROWS) {
         SCOPED_TRACE(row.name);
