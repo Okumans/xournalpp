@@ -146,7 +146,6 @@ auto isSelectToolType(ToolType type) -> bool { return xoj::tool::getToolSpec(typ
 
 auto isSelectToolTypeSingleLayer(ToolType type) -> bool { return xoj::tool::getToolSpec(type).isSelectSingleLayer; }
 
-auto isSmartSelectToolType(ToolType type) -> bool { return type == TOOL_SMART_SELECT; }
 
 auto requiresClearedSelection(ToolType type) -> bool { return xoj::tool::getToolSpec(type).requiresClearedSelection; }
 

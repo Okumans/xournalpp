@@ -26,8 +26,8 @@ private:
 }  // namespace
 
 SelectAreaGesture::SelectAreaGesture(Control* control, const PageRef& page, XojPageView& view, Outline outline,
-                                     Layers layers):
-        InputHandler(control, page), view(view), outline(outline), layers(layers) {}
+                                     Layers layers, Adds adds):
+        InputHandler(control, page), view(view), outline(outline), layers(layers), adds(adds) {}
 
 SelectAreaGesture::~SelectAreaGesture() = default;
 
@@ -48,7 +48,8 @@ bool SelectAreaGesture::onMotionNotifyEvent(const PositionInputData& pos, double
 }
 
 void SelectAreaGesture::onButtonReleaseEvent(const PositionInputData& pos, double zoom) {
-    xoj::select::selectArea(this->view, *this->area, pos.x / zoom, pos.y / zoom, pos.isShiftDown());
+    xoj::select::selectArea(this->view, *this->area, pos.x / zoom, pos.y / zoom,
+                            this->adds == Adds::ALWAYS || pos.isShiftDown());
 }
 
 auto SelectAreaGesture::createView(xoj::view::Repaintable* parent) const -> std::unique_ptr<xoj::view::OverlayView> {

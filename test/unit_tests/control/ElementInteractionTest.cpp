@@ -84,7 +84,7 @@ TEST(ElementInteraction, RegistryDispatch) {
 
 TEST(ElementInteraction, DefaultHitMatchesOldRule) {
     auto stroke = horizontalStroke();
-    const HitContext ctx{1.0, TOOL_SMART_SELECT};
+    const HitContext ctx{1.0};
     const auto& in = interactionFor(*stroke);
 
     EXPECT_DOUBLE_EQ(CLASSIC_PICK_RADIUS, 0.5);
@@ -103,14 +103,14 @@ TEST(ElementInteraction, DefaultHitMatchesOldRule) {
     EXPECT_EQ(in.hitTest(*stroke, 300, 10, ctx).kind, HitKind::None);
 
     // The default rule does not depend on the zoom.
-    EXPECT_EQ(in.hitTest(*stroke, 50, 10.9, HitContext{4.0, TOOL_SELECT_OBJECT}).kind, HitKind::Outline);
-    EXPECT_EQ(in.hitTest(*stroke, 50, 11.1, HitContext{4.0, TOOL_SELECT_OBJECT}).kind, HitKind::None);
+    EXPECT_EQ(in.hitTest(*stroke, 50, 10.9, HitContext{4.0}).kind, HitKind::Outline);
+    EXPECT_EQ(in.hitTest(*stroke, 50, 11.1, HitContext{4.0}).kind, HitKind::None);
 }
 
 TEST(ElementInteraction, DefaultHitBoundaryIsStrict) {
     // Inside the bounding box, exactly CLASSIC_PICK_RADIUS (0.5) from the stroke's edge at y = 10.5: not a hit.
     auto stroke = lShapedStroke();
-    const HitContext ctx{1.0, TOOL_SMART_SELECT};
+    const HitContext ctx{1.0};
     const auto& in = interactionFor(*stroke);
 
     EXPECT_TRUE(stroke->intersectsArea(60 - 0.5, 11.0 - 0.5, 1.0, 1.0));  // the rough check does not reject it
@@ -123,8 +123,8 @@ TEST(ElementInteraction, ClassicRuleHasAWiderRadiusForActivate) {
     // A double-click on a selected element is more generous than a click
     auto stroke = horizontalStroke();
     const auto& in = interactionFor(*stroke);
-    const HitContext pick{1.0, TOOL_SMART_SELECT, HitPurpose::Pick};
-    const HitContext activate{1.0, TOOL_SMART_SELECT, HitPurpose::Activate};
+    const HitContext pick{1.0, HitPurpose::Pick};
+    const HitContext activate{1.0, HitPurpose::Activate};
     EXPECT_EQ(in.hitTest(*stroke, 50, 14, pick).kind, HitKind::None);
     EXPECT_EQ(in.hitTest(*stroke, 50, 14, activate).kind, HitKind::Outline);
     EXPECT_EQ(in.hitTest(*stroke, 50, 16, activate).kind, HitKind::None);  // 5.5 from the edge
@@ -135,7 +135,7 @@ TEST(ElementInteraction, ShapesUseScreenToleranceForBothPurposes) {
     const auto& in = interactionFor(*rect);
     const double top = 100 - 30 - rect->getStyle().width / 2.0;  // outer edge of the top side
     for (auto purpose: {HitPurpose::Pick, HitPurpose::Activate}) {
-        const HitContext ctx{1.0, TOOL_SMART_SELECT, purpose};
+        const HitContext ctx{1.0, purpose};
         // 5 px above the edge at zoom 1 is a hit, with the classic radius it would not be
         EXPECT_EQ(in.hitTest(*rect, 100, top - 5, ctx).kind, HitKind::Outline);
         EXPECT_EQ(in.hitTest(*rect, 100, top - 8, ctx).kind, HitKind::None);
@@ -145,9 +145,8 @@ TEST(ElementInteraction, ShapesUseScreenToleranceForBothPurposes) {
 TEST(ElementInteraction, HollowInsideIsInteriorOnlyForActivate) {
     auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{100, 100}, 100, 60, 0}, Color(0x000000U), ShapeStyle{});
     const auto& in = interactionFor(*rect);
-    EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, TOOL_SMART_SELECT, HitPurpose::Pick}).kind, HitKind::None);
-    EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, TOOL_SMART_SELECT, HitPurpose::Activate}).kind,
-              HitKind::Interior);
+    EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, HitPurpose::Pick}).kind, HitKind::None);
+    EXPECT_EQ(in.hitTest(*rect, 100, 100, HitContext{1.0, HitPurpose::Activate}).kind, HitKind::Interior);
 }
 
 TEST(ElementInteraction, KindTable) {
@@ -258,4 +257,27 @@ TEST(ElementInteraction, SnapAngleAboutKeepsTheLengthAndAnchor) {
     }
     // No direction yet: the point stays
     EXPECT_EQ(snapAngleAbout(anchor, anchor), anchor);
+}
+
+/// Which elements the eraser takes away, and when it touches them
+TEST(ElementInteraction, whatTheEraserDoes) {
+    auto stroke = horizontalStroke();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{50, 50}, 40, 20, 0}, Color(0x000000U), ShapeStyle{});
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
+    EXPECT_EQ(interactionFor(*stroke).eraserEffect(*stroke), EraserEffect::Cut);
+    EXPECT_EQ(interactionFor(*rect).eraserEffect(*rect), EraserEffect::Whole);
+    EXPECT_EQ(interactionFor(*arrow).eraserEffect(*arrow), EraserEffect::Whole);
+    Text text;
+    TexImage tex;
+    Link link;
+    Image image;
+    for (const Element* e: {static_cast<const Element*>(&text), static_cast<const Element*>(&tex),
+                            static_cast<const Element*>(&link), static_cast<const Element*>(&image)}) {
+        EXPECT_EQ(interactionFor(*e).eraserEffect(*e), EraserEffect::None) << e->getType();
+    }
+
+    EXPECT_TRUE(interactionFor(*stroke).eraserTouches(*stroke, 50, 12, 3));
+    EXPECT_FALSE(interactionFor(*stroke).eraserTouches(*stroke, 50, 20, 3));
+    EXPECT_TRUE(interactionFor(*arrow).eraserTouches(*arrow, 50, 2, 3));
+    EXPECT_FALSE(interactionFor(*arrow).eraserTouches(*arrow, 50, 20, 3));
 }

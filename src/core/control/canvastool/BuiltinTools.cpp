@@ -10,12 +10,16 @@
 #include "control/tools/ImageSizeSelection.h"
 #include "control/tools/LaserPointerHandler.h"
 #include "control/tools/LatexGesture.h"
+#include "control/tools/LinkGesture.h"
+#include "control/tools/PdfTextGesture.h"
 #include "control/tools/PlayObjectGesture.h"
 #include "control/tools/SelectAreaGesture.h"
 #include "control/tools/SelectObjectGesture.h"
 #include "control/tools/ShapeToolHandler.h"
+#include "control/tools/SmartSelectGesture.h"
 #include "control/tools/SplineHandler.h"
 #include "control/tools/StrokeHandler.h"
+#include "control/tools/TextGesture.h"
 #include "control/tools/VerticalToolHandler.h"
 #include "gui/PageView.h"
 
@@ -134,7 +138,7 @@ class HandTool: public BuiltinTool {
 public:
     HandTool(): BuiltinTool(TOOL_HAND, CRSR_GRAB) {}
     bool pansView() const override { return true; }
-    bool followsLinksOnClick() const override { return true; }
+    LinkClicks linkClicks() const override { return LinkClicks::ALWAYS; }
     bool pointerFollowsButton() const override { return true; }
 };
 
@@ -177,11 +181,29 @@ public:
     OpacityFeature fillOpacity() const override { return OPACITY_SELECT_PDF_TEXT_MARKER; }
     /// Shift can mean a move, a box or text: that is known only when the pointer has moved
     SelectionAtPress selectionAtPress(const HeldKeys&) const override { return SelectionAtPress::STAYS; }
-    bool followsLinksOnClick() const override { return true; }
+    LinkClicks linkClicks() const override { return LinkClicks::BESIDE_ELEMENTS; }
+    bool editsText() const override { return true; }
+    bool showsSelectionBar() const override { return true; }
     bool altPicksColor(DrawingType) const override { return false; }
     ToolCursor cursor(const CursorState& state) const override {
         return state.overSmartSelectText ? CRSR_XTERM : CRSR_DEFAULT;
     }
+    HoverFeedback hoverFeedback(const ToolHandler&) const override { return HoverFeedback::PICK_TARGET; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<SmartSelectGesture>(&c.control, c.page, c.view);
+    }
+};
+
+class PdfTextTool: public BuiltinTool {
+public:
+    PdfTextTool(ToolType type, XojPdfPageSelectionStyle style, AVAILABLECURSORS pointer):
+            BuiltinTool(type, pointer), selectionStyle(style) {}
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<PdfTextGesture>(&c.control, c.page, c.view, selectionStyle);
+    }
+
+private:
+    XojPdfPageSelectionStyle selectionStyle;
 };
 
 class TextTool: public BuiltinTool {
@@ -189,12 +211,21 @@ public:
     TextTool(): BuiltinTool(TOOL_TEXT) {}
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::textStyle(); }
     ToolCursor cursor(const CursorState& state) const override { return state.hidden ? CRSR_BLANK_CURSOR : CRSR_XTERM; }
+    bool editsText() const override { return true; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<TextGesture>(&c.control, c.page, c.view);
+    }
 };
 
 class LinkTool: public BuiltinTool {
 public:
     LinkTool(): BuiltinTool(TOOL_LINK) {}
     ToolCursor cursor(const CursorState& state) const override { return state.overLink ? CRSR_ALIAS : CRSR_HAND2; }
+    LinkClicks linkClicks() const override { return LinkClicks::NEVER; }
+    HoverFeedback hoverFeedback(const ToolHandler&) const override { return HoverFeedback::LINK_ELEMENT; }
+    std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
+        return std::make_unique<LinkGesture>(&c.control, c.page, c.view);
+    }
 };
 
 class ImageTool: public BuiltinTool {
@@ -275,7 +306,9 @@ std::unique_ptr<CanvasTool> makeBuiltinTool(ToolType type) {
         case TOOL_LATEX:
             return std::make_unique<LatexTool>();
         case TOOL_SELECT_PDF_TEXT_LINEAR:
-            return std::make_unique<BuiltinTool>(type, CRSR_XTERM);
+            return std::make_unique<PdfTextTool>(type, XojPdfPageSelectionStyle::Linear, CRSR_XTERM);
+        case TOOL_SELECT_PDF_TEXT_RECT:
+            return std::make_unique<PdfTextTool>(type, XojPdfPageSelectionStyle::Area, CRSR_TCROSS);
         case TOOL_SELECT_OBJECT:
             return std::make_unique<SelectObjectTool>();
         case TOOL_SELECT_RECT:

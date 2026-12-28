@@ -66,7 +66,6 @@ TEST(ToolEnumsTest, toolIdsMatchTheMenuTargets) {
 TEST(ToolEnumsTest, smartSelectPredicatesAndCapabilities) {
     EXPECT_TRUE(isSelectToolType(TOOL_SMART_SELECT));
     EXPECT_TRUE(isSelectToolTypeSingleLayer(TOOL_SMART_SELECT));
-    EXPECT_TRUE(isSmartSelectToolType(TOOL_SMART_SELECT));
     EXPECT_FALSE(xoj::tool::isPdfSelectionTool(TOOL_SMART_SELECT));
     EXPECT_FALSE(requiresClearedSelection(TOOL_SMART_SELECT));
     EXPECT_EQ(xoj::tool::typeToCapabilities(TOOL_SMART_SELECT), TOOL_CAP_COLOR);

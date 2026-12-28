@@ -82,8 +82,7 @@ public:
                     std::erase_if(layer.elements, [&](const Element* e) { return selected->hides(e); });
                 }
             }
-            const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType(),
-                                                   xoj::interaction::HitPurpose::Pick};
+            const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), xoj::interaction::HitPurpose::Pick};
             const auto picked = xoj::interaction::pickAt(layers, x, y, ctx);
             if (!picked) {
                 return false;

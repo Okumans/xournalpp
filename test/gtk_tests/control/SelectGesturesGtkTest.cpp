@@ -1,7 +1,8 @@
 /*
  * Xournal++
  *
- * The five tools which select with one press or drag (box and lasso, on one layer or all; select object), followed from
+ * The tools which select with one press or drag (box and lasso, on one layer or all; select object; Smart Select over a
+ * page without PDF text there), followed from
  * the events of the devices to what is selected in the end. After every case the pen must draw again: a gesture which
  * does not end would hang the canvas.
  *
@@ -38,218 +39,18 @@
 #include "util/Color.h"
 #include "util/raii/CairoWrappers.h"
 
-#include "ToolFixture.h"
+#include "GestureTableFixture.h"
 #include "WaitFor.h"
 
 namespace {
 
-constexpr std::array<ToolType, 5> TOOLS{TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_MULTILAYER_RECT,
-                                        TOOL_SELECT_MULTILAYER_REGION, TOOL_SELECT_OBJECT};
+constexpr std::array<ToolType, 6> TOOLS{
+        TOOL_SELECT_RECT,   TOOL_SELECT_REGION, TOOL_SELECT_MULTILAYER_RECT, TOOL_SELECT_MULTILAYER_REGION,
+        TOOL_SELECT_OBJECT, TOOL_SMART_SELECT};
 
-struct P {
-    double x;
-    double y;
-};
+using xoj::test::P;
 
-class SelectGesturesGtk: public ::testing::Test, public ToolFixture {
-protected:
-    void SetUp() override {
-        if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
-            GTEST_SKIP() << "Requires a GTK display";
-        }
-    }
-    void TearDown() override {
-        if (control) {
-            tearDown();
-        }
-    }
-
-    /// A window with two empty pages
-    void open(ToolType type, double zoom) {
-        setUp();
-        control->getPageBackgroundChangeController()->insertNewPage(1, false);
-        control->firePageSelected(page);
-        control->getZoomControl()->setZoom(zoom);
-        pump();
-        tool = type;
-    }
-
-    /// The three strokes, and everything else as at the start
-    void reset() {
-        control->clearSelectionEndText();
-        deviceClass = INPUT_DEVICE_MOUSE;
-        state = GdkModifierType(0);
-        finger = nullptr;
-        control->getSettings()->setTouchDrawingEnabled(false);
-        control->getSettings()->setInputSystemTPCButtonEnabled(false);
-        control->firePageSelected(page);
-        control->getUndoRedoHandler()->clearContents();
-        std::vector<std::unique_ptr<Layer>> removed;
-        edit([&](const DocumentWrite& write) {
-            // The page puts an empty layer in when the last one goes: it is the one to go on with
-            for (Layer* layer: std::vector<Layer*>(page->getLayers())) {
-                page->removeLayer(write, layer);
-                removed.emplace_back(layer);
-            }
-            page->setSelectedLayerId(write, 1);
-        });
-        ASSERT_EQ(page->getLayerCount(), 1U);
-        named.clear();
-        named[addStroke(100)] = "a";
-        edit([&](const DocumentWrite& write) {
-            page->addLayer(write, new Layer());
-            page->setSelectedLayerId(write, 2);
-        });
-        named[addStroke(200)] = "b";
-        named[addStroke(300)] = "c";
-        control->getUndoRedoHandler()->clearContents();
-        choose(tool);
-    }
-
-    bool isBox() const { return tool == TOOL_SELECT_RECT || tool == TOOL_SELECT_MULTILAYER_RECT; }
-
-    /// An event as the canvas gets it, at page coordinates
-    void send(InputEventType type, P at, guint button = 0, GdkEventSequence* finger = nullptr) {
-        auto* input = GTK_XOURNAL(xournal->getWidget())->input;
-        const auto origin = view->getPixelPosition();
-        const double zoom = xournal->getZoom();
-        InputEvent e;
-        e.type = type;
-        auto* seat = gdk_display_get_default_seat(gtk_widget_get_display(xournal->getWidget()));
-        const bool touch = deviceClass == INPUT_DEVICE_TOUCHSCREEN;
-        e.device = touch ? gdk_seat_get_keyboard(seat) : gdk_seat_get_pointer(seat);
-        e.deviceId = DeviceId(e.device);
-        e.timestamp = time += 50;
-        e.relative = {origin.x + at.x * zoom, origin.y + at.y * zoom};
-        e.absolute = e.relative;
-        e.button = button;
-        e.state = state;
-        e.deviceName = touch ? "test touch" : "test device";
-        e.deviceClass = deviceClass;
-        e.sequence = finger;
-        if (deviceClass == INPUT_DEVICE_MOUSE) {
-            input->dispatchMouseEventForTest(e);
-        } else {
-            input->dispatchStylusEventForTest(e);
-        }
-        pump();
-    }
-    void press(P at) { send(BUTTON_PRESS_EVENT, at, 1, finger); }
-    void move(P at) { send(MOTION_EVENT, at, 0, finger); }
-    void release(P at) { send(BUTTON_RELEASE_EVENT, at, 1, finger); }
-    void click(P at) {
-        press(at);
-        release(at);
-    }
-
-    /// Everything of a drag around this area but the release; select object can only press in the middle
-    void dragAround(P from, P to) {
-        if (tool == TOOL_SELECT_OBJECT) {
-            last = {(from.x + to.x) / 2, (from.y + to.y) / 2};
-            press(last);
-            move({last.x + 5, last.y});
-            return;
-        }
-        press(from);
-        move({to.x, from.y});
-        move(to);
-        last = to;
-        if (!isBox()) {
-            last = {from.x, to.y};
-            move(last);
-        }
-    }
-    void selectAround(P from, P to) {
-        dragAround(from, to);
-        release(last);
-    }
-    /// What the later parts of a drag do after something has come between
-    void goOnAndRelease() {
-        move({last.x + 20, last.y + 20});
-        release({last.x + 20, last.y + 20});
-    }
-
-    void key(guint keyval) {
-        KeyEvent event{};
-        event.keyval = keyval;
-        xournal->onKeyPressEvent(event);
-        xournal->onKeyReleaseEvent(event);
-        pump();
-    }
-
-    /// The names of the selected elements and their layer
-    std::string selected() const {
-        const EditSelection* selection = xournal->getSelection();
-        if (!selection) {
-            return "-";
-        }
-        std::string out;
-        for (const Element* e: selection->getElementsView()) {
-            const auto it = named.find(e);
-            out += it == named.end() ? "?" : it->second;
-        }
-        return out + std::to_string(page->getSelectedLayerId());
-    }
-
-    /// What there is when the case is over, and whether the pen draws one stroke then
-    std::string finish() {
-        std::string out = selected();
-        if (const std::string gesture = PageViewTestPeer::gesture(view, control.get()); !gesture.empty()) {
-            out += " still:" + gesture;
-        }
-        if (view->hasOverlayViews()) {
-            out += " still drawn";
-        }
-        if (GTK_XOURNAL(xournal->getWidget())->input->hasActiveInput()) {
-            out += " input runs";
-        }
-        if (control->getToolHandler()->getToolType() != tool) {
-            out += " tool:" + std::string(toolTypeToString(control->getToolHandler()->getToolType()));
-        }
-        if (control->getUndoRedoHandler()->canUndo()) {
-            out += " undo:" + control->getUndoRedoHandler()->undoDescription();
-        }
-        control->clearSelection();
-        state = GdkModifierType(0);
-        deviceClass = INPUT_DEVICE_MOUSE;
-        finger = nullptr;
-        edit([&](const DocumentWrite& write) { page->setLayerVisible(write, page->getSelectedLayerId(), true); });
-        choose(TOOL_PEN);
-        const size_t before = elementCount();
-        press({100, 500});
-        move({150, 520});
-        move({200, 540});
-        release({200, 540});
-        if (elementCount() != before + 1) {
-            out += " THE PEN DOES NOT DRAW";
-        }
-        return out;
-    }
-
-    /// The canvas over the page, as it is painted
-    std::vector<uint32_t> picture(const std::function<void(cairo_t*)>& paintOver = {}) {
-        const int w = view->getDisplayWidth();
-        const int h = view->getDisplayHeight();
-        xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
-        xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
-        GdkRectangle area{0, 0, w, h};
-        view->paintPage(cr.get(), &area);
-        if (paintOver) {
-            paintOver(cr.get());
-        }
-        cairo_surface_flush(surface.get());
-        const auto* data = reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(surface.get()));
-        return {data, data + static_cast<size_t>(w) * static_cast<size_t>(h)};
-    }
-
-    ToolType tool = TOOL_NONE;
-    InputDeviceClass deviceClass = INPUT_DEVICE_MOUSE;
-    GdkModifierType state = GdkModifierType(0);
-    GdkEventSequence* finger = nullptr;
-    guint32 time = 1000;
-    P last{};
-    std::map<const Element*, std::string> named;
-};
+class SelectGesturesGtk: public xoj::test::GestureTableFixture {};
 
 constexpr P B{150, 200};                ///< on the stroke "b"
 constexpr P NOTHING{400, 450};          ///< on no element
@@ -261,15 +62,6 @@ class SelectGesturesTable: public SelectGesturesGtk, public ::testing::WithParam
 protected:
     void addShift() { state = GDK_SHIFT_MASK; }
     void noShift() { state = GdkModifierType(0); }
-
-    void setButtons(bool buttonIsTip, bool buttonHasTheTool) {
-        deviceClass = INPUT_DEVICE_PEN;
-        control->getSettings()->setInputSystemTPCButtonEnabled(buttonIsTip);
-        *control->getSettings()->getButtonConfig(BUTTON_STYLUS_ONE) =
-                ButtonConfig(buttonHasTheTool ? tool : TOOL_NONE, std::nullopt, TOOL_SIZE_NONE,
-                             DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_NONE);
-        control->getToolHandler()->loadButtonSettings();
-    }
 
     /// The button is pressed over the page, then the tip, and both are released
     void buttonWhileHovering(bool buttonIsTip, bool buttonHasTheTool) {
@@ -336,11 +128,6 @@ protected:
         release(last);
         control->getSettings()->setTouchDrawingEnabled(false);
     }
-
-    /// Something to record in the middle of a case
-    void note() { notes += PageViewTestPeer::gesture(view, control.get()) + "/" + selected() + " "; }
-
-    std::string notes;
 };
 
 /// Set XOPP_RECORD to print the results instead of comparing them
@@ -349,7 +136,7 @@ TEST_P(SelectGesturesTable, whatIsSelected) {
         const char* name;
         std::function<void()> run;
         /// In the order of TOOLS
-        std::array<const char*, 5> expected;
+        std::array<const char*, 6> expected;
     };
     const std::vector<Row> rows{
 #include "SelectGesturesTable.inc"
@@ -359,10 +146,9 @@ TEST_P(SelectGesturesTable, whatIsSelected) {
     open(TOOLS[toolIndex], zoom);
     for (const Row& row: rows) {
         SCOPED_TRACE(row.name);
-        notes.clear();
         reset();
         row.run();
-        const std::string actual = notes + finish();
+        const std::string actual = finish();
         if (record) {
             std::cout << "ROW|" << zoom << "|" << toolIndex << "|" << row.name << "|" << actual << std::endl;
         } else {
@@ -460,5 +246,26 @@ TEST_P(SelectGesturesPicture, whileItRunsAndAfter) { runAt(GetParam()); }
 
 INSTANTIATE_TEST_SUITE_P(Zooms, SelectGesturesPicture, ::testing::Values(1.0, 3.0),
                          [](const auto& info) { return "zoom" + std::to_string(static_cast<int>(info.param)); });
+
+/// The canvas composes only the part of the page under the outline again
+TEST_F(SelectGesturesGtk, theOutlineSaysWhereItIs) {
+    for (ToolType type: {TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SMART_SELECT}) {
+        SCOPED_TRACE(toolTypeToString(type));
+        if (!control) {
+            open(type, 2.0);
+        }
+        tool = type;
+        reset();
+        dragAround({260, 380}, {420, 520});
+        const Range area = view->getOverlayBoundsInLayout({0, 0}, 2.0);
+        EXPECT_LE(area.minX, 520);
+        EXPECT_LE(area.minY, 760);
+        EXPECT_GE(area.maxX, 840);
+        EXPECT_GE(area.maxY, 1040);
+        EXPECT_LT(area.getWidth(), 320 + 20);
+        EXPECT_LT(area.getHeight(), 280 + 20);
+        release(last);
+    }
+}
 
 }  // namespace

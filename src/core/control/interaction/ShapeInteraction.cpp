@@ -9,7 +9,6 @@
 #include <vector>    // for vector
 
 #include "control/Control.h"                       // for Control
-#include "control/ToolEnums.h"                     // for TOOL_SMART_SELECT
 #include "control/settings/CanvasColors.h"         // for CanvasRole
 #include "control/settings/Settings.h"             // for Settings
 #include "control/tools/SnapToGridInputHandler.h"  // for SnapToGridInputHandler
@@ -40,10 +39,6 @@ namespace {
 bool editLabel(const Shape& shape, const ActivateContext& ctx) {
     XojPageView& view = ctx.view;
     const ElementId id = shape.getElementId();
-    if (ctx.tool == TOOL_SMART_SELECT) {
-        // The second press started a Smart Select gesture (maybe moving the selection): end it first
-        view.cancelSmartSelect();
-    }
     view.getXournal()->clearSelection();
     // `shape` may be gone from here on
     return view.startShapeLabel(id, ctx.x, ctx.y);

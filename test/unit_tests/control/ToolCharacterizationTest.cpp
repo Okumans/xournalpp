@@ -98,7 +98,7 @@ constexpr std::array<Row, TOOL_COUNT> ROWS{{
         {TOOL_LASER_POINTER_HIGHLIGHTER, "laserPointerHighlighter", "CS", "t"},
         {TOOL_LINK, "link", "", "g"},
         {TOOL_LATEX, "latex", "C", "c"},
-        {TOOL_SMART_SELECT, "smartSelect", "C", "s1mg"},
+        {TOOL_SMART_SELECT, "smartSelect", "C", "s1g"},
         {TOOL_SHAPE, "shape", "CSFL", "cdgt"},
 }};
 
@@ -126,7 +126,6 @@ std::string flagsOf(const ToolHandler& h) {
     };
     add(isSelectToolType(t), 's');
     add(isSelectToolTypeSingleLayer(t), '1');
-    add(isSmartSelectToolType(t), 'm');
     add(xoj::tool::isPdfSelectionTool(t), 'p');
     add(requiresClearedSelection(t), 'c');
     add(h.isDrawingTool(), 'd');
@@ -714,6 +713,8 @@ TEST(ToolCharacterization, selectionAtPress) {
                                             {TOOL_SMART_SELECT, {STAYS, STAYS}},
                                             {TOOL_SELECT_RECT, {ENDS, PASSED_OVER}},
                                             {TOOL_SELECT_REGION, {ENDS, PASSED_OVER}},
+                                            {TOOL_SELECT_MULTILAYER_RECT, {ENDS, PASSED_OVER}},
+                                            {TOOL_SELECT_MULTILAYER_REGION, {ENDS, PASSED_OVER}},
                                             {TOOL_SELECT_OBJECT, {ENDS, PASSED_OVER}}};
     for (const Row& row: ROWS) {
         SCOPED_TRACE(row.name);

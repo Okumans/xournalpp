@@ -52,6 +52,9 @@ auto Selector::finalize(PageRef page, bool disableMultilayer, Document* doc) -> 
     } else {
         std::shared_lock lock(*doc);
         const Layer* l = page->getSelectedLayer();
+        if (!l->isVisible()) {
+            return 0;  // Nothing to see there, as for a click (xoj::interaction::pickLayers)
+        }
         Element::Index pos = 0;
         for (const auto& e: l->getElementsView()) {
             if (e->isInSelection(this)) {

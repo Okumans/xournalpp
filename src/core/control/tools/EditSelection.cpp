@@ -1200,8 +1200,7 @@ auto EditSelection::getHandlesLookTypeAt(double x, double y, double zoom, std::o
     if (!e) {
         return CURSOR_SELECTION_NONE;
     }
-    const HitContext ctx{zoom, this->view->getXournal()->getControl()->getToolHandler()->getToolType(),
-                         HitPurpose::Pick};
+    const HitContext ctx{zoom, HitPurpose::Pick};
     const xoj::util::Point<double> frame(x / zoom, y / zoom);
 
     // The element's handles first, then the element itself
