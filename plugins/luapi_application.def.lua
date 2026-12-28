@@ -1573,8 +1573,9 @@ function xoj.document.selection() end
 --- end)
 function xoj.events.on(event, run) end
 
---- Reads a picture, a PNG or JPEG file in the folder of the plugin (with the permission "files": anywhere). Load it once,
---- at the top of the script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
+--- Reads a picture, a PNG or JPEG file in the folder of the plugin (with the permission "files": anywhere). Load it
+--- once, at the top of the script, and use it in every preview and new element. Its fields `width` and `height` are its
+--- pixels.
 --- 
 --- @param name string the file, such as "stamp.png"
 --- @return Image
