@@ -61,7 +61,8 @@ inline int applib_guarded(lua_State* L) {
             return luaL_error(L, "%s cannot be called inside of xoj.document.edit()",
                               lua_tostring(L, lua_upvalueindex(3)));
         }
-        if (Plugin::getPluginFromLua(L)->isReadOnly()) {
+        // There is none in a script of a test, which only has the document
+        if (const Plugin* plugin = Plugin::getPluginFromLua(L); plugin && plugin->isReadOnly()) {
             return luaL_error(L,
                               "%s cannot be called while a tool draws its preview or is cancelled: the document is "
                               "changed in release",
