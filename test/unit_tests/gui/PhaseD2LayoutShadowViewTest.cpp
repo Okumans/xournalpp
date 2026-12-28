@@ -315,19 +315,16 @@ TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementT
 }
 
 TEST(PhaseD2LayoutShadowViewTest, BackgroundViewZeroAllocDispatchHandlesRuledAndUnknownTypes) {
-    for (PageTypeFormat fmt:
-         {PageTypeFormat::Plain, PageTypeFormat::Ruled, PageTypeFormat::Lined, PageTypeFormat::Graph,
-          PageTypeFormat::Staves, PageTypeFormat::Dotted, PageTypeFormat::IsoGraph, PageTypeFormat::IsoDotted}) {
+    for (const char* fmt: {"plain", "ruled", "lined", "graph", "staves", "dotted", "isograph", "isodotted"}) {
         PageType pt(fmt);
-        EXPECT_TRUE(xoj::view::BackgroundView::isSupportedRuledFormat(pt));
         xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64), xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
         EXPECT_TRUE(xoj::view::BackgroundView::drawRuled(cr.get(), 64.0, 64.0, Colors::white, pt, 1.0));
         EXPECT_GT(countNonZeroPixels(surf.get()), 0U);
     }
 
-    EXPECT_FALSE(xoj::view::BackgroundView::isSupportedRuledFormat(PageType(PageTypeFormat::Image)));
-    EXPECT_FALSE(xoj::view::BackgroundView::isSupportedRuledFormat(PageType(PageTypeFormat::Pdf)));
+    EXPECT_FALSE(xoj::view::BackgroundView::drawRuled(nullptr, 64, 64, Colors::white, PageType(PageType::IMAGE)));
+    EXPECT_FALSE(xoj::view::BackgroundView::drawRuled(nullptr, 64, 64, Colors::white, PageType(PageType::PDF)));
 }
 
 }  // namespace

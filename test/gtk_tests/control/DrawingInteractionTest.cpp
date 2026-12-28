@@ -301,9 +301,8 @@ TEST_F(DrawingInteractionTest, shiftLocksSelectionMovementAndModifiersUpdateWith
 }
 
 TEST_F(DrawingInteractionTest, shiftMovementPreservesTheLockedCoordinateWithGridSnappingAndAlt) {
-    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
-        page->setBackgroundType(write, PageType(PageTypeFormat::Plain));
-    });
+    xoj::test::editDocument(*control,
+                            [&](const DocumentWrite& write) { page->setBackgroundType(write, PageType("plain")); });
     auto* view = window->getXournal();
     auto stroke = std::make_unique<Stroke>();
     stroke->setWidth(2);

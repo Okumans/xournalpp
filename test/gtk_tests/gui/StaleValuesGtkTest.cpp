@@ -179,7 +179,7 @@ TEST_F(BookmarkNumbersGtk, followInsertedAndDeletedPages) {
 
 TEST_F(BookmarkNumbersGtk, goWithThePdfBackground) {
     const PageRef page = control->getDocument()->getPage(1);
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Plain));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType("plain"));
     control->getEvents().noteEdited(page);
     runMainLoop();
     EXPECT_EQ(number(), "");

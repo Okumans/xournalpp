@@ -7,6 +7,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cairo.h>
@@ -31,7 +33,9 @@
 #include "util/OutputStream.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/background/BackgroundView.h"
+#include "view/background/PagePattern.h"
 
+#include "HexDotsPattern.h"
 #include "PagePatternPages.h"
 #include "TempDir.h"
 #include "filesystem.h"
@@ -283,6 +287,136 @@ TEST(PagePattern, theExportForXournalKeepsWhatXournalKnows) {
         const auto tag = backgroundTag<XojExportHandler>(*doc, tmp.path());
         EXPECT_EQ(attribute(tag, "style"), known ? style : "plain");
         EXPECT_EQ(attribute(tag, "config"), "(none)");
+    }
+}
+
+// ---- Registration
+
+using xoj::test::HexDotsPattern;
+using xoj::test::registerHexDots;
+
+/// The colour of the pixel at this place of the page
+uint32_t pixelAt(cairo_surface_t* surface, int x, int y) {
+    const auto* row = cairo_image_surface_get_data(surface) + y * cairo_image_surface_get_stride(surface);
+    return reinterpret_cast<const uint32_t*>(row)[x];
+}
+
+TEST(PagePatternRegistry, aNewPatternIsDrawnSnappedToSavedLoadedAndExported) {
+    const xoj::test::TempDir tmp;
+    const Picture picture{"hex", HexDotsPattern::ID, "r1=40"};
+    const auto doc = documentWithPaper(tmp.path(), HexDotsPattern::ID, "r1=40");
+
+    // Not there: drawn plain, snapped like plain, the name kept
+    EXPECT_EQ(pixelAt(render(picture, tmp.path()).get(), 40, 0), 0xffffffffU);
+    Settings settings(tmp.path() / "settings.xml");
+    settings.setSnapGrid(true);
+    settings.setSnapGridSize(14.17);
+    settings.setSnapGridTolerance(0.5);
+    SnapToGridInputHandler snap(&settings);
+    snap.setPageRef(doc->getPage(0));
+    EXPECT_DOUBLE_EQ(snap.snapToGrid(Point(15, 29), false).x, 14.17);
+    EXPECT_EQ(attribute(backgroundTag<XojExportHandler>(*doc, tmp.path()), "style"), "plain");
+
+    auto registration = registerHexDots();
+    ASSERT_TRUE(registration);
+    // The same document and the same handler: a pattern which comes later is used at once
+    EXPECT_LT(pixelAt(render(picture, tmp.path()).get(), 40, 0), 0xff808080U) << "a dot";
+    const Point snapped = snap.snapToGrid(Point(21, 35), false);
+    EXPECT_DOUBLE_EQ(snapped.x, 20.0);
+    EXPECT_DOUBLE_EQ(snapped.y, std::sqrt(3.0) / 2.0 * 40);
+    EXPECT_EQ(attribute(backgroundTag<SaveHandler>(*doc, tmp.path()), "style"), "hexdots");
+    EXPECT_EQ(attribute(backgroundTag<SaveHandler>(*doc, tmp.path()), "config"), "r1=40");
+    EXPECT_EQ(attribute(backgroundTag<XojExportHandler>(*doc, tmp.path()), "style"), "plain");
+    EXPECT_EQ(xoj::view::shownPageStyle(doc->getPage(0)->getBackgroundType()), "hexdots");
+
+    registration.reset();
+    EXPECT_EQ(pixelAt(render(picture, tmp.path()).get(), 40, 0), 0xffffffffU);
+    EXPECT_EQ(xoj::view::shownPageStyle(doc->getPage(0)->getBackgroundType()), "plain");
+}
+
+struct NamedPattern: xoj::view::PagePattern {
+    explicit NamedPattern(std::string id): patternId(std::move(id)) {}
+    std::string_view id() const override { return patternId; }
+    std::string name() const override { return patternId; }
+    void draw(cairo_t* cr, const xoj::view::PatternArea&, const BackgroundConfig&) const override {
+        if (whileDrawing) {
+            whileDrawing();
+        }
+        cairo_paint(cr);
+    }
+    std::string patternId;
+    std::function<void()> whileDrawing;
+};
+
+TEST(PagePatternRegistry, namesWhichAFileCannotHoldAreRefused) {
+    for (const std::string& id: {std::string(), std::string(":pdf"), std::string(":mine"), std::string("graph"),
+                                 std::string("a\nb"), std::string("\xff"), std::string(70000, 'a')}) {
+        SCOPED_TRACE(id.substr(0, 20));
+        EXPECT_FALSE(xoj::view::registerPagePattern(std::make_shared<NamedPattern>(id)));
+    }
+    EXPECT_FALSE(xoj::view::registerPagePattern(nullptr));
+
+    const auto first = registerHexDots();
+    EXPECT_TRUE(first);
+    EXPECT_FALSE(registerHexDots());
+    EXPECT_EQ(xoj::view::pagePatterns().back()->id(), "hexdots");
+    EXPECT_FALSE(xoj::view::isBuiltinPagePattern("hexdots"));
+    EXPECT_TRUE(xoj::view::isBuiltinPagePattern("graph"));
+}
+
+TEST(PagePatternRegistry, listenersHearOfWhatComesAndGoes) {
+    std::vector<std::string> heard;
+    auto listening = xoj::view::listenPagePatterns([&](std::string_view id) { heard.emplace_back(id); });
+    registerHexDots().reset();  // the temporary registration is gone at once
+    EXPECT_EQ(heard, (std::vector<std::string>{"hexdots", "hexdots"}));
+    listening.reset();
+    registerHexDots().reset();
+    EXPECT_EQ(heard.size(), 2U);
+}
+
+TEST(PagePatternRegistry, aPatternRemovedWhileItIsDrawnLivesUntilTheEndOfTheDrawing) {
+    const xoj::test::TempDir tmp;
+    auto pattern = std::make_shared<NamedPattern>("short-lived");
+    const std::weak_ptr<NamedPattern> alive = pattern;
+    auto registration = xoj::view::registerPagePattern(pattern);
+    ASSERT_TRUE(registration);
+    bool wasAlive = false;
+    pattern->whileDrawing = [&] {
+        // As the UI thread would, while a render thread is in here
+        std::thread([&] { registration.reset(); }).join();
+        wasAlive = !alive.expired() && !xoj::view::findPagePattern("short-lived");
+    };
+    pattern.reset();
+    render({"gone", "short-lived"}, tmp.path());
+    EXPECT_TRUE(wasAlive);
+    EXPECT_TRUE(alive.expired());
+}
+
+TEST(PagePatternRegistry, patternsAreDrawnWhileOthersComeAndGo) {
+    const xoj::test::TempDir tmp;
+    const auto graph = documentWithPaper(tmp.path(), "graph");
+    const PageType graphType = graph->getPage(0)->getBackgroundType();
+    const PageType hexType(HexDotsPattern::ID);
+    std::atomic<bool> stop = false;
+    std::vector<std::thread> drawers;
+    for (int t = 0; t < 4; ++t) {
+        drawers.emplace_back([&] {
+            xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64),
+                                                xoj::util::adopt);
+            xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+            while (!stop) {
+                xoj::view::BackgroundView::drawRuled(cr.get(), 64, 64, Colors::white, graphType);
+                xoj::view::BackgroundView::drawRuled(cr.get(), 64, 64, Colors::white, hexType);
+            }
+        });
+    }
+    for (int i = 0; i < 2000; ++i) {
+        auto registration = registerHexDots();
+        ASSERT_TRUE(registration);
+    }
+    stop = true;
+    for (auto& t: drawers) {
+        t.join();
     }
 }
 

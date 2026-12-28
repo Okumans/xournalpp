@@ -20,23 +20,34 @@ BaseIsometricBackgroundView::BaseIsometricBackgroundView(double pageWidth, doubl
     config.loadValue(CFG_RASTER, triangleSize);
 }
 
-void BaseIsometricBackgroundView::draw(cairo_t* cr) const {
-    // Paint the background color
-    PlainBackgroundView::draw(cr);
-
+auto BaseIsometricBackgroundView::layout(double pageWidth, double pageHeight, double triangleSize) -> Layout {
     const double xstep = std::sqrt(3.0) / 2.0 * triangleSize;
     const double ystep = triangleSize / 2.0;
 
     // Deduce the maximum grid size
     const double margin = triangleSize;
-    int cols = floor_cast<int>((pageWidth - 2 * margin) / xstep);
-    int rows = floor_cast<int>((pageHeight - 2 * margin) / ystep);
+    const int cols = floor_cast<int>((pageWidth - 2 * margin) / xstep);
+    const int rows = floor_cast<int>((pageHeight - 2 * margin) / ystep);
 
     // Center the grid on the page
+    return {xstep, ystep, cols, rows, (pageWidth - cols * xstep) / 2, (pageHeight - rows * ystep) / 2};
+}
+
+auto BaseIsometricBackgroundView::snapGrid(double pageWidth, double pageHeight, const BackgroundConfig& config)
+        -> SnapGrid {
+    double triangleSize = DEFAULT_TRIANGLE_SIZE;
+    config.loadValue(CFG_RASTER, triangleSize);
+    const Layout l = layout(pageWidth, pageHeight, triangleSize);
+    return {l.xOffset, l.yOffset, std::pair{l.xstep, l.ystep}};
+}
+
+void BaseIsometricBackgroundView::draw(cairo_t* cr) const {
+    // Paint the background color
+    PlainBackgroundView::draw(cr);
+
+    auto [xstep, ystep, cols, rows, contentXOffset, contentYOffset] = layout(pageWidth, pageHeight, triangleSize);
     const double contentWidth = cols * xstep;
     const double contentHeight = rows * ystep;
-    double contentXOffset = (pageWidth - contentWidth) / 2;
-    double contentYOffset = (pageHeight - contentHeight) / 2;
 
     // Get the bounds of the mask, in page coordinates
     double minX;

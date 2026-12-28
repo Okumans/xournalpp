@@ -44,7 +44,7 @@ void setImageBackground(Document& doc, size_t page, const fs::path& dir, guint32
     img.setAttach(true);
     fs::remove(source);
     doc.getPage(page)->setBackgroundImage(xoj::test::writeTo(*doc.getPage(page)), img);
-    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType{PageTypeFormat::Image});
+    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType{PageType::IMAGE});
 }
 
 /// The colour of the image the page shows, as 0xRRGGBB

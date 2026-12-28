@@ -14,15 +14,16 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../plugin/InstalledPluginFixture.h"
+#include "../plugin/LuaApiFixture.h"
 #include "control/pagetype/PageTypeHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/GladeSearchpath.h"
 #include "model/PageType.h"
 #include "util/OutputStream.h"
 
-#include "../plugin/InstalledPluginFixture.h"
-#include "../plugin/LuaApiFixture.h"
 #include "DocumentEdit.h"
+#include "HexDotsPattern.h"
 #include "TempDir.h"
 #include "filesystem.h"
 
@@ -129,6 +130,59 @@ TEST_F(PagePatternLuaGtkTest, theFunctionsTakeAndGiveTheNames) {
                                         "nosuch false isograph"}));
 }
 
+/// The pattern of the tests is registered before the window is made, as one of a plugin loaded at start would be
+class NinthPatternGtkTest: public LuaApiTest {
+protected:
+    void SetUp() override {
+        registration = xoj::test::registerHexDots();
+        ASSERT_TRUE(registration);
+        LuaApiTest::SetUp();
+    }
+    std::optional<xoj::util::Registration> registration;
+};
+
+TEST_F(NinthPatternGtkTest, isOfferedInTheMenuAndSetFromLua) {
+    const auto& types = control->getPageTypes()->getPageTypes();
+    ASSERT_FALSE(types.empty());
+    EXPECT_EQ(types.back()->name, "Hexagon dots");
+    EXPECT_EQ(saved(types.back()->page), "hexdots");
+
+    g_action_group_activate_action(G_ACTION_GROUP(control->getGtkWindow()), "menu.pick-page-type",
+                                   g_variant_new_uint64(types.size() - 1));
+    pump();
+    EXPECT_EQ(control->getCurrentPage()->getBackgroundType().id, "hexdots");
+
+    EXPECT_EQ(run(R"(
+        app.changeCurrentPageBackground("plain")
+        app.changeCurrentPageBackground("hexdots", "r1=30")
+        local page = app.getDocumentStructure().pages[1]
+        report(page.pageTypeFormat, page.pageTypeConfig)
+        xoj.document.edit("paper", function() xoj.document.currentPage().background = "plain" end)
+        xoj.document.edit("paper", function() xoj.document.currentPage().background = "hexdots" end)
+        report(xoj.document.currentPage().background)
+    )"),
+              (std::vector<std::string>{"hexdots r1=30", "hexdots"}));
+}
+
 #endif
+
+/// Counts how often a page is said to have changed
+struct ChangedPages: DocumentListener {
+    void pageChanged(size_t page) override { pages.push_back(page); }
+    void documentChanged(DocumentChangeType) override {}
+    std::vector<size_t> pages;
+};
+
+TEST_F(PagePatternGtkTest, anOpenPageIsDrawnAnewWhenItsPatternComes) {
+    control->getCurrentPage()->setBackgroundType(xoj::test::writeTo(*control->getCurrentPage()),
+                                                 PageType(xoj::test::HexDotsPattern::ID));
+    ChangedPages changed;
+    changed.registerListener(control.get());
+    auto registration = xoj::test::registerHexDots();
+    EXPECT_EQ(changed.pages, std::vector<size_t>{0});
+    registration.reset();
+    EXPECT_EQ(changed.pages, (std::vector<size_t>{0, 0}));
+    changed.unregisterListener();
+}
 
 }  // namespace

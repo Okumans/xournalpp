@@ -20,7 +20,6 @@
 #include <glib.h>        // for GMarkupParseContext, g_warning...
 #include <glibconfig.h>  // for gsize
 
-#include "control/pagetype/PageTypeHandler.h"          // for PageTypeHandler
 #include "control/xojfile/DocumentBuilderInterface.h"  // for DocumentBuilderInterface
 #include "control/xojfile/XmlAttrs.h"                  // for XmlAttrs
 #include "control/xojfile/XmlParserHelper.h"           // for getAttrib...
@@ -461,15 +460,15 @@ void XmlParser::parseBgSolid(const XmlParserHelper::AttributeMap& attributeMap) 
             XmlParserHelper::getAttribMandatory<std::string_view>(xoj::xml_attrs::CONFIG_STR, attributeMap, "", false);
     PageType bg;
     if (optStyle) {
-        if (const auto format = PageTypeHandler::findPageTypeFormat(*optStyle)) {
-            bg.format = *format;
+        // The style is kept as it is, whether this version has such a pattern or not. ":copy" was once written by
+        // mistake: it stands for no style
+        if (optStyle->empty() || *optStyle == ":copy") {
+            bg.id = PageType::PLAIN;
+        } else if (optStyle->size() <= xoj::Extras::MAX_VALUE_BYTES) {
+            bg.id = *optStyle;
         } else {
-            bg.format = PageTypeFormat::Plain;
-            if (optStyle->size() <= xoj::Extras::MAX_VALUE_BYTES) {
-                bg.unknownStyle = *optStyle;
-            } else {
-                this->builder.logError(_("A page style with an overlong name was left out."));
-            }
+            bg.id = PageType::PLAIN;
+            this->builder.logError(_("A page style with an overlong name was left out."));
         }
     }
     bg.config = config;

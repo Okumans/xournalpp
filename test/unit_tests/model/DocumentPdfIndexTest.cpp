@@ -36,11 +36,11 @@ TEST(DocumentPdfIndexTest, followsAPageWhoseBackgroundChanges) {
     ASSERT_EQ(doc.findPdfPage(1), 1U);
 
     // To a plain page, as "page type" and its undo do
-    second->setBackgroundType(xoj::test::writeTo(*second), PageType(PageTypeFormat::Plain));
+    second->setBackgroundType(xoj::test::writeTo(*second), PageType("plain"));
     EXPECT_EQ(doc.findPdfPage(1), npos);
 
     // Back
-    second->setBackgroundType(xoj::test::writeTo(*second), PageType(PageTypeFormat::Pdf));
+    second->setBackgroundType(xoj::test::writeTo(*second), PageType(PageType::PDF));
     second->setBackgroundPdfPageNr(xoj::test::writeTo(*second), 1);
     EXPECT_EQ(doc.findPdfPage(1), 1U);
 

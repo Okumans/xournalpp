@@ -7,7 +7,7 @@
 #include "model/DocumentWrite.h"  // for DocumentWrite
 #include "model/Element.h"  // for Element
 #include "model/Layer.h"     // for Layer, Layer::Index
-#include "model/PageType.h"  // for PageType, PageTypeFormat, PageTypeForma...
+#include "model/PageType.h"  // for PageType
 #include "util/Assert.h"     // for xoj_assert
 #include "util/i18n.h"       // for _
 
@@ -172,7 +172,7 @@ void XojPage::setBackgroundPdfPageNr(const DocumentWrite& write, size_t page) {
     check(write);
 
     this->background.pdfPage = page;
-    this->background.type = PageType(PageTypeFormat::Pdf);
+    this->background.type = PageType(PageType::PDF);
 }
 
 void XojPage::setBackgroundColor(const DocumentWrite& write, Color color) {

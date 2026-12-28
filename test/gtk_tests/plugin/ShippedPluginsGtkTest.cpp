@@ -225,12 +225,12 @@ TEST_F(ShippedPluginsGtkTest, toggleGridSwitchesBackgroundAndSnapping) {
     ASSERT_TRUE(p.call("toggleGridPaper"));
     pump();
     EXPECT_FALSE(control->getSettings()->isSnapGrid());
-    EXPECT_EQ(page->getBackgroundType().format, PageTypeFormat::Plain);
+    EXPECT_EQ(page->getBackgroundType().id, "plain");
 
     ASSERT_TRUE(p.call("toggleGridPaper"));
     pump();
     EXPECT_TRUE(control->getSettings()->isSnapGrid());
-    EXPECT_EQ(page->getBackgroundType().format, PageTypeFormat::Graph);
+    EXPECT_EQ(page->getBackgroundType().id, "graph");
 }
 
 }  // namespace

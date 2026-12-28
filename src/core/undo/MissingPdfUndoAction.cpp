@@ -8,7 +8,7 @@
 #include "model/Document.h"   // for Document
 #include "model/DocumentChangeType.h"  // for DOCUMENT_CHANGE_PDF_BOOKMARKS
 #include "model/DocumentWrite.h"       // for DocumentWrite
-#include "model/PageType.h"   // for PageTypeFormat
+#include "model/PageType.h"            // for PageType
 #include "model/XojPage.h"    // for XojPage
 #include "undo/UndoAction.h"  // for UndoAction
 #include "util/i18n.h"        // for _
@@ -52,7 +52,7 @@ void MissingPdfUndoAction::tell(Control* control) {
 
     const Document* doc = control->getDocument();
     for (size_t p = 0; p < doc->getPageCount(); p++) {
-        if (doc->getPage(p)->getBackgroundType().format == PageTypeFormat::Pdf) {
+        if (doc->getPage(p)->getBackgroundType().isPdfPage()) {
             control->firePageChanged(p);
         }
     }
