@@ -97,7 +97,7 @@ void MissingPdfQuestion::missingPdfDialogResponseHandler(fs::path proposedPdfFil
             });
             break;
         case MissingPdfDialogOptions::REMOVE:
-            this->papers->applyBackgroundToAllPages(PageType(PageTypeFormat::Plain), [](const XojPage& page) {
+            this->papers->applyBackgroundToAllPages(PageType(PageType::PLAIN), [](const XojPage& page) {
                 return page.getBackgroundType().isPdfPage();
             });
             break;

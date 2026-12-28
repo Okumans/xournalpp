@@ -12,8 +12,8 @@
 
 #include "model/PageRef.h"  // for PageRef
 #include "model/Point.h"
+#include "view/background/SnapGrid.h"  // for SnapGrid
 
-class BackgroundConfig;
 class Settings;
 
 class SnapToGridInputHandler final {
@@ -31,37 +31,8 @@ protected:
     const Settings* settings;
     PageRef currentPage;
 
-    // Cached offsets (computed once per page)
-    mutable double cachedXOffset = 0.0;
-    mutable double cachedYOffset = 0.0;
-    mutable bool offsetsCached = false;
-
-    /**
-     * @brief Ensure cached offsets are computed and up-to-date
-     */
-    void ensureOffsetsCached() const;
-
-    /**
-     * @brief Calculate grid offsets from the current page's background configuration
-     * @param xOffset output parameter for horizontal grid offset
-     * @param yOffset output parameter for vertical grid offset
-     * @param pageWidth page width
-     * @param pageHeight page height
-     */
-    void calculateGridOffsets(double& xOffset, double& yOffset, double pageWidth, double pageHeight) const;
-
-    /**
-     * @brief Calculate offsets for isometric backgrounds
-     */
-    void calculateIsometricOffsets(const BackgroundConfig& config, double pageWidth, double pageHeight, double& xOffset,
-                                   double& yOffset) const;
-
-    /**
-     * @brief Check if current page has an isometric background
-     * @param triangleSize output parameter for triangle size (if isometric)
-     * @return true if current page has isometric background
-     */
-    bool isIsometricBackground(double& triangleSize) const;
+    /// The points of the current page's paper
+    xoj::view::SnapGrid grid() const;
 
 public:
     /**

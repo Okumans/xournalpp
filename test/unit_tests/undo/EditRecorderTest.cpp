@@ -561,8 +561,7 @@ public:
         for (size_t i = 0; i < doc.getPageCount(); ++i) {
             const PageRef page = doc.getPage(i);
             res += std::to_string(reinterpret_cast<uintptr_t>(page.get())) + " " + std::to_string(page->getWidth()) +
-                   "x" + std::to_string(page->getHeight()) + " " +
-                   std::to_string(static_cast<int>(page->getBackgroundType().format)) + " " +
+                   "x" + std::to_string(page->getHeight()) + " " + page->getBackgroundType().id + " " +
                    std::to_string(page->getPdfPageNr()) + " " + std::to_string(uint32_t(page->getBackgroundColor())) +
                    "|";
         }
@@ -641,7 +640,7 @@ public:
                     edit.setBackground(page, PageBackground::ofPdfPage(below(9)), {++counter, 300});
                     break;
                 default: {
-                    PageBackground paper{PageType(PageTypeFormat::Graph)};
+                    PageBackground paper{PageType("graph")};
                     paper.color = Color(static_cast<uint32_t>(below(0xffffff)));
                     edit.setBackground(page, paper);
                     ASSERT_EQ(page->getBackground(), paper);
@@ -729,7 +728,7 @@ TEST(EditRecorderTest, aNewPaperIsToldWithTheNumberWhichThePageHasThen) {
     const PageRef page = f.doc.getPage(0);
     EditRecorder edit(f.doc);
     edit.setPageSize(page, {500, 500});
-    edit.setBackground(page, {PageType(PageTypeFormat::Graph)});
+    edit.setBackground(page, {PageType("graph")});
     edit.insertPages({f.newPage(), f.newPage()}, 0);
     edit.tell();
     EXPECT_EQ(mirror.sizes, std::vector<size_t>{2});

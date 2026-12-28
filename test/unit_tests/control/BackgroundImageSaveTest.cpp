@@ -69,7 +69,7 @@ BackgroundImage loadImage(const fs::path& path, bool attach) {
 void addPage(Document& doc, const BackgroundImage& image) {
     auto page = std::make_shared<XojPage>(300, 400);
     page->setBackgroundImage(xoj::test::writeTo(*page), image);
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Image));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageType::IMAGE));
     doc.addPage(xoj::test::writeTo(doc), std::move(page));
 }
 
@@ -84,7 +84,7 @@ void addPdfPage(Document& doc, const fs::path& pdf) {
     ASSERT_TRUE(doc.readPdf(pdf, false, true));
     auto page = std::make_shared<XojPage>(300, 400);
     page->setBackgroundPdfPageNr(xoj::test::writeTo(*page), 0);
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Pdf));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageType::PDF));
     doc.addPage(xoj::test::writeTo(doc), std::move(page));
 }
 
@@ -317,7 +317,7 @@ TEST_F(BackgroundImageSave, aMissingPdfWithANameXmlCannotHoldLeavesTheFileReadab
         notebook.setPdfAttributes(dir.path / name, false);
         auto page = std::make_shared<XojPage>(300, 400);
         page->setBackgroundPdfPageNr(xoj::test::writeTo(*page), 0);
-        page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Pdf));
+        page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageType::PDF));
         notebook.addPage(xoj::test::writeTo(notebook), std::move(page));
         const fs::path target = dir.path / "note.xopp";
         save(notebook, target);

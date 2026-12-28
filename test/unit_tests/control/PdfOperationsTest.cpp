@@ -409,7 +409,7 @@ TEST(PdfOperations, SavedNotebookFindsItsAttachedImageBackground) {
     Document doc(&handler);
     auto page = std::make_shared<XojPage>(20.0, 10.0);
     page->setBackgroundImage(xoj::test::writeTo(*page), makeAttachedImage(20, 10));
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageTypeFormat::Image});
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageType::IMAGE});
     doc.addPage(xoj::test::writeTo(doc), page);
 
     fs::path temp = target;
@@ -546,7 +546,7 @@ TEST(PdfOperations, RotatingPagesTurnsBackgroundAndAnnotationsAndUndoes) {
     // And an image and a plain page
     auto imagePage = std::make_shared<XojPage>(20.0, 10.0);
     imagePage->setBackgroundImage(xoj::test::writeTo(*imagePage), makeAttachedImage(20, 10));
-    imagePage->setBackgroundType(xoj::test::writeTo(*imagePage), PageType{PageTypeFormat::Image});
+    imagePage->setBackgroundType(xoj::test::writeTo(*imagePage), PageType{PageType::IMAGE});
     f.doc()->addPage(xoj::test::writeTo(*f.doc()), imagePage);
     f.doc()->addPage(xoj::test::writeTo(*f.doc()), std::make_shared<XojPage>(100.0, 50.0));
 
@@ -855,7 +855,7 @@ TEST(PdfOperations, SidecarsAreNamedAfterTheTargetOfTheSaveNotTheFileWrittenTo) 
     Document doc(&handler);
     auto page = std::make_shared<XojPage>(20.0, 10.0);
     page->setBackgroundImage(xoj::test::writeTo(*page), makeAttachedImage(20, 10));
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageTypeFormat::Image});
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType{PageType::IMAGE});
     doc.addPage(xoj::test::writeTo(doc), page);
 
     SaveHandler saver;

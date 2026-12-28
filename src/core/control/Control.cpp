@@ -131,6 +131,7 @@
 #include "util/raii/GObjectSPtr.h"                      // for GObjectSPtr
 #include "view/CompassView.h"                           // for Comp...
 #include "view/SetsquareView.h"                         // for Sets...
+#include "view/background/PagePattern.h"                // for listenPagePatterns
 #include "view/overlays/OverlayView.h"                  // for Over...
 
 #include "CrashHandler.h"                    // for emer...
@@ -186,6 +187,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 
     this->documentEvents = std::make_unique<xoj::events::DocumentEventSource>(*this->events, *this->doc);
     this->documentEvents->registerListener(this);
+    this->patternSubscription =
+            xoj::view::listenPagePatterns([this](std::string_view id) { repaintPagesWithPattern(id); });
 
     // for crashhandling
     setEmergencyDocument(this->doc);
@@ -304,6 +307,7 @@ void Control::createFileClasses() {
 
 Control::~Control() {
     aliveFlag.invalidate();
+    this->patternSubscription.reset();
     this->toolHandler->close();  // The plugins' tools go away below; the window is gone or going
     this->events->close();
     this->styleDialogs.reset();  // Closes them: they must not answer any more
@@ -844,6 +848,21 @@ void Control::gotoPage() {
                 scroll->jumpToPage(pageNumber - 1);
             }));
     popup.show(GTK_WINDOW(this->win->getWindow()));
+}
+
+void Control::repaintPagesWithPattern(std::string_view id) {
+    std::vector<size_t> changed;
+    {
+        std::shared_lock lock(*this->doc);
+        for (size_t i = 0; i < this->doc->getPageCount(); ++i) {
+            if (this->doc->getPage(i)->getBackgroundType().id == id) {
+                changed.push_back(i);
+            }
+        }
+    }
+    for (size_t page: changed) {
+        firePageChanged(page);
+    }
 }
 
 void Control::paperTemplate() {

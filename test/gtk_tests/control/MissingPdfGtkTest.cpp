@@ -55,11 +55,11 @@ protected:
         return nullptr;
     }
 
-    std::vector<PageTypeFormat> backgrounds() const {
-        std::vector<PageTypeFormat> out;
+    std::vector<std::string> backgrounds() const {
+        std::vector<std::string> out;
         Document* doc = control->getDocument();
         for (size_t i = 0; i < doc->getPageCount(); ++i) {
-            out.push_back(doc->getPage(i)->getBackgroundType().format);
+            out.push_back(doc->getPage(i)->getBackgroundType().id);
         }
         return out;
     }
@@ -81,7 +81,7 @@ TEST_F(MissingPdf, removingThePdfBackgroundLeavesTheOtherPagesAlone) {
                                    page("type=\"solid\" color=\"#ffffffff\" style=\"graph\"") + "</xournal>\n";
     control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1, [](bool) {});
     pump();
-    const std::vector<PageTypeFormat> before{PageTypeFormat::Pdf, PageTypeFormat::Lined, PageTypeFormat::Graph};
+    const std::vector<std::string> before{PageType::PDF, "lined", "graph"};
     ASSERT_EQ(backgrounds(), before);
     control->getUndoRedoHandler()->clearContents();
     AdwMessageDialog* dialog = nullptr;
@@ -94,7 +94,7 @@ TEST_F(MissingPdf, removingThePdfBackgroundLeavesTheOtherPagesAlone) {
     adw_message_dialog_response(dialog, "2");  // Remove PDF Background
     pump();
     auto expected = before;
-    expected.front() = PageTypeFormat::Plain;
+    expected.front() = "plain";
     EXPECT_EQ(backgrounds(), expected);
 
     control->getUndoRedoHandler()->undo();

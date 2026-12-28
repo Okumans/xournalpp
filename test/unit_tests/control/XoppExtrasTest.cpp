@@ -175,8 +175,8 @@ TEST(XoppExtras, unknownPageStyleKeepsItsNameAndIsDrawnPlain) {
                   R"(</xournal>)");
     EXPECT_TRUE(loaded.messages.empty());
     const PageRef page = loaded.doc->getPage(0);
-    EXPECT_EQ(page->getBackgroundType().format, PageTypeFormat::Plain);
-    EXPECT_NE(page->getBackgroundType(), PageType(PageTypeFormat::Plain));
+    EXPECT_EQ(page->getBackgroundType().id, "hexgrid");
+    EXPECT_NE(page->getBackgroundType(), PageType("plain"));
 
     auto background = [](const std::string& xml) {
         for (const Tag& tag: xoj::test::tagsOf(xml)) {
@@ -193,7 +193,7 @@ TEST(XoppExtras, unknownPageStyleKeepsItsNameAndIsDrawnPlain) {
     EXPECT_EQ(background(Loaded(loaded.save()).save()).at("style"), "hexgrid");
     XojPage copy(*page);
     EXPECT_EQ(copy.getBackgroundType(), page->getBackgroundType());
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Ruled));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType("ruled"));
     EXPECT_EQ(background(loaded.save()).at("style"), "ruled");
 }
 
@@ -224,8 +224,7 @@ namespace {
 void fillWithEverything(Document& doc, const fs::path& folder) {
     auto page = std::make_shared<XojPage>(300, 400);
     page->setBackgroundName(xoj::test::writeTo(*page), "paper");
-    PageType type(PageTypeFormat::Ruled);
-    type.config = "f1=#123456";
+    PageType type("ruled", "f1=#123456");
     page->setBackgroundType(xoj::test::writeTo(*page), type);
     Layer* layer = page->getLayers()[0];
     layer->setName(xoj::test::writeTo(*layer), "first");

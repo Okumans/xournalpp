@@ -9,6 +9,8 @@
 #include "view/background/OneColorBackgroundView.h"  // for OneColorBackgrou...
 #include "view/background/PlainBackgroundView.h"     // for PlainBackgroundView
 
+#include "PatternValues.h"  // for loadSpacing, loadLineWidth, loadMargin
+
 using namespace background_config_strings;
 using namespace xoj::view;
 
@@ -17,26 +19,43 @@ BaseIsometricBackgroundView::BaseIsometricBackgroundView(double pageWidth, doubl
         OneColorBackgroundView(pageWidth, pageHeight, backgroundColor, config, defaultLineWidth, DEFAULT_LINE_COLOR,
                                ALT_DEFAULT_LINE_COLOR) {
 
-    config.loadValue(CFG_RASTER, triangleSize);
+    loadSpacing(config, triangleSize);
+}
+
+auto BaseIsometricBackgroundView::layout(double pageWidth, double pageHeight, double triangleSize) -> Layout {
+    const double xstep = std::sqrt(3.0) / 2.0 * triangleSize;
+    const double ystep = triangleSize / 2.0;
+
+    // Deduce the maximum grid size
+    const double margin = triangleSize;
+    const int cols = floor_cast<int>((pageWidth - 2 * margin) / xstep);
+    const int rows = floor_cast<int>((pageHeight - 2 * margin) / ystep);
+
+    // Center the grid on the page
+    return {xstep, ystep, cols, rows, (pageWidth - cols * xstep) / 2, (pageHeight - rows * ystep) / 2};
+}
+
+auto BaseIsometricBackgroundView::snapGrid(double pageWidth, double pageHeight, const BackgroundConfig& config)
+        -> SnapGrid {
+    double triangleSize = DEFAULT_TRIANGLE_SIZE;
+    loadSpacing(config, triangleSize);
+    const Layout l = layout(pageWidth, pageHeight, triangleSize);
+    if (l.cols < 0 || l.rows < 0) {
+        return {};  // The triangles do not fit on the page: nothing is drawn
+    }
+    return {l.xOffset, l.yOffset, std::pair{l.xstep, l.ystep}};
 }
 
 void BaseIsometricBackgroundView::draw(cairo_t* cr) const {
     // Paint the background color
     PlainBackgroundView::draw(cr);
 
-    const double xstep = std::sqrt(3.0) / 2.0 * triangleSize;
-    const double ystep = triangleSize / 2.0;
-
-    // Deduce the maximum grid size
-    const double margin = triangleSize;
-    int cols = floor_cast<int>((pageWidth - 2 * margin) / xstep);
-    int rows = floor_cast<int>((pageHeight - 2 * margin) / ystep);
-
-    // Center the grid on the page
+    auto [xstep, ystep, cols, rows, contentXOffset, contentYOffset] = layout(pageWidth, pageHeight, triangleSize);
+    if (cols < 0 || rows < 0) {
+        return;  // Not one triangle fits on the page
+    }
     const double contentWidth = cols * xstep;
     const double contentHeight = rows * ystep;
-    double contentXOffset = (pageWidth - contentWidth) / 2;
-    double contentYOffset = (pageHeight - contentHeight) / 2;
 
     // Get the bounds of the mask, in page coordinates
     double minX;
@@ -79,7 +98,7 @@ void BaseIsometricBackgroundView::draw(cairo_t* cr) const {
 
     cairo_save(cr);
     Util::cairo_set_source_rgbi(cr, foregroundColor);
-    cairo_set_line_width(cr, lineWidth);
+    cairo_set_line_width(cr, strokeWidth());
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_stroke(cr);
     cairo_restore(cr);

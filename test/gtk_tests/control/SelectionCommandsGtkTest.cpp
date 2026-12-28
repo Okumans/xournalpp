@@ -424,11 +424,10 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
              doing([=, this] { transform(0, xoj::PageChange::Fit::SCALE, xoj::PageSize(400, 500)); })},
             {"page background", doing([=, this] {
                  control->getPageBackgroundChangeController()->changeBackground({control->getCurrentPage()},
-                                                                                PageType(PageTypeFormat::Graph));
+                                                                                PageType("graph"));
              })},
             {"page background of all pages", doing([=, this] {
-                 control->getPageBackgroundChangeController()->applyBackgroundToAllPages(
-                         PageType(PageTypeFormat::Graph));
+                 control->getPageBackgroundChangeController()->applyBackgroundToAllPages(PageType("graph"));
              })},
             {"page size", doing([=, this] {
                  control->getPageBackgroundChangeController()->changePageSize({control->getCurrentPage()},

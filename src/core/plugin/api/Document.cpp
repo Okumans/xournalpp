@@ -26,7 +26,6 @@
 
 #include "control/edit/DocumentEditor.h"       // for EditResult
 #include "control/edit/Transaction.h"          // for Transaction, Refusal
-#include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
 #include "model/Layer.h"                       // for Layer
 #include "model/PageBackground.h"              // for PageBackground
 #include "model/PluginData.h"                  // for PluginData
@@ -37,6 +36,7 @@
 #include "plugin/ScriptDocument.h"             // for ScriptDocument, DocumentWindow
 #include "util/Json.h"                         // for parse
 #include "util/Util.h"                         // for npos
+#include "view/background/PagePattern.h"       // for findPagePattern
 
 #include "Common.h"
 #include "Tables.h"
@@ -252,17 +252,16 @@ ScriptDocument::Wanted readWanted(lua_State* L, int options) {
 
 /// ":pdf" and ":image" are "pdf" and "image" for scripts
 std::string nameOf(const PageType& type) {
-    std::string name = PageTypeHandler::getStringForPageTypeFormat(type.format);
+    std::string name = xoj::view::shownPageStyle(type);
     return name.starts_with(':') ? name.substr(1) : name;
 }
 
 PageType readPaper(lua_State* L, int index) {
     const std::string name = xoj::plugin::readText(L, index);
-    const auto format = PageTypeHandler::findPageTypeFormat(name);
-    if (!format || name.starts_with(':')) {
+    if (!xoj::view::findPagePattern(name)) {
         throw ScriptError(inQuotes(name) + " is no paper which a script can choose");
     }
-    return PageType(*format);
+    return PageType(name);
 }
 
 double readLength(lua_State* L, int index) {
@@ -867,7 +866,7 @@ static int applib_documentInsertPage(lua_State* L) {
     const size_t number = std::min(readPlace(L, 1), pages.size());
 
     xoj::PageSize size{595.275591, 841.889764};  // A4, if there is no page yet
-    PageBackground background{PageType(PageTypeFormat::Plain)};
+    PageBackground background{PageType(PageType::PLAIN)};
     if (!pages.empty()) {
         auto before = pageInfo(doc, pages[number == 0 ? 0 : number - 1]);
         size = before.size;

@@ -150,7 +150,7 @@ jobs:
         run: |
           sudo apt-get install -y cage
           cmake --build . --target test-gtk-integration
-          CI=true "$GITHUB_WORKSPACE/scripts/run-gtk-tests-in-parts.sh" wayland ./test/test-gtk-integration
+          CI=true "$GITHUB_WORKSPACE/scripts/run-gtk-tests-in-parts.sh" wayland ./test/test-gtk-integration "$RUNNER_TEMP/cores"
         working-directory: ${{github.workspace}}/build
       - name: 'Run gtk-integration tests (X11)'
         # Same suite as an X11 client under xvfb: the X11 backend takes different paths (e.g. window handle export).

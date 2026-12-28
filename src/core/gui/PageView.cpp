@@ -87,6 +87,7 @@
 #include "view/DebugShowRepaintBounds.h"              // for IF_DEBUG_REPAINT
 #include "view/View.h"                                // for ElementView
 #include "view/background/BackgroundView.h"           // for BackgroundView
+#include "view/background/PagePattern.h"              // for findPagePattern
 #include "view/overlays/OverlayView.h"                // for OverlayView, Tool...
 #include "view/overlays/SearchResultView.h"           // for SearchResultView
 #include "view/overlays/TextEditionView.h"            // for TextEditionView
@@ -1679,10 +1680,7 @@ void XojPageView::emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX
     if (pt.isSpecial()) {
         constexpr GdkRGBA white{1.f, 1.f, 1.f, 1.f};
         gtk_snapshot_append_color(snapshot, &white, &pageRect);
-    } else if (pt.format == PageTypeFormat::Plain) {
-        const GdkRGBA bg = Util::rgb_to_GdkRGBA(page->getBackgroundColor());
-        gtk_snapshot_append_color(snapshot, &bg, &pageRect);
-    } else if (!xoj::view::BackgroundView::isSupportedRuledFormat(pt)) {
+    } else if (const auto pattern = xoj::view::findPagePattern(pt.id); !pattern || pattern->isBlank()) {
         const GdkRGBA bgCol = Util::rgb_to_GdkRGBA(page->getBackgroundColor());
         gtk_snapshot_append_color(snapshot, &bgCol, &pageRect);
     } else {

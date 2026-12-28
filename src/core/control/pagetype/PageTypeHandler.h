@@ -12,14 +12,12 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <string>       // for string
-#include <string_view>  // for string_view
 #include <vector>       // for vector
 
 #include <glib.h>  // for GKeyFile
 
-#include "model/PageType.h"  // for PageTypeFormat, PageType
+#include "model/PageType.h"  // for PageType
 
 #include "filesystem.h"  // for path
 
@@ -39,10 +37,6 @@ public:
 public:
     const std::vector<std::unique_ptr<PageTypeInfo>>& getPageTypes();
     const std::vector<std::unique_ptr<PageTypeInfo>>& getSpecialPageTypes();
-    static PageTypeFormat getPageTypeFormatForString(std::string_view format);
-    /// Nothing if this version does not know the name
-    static std::optional<PageTypeFormat> findPageTypeFormat(std::string_view format);
-    static std::string getStringForPageTypeFormat(const PageTypeFormat& format);
     const PageTypeInfo* getInfoOn(const PageType& pt) const;
 
 private:
