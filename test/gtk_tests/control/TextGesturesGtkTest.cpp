@@ -118,6 +118,7 @@ protected:
     }
 
     void reset() override {
+        tellsPage = true;
         window->getPdfToolbox()->cancelSelection();
         GestureTableFixture::reset();
     }
@@ -153,7 +154,7 @@ protected:
         if (const std::string opens = PageViewTestPeer::opensOnRelease(view); !opens.empty()) {
             out += " opens " + opens;
         }
-        if (control->getCurrentPageNo() != 0) {
+        if (tellsPage && control->getCurrentPageNo() != 0) {
             out += " page:" + std::to_string(control->getCurrentPageNo());
         }
         return out;
@@ -182,6 +183,10 @@ protected:
         dragTo(from, to);
         release(to);
     }
+    /// Whether the current page is part of the outcome: it is where a link leads. While a drag leaves the page it
+    /// changes at some moment, when the canvas scrolls.
+    bool tellsPage = true;
+
     /// Nothing is opened: what a release would open is a dialog
     void giveUp() {
         note();
@@ -233,6 +238,7 @@ protected:
 
     /// A drag from here to there, with something in the middle
     void interrupted(P from, P to, const std::string& by) {
+        tellsPage = false;
         if (by == "twoFingers") {
             twoFingers(from, to);
             return;
