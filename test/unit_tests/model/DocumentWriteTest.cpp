@@ -8,6 +8,7 @@
 
 #include <future>
 #include <memory>
+#include <shared_mutex>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -207,5 +208,30 @@ TEST_F(DocumentWriteTest, debugBuildsStopAtASecondOneAndAtTheWrongOne) {
                 DocumentWrite::unshared(doc);
             },
             "");
+}
+
+TEST_F(DocumentWriteTest, debugBuildsStopAtAReaderWhoWantsToWrite) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_DEATH(
+            {
+                std::shared_lock reading(doc);
+                const DocumentWrite write(doc);
+            },
+            "");
+    EXPECT_DEATH(
+            {
+                std::shared_lock reading(doc);
+                { std::shared_lock again(doc); }
+                const DocumentWrite write(doc);
+            },
+            "");
+    // But not after the reading, or while another document is read
+    { std::shared_lock reading(doc); }
+    { const DocumentWrite write(doc); }
+    Document other(&handler);
+    {
+        std::shared_lock reading(other);
+        const DocumentWrite write(doc);
+    }
 }
 #endif

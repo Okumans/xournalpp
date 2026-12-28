@@ -1,6 +1,6 @@
 #include "Document.h"
 
-#include <algorithm>  // for find_if
+#include <algorithm>  // for find, find_if
 #include <chrono>     // for seconds
 #include <codecvt>    // for codecvt_utf8_utf16
 #include <cstddef>
@@ -48,9 +48,21 @@ Document::~Document() { clearContent(); }
 
 void Document::freeTreeContentModel() { this->contents.clear(); }
 
+#ifndef NDEBUG
+/// The documents which this thread has locked for reading, each as often as it has. Only for the assertions
+static thread_local std::vector<const Document*> readHere;
+#endif
+
+void Document::noteReader() const {
+#ifndef NDEBUG
+    readHere.push_back(this);
+#endif
+}
+
 void Document::lock() {
-    // It would wait for itself: whoever has the lock hands its DocumentWrite on
+    // It would wait for itself: whoever has the lock hands its DocumentWrite on, and a reader lets go first
     xoj_assert(this->exclusiveOwner.load(std::memory_order_relaxed) != std::this_thread::get_id());
+    xoj_assert(std::ranges::find(readHere, this) == readHere.end());
     this->documentLock.lock();
     noteOwner();
 }
@@ -75,9 +87,23 @@ auto Document::try_lock() -> bool {
 void Document::lock_shared() const {
     xoj_assert(this->exclusiveOwner.load(std::memory_order_relaxed) != std::this_thread::get_id());
     this->documentLock.lock_shared();
+    noteReader();
 }
-void Document::unlock_shared() const { this->documentLock.unlock_shared(); }
-auto Document::try_lock_shared() const -> bool { return this->documentLock.try_lock_shared(); }
+void Document::unlock_shared() const {
+#ifndef NDEBUG
+    if (const auto it = std::ranges::find(readHere, this); it != readHere.end()) {
+        readHere.erase(it);
+    }
+#endif
+    this->documentLock.unlock_shared();
+}
+auto Document::try_lock_shared() const -> bool {
+    if (this->documentLock.try_lock_shared()) {
+        noteReader();
+        return true;
+    }
+    return false;
+}
 
 void Document::check(const DocumentWrite& write) const { xoj_assert(write.covers(this)); }
 
