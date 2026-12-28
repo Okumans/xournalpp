@@ -257,6 +257,27 @@ TEST(ToolCharacterization, theSavedToolIsSelectedAgain) {
     }
 }
 
+/// The settings are saved when the window closes, which a held button does not prevent
+TEST(ToolCharacterization, theToolOfAHeldButtonIsNotSavedAsTheChosenOne) {
+    Settings settings{fs::path{}};
+    StubListener listener;
+    ToolHandler tools(&listener, &settings);
+    tools.selectTool(TOOL_ERASER);
+    tools.setEraserType(ERASER_TYPE_WHITEOUT);
+    *settings.getButtonConfig(BUTTON_STYLUS_ONE) = ButtonConfig(TOOL_ERASER, std::nullopt, TOOL_SIZE_NONE,
+                                                                DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_DELETE_STROKE);
+    tools.loadButtonSettings();
+    tools.selectTool(TOOL_PEN);
+    ASSERT_TRUE(tools.pointActiveToolToButtonTool(BUTTON_STYLUS_ONE));
+    tools.saveState();
+
+    std::string current, eraser;
+    ASSERT_TRUE(settings.getCustomElement("tools").getString("current", current));
+    EXPECT_EQ(current, "pen");
+    ASSERT_TRUE(settings.getCustomElement("tools").child("eraser").getString("type", eraser));
+    EXPECT_EQ(eraser, "whiteout") << "the toolbar's eraser, not the one of the button";
+}
+
 fs::path makeTmpSettingsFile() {
     auto* dir = g_dir_make_tmp("xournalpp-tool-char-XXXXXX", nullptr);
     EXPECT_NE(dir, nullptr);
