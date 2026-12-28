@@ -110,8 +110,9 @@ protected:
         }
     }
 
-    /// Runs the steps; after each one, every view keeps to its bounds and the canvas looks as if it was composed anew
-    void run(const std::vector<Step>& steps, const char* viewClass) {
+    /// Runs the steps; after each one, every view keeps to its bounds and the canvas looks as if it was composed anew.
+    /// The tolerance is for each colour channel, see differingPixels()
+    void run(const std::vector<Step>& steps, const char* viewClass, int tolerance = 2) {
         GtkWidget* canvas = xournal->getWidget();
         canvasPicture(canvas);
         int i = 0;
@@ -125,9 +126,7 @@ protected:
             gtk_xournal_repaint(canvas);
             const Picture anew = canvasPicture(canvas);
             view->deleteOverlayView(wholePtr, Range());
-            // Some views paint over their own mask again, which darkens antialiased edges a little. What is left over
-            // from an earlier step, or missing, differs much more.
-            EXPECT_EQ(differingPixels(pieces, anew, 100), 0U) << "traces on the screen";
+            EXPECT_EQ(differingPixels(pieces, anew, tolerance), 0U) << "traces on the screen";
             for (const auto* v: PageViewTestPeer::overlayViews(view)) {
                 checkView(*v);
             }
@@ -176,7 +175,8 @@ TEST_P(OverlayBoundsGtkTest, aSpline) {
     }
     steps.emplace_back([this] { move(81, 91, GdkModifierType(0)); });  // closes the spline
     steps.emplace_back([this] { move(200, 200, GdkModifierType(0)); });
-    run(steps, "SplineToolView");
+    // Its thin circles are painted without a mask: cairo rounds their edges by where it is clipped
+    run(steps, "SplineToolView", 20);
 }
 
 TEST_P(OverlayBoundsGtkTest, anArrowOfTheShapeToolBesideARectangle) {
@@ -204,7 +204,13 @@ TEST_P(OverlayBoundsGtkTest, verticalSpace) {
     page->firePageChanged();
     runFor(200);
     choose(TOOL_VERTICAL_SPACE);
-    run(drag({{100, 110}, {100, 150}, {100, 60}}), "VerticalToolView");
+    auto steps = drag({{100, 110}, {100, 150}, {100, 60}});
+    // The page is painted without the elements which move
+    steps[0] = [this, press = steps[0]] {
+        press();
+        runFor(300);
+    };
+    run(steps, "VerticalToolView");
 }
 
 TEST_P(OverlayBoundsGtkTest, theLaserPointer) {
@@ -213,7 +219,9 @@ TEST_P(OverlayBoundsGtkTest, theLaserPointer) {
     for (const Step& s: drag({{170, 160}, {200, 190}}, false)) {
         steps.push_back(s);
     }
-    run(steps, "LaserPointerView");
+    // A freehand stroke paints its last point again each time, which darkens the antialiased edge of a dot. What is left
+    // over from an earlier step, or missing, differs much more
+    run(steps, "LaserPointerView", 70);
 }
 
 TEST_P(OverlayBoundsGtkTest, anImageSpace) {

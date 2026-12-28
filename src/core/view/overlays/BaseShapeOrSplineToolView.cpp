@@ -49,8 +49,10 @@ cairo_t* BaseShapeOrSplineToolView::prepareContext(cairo_t* cr) const {
             // Clear the mask
             maskWipeExtent.addPadding(MASK_CLEARANCE_PADDING);
             mask.wipeRange(maskWipeExtent);
-            maskWipeExtent = Range();
         }
+        // The canvas draws a frame in several parts, each one with a call of draw(): what is painted now has to be
+        // cleared before the next one, or its antialiased edges get darker with each part
+        maskWipeExtent = this->getDrawnRange();
         return mask.get();
     } else {
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
