@@ -297,8 +297,8 @@ private:
     void formatRange(size_t start, size_t end, const std::function<void(size_t, size_t)>& formatter);
 
     /// The style chosen for the text typed next, where it differs from the text around the cursor. It is forgotten when
-    /// the cursor moves. A new style that can be chosen before typing needs a member here and a line in applyTo() and
-    /// in applyTypingStyle().
+    /// the cursor moves in a text which is not empty. A new style that can be chosen before typing needs a member here
+    /// and a line in applyTo() and in applyTypingStyle().
     struct TypingStyle {
         std::optional<XojFont> font;
         std::optional<Color> color;

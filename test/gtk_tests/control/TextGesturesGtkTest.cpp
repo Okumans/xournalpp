@@ -314,6 +314,38 @@ INSTANTIATE_TEST_SUITE_P(Tools, TextGesturesTable,
                                     std::to_string(static_cast<int>(std::get<1>(info.param)));
                          });
 
+/// Bold and underline chosen before the click which begins a new text are for what is typed then. The click, a pointer
+/// which trembles during it and another click into the empty text do not leave the only place it has.
+TEST_F(TextGesturesGtk, aNewTextHasTheStyleChosenBefore) {
+    open(TOOL_TEXT, 1.0);
+    for (const int clicks: {1, 2}) {
+        SCOPED_TRACE(clicks);
+        reset();
+        ToolHandler* tools = control->getToolHandler();
+        tools->setTextDefaultBold(true);
+        tools->setTextDefaultAttribute(Text::UNDERLINE, true);
+        for (int i = 0; i < clicks; i++) {
+            press(NOTHING);
+            move({NOTHING.x + 2, NOTHING.y + 1});
+            release({NOTHING.x + 2, NOTHING.y + 1});
+        }
+        auto* editor = view->getTextEditor();
+        ASSERT_NE(editor, nullptr);
+        TextEditorTestPeer::commitString(editor, "Pre");
+        control->clearSelectionEndText();
+        tools->setTextDefaultBold(false);
+        tools->setTextDefaultAttribute(Text::UNDERLINE, false);
+
+        const auto* text = dynamic_cast<const Text*>(*page->getSelectedLayer()->getElementsView().rbegin());
+        ASSERT_NE(text, nullptr);
+        ASSERT_EQ(text->getText(), "Pre");
+        ASSERT_EQ(text->getStyleRuns().size(), 1U);
+        const auto& run = text->getStyleRuns().front();
+        EXPECT_TRUE(Text::isBold(run.font));
+        EXPECT_EQ(run.attributes, uint32_t(Text::UNDERLINE));
+    }
+}
+
 /// A press while an input method is composing takes what was composed and moves the cursor
 TEST_F(TextGesturesGtk, aPressWhileComposing) {
     open(TOOL_TEXT, 1.0);

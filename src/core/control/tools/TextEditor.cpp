@@ -1971,7 +1971,9 @@ void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean ext
         control->setCopyCutEnabled(false);
     }
 
-    this->typing = {};
+    if (!this->bufferEmpty()) {  // An empty text has only one place: the cursor cannot leave it
+        this->typing = {};
+    }
 
     if (this->cursorBlink) {
         // Whenever the cursor moves, the blinking cycle restarts from the start (i.e. the cursor is first shown).
