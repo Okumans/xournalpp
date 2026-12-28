@@ -284,7 +284,7 @@ void StrokeHandler::onButtonReleaseEvent(const PositionInputData& pos, double zo
     straightLineConstraint->endpoint = ptr->getPointVector().back();
     straightLineConstraint->endpointLayer = layer;
     straightLineConstraint->endpointStroke = ptr;
-    straightLineConstraint->endpointTool = h->getToolType();
+    straightLineConstraint->endpointTool = h->activeCanvasTool().id();
 
     xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer, std::move(stroke));
 
@@ -331,7 +331,7 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
     straightLineConstraint->endpoint = recognizedPtr->getPointVector().back();
     straightLineConstraint->endpointLayer = layer;
     straightLineConstraint->endpointStroke = recognizedPtr;
-    straightLineConstraint->endpointTool = control->getToolHandler()->getToolType();
+    straightLineConstraint->endpointTool = control->getToolHandler()->activeCanvasTool().id();
 
     Range range = Range(recognizedPtr->getBoundingBox()).unite(Range(stroke->getBoundingBox()));
     this->stroke.reset();
@@ -377,7 +377,7 @@ void StrokeHandler::onButtonPressEvent(const PositionInputData& pos, double zoom
     this->shiftClickCandidate =
             pos.isShiftDown() && straightLineConstraint->endpoint &&
             straightLineConstraint->endpointLayer == page->getSelectedLayer() &&
-            straightLineConstraint->endpointTool == handler->getToolType() && inkKind &&
+            straightLineConstraint->endpointTool == handler->activeCanvasTool().id() && inkKind &&
             *inkKind != StrokeTool::ERASER &&
             std::find(elements.begin(), elements.end(), straightLineConstraint->endpointStroke) != elements.end();
     if (shiftClickCandidate) {
