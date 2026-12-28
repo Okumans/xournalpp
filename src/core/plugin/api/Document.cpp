@@ -742,9 +742,12 @@ static int applib_documentEdit(lua_State* L) {
         if (text.empty()) {
             throw ScriptError("an edit needs a text for the undo menu");
         }
+        // Applying the edit takes as long as the document makes it take: that is no time of the script
+        std::optional<ScriptClock::Uncounted> applying;
         result = doc.edit(std::move(text), [&] {
             lua_pushvalue(L, 2);
             status = lua_pcall(L, 0, 1, 0);
+            applying.emplace(Plugin::getPluginFromLua(L)->getClock());
             return status == LUA_OK && !(lua_isboolean(L, -1) && !lua_toboolean(L, -1));
         });
     }

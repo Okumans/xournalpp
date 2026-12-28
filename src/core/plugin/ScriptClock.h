@@ -30,6 +30,9 @@ extern "C" {
  * inside a call share the budget of the outermost one.
  *
  * The hook cannot stop a single long call inside C. Coroutines inherit the hook.
+ *
+ * What C++ does for the script and whose length the script does not choose (applying its edit, reading a picture) is
+ * not counted, see Uncounted.
  */
 class ScriptClock {
 public:
@@ -57,13 +60,36 @@ public:
     void leave() { --depth; }
     bool isRunning() const { return depth > 0; }
 
+    /// While one of these exists, no time is counted. What was used before stays used
+    class Uncounted {
+    public:
+        explicit Uncounted(ScriptClock& clock): clock(clock) { clock.pause(); }
+        ~Uncounted() { clock.resume(); }
+        Uncounted(const Uncounted&) = delete;
+        Uncounted& operator=(const Uncounted&) = delete;
+
+    private:
+        ScriptClock& clock;
+    };
+
     /// Whether the running call was stopped
     bool isExpired() const { return expired; }
 
 private:
+    void pause() {
+        if (depth > 0 && paused++ == 0) {
+            used += std::min<Clock::duration>(Clock::now() - last, MAX_STEP);
+        }
+    }
+    void resume() {
+        if (depth > 0 && --paused == 0) {
+            last = Clock::now();
+        }
+    }
+
     bool tick() {
-        if (depth == 0) {
-            return false;
+        if (depth == 0 || paused > 0) {
+            return depth > 0 && expired;
         }
         const auto now = Clock::now();
         used += std::min<Clock::duration>(now - last, MAX_STEP);
@@ -90,6 +116,7 @@ private:
     Clock::duration used{};
     Clock::time_point last{};
     int depth = 0;
+    int paused = 0;
     bool expired = false;
 };
 

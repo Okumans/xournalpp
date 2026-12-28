@@ -137,6 +137,7 @@ public:
 
     /// Whether a function of the script runs at this moment. Then it cannot be unloaded
     bool isRunning() const { return clock.isRunning(); }
+    ScriptClock& getClock() { return clock; }
     /// Whether loadScript() tried to run the script, whether it worked or not
     bool isStarted() const { return started; }
     /// Whether the script is being loaded, or its initUi() runs
