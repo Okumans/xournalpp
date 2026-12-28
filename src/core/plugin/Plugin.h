@@ -262,8 +262,6 @@ public:
     bool hasTool(const std::string& id) const;
     /// @return false if there is no such tool
     bool selectTool(const std::string& id);
-    /// Gives the tool to the application. @return why it cannot be, or nullptr
-    const char* registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script);
 
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
@@ -328,6 +326,9 @@ public:
     lua_State* getLuaState() const { return lua.get(); }
 
 private:
+    /// Gives the tool to the application. @return why it cannot be, or nullptr
+    const char* registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script);
+
     /// Before a command or an answer: nothing may hold elements of the document
     void prepareUserCall();
     /// Keeps the answer until the application is no longer blocked

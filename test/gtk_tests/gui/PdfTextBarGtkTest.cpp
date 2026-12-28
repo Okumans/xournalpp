@@ -345,6 +345,7 @@ GtkWidget* findNamed(GtkWidget* root, const std::string& name) {
     }
     return nullptr;
 }
+
 /// The canvas composes only the part of the page under the selection again, also before anything is selected
 TEST_F(PdfTextBarGtkTest, theSelectionOfPdfTextSaysWhereItIs) {
     ASSERT_NO_FATAL_FAILURE(openLines(20));
@@ -371,7 +372,6 @@ TEST_F(PdfTextBarGtkTest, theSelectionOfPdfTextSaysWhereItIs) {
 }
 
 }  // namespace
-
 
 TEST_F(PdfTextBarGtkTest, theLinkIsAnUnderlineMadeInOneStep) {
     const auto popover = [&](const char* name) { return findNamed(window->getXournal()->getWidget(), name); };

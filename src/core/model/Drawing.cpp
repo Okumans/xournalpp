@@ -157,14 +157,14 @@ std::string checkPath(const std::vector<PathStep>& path, Range& range) {
 
 }  // namespace
 
-auto Drawing::make(std::vector<DrawingItem> items, Problem& error) -> std::shared_ptr<const Drawing> {
-    error = {};
+auto Drawing::make(std::vector<DrawingItem> items, Problem& problem) -> std::shared_ptr<const Drawing> {
+    problem = {};
     const auto fail = [&](size_t index, std::string_view what) -> std::shared_ptr<const Drawing> {
-        error = {index, std::string(what)};
+        problem = {index, std::string(what)};
         return nullptr;
     };
     if (items.size() > MAX_ITEMS) {
-        error.what = "a drawing has at most " + std::to_string(MAX_ITEMS) + " items";
+        problem.what = "a drawing has at most " + std::to_string(MAX_ITEMS) + " items";
         return nullptr;
     }
 
