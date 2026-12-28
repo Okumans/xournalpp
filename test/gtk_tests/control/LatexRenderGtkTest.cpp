@@ -153,7 +153,8 @@ TEST_F(LatexRender, externalEditorAutoConfirmWaitsForTheRenderOfTheSavedText) {
         auto* open = findButton("Open Editor");
         return open && gtk_widget_get_sensitive(open);
     }));
-    ASSERT_EQ(startedRenders(), 1);
+    // Two processes: the one which renders may need longer to start than the editor to end
+    ASSERT_TRUE(waitFor([this] { return startedRenders() == 1; }));
 
     openGate(0);
     ASSERT_TRUE(waitFor([this] { return startedRenders() == 2 || insertedFormula(); }));
