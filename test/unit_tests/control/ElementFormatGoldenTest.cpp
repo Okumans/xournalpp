@@ -57,10 +57,10 @@ std::unique_ptr<Document> everything(const fs::path& recording) {
 }
 
 /// Without what differs between machines and runs: the version of the program, the path of the temporary copy of a
-/// recording
+/// recording ("/tmp/..." or "C:/...")
 std::string comparable(std::string xml) {
     xml = std::regex_replace(xml, std::regex("creator=\"[^\"]*\""), "creator=\"\"");
-    xml = std::regex_replace(xml, std::regex("fn=\"/[^\"]*\""), "fn=\"(temporary copy)\"");
+    xml = std::regex_replace(xml, std::regex("fn=\"(/|[A-Za-z]:)[^\"]*\""), "fn=\"(temporary copy)\"");
     return xml;
 }
 
@@ -75,15 +75,37 @@ std::string withoutLabelHeights(const std::string& xml) {
     return std::regex_replace(xml, std::regex("(<text [^>]*x=\"[^\"]*\") y=\"[^\"]*\"([^>]* wrap=)"), "$1 y=\"\"$2");
 }
 
+/// The first line which is not the same, of both
+std::string firstDifference(const std::string& actual, const std::string& expected) {
+    std::istringstream a(actual);
+    std::istringstream e(expected);
+    std::string lineA;
+    std::string lineE;
+    for (int n = 1;; n++) {
+        const bool moreA = static_cast<bool>(std::getline(a, lineA));
+        const bool moreE = static_cast<bool>(std::getline(e, lineE));
+        if (!moreA && !moreE) {
+            return "only the end of the last line";
+        }
+        if (moreA != moreE || lineA != lineE) {
+            // Quoted: a "\r" at the end of a line can be seen
+            return "line " + std::to_string(n) + "\n  written:  " + (moreA ? testing::PrintToString(lineA) : "(none)") +
+                   "\n  expected: " + (moreE ? testing::PrintToString(lineE) : "(none)");
+        }
+    }
+}
+
 void expectGolden(const std::string& actual, const char* name) {
     const fs::path file = fs::path(GET_TESTFILE(u8"element-formats")) / name;
     std::ifstream in(file, std::ios::binary);
     std::stringstream expected;
     expected << in.rdbuf();
-    if (withoutLabelHeights(actual) != withoutLabelHeights(expected.str())) {
-        const fs::path got = fs::path(PROJECT_BINARY_DIR) / (std::string("xoj-golden-") + name);
-        std::ofstream(got, std::ios::binary) << actual;
-        ADD_FAILURE() << "differs from " << file << ", written to " << got;
+    const std::string got = withoutLabelHeights(actual);
+    const std::string wanted = withoutLabelHeights(expected.str());
+    if (got != wanted) {
+        const fs::path copy = fs::path(PROJECT_BINARY_DIR) / (std::string("xoj-golden-") + name);
+        std::ofstream(copy, std::ios::binary) << actual;
+        ADD_FAILURE() << "differs from " << file << ", written to " << copy << ": " << firstDifference(got, wanted);
     }
 }
 
