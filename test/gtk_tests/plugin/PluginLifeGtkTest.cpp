@@ -404,6 +404,32 @@ TEST_F(PluginLifeTest, theIdOfThePluginNamesItsCommands) {
     EXPECT_TRUE(plugins().find("my.own-id"));
 }
 
+TEST_F(PluginLifeTest, aPluginWhoseIdAndFolderNameAreBothTakenIsNotLoaded) {
+    addPlugin("aa", "function initUi() app.registerUi{ menu = 'first', callback = 'x' } end", "id=taken\n");
+    addPlugin("bb", "function initUi() app.registerUi{ menu = 'second', callback = 'x' } end", "id=zz\n");
+    addPlugin("zz", "function initUi() app.registerUi{ menu = 'third', callback = 'x' } end", "id=taken\n");
+    start();
+    EXPECT_EQ(menuLabels(), (Lines{"first", "second"}));
+
+    // The manager lists it, with the reason
+    std::string third;
+    for (const std::string& id: plugins().getIds()) {
+        if (plugins().find(id)->getName() == "zz") {
+            third = id;
+        }
+    }
+    ASSERT_FALSE(third.empty());
+    const std::string problem = plugins().find(third)->getLoadProblem();
+    EXPECT_NE(problem.find("\"taken\""), std::string::npos) << problem;
+    EXPECT_NE(problem.find("\"zz\""), std::string::npos) << problem;
+    EXPECT_FALSE(plugins().canBeSwitchedOn(third));
+    plugins().setOn(third, false);
+    plugins().setOn(third, true);
+    pump();
+    EXPECT_FALSE(plugins().isOn(third));
+    EXPECT_EQ(menuLabels(), (Lines{"first", "second"}));
+}
+
 TEST_F(PluginLifeTest, aFolderWithACommaKeepsItsChoice) {
     addPlugin("with,comma", "function initUi() report('comma') end");
     addPlugin("with", "function initUi() report('with') end");

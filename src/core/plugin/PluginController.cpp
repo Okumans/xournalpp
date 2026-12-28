@@ -96,18 +96,29 @@ PluginController::PluginController(Control* control): control(control) {
                 slotOf(plugin->getId())->identity.copies.push_back(copy);
                 continue;
             }
+            bool refused = false;
             if (!here.insert(plugin->getId()).second || slotOf(plugin->getId())) {
-                g_warning("Plugin \"%s\": the id \"%s\" is taken. It gets another one.",
-                          char_cast(copy.path.u8string().c_str()), plugin->getId().c_str());
-                plugin->setId(slotOf(plugin->getName()) ? std::string(char_cast(copy.path.u8string())) :
-                                                          plugin->getName());
+                if (slotOf(plugin->getName())) {
+                    plugin->refuse(FS(_F("Not loaded: other plugins already have its id \"{1}\" and the name of its "
+                                         "folder \"{2}\" as their id. Change its id or rename its folder.") %
+                                      plugin->getId() % plugin->getName()));
+                    g_warning("Plugin \"%s\": %s", char_cast(copy.path.u8string().c_str()),
+                              plugin->getLoadProblem().c_str());
+                    refused = true;
+                    plugin->setId(std::string(char_cast(copy.path.u8string())));  // Only to find it in this list
+                } else {
+                    g_warning("Plugin \"%s\": the id \"%s\" is taken. It gets another one.",
+                              char_cast(copy.path.u8string().c_str()), plugin->getId().c_str());
+                    plugin->setId(plugin->getName());
+                }
             }
-            if (!isShipped) {
+            if (!isShipped && !refused) {
                 ofUser.insert(plugin->getId());
             }
             const std::string id = plugin->getId();
             const std::string name = plugin->getName();
             slots.push_back(Slot{{id, {copy}}, {}, name, std::move(plugin), isShipped});
+            slots.back().refused = refused;
         }
     }
     std::sort(slots.begin(), slots.end(), [](const Slot& a, const Slot& b) {
@@ -120,9 +131,12 @@ PluginController::PluginController(Control* control): control(control) {
     std::vector<std::string> awaitingApproval;
     for (size_t rank = 0; rank < slots.size(); ++rank) {
         Slot& slot = slots[rank];
-        slot.choice = choices->read(slot.identity);
         slot.plugin->setRank(rank);
         slot.plugin->setHost(this);
+        if (slot.refused) {
+            continue;
+        }
+        slot.choice = choices->read(slot.identity);
 
         if (slot.choice.on) {
             if (adoptingOlderVersion && !slot.shipped && !slot.choice.allowedPermissions.has_value()) {
@@ -224,6 +238,11 @@ bool PluginController::isOn(const std::string& id) const {
     return slot && slot->choice.on;
 }
 
+bool PluginController::canBeSwitchedOn(const std::string& id) const {
+    const Slot* slot = slotOf(id);
+    return slot && !slot->refused;
+}
+
 bool PluginController::areButtonsHidden(const std::string& id) const {
     const Slot* slot = slotOf(id);
     return slot && slot->choice.buttonsHidden;
@@ -283,14 +302,16 @@ void PluginController::approveAndSetOn(const std::string& id, const xoj::plugin:
 void PluginController::save() {
     std::vector<std::pair<xoj::plugin::PluginIdentity, xoj::plugin::PluginChoice>> all;
     for (const Slot& slot: slots) {
-        all.emplace_back(slot.identity, slot.choice);
+        if (!slot.refused) {
+            all.emplace_back(slot.identity, slot.choice);
+        }
     }
     choices->write(all);
 }
 
 void PluginController::setOn(const std::string& id, bool on) {
     Slot* slot = slotOf(id);
-    if (!slot || slot->choice.on == on) {
+    if (!slot || slot->refused || slot->choice.on == on) {
         return;
     }
     slot->choice.on = on;

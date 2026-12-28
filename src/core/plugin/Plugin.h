@@ -149,6 +149,8 @@ public:
     const std::string& getId() const { return id; }
     /// For a plugin whose id another one of the same kind of folder has
     void setId(std::string newId) { id = std::move(newId); }
+    /// For a plugin which cannot be run at all: getLoadProblem() tells why
+    void refuse(std::string why) { loadProblem = std::move(why); }
 
     /// Where its commands are among those of the other plugins, see CommandSpec::place
     void setRank(size_t newRank) { rank = newRank; }

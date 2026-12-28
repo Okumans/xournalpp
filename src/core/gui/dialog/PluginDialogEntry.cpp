@@ -224,6 +224,7 @@ void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
     setRowValue(*builder, "rowDefault", plugin->isDefaultEnabled() ? _("Enabled") : _("Disabled"));
 
     gtk_switch_set_active(stateSwitch, on);
+    gtk_widget_set_sensitive(GTK_WIDGET(stateSwitch), controller.canBeSwitchedOn(id));
     adw_switch_row_set_active(buttonsSwitch, !controller.areButtonsHidden(id));
     showing = false;
 }
