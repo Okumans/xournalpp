@@ -38,11 +38,10 @@ public:
     GtkWidget* createPopover() const override;
 
     /**
-     * @brief Create a grid containing a miniature for each of the given (standard) page types.
-     * The returned widget is a floating ref.
+     * @brief Create a grid containing a miniature for each of the (standard) page types. It follows the list while
+     * it lives. The returned widget is a floating ref.
      */
-    static GtkWidget* createPreviewGrid(const std::vector<std::unique_ptr<PageTypeInfo>>& pageTypes,
-                                        const std::string_view& prefixedActionName);
+    static GtkWidget* createPreviewGrid(PageTypeHandler& types, const std::string_view& prefixedActionName);
 
     /**
      * @brief Sets the selected paper size of the menu.

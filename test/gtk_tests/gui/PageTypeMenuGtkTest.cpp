@@ -23,6 +23,7 @@
 #include "control/files/DocumentOpener.h"
 #include "control/pages/PageController.h"
 #include "control/pagetype/PageTypeHandler.h"
+#include "gui/menus/PageTypeSelectionMenuBase.h"
 #include "model/PageType.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -71,32 +72,33 @@ protected:
         ASSERT_EQ(control->getDocument()->getPdfPageCount(), 2U);
     }
 
-    uint64_t entryOf(const std::string& format) const {
-        const auto& plain = control->getPageTypes()->getPageTypes();
-        const auto& special = control->getPageTypes()->getSpecialPageTypes();
-        for (size_t i = 0; i < plain.size() + special.size(); ++i) {
-            const auto& info = i < plain.size() ? plain[i] : special[i - plain.size()];
-            if (info->page.id == format) {
-                return i;
+    /// The target of the entry for this style
+    GVariant* entryOf(const std::string& format) const {
+        for (const auto* list:
+             {&control->getPageTypes()->getPageTypes(), &control->getPageTypes()->getSpecialPageTypes()}) {
+            for (const auto& info: *list) {
+                if (info->page.id == format) {
+                    return PageTypeSelectionMenuBase::targetOf(info->page);
+                }
             }
         }
         ADD_FAILURE() << "no entry for the format " << format;
-        return 0;
+        return PageTypeSelectionMenuBase::targetOf(std::nullopt);
     }
 
     void activate(const char* action, GVariant* target) {
         g_action_group_activate_action(G_ACTION_GROUP(control->getGtkWindow()), action, target);
         runMainLoop();
     }
-    void choose(const std::string& format) { activate(MENU_ACTION, g_variant_new_uint64(entryOf(format))); }
+    void choose(const std::string& format) { activate(MENU_ACTION, entryOf(format)); }
 
-    uint64_t stateOf(const char* action) const {
+    std::string stateOf(const char* action) const {
         GVariant* state = g_action_group_get_action_state(G_ACTION_GROUP(control->getGtkWindow()), action);
-        const uint64_t value = g_variant_get_uint64(state);
+        const auto type = PageTypeSelectionMenuBase::pageTypeOf(state);
         g_variant_unref(state);
-        return value;
+        return type ? type->id : "";
     }
-    uint64_t menuState() const { return stateOf(MENU_ACTION); }
+    std::string menuState() const { return stateOf(MENU_ACTION); }
 
     std::string currentFormat() const { return control->getCurrentPage()->getBackgroundType().id; }
 
@@ -128,7 +130,7 @@ protected:
 TEST_F(PageTypeMenuGtkTest, aPageWithAPdfBackgroundCanPickAnotherPdfPage) {
     openPdf();
     ASSERT_EQ(currentFormat(), PageType::PDF);
-    ASSERT_EQ(menuState(), entryOf(PageType::PDF));
+    ASSERT_EQ(menuState(), PageType::PDF);
     ASSERT_TRUE(dialogs().empty());
 
     choose(PageType::PDF);
@@ -142,7 +144,7 @@ TEST_F(PageTypeMenuGtkTest, aCancelledPdfPickerOpensAgain) {
 
     choose(PageType::PDF);
     ASSERT_NO_FATAL_FAILURE(closeDialog());
-    EXPECT_EQ(menuState(), entryOf("plain"));
+    EXPECT_EQ(menuState(), "plain");
 
     choose(PageType::PDF);
     EXPECT_EQ(dialogs().size(), 1U) << "the PDF page picker";
@@ -153,7 +155,7 @@ TEST_F(PageTypeMenuGtkTest, aCancelledImagePickerOpensAgain) {
 
     choose(PageType::IMAGE);
     ASSERT_NO_FATAL_FAILURE(closeDialog());
-    EXPECT_EQ(menuState(), entryOf(before));
+    EXPECT_EQ(menuState(), before);
 
     choose(PageType::IMAGE);
     EXPECT_EQ(dialogs().size(), 1U) << "the image picker";
@@ -164,7 +166,7 @@ TEST_F(PageTypeMenuGtkTest, theMessageAboutMissingPdfPagesShowsAgain) {
 
     choose(PageType::PDF);
     ASSERT_NO_FATAL_FAILURE(closeDialog());
-    EXPECT_EQ(menuState(), entryOf(before));
+    EXPECT_EQ(menuState(), before);
 
     choose(PageType::PDF);
     EXPECT_EQ(dialogs().size(), 1U) << "the error message";
@@ -178,11 +180,11 @@ TEST_F(PageTypeMenuGtkTest, anUndoneBackgroundCanBeChosenAgain) {
     control->getUndoRedoHandler()->undo();
     runMainLoop();
     ASSERT_EQ(currentFormat(), "plain");
-    EXPECT_EQ(menuState(), entryOf("plain"));
+    EXPECT_EQ(menuState(), "plain");
 
     control->getUndoRedoHandler()->redo();
     runMainLoop();
-    EXPECT_EQ(menuState(), entryOf("ruled"));
+    EXPECT_EQ(menuState(), "ruled");
 
     control->getUndoRedoHandler()->undo();
     runMainLoop();
@@ -203,18 +205,18 @@ TEST_F(PageTypeMenuGtkTest, theMenuFollowsTheCurrentPage) {
     choose("plain");
     control->firePageSelected(size_t{1});
     choose("ruled");
-    EXPECT_EQ(menuState(), entryOf("ruled"));
+    EXPECT_EQ(menuState(), "ruled");
 
     control->firePageSelected(size_t{0});
-    EXPECT_EQ(menuState(), entryOf("plain"));
+    EXPECT_EQ(menuState(), "plain");
 
     // A change that did not come from the menu, as a plugin makes it
     control->getPageBackgroundChangeController()->changeBackground({control->getCurrentPage()}, PageType("graph"));
-    EXPECT_EQ(menuState(), entryOf("graph"));
+    EXPECT_EQ(menuState(), "graph");
 
     control->getPageController().deletePages(control->getPageController().selectedPages());
     runMainLoop();
-    EXPECT_EQ(menuState(), entryOf("ruled"));
+    EXPECT_EQ(menuState(), "ruled");
 }
 
 TEST_F(PageTypeMenuGtkTest, theCurrentBackgroundCanBeAppliedToAllPages) {
@@ -225,16 +227,16 @@ TEST_F(PageTypeMenuGtkTest, theCurrentBackgroundCanBeAppliedToAllPages) {
     for (const PageRef& page: pages()) {
         EXPECT_EQ(page->getBackgroundType().id, "graph");
     }
-    EXPECT_EQ(menuState(), entryOf("graph"));
+    EXPECT_EQ(menuState(), "graph");
 }
 
 /// The menu for new pages holds a choice, whatever the current page looks like
 TEST_F(PageTypeMenuGtkTest, theTypeForNewPagesStaysAsChosen) {
     choose("plain");
-    activate(NEW_PAGE_ACTION, g_variant_new_uint64(entryOf("dotted")));
+    activate(NEW_PAGE_ACTION, entryOf("dotted"));
     choose("ruled");
 
-    EXPECT_EQ(stateOf(NEW_PAGE_ACTION), entryOf("dotted"));
+    EXPECT_EQ(stateOf(NEW_PAGE_ACTION), "dotted");
     control->getPageBackgroundChangeController()->insertNewPage(1, false);
     runMainLoop();
     EXPECT_EQ(control->getDocument()->getPage(1)->getBackgroundType().id, "dotted");

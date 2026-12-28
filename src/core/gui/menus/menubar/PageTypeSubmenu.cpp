@@ -22,8 +22,8 @@ static constexpr auto SELECTION_ACTION_NAME = "menu.pick-page-type";
 static constexpr auto APPLY_ALL_ACTION_NAME = "menu.apply-current-page-type-to-all-pages";
 static constexpr auto SUBMENU_ID = "menuJournalPaperBackground";
 
-auto createPageTypesSection(const std::vector<std::unique_ptr<PageTypeInfo>>& pageTypes, size_t index) {
-    GMenu* menu = g_menu_new();
+void fillSection(GMenu* menu, const std::vector<std::unique_ptr<PageTypeInfo>>& pageTypes) {
+    g_menu_remove_all(menu);
 
     // Todo(c++20) constexpr this
     std::string actionName = G_ACTION_NAMESPACE;
@@ -32,10 +32,9 @@ auto createPageTypesSection(const std::vector<std::unique_ptr<PageTypeInfo>>& pa
     for (auto& pageInfo: pageTypes) {
         xoj::util::GObjectSPtr<GMenuItem> item(g_menu_item_new(pageInfo->name.c_str(), nullptr), xoj::util::adopt);
         g_menu_item_set_action_and_target_value(item.get(), actionName.c_str(),
-                                                xoj::util::makeGVariantSPtr(index++).get());
+                                                PageTypeSelectionMenuBase::targetOf(pageInfo->page));
         g_menu_append_item(menu, item.get());
     }
-    return xoj::util::GObjectSPtr<GMenu>(menu, xoj::util::adopt);
 }
 
 auto createApplyToAllPagesSection() {
@@ -55,13 +54,15 @@ PageTypeSubmenu::PageTypeSubmenu(PageTypeHandler* typesHandler, PageBackgroundCh
                                  const Settings* settings, GtkApplicationWindow* win):
         PageTypeSelectionMenuBase(typesHandler, settings, SELECTION_ACTION_NAME),
         controller(controller),
-        generatedPageTypesSection(createPageTypesSection(typesHandler->getPageTypes(), 0)),
-        specialPageTypesSection(
-                createPageTypesSection(typesHandler->getSpecialPageTypes(), typesHandler->getPageTypes().size())),
+        generatedPageTypesSection(g_menu_new(), xoj::util::adopt),
+        specialPageTypesSection(g_menu_new(), xoj::util::adopt),
         applyToAllPagesSection(createApplyToAllPagesSection()),
         applyToAllPagesAction(g_simple_action_new(APPLY_ALL_ACTION_NAME, nullptr), xoj::util::adopt) {
 
     static_assert(is_action_namespace_match<decltype(win)>(G_ACTION_NAMESPACE));
+
+    fillSections();
+    typesListening = typesHandler->listen([this]() { fillSections(); });
 
     g_action_map_add_action(G_ACTION_MAP(win), G_ACTION(typeSelectionAction.get()));
     g_action_map_add_action(G_ACTION_MAP(win), G_ACTION(applyToAllPagesAction.get()));
@@ -73,6 +74,11 @@ PageTypeSubmenu::PageTypeSubmenu(PageTypeHandler* typesHandler, PageBackgroundCh
                          }
                      }),
                      this->controller);
+}
+
+void PageTypeSubmenu::fillSections() {
+    fillSection(generatedPageTypesSection.get(), types->getPageTypes());
+    fillSection(specialPageTypesSection.get(), types->getSpecialPageTypes());
 }
 
 void PageTypeSubmenu::setDisabled(bool disabled) {

@@ -44,6 +44,34 @@ PageTypeHandler::PageTypeHandler(GladeSearchpath* gladeSearchPath) {
     // Special types
     addPageTypeInfo(_("With PDF background"), PageType(PageType::PDF), specialTypes);
     addPageTypeInfo(_("Image"), PageType(PageType::IMAGE), specialTypes);
+
+    this->patternListening = xoj::view::listenPagePatterns([this](std::string_view id) { this->patternChanged(id); });
+}
+
+void PageTypeHandler::patternChanged(std::string_view id) {
+    const auto isOfIt = [id](const auto& t) { return t->page.id == id; };
+    if (const auto pattern = xoj::view::findPagePattern(id)) {
+        if (std::ranges::any_of(types, isOfIt)) {
+            return;
+        }
+        addPageTypeInfo(pattern->name(), PageType(std::string(id)), types);
+    } else if (std::erase_if(types, isOfIt) == 0) {
+        return;
+    }
+    // A listener may remove itself
+    for (const auto& changed: Listeners(*listeners)) {
+        (*changed)();
+    }
+}
+
+auto PageTypeHandler::listen(std::function<void()> changed) -> xoj::util::Registration {
+    auto listener = std::make_shared<const std::function<void()>>(std::move(changed));
+    listeners->push_back(listener);
+    return xoj::util::Registration([all = std::weak_ptr(listeners), listener] {
+        if (const auto list = all.lock()) {
+            std::erase(*list, listener);
+        }
+    });
 }
 
 PageTypeHandler::~PageTypeHandler() = default;

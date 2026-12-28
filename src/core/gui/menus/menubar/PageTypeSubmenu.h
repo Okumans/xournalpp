@@ -14,6 +14,7 @@
 #include <gio/gio.h>  // for GMenu, GSimpleAction
 
 #include "gui/menus/PageTypeSelectionMenuBase.h"
+#include "util/Registration.h"
 #include "util/raii/GObjectSPtr.h"
 
 #include "AbstractSubmenu.h"
@@ -37,6 +38,8 @@ public:
 
 private:
     void entryChosen(GVariant* target, const PageTypeInfo* info) override;
+    /// The sections of the patterns and of the special types, as the list of page types is now
+    void fillSections();
 
     PageBackgroundChangeController* controller;
 
@@ -44,4 +47,5 @@ private:
     xoj::util::GObjectSPtr<GMenu> specialPageTypesSection;
     xoj::util::GObjectSPtr<GMenu> applyToAllPagesSection;
     xoj::util::GObjectSPtr<GSimpleAction> applyToAllPagesAction;
+    xoj::util::Registration typesListening;
 };

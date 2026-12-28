@@ -29,7 +29,8 @@ static constexpr auto ORIENTATION_SELECTION_ACTION_NAME = "select-page-orientati
 static constexpr auto PAGESIZE_COMBOBOX_CHANGE_ACTION_NAME = "change-combobox-page-size-selection-new-page";
 static constexpr auto PAGESIZE_CHANGED_ACTION_NAME = "changed-page-size-selection-new-page";
 
-GtkWidget* createEntryWithoutPreview(const char* label, size_t entryNb, const std::string_view& prefixedActionName) {
+GtkWidget* createEntryWithoutPreview(const char* label, const std::optional<PageType>& pt,
+                                     const std::string_view& prefixedActionName) {
     GtkWidget* button = gtk_toggle_button_new();
 
     GtkWidget* labelWidget = gtk_label_new(label);
@@ -41,7 +42,7 @@ GtkWidget* createEntryWithoutPreview(const char* label, size_t entryNb, const st
 
     gtk_button_set_child(GTK_BUTTON(button), labelWidget);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), prefixedActionName.data());
-    gtk_actionable_set_action_target_value(GTK_ACTIONABLE(button), xoj::util::makeGVariantSPtr(entryNb).get());
+    gtk_actionable_set_action_target_value(GTK_ACTIONABLE(button), PageTypeSelectionMenuBase::targetOf(pt));
     xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(button));
     return button;
 }
@@ -79,10 +80,10 @@ auto createPageSizeChangedGAction() -> GSimpleAction* {
 
 /**
  * @brief Create a togglebutton containing a miniature of the given (standard) page type
- *      The toggle button is initialized to follow a GAction with the given action name and target value entryNb.
+ *      The toggle button follows a GAction with the given action name, its target value is the page type.
  *      The returned widget is a floating ref.
  */
-GtkWidget* createEntryWithPreview(const PageTypeInfo* pti, size_t entryNb, const std::string_view& prefixedActionName) {
+GtkWidget* createEntryWithPreview(const PageTypeInfo* pti, const std::string_view& prefixedActionName) {
     GtkWidget* button = gtk_toggle_button_new();
 
     // // Use to restore labels in the menu
@@ -96,7 +97,7 @@ GtkWidget* createEntryWithPreview(const PageTypeInfo* pti, size_t entryNb, const
     gtk_button_set_child(GTK_BUTTON(button), preview);  // takes ownership of preview
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, pti->name.c_str(), -1);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), prefixedActionName.data());
-    gtk_actionable_set_action_target_value(GTK_ACTIONABLE(button), xoj::util::makeGVariantSPtr(entryNb).get());
+    gtk_actionable_set_action_target_value(GTK_ACTIONABLE(button), PageTypeSelectionMenuBase::targetOf(pti->page));
     xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(button));
     return button;
 }
@@ -123,19 +124,19 @@ GtkWidget* createSeparator() {
 
 };  // namespace
 
-GtkWidget* PageTypeSelectionPopover::createPreviewGrid(const std::vector<std::unique_ptr<PageTypeInfo>>& pageTypes,
-                                                       const std::string_view& prefixedActionName) {
+namespace {
+GtkWidget* createGridOfPreviews(const std::vector<std::unique_ptr<PageTypeInfo>>& pageTypes,
+                                const std::string_view& prefixedActionName) {
     GtkGrid* grid = createEmptyGrid();
     gtk_widget_set_margin_top(GTK_WIDGET(grid), 10);
 
-    size_t n = 0;
     int gridX = 0;
     int gridY = 0;
 
     for (const auto& pageInfo: pageTypes) {
         // Special page types do not get a preview
         xoj_assert(!pageInfo->page.isSpecial());
-        auto* entry = createEntryWithPreview(pageInfo.get(), n++, prefixedActionName);
+        auto* entry = createEntryWithPreview(pageInfo.get(), prefixedActionName);
         if (gridX >= PAGE_TYPES_PER_ROW) {
             gridX = 0;
             gridY++;
@@ -144,6 +145,22 @@ GtkWidget* PageTypeSelectionPopover::createPreviewGrid(const std::vector<std::un
         gridX++;
     }
     return GTK_WIDGET(grid);
+}
+}  // namespace
+
+GtkWidget* PageTypeSelectionPopover::createPreviewGrid(PageTypeHandler& types,
+                                                       const std::string_view& prefixedActionName) {
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    auto fill = [box, types = &types, action = std::string(prefixedActionName)]() {
+        while (GtkWidget* old = gtk_widget_get_first_child(box)) {
+            gtk_box_remove(GTK_BOX(box), old);
+        }
+        gtk_box_append(GTK_BOX(box), createGridOfPreviews(types->getPageTypes(), action));
+    };
+    fill();
+    g_object_set_data_full(G_OBJECT(box), "xoj-page-types", new xoj::util::Registration(types.listen(fill)),
+                           xoj::util::destroy_cb<xoj::util::Registration>);
+    return box;
 }
 
 PageTypeSelectionPopover::PageTypeSelectionPopover(Control* control, Settings* settings, GtkApplicationWindow* win):
@@ -242,7 +259,7 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
     GtkBox* box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
     gtk_popover_set_child(GTK_POPOVER(popover), GTK_WIDGET(box));
 
-    GtkWidget* previewGrid = createPreviewGrid(types->getPageTypes(), prefixedPageTypeActionName);
+    GtkWidget* previewGrid = createPreviewGrid(*types, prefixedPageTypeActionName);
     gtk_widget_set_margin_bottom(previewGrid, 5);
     gtk_box_append(box, previewGrid);
 
@@ -254,17 +271,14 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
 
     int gridX = 0;
     // Create a special entry for copying the current page's background
-    // It has index == npos
     gtk_grid_attach(specialTypesGrid,
-                    createEntryWithoutPreview(_("Copy current background"), npos, prefixedPageTypeActionName), gridX++,
-                    0, 1, 1);
+                    createEntryWithoutPreview(_("Copy current background"), std::nullopt, prefixedPageTypeActionName),
+                    gridX++, 0, 1, 1);
 
-    // The indices of special page types start after the normal page types'
-    size_t n = types->getPageTypes().size();
     for (const auto& pageInfo: types->getSpecialPageTypes()) {
         gtk_grid_attach(specialTypesGrid,
-                        createEntryWithoutPreview(pageInfo->name.c_str(), n++, prefixedPageTypeActionName), gridX++, 0,
-                        1, 1);
+                        createEntryWithoutPreview(pageInfo->name.c_str(), pageInfo->page, prefixedPageTypeActionName),
+                        gridX++, 0, 1, 1);
     }
 
     while (gridX < PAGE_TYPES_PER_ROW) {
@@ -311,10 +325,9 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
                 auto [pageFormatDD, self] =
                         *static_cast<std::pair<GtkWidget*, const PageTypeSelectionPopover*>*>(pointerTuple);
                 xoj::util::GVariantSPtr state(g_action_get_state(G_ACTION(a)), xoj::util::adopt);
-                auto selectedIndex = getGVariantValue<size_t>(state.get());
+                const auto selected = pageTypeOf(state.get());
                 // Enable page format selection for all page types except special ones (PDF and image)
-                bool shouldPageFormatSettingsBeEnabled =
-                        selectedIndex == COPY_CURRENT_PLACEHOLDER || selectedIndex < self->types->getPageTypes().size();
+                bool shouldPageFormatSettingsBeEnabled = !selected || !selected->isSpecial();
                 gtk_widget_set_sensitive(pageFormatDD, shouldPageFormatSettingsBeEnabled);
 
                 g_simple_action_set_enabled(self->orientationAction.get(),
@@ -354,9 +367,8 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
             G_CALLBACK((+[](GObject* a, GParamSpec*, gpointer pointerTuple) {
                 auto [btn, self] = *static_cast<std::pair<GtkWidget*, const PageTypeSelectionPopover*>*>(pointerTuple);
                 xoj::util::GVariantSPtr state(g_action_get_state(G_ACTION(a)), xoj::util::adopt);
-                auto selectedIndex = getGVariantValue<size_t>(state.get());
-                gtk_widget_set_sensitive(
-                        btn, selectedIndex != COPY_CURRENT_PLACEHOLDER || self->selectedPageSize.has_value());
+                gtk_widget_set_sensitive(btn,
+                                         pageTypeOf(state.get()).has_value() || self->selectedPageSize.has_value());
             })),
             applyToCurrentPageButton);
 
