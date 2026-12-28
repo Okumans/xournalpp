@@ -71,6 +71,13 @@ public:
     Point relativeLineTo(const Point& p, double ratio) const;
 
     /**
+     * @brief Whether there is a place with these coordinates. A damaged file can hold numbers which are none, or so big
+     * that what is calculated with them is none. No page reaches as far as 1e12.
+     */
+    static bool isPlace(double x, double y);
+    bool hasPlace() const { return isPlace(this->x, this->y); }
+
+    /**
      * @brief Compare if this Point has the same position as another Point.
      * @param p The other Point.
      * @return True if the coordinates are equal. False otherwise.

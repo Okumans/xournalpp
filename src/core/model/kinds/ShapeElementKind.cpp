@@ -1,5 +1,4 @@
 #include <algorithm>  // for min, clamp
-#include <cmath>      // for isfinite
 #include <cstddef>    // for size_t
 #include <memory>     // for make_shared, unique_ptr
 #include <optional>   // for optional
@@ -121,7 +120,7 @@ bool setPoints(Element& e, const PropertyValue& value) {
     std::vector<xoj::util::Point<double>> pts;
     pts.reserve(points->size());
     for (const Point& p: *points) {
-        if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+        if (!p.hasPlace()) {
             return false;
         }
         pts.emplace_back(p.x, p.y);
