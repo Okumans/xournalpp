@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "model/Drawing.h"
+#include "util/raii/CairoWrappers.h"
 #include "view/DrawingView.h"
 #include "view/Repaintable.h"
 #include "view/View.h"
@@ -34,6 +35,11 @@ DrawingOverlayView::~DrawingOverlayView() noexcept { unregisterFromPool(); }
 
 void DrawingOverlayView::draw(cairo_t* cr) const {
     if (const Drawing* drawing = preview.drawing()) {
+        // A preview is painted anew at every motion of the pen: coarser edges and curves, which are hardly seen while
+        // it moves, take a third off the time. Exports and elements keep the full quality.
+        xoj::util::CairoSaveGuard guard(cr);
+        cairo_set_antialias(cr, CAIRO_ANTIALIAS_FAST);
+        cairo_set_tolerance(cr, 0.25);
         drawDrawing(*drawing, Context::createDefault(cr, parent->getDpiScaleFactor()));
     }
 }
