@@ -456,8 +456,9 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
     // on the way, so ask the select tools for more than the keys.
     if (xournal->selection && !xournal->selection->isMoving()) {
         const auto& tool = toolHandler->activeCanvasTool();
-        const bool toolsPress = tool.selectionAtPress(heldKeys(event)) != SelectionAtPress::ENDS;
-        if (this->deviceClassPressed ? toolsPress || tool.spec().isSelect : isShiftDown && toolsPress) {
+        const auto fate = tool.selectionAtPress(heldKeys(event));
+        if (this->deviceClassPressed ? fate != SelectionAtPress::ENDS || tool.spec().isSelect :
+                                       isShiftDown && fate == SelectionAtPress::PASSED_OVER) {
             handleSelectionMove = false;
             // Cursor mode to match the multiple-selection mode
             xournal->view->getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
@@ -472,7 +473,7 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 
         if (xournal->selection->isMoving()) {
             selection->mouseMove(pos.x, pos.y, pos.isAltDown(), pos.isShiftDown(), pos.isControlDown());
-        } else if (!isShiftDown) {
+        } else {
             CursorSelectionType selType = selection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom());
             xournal->view->getCursor()->setMouseSelectionType(selType);
         }
@@ -671,7 +672,7 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
         }
         const auto& tool = toolHandler->activeCanvasTool();
         if (!(event.state & GDK_SHIFT_MASK) || tool.pansView() ||
-            tool.selectionAtPress(heldKeys(event)) == SelectionAtPress::ENDS) {
+            tool.selectionAtPress(heldKeys(event)) != SelectionAtPress::PASSED_OVER) {
             auto pos = getInputDataRelativeToCurrentPage(activeSelection->getView(), event);
             cursor->setMouseSelectionType(
                     activeSelection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom()));
