@@ -212,6 +212,26 @@ bool xoj::tool::isValidToolType(ToolType type) {
     return type >= TOOL_PEN && static_cast<size_t>(type) < TOOL_END_ENTRY;
 }
 
+namespace {
+constexpr std::string_view BUILTIN_PREFIX = "xournalpp.";
+}
+
+std::string xoj::tool::builtinToolId(ToolType type) {
+    return isValidToolType(type) ? std::string(BUILTIN_PREFIX) + std::string(getToolSpec(type).name) : std::string();
+}
+
+ToolType xoj::tool::builtinToolType(std::string_view id) {
+    if (id.starts_with(BUILTIN_PREFIX)) {
+        id.remove_prefix(BUILTIN_PREFIX.size());
+        for (const auto& spec: TOOL_SPECS) {
+            if (spec.type != TOOL_NONE && spec.name == id) {
+                return spec.type;
+            }
+        }
+    }
+    return TOOL_NONE;
+}
+
 const xoj::tool::ToolSpec& xoj::tool::getToolSpec(ToolType type) {
     const auto idx = static_cast<size_t>(type);
     if (type >= TOOL_NONE && idx < TOOL_SPECS.size()) {

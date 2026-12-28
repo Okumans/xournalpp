@@ -11,8 +11,9 @@
 
 
 bool InputUtils::applyButton(ToolHandler* toolHandler, Settings* settings, Button button) {
-    // A button without a tool of its own uses the one of the toolbar, whatever another button has left behind
-    if (settings->getButtonConfig(button)->getAction() == TOOL_NONE) {
+    // A button without a tool of its own (or whose tool is not there) uses the one of the toolbar, whatever another
+    // button has left behind
+    if (settings->getButtonConfig(button)->getToolId().empty() || !toolHandler->hasButtonTool(button)) {
         return toolHandler->pointActiveToolToToolbarTool();
     }
 
@@ -20,7 +21,6 @@ bool InputUtils::applyButton(ToolHandler* toolHandler, Settings* settings, Butto
     if (toolHandler->pointActiveToolToButtonTool(button)) {
         ButtonConfig* cfg = settings->getButtonConfig(button);
 
-        xoj_assert(cfg->getAction() != TOOL_NONE);
         cfg->applyNoChangeSettings(toolHandler, button);
         return true;
     }
@@ -30,7 +30,8 @@ bool InputUtils::applyButton(ToolHandler* toolHandler, Settings* settings, Butto
 bool InputUtils::touchDrawingDisallowed(ToolHandler* toolHandler, Settings* settings) {
     static bool warningAlreadyShown{false};
     ButtonConfig* cfg = settings->getButtonConfig(Button::BUTTON_TOUCH);
-    if (cfg->getDisableDrawing() && cfg->getAction() == TOOL_NONE && toolHandler->isDrawingTool()) {
+    const bool noTool = cfg->getToolId().empty() || !toolHandler->hasButtonTool(Button::BUTTON_TOUCH);
+    if (cfg->getDisableDrawing() && noTool && toolHandler->isDrawingTool()) {
         if (!warningAlreadyShown)
             g_message("Ignoring touchscreen for drawing:\n"
                       " Please check the settings for Touchscreen.\n"

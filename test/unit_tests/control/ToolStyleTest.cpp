@@ -55,6 +55,7 @@ public:
     void clearSelectionEndText() override { calls.emplace_back("clearSelectionEndText"); }
     void selectElement(const PageRef&, Layer*, Element*) override { calls.emplace_back("selectElement"); }
     void cancelToolInput() override { calls.emplace_back("cancelToolInput"); }
+    void dropGesturesOf(const xoj::canvastool::CanvasTool&) override { calls.emplace_back("dropGestures"); }
     void endTextAllPages() override { calls.emplace_back("endText"); }
     void endLinkAllPages() override { calls.emplace_back("endLink"); }
     void endSplineAllPages() override { calls.emplace_back("endSpline"); }

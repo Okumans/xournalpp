@@ -894,8 +894,23 @@ void Settings::loadButtonConfig() {
         string sType;
         if (e.getString("tool", sType)) {
             ToolType type = toolTypeFromString(sType);
-            cfg->action = type;
+            cfg->setTool(xoj::tool::builtinToolId(type), {});
             cfg->shapeKind = std::nullopt;
+
+            // A tool which is not one of the application's: "none" for older versions, with its id beside it. All its
+            // settings are kept, whether it is there or not.
+            if (string id; type == TOOL_NONE && e.getString("registeredTool", id) && !id.empty()) {
+                string name;
+                e.getString("registeredToolName", name);
+                cfg->setTool(std::move(id), std::move(name));
+                string value;
+                cfg->size = e.getString("size", value) ? toolSizeFromString(value) : TOOL_SIZE_NONE;
+                cfg->strokeType = e.getString("strokeType", value) ? strokeTypeFromString(value) : STROKE_TYPE_NONE;
+                int iColor{};
+                cfg->color = e.getInt("color", iColor) ? std::make_optional(Color(as_unsigned(iColor))) : std::nullopt;
+                cfg->drawingType = DRAWING_TYPE_DONT_CHANGE;
+                cfg->eraserMode = ERASER_TYPE_NONE;
+            }
 
             if (type != TOOL_NONE) {
                 if (type == TOOL_PEN) {
@@ -914,7 +929,7 @@ void Settings::loadButtonConfig() {
                             g_message("Settings: button \"%s\" drew \"%s\" with the %s, it now selects the Shape tool",
                                       buttonToString(static_cast<Button>(i)), drawingType.c_str(), sType.c_str());
                             type = TOOL_SHAPE;
-                            cfg->action = TOOL_SHAPE;
+                            cfg->setTool(xoj::tool::builtinToolId(TOOL_SHAPE), {});
                             cfg->drawingType = DRAWING_TYPE_DONT_CHANGE;
                             cfg->strokeType = STROKE_TYPE_NONE;
                             cfg->shapeKind = kind;
@@ -1180,7 +1195,7 @@ void Settings::saveButtonConfig() {
         SElement& e = s.child(buttonToString(static_cast<Button>(i)));
         const auto& cfg = buttonConfig[i];
 
-        ToolType const type = cfg->action;
+        ToolType const type = cfg->getAction();
         e.setString("tool", toolTypeToString(type).data());
 
         if (type != TOOL_NONE) {
@@ -1205,6 +1220,22 @@ void Settings::saveButtonConfig() {
             }
 
             if (xoj::tool::hasCapability(type, TOOL_CAP_COLOR) && cfg->color) {
+                e.setIntHex("color", int32_t(uint32_t(*cfg->color)));
+            }
+        }
+
+        if (type == TOOL_NONE && !cfg->toolId.empty()) {
+            e.setString("registeredTool", cfg->toolId);
+            if (!cfg->toolName.empty()) {
+                e.setString("registeredToolName", cfg->toolName);
+            }
+            if (cfg->size != TOOL_SIZE_NONE) {
+                e.setString("size", toolSizeToString(cfg->size).data());
+            }
+            if (cfg->strokeType != STROKE_TYPE_NONE) {
+                e.setString("strokeType", strokeTypeToString(cfg->strokeType).data());
+            }
+            if (cfg->color) {
                 e.setIntHex("color", int32_t(uint32_t(*cfg->color)));
             }
         }

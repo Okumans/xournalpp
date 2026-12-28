@@ -1,16 +1,51 @@
 #include "CanvasToolRegistry.h"
 
-#include <utility>  // for move
+#include <algorithm>  // for find, find_if
+#include <utility>    // for move
+
+#include "util/StringUtils.h"  // for StringUtils
 
 #include "BuiltinTools.h"
 
 namespace xoj::canvastool {
 
-const CanvasTool* CanvasToolRegistry::add(std::unique_ptr<CanvasTool> tool) {
-    if (find(tool->id())) {
-        return nullptr;
+namespace {
+/// Settings and toolbar files name the tools by their ids
+bool isUsableId(const std::string& id) {
+    return !id.empty() && StringUtils::isXmlSafe(id) && id.find_first_of(",\n\r\t") == std::string::npos &&
+           id != "none" && toolTypeFromString(id) == TOOL_NONE;
+}
+}  // namespace
+
+CanvasToolRegistry::CanvasToolRegistry() {
+    for (int type = TOOL_PEN; type < TOOL_END_ENTRY; ++type) {
+        tools.push_back(makeBuiltinTool(static_cast<ToolType>(type)));
     }
-    return tools.emplace_back(std::move(tool)).get();
+}
+
+CanvasToolRegistry::~CanvasToolRegistry() { aliveFlag.invalidate(); }
+
+auto CanvasToolRegistry::add(std::unique_ptr<CanvasTool> tool) -> std::optional<xoj::util::Registration> {
+    if (!tool || tool->spec().type != TOOL_NONE || !isUsableId(tool->id()) || find(tool->id())) {
+        return std::nullopt;
+    }
+    const CanvasTool* added = tools.emplace_back(std::move(tool)).get();
+    for (auto* listener: std::vector(listeners)) {
+        listener->toolAdded(*added);
+    }
+    return xoj::util::Registration(aliveFlag.bind([this, added]() { remove(added); }));
+}
+
+void CanvasToolRegistry::remove(const CanvasTool* tool) {
+    const auto it = std::find_if(tools.begin(), tools.end(), [tool](const auto& t) { return t.get() == tool; });
+    if (it == tools.end()) {
+        return;
+    }
+    const std::unique_ptr<CanvasTool> removed = std::move(*it);
+    tools.erase(it);
+    for (auto* listener: std::vector(listeners)) {
+        listener->toolRemoved(*removed);
+    }
 }
 
 const CanvasTool* CanvasToolRegistry::find(std::string_view id) const {
@@ -34,12 +69,9 @@ const CanvasTool& CanvasToolRegistry::of(ToolType type) const {
     return none;
 }
 
-CanvasToolRegistry CanvasToolRegistry::makeBuiltin() {
-    CanvasToolRegistry registry;
-    for (int type = TOOL_PEN; type < TOOL_END_ENTRY; ++type) {
-        registry.add(makeBuiltinTool(static_cast<ToolType>(type)));
-    }
-    return registry;
+auto CanvasToolRegistry::listen(CanvasToolListener& listener) -> xoj::util::Registration {
+    listeners.push_back(&listener);
+    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { std::erase(listeners, l); }));
 }
 
 }  // namespace xoj::canvastool

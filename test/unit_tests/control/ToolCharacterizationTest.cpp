@@ -10,9 +10,12 @@
  */
 
 #include <array>     // for array
+#include <fstream>   // for ifstream
+#include <iterator>  // for istreambuf_iterator
 #include <map>       // for map
 #include <memory>    // for unique_ptr, make_unique
 #include <optional>  // for optional
+#include <set>       // for set
 #include <string>    // for string
 
 #include <config-test.h>
@@ -323,6 +326,287 @@ TEST(ToolCharacterization, buttonWithoutSettingsCopiesTheToolbarTool) {
         }
         if (caps.find('C') != std::string::npos) {
             EXPECT_EQ(tools.getColor(), Color(0xff654321U));
+        }
+    }
+}
+
+/// The <data name="..."> block of a settings file, as it is in the file
+std::string blockOf(const fs::path& file, const std::string& name) {
+    std::ifstream in(file, std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const auto begin = text.find("  <data name=\"" + name + "\">");
+    const auto end = text.find("\n  </data>\n", begin);
+    return begin == std::string::npos || end == std::string::npos ? "" :
+                                                                    text.substr(begin, end - begin) + "\n  </data>\n";
+}
+
+/// Every built-in tool with a value of its own in every setting it has
+void setEverySetting(ToolHandler& tools) {
+    int n = 0;
+    for (const Row& row: ROWS) {
+        Tool& tool = tools.getTool(row.type);
+        const std::string caps = row.caps;
+        ++n;
+        if (caps.find('C') != std::string::npos) {
+            tool.setColor(Color(0x80000000U + static_cast<uint32_t>(n) * 0x010203U));
+        }
+        if (caps.find('S') != std::string::npos) {
+            tool.setSize(static_cast<ToolSize>(n % 5));
+        }
+        if (caps.find('F') != std::string::npos) {
+            tool.setFill(true);
+            tool.setFillAlpha(n);
+        }
+        if (caps.find('P') != std::string::npos) {
+            tool.setDrawingType(row.type == TOOL_PEN ? DRAWING_TYPE_SPLINE : DRAWING_TYPE_SHAPE_RECOGNIZER);
+        }
+        if (caps.find('L') != std::string::npos) {
+            tool.setLineStyle(strokeTypeToLineStyle(STROKE_TYPE_DOTTED));
+        }
+        if (caps.find('A') != std::string::npos) {
+            tool.setTextAlignment(TextAlignment::RIGHT);
+        }
+        if (caps.find('J') != std::string::npos) {
+            tool.setTextJustify(true);
+        }
+    }
+    tools.getTool(TOOL_ERASER).setEraserType(ERASER_TYPE_WHITEOUT);
+    tools.setTextHighlightColor(Color(0x40ff0000U));
+    tools.selectTool(TOOL_SHAPE);
+    tools.setShapeKind(ShapeToolKind::Ellipse);
+    tools.setShapeCorners(ShapeCorners::Sharp);
+    tools.setShapeFillColor(Color(0x0000ff00U));
+    tools.setShapeHeadStyle(ArrowHead::Triangle);
+    tools.setShapePathMode(PathMode::Sharp);
+    tools.setShapeOpacity(0.5);
+}
+
+/// The exact text of the settings of the tools: files of this form exist and have to be read for ever
+constexpr const char* SAVED_TOOLS = R"xml(  <data name="tools">
+    <attribute name="current" type="string" value="shape"/>
+    <data name="drawArrow"/>
+    <data name="drawCoordinateSystem"/>
+    <data name="drawDoubleArrow"/>
+    <data name="drawEllipse"/>
+    <data name="drawRect"/>
+    <data name="drawSpline"/>
+    <data name="eraser">
+      <attribute name="size" type="string" value="MEDIUM"/>
+      <attribute name="type" type="string" value="whiteout"/>
+    </data>
+    <data name="hand"/>
+    <data name="highlighter">
+      <attribute name="color" type="hex" value="80030609"/>
+      <attribute name="drawingType" type="string" value="strokeRecognizer"/>
+      <attribute name="fill" type="int" value="1"/>
+      <attribute name="fillAlpha" type="int" value="3"/>
+      <attribute name="size" type="string" value="BIG"/>
+    </data>
+    <data name="image"/>
+    <data name="laserPointerHighlighter">
+      <attribute name="color" type="hex" value="80172e45"/>
+      <attribute name="size" type="string" value="BIG"/>
+    </data>
+    <data name="laserPointerPen">
+      <attribute name="color" type="hex" value="80162c42"/>
+      <attribute name="size" type="string" value="MEDIUM"/>
+    </data>
+    <data name="latex">
+      <attribute name="color" type="hex" value="8019324b"/>
+    </data>
+    <data name="link"/>
+    <data name="pen">
+      <attribute name="color" type="hex" value="80010203"/>
+      <attribute name="drawingType" type="string" value="spline"/>
+      <attribute name="fill" type="int" value="1"/>
+      <attribute name="fillAlpha" type="int" value="1"/>
+      <attribute name="size" type="string" value="THIN"/>
+      <attribute name="style" type="string" value="dot"/>
+    </data>
+    <data name="playObject"/>
+    <data name="selectMultiLayerRect"/>
+    <data name="selectMultiLayerRegion"/>
+    <data name="selectObject"/>
+    <data name="selectPdfTextLinear">
+      <attribute name="color" type="hex" value="8014283c"/>
+    </data>
+    <data name="selectPdfTextRect">
+      <attribute name="color" type="hex" value="80152a3f"/>
+    </data>
+    <data name="selectRect"/>
+    <data name="selectRegion"/>
+    <data name="shape">
+      <attribute name="color" type="hex" value="801b3651"/>
+      <attribute name="fill" type="int" value="1"/>
+      <attribute name="fillAlpha" type="int" value="27"/>
+      <attribute name="shapeCorners" type="string" value="sharp"/>
+      <attribute name="shapeFillColor" type="hex" value="00ff00"/>
+      <attribute name="shapeHeadStyle" type="string" value="triangle"/>
+      <attribute name="shapeKind" type="string" value="ellipse"/>
+      <attribute name="shapeOpacity" type="double" value="0.5"/>
+      <attribute name="shapePathMode" type="string" value="sharp"/>
+      <attribute name="size" type="string" value="MEDIUM"/>
+      <attribute name="style" type="string" value="dot"/>
+    </data>
+    <data name="smartSelect">
+      <attribute name="color" type="hex" value="801a344e"/>
+    </data>
+    <data name="text">
+      <attribute name="align" type="int" value="2"/>
+      <attribute name="color" type="hex" value="8004080c"/>
+      <attribute name="justify" type="boolean" value="true"/>
+      <attribute name="textHighlightColor" type="hex" value="40ff0000"/>
+    </data>
+    <data name="verticalSpace"/>
+  </data>
+)xml";
+
+TEST(ToolCharacterization, theTextOfTheSavedToolSettings) {
+    const auto path = makeTmpSettingsFile();
+    {
+        Settings settings(path);
+        StubListener listener;
+        ToolHandler tools(&listener, &settings);
+        setEverySetting(tools);
+        tools.saveState();
+        settings.save();
+    }
+    EXPECT_EQ(blockOf(path, "tools"), SAVED_TOOLS);
+
+    // What was written is read, and written the same way again
+    Settings settings(path);
+    ASSERT_TRUE(settings.load());
+    StubListener listener;
+    ToolHandler tools(&listener, &settings);
+    tools.loadState();
+    EXPECT_EQ(tools.getToolType(), TOOL_SHAPE);
+    tools.saveState();
+    settings.save();
+    EXPECT_EQ(blockOf(path, "tools"), SAVED_TOOLS);
+    fs::remove_all(path.parent_path());
+}
+
+/// The exact text of the settings of the buttons, one tool after the other on the same button
+constexpr const char* SAVED_BUTTONS = R"xml(    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="drawingType" type="string" value="default"/>
+      <attribute name="size" type="string" value="thick"/>
+      <attribute name="strokeType" type="string" value="dashed"/>
+      <attribute name="tool" type="string" value="pen"/>
+    <data name="stylus">
+      <attribute name="eraserMode" type="string" value="whiteout"/>
+      <attribute name="size" type="string" value="thick"/>
+      <attribute name="tool" type="string" value="eraser"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="drawingType" type="string" value="default"/>
+      <attribute name="size" type="string" value="thick"/>
+      <attribute name="tool" type="string" value="highlighter"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="tool" type="string" value="text"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="image"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="selectRect"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="selectRegion"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="selectMultiLayerRect"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="selectMultiLayerRegion"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="selectObject"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="playObject"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="verticalSpace"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="hand"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="drawRect"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="drawEllipse"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="drawArrow"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="drawDoubleArrow"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="drawCoordinateSystem"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="drawSpline"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="tool" type="string" value="selectPdfTextLinear"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="tool" type="string" value="selectPdfTextRect"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="size" type="string" value="thick"/>
+      <attribute name="tool" type="string" value="laserPointerPen"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="size" type="string" value="thick"/>
+      <attribute name="tool" type="string" value="laserPointerHighlighter"/>
+    <data name="stylus">
+      <attribute name="tool" type="string" value="link"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="tool" type="string" value="latex"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="tool" type="string" value="smartSelect"/>
+    <data name="stylus">
+      <attribute name="color" type="hex" value="ff123456"/>
+      <attribute name="size" type="string" value="thick"/>
+      <attribute name="tool" type="string" value="shape"/>
+)xml";
+
+TEST(ToolCharacterization, theTextOfTheSavedButtonSettings) {
+    const auto path = makeTmpSettingsFile();
+    std::string all;
+    for (const Row& row: ROWS) {
+        SCOPED_TRACE(row.name);
+        {
+            Settings settings(path);
+            *settings.getButtonConfig(BUTTON_STYLUS_ONE) =
+                    ButtonConfig(row.type, Color(0xff123456U), TOOL_SIZE_THICK, DRAWING_TYPE_DEFAULT,
+                                 ERASER_TYPE_WHITEOUT, STROKE_TYPE_DASHED);
+            settings.save();
+        }
+        const std::string block = blockOf(path, "buttonConfig");
+        const auto begin = block.find("    <data name=\"stylus\">");
+        const auto end = block.find("    </data>\n", begin);
+        ASSERT_NE(begin, std::string::npos) << block;
+        all += block.substr(begin, end - begin);
+    }
+    EXPECT_EQ(all, SAVED_BUTTONS);
+    fs::remove_all(path.parent_path());
+}
+
+/// A button's tool is used for the time of a gesture; afterwards the toolbar's tool is as before
+TEST(ToolCharacterization, aTemporaryToolAndBack) {
+    for (const Row& row: ROWS) {
+        for (const Row& other: ROWS) {
+            SCOPED_TRACE(std::string(row.name) + " then " + other.name);
+            Settings settings{fs::path{}};
+            StubListener listener;
+            ToolHandler tools(&listener, &settings);
+            tools.selectTool(row.type);
+            const std::string caps = capsOf(tools);
+            ButtonConfig cfg(other.type, std::nullopt, TOOL_SIZE_NONE, DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_NONE);
+            cfg.initButton(&tools, BUTTON_STYLUS_ONE);
+
+            EXPECT_TRUE(tools.pointActiveToolToButtonTool(BUTTON_STYLUS_ONE));
+            cfg.applyNoChangeSettings(&tools, BUTTON_STYLUS_ONE);
+            EXPECT_EQ(tools.getToolType(), other.type);
+            EXPECT_EQ(tools.getToolbarToolType(), row.type);
+
+            EXPECT_TRUE(tools.pointActiveToolToToolbarTool());
+            EXPECT_EQ(tools.getToolType(), row.type);
+            EXPECT_EQ(capsOf(tools), caps);
+            EXPECT_FALSE(tools.pointActiveToolToToolbarTool());
         }
     }
 }
