@@ -1337,9 +1337,13 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
 
     auto* pdfToolbox = control->getWindow()->getPdfToolbox();
     if (auto* selection = pdfToolbox->getSelection()) {
-        if (!selection->isFinalized() && selection->finalizeSelectionAndRepaint(pdfToolbox->selectionStyle)) {
+        if (selection->isFinalized()) {
+            // It was there before the press
+        } else if (selection->finalizeSelectionAndRepaint(pdfToolbox->selectionStyle)) {
             // Selection was created, so reposition the toolbox and display.
             showPdfToolbox(pos);
+        } else {
+            pdfToolbox->userCancelSelection();  // No text: the next Escape or Ctrl+C is not for it
         }
     }
 
