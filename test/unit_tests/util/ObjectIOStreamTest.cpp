@@ -460,3 +460,38 @@ TEST(UtilObjectIOStream, testReadLink) {
         FAIL();
     }
 }
+
+/// Whatever an object holds, what follows it is read from the right place; cut off, it is an error
+TEST(UtilObjectIOStream, skipObject) {
+    ObjectOutputStream out(new BinObjectEncoding);
+    out.writeObject("Unknown");
+    out.writeInt(1);
+    out.writeUInt(2);
+    out.writeDouble(3);
+    out.writeSizeT(4);
+    out.writeString("five _} _{ six");
+    out.writeImage("seven _}");
+    const std::vector<double> data{8, 9};
+    out.writeData(data.data(), data.size(), sizeof(double));
+    out.writeObject("Inner");
+    out.writeString("");
+    out.endObject();
+    out.endObject();
+    out.writeInt(42);
+    GString* raw = out.stealData();
+    const std::string bytes(raw->str, raw->len);
+    g_string_free(raw, true);
+
+    ObjectInputStream in;
+    ASSERT_TRUE(in.read(bytes.data(), bytes.size()));
+    in.skipObject();
+    EXPECT_EQ(in.readInt(), 42);
+
+    const size_t afterObject = bytes.size() - 6;  // "_i" and the number
+    const size_t start = bytes.find("_{");
+    for (size_t length = start; length < afterObject; ++length) {
+        ObjectInputStream cut;
+        ASSERT_TRUE(cut.read(bytes.data(), length));
+        EXPECT_THROW(cut.skipObject(), InputStreamException) << length;
+    }
+}

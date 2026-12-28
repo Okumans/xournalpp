@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/ClipboardController.h"
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
@@ -157,7 +158,7 @@ TEST_F(ChromeLeftoversGtkTest, iconOnlyButtonsHaveAName) {
 TEST_F(ChromeLeftoversGtkTest, pastedPixbufBecomesAnImageOfItsSize) {
     xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_new(GDK_COLORSPACE_RGB, true, 8, 40, 20), xoj::util::adopt);
     gdk_pixbuf_fill(pixbuf.get(), 0xff0000ff);
-    control->clipboardPasteImage(pixbuf.get());
+    control->getClipboardController().clipboardPasteImage(pixbuf.get());
     pump();
 
     const auto& elements = control->getCurrentPage()->getSelectedLayer()->getElements();

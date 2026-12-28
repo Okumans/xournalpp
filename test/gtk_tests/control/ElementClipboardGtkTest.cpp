@@ -21,6 +21,7 @@
 #include <gtk/gtk.h>
 
 #include "../../unit_tests/control/AllElementKinds.h"
+#include "control/ClipboardController.h"
 #include "control/ClipboardHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/tools/EditSelection.h"
@@ -149,7 +150,7 @@ protected:
     void pasteBytes(const std::string& data) {
         ObjectInputStream in;
         if (in.read(data.data(), data.size())) {
-            static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+            control->getClipboardController().clipboardPasteXournal(in);
         }
         pump();
     }
@@ -432,4 +433,52 @@ TEST_F(ElementClipboardGtk, noCutAndNoWrongByteCrashes) {
         pump();
         ASSERT_EQ(elements().size(), before) << at;
     }
+}
+
+/// As from a later version with a kind of its own: each name a paste knows is made unknown in turn
+TEST_F(ElementClipboardGtk, anUnknownElementIsLeftOutAndSaidSo) {
+    fill(false);
+    const size_t count = elements().size();
+    select(elements());
+    const std::string data = bytesOfSelection();
+    control->clearSelectionEndText();
+
+    for (const std::string name: {"Stroke", "Text", "Image", "TexImage", "Link", "Shape"}) {
+        SCOPED_TRACE(name);
+        // The start of an element: an object and its name
+        std::string start = "_{_s";
+        const size_t length = name.size();
+        start.append(reinterpret_cast<const char*>(&length), sizeof(length));
+        const size_t at = data.find(start + name);
+        ASSERT_NE(at, std::string::npos);
+        std::string other = data;
+        const std::string unknown(name.size(), 'q');
+        other.replace(at + start.size(), name.size(), unknown);
+
+        closeDialogs();
+        control->getUndoRedoHandler()->clearContents();
+        pasteBytes(other);
+        EXPECT_NE(messages().find(unknown), std::string::npos) << messages();
+        EXPECT_EQ(elements().size(), 2 * count - 1);
+        control->clearSelectionEndText();
+        UndoRedoController::undo(control.get());
+        pump();
+        ASSERT_EQ(elements().size(), count);
+    }
+}
+
+TEST_F(ElementClipboardGtk, onlyUnknownElementsPasteNothing) {
+    addStroke(100);
+    select(elements());
+    std::string data = bytesOfSelection();
+    control->clearSelectionEndText();
+    control->getUndoRedoHandler()->clearContents();
+    const size_t at = data.find("Stroke");
+    ASSERT_NE(at, std::string::npos);
+    data.replace(at, 6, "Sticky");
+
+    pasteBytes(data);
+    EXPECT_NE(messages(), "");
+    EXPECT_EQ(elements().size(), 1U);
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
 }

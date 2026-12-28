@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/ClipboardController.h"
 #include "control/Control.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
@@ -207,7 +208,7 @@ protected:
         control->clearSelection();
         ObjectInputStream in;
         ASSERT_TRUE(in.read(bytes.data(), bytes.size()));
-        control->clipboardPasteXournal(in);
+        control->getClipboardController().clipboardPasteXournal(in);
     }
 
     CursorSelectionType typeAt(double x, double y) {

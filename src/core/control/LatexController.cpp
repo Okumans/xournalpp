@@ -547,7 +547,7 @@ void LatexController::insertTexImage() {
         page->fireElementChanged(old);
     } else {
         image->setTransformation(xoj::util::Matrix::TRANSLATION(posx, posy));
-        xoj::undo::insertAsStep(*control, page, *layer, std::move(this->temporaryRender));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer, std::move(this->temporaryRender));
     }
 
     // Select the element

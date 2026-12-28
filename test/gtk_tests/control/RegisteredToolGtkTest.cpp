@@ -77,7 +77,7 @@ public:
         s->setWidth(2);
         s->addPoint(start);
         s->addPoint(end);
-        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(s));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(s));
         page->firePageChanged();
         pool->dispatchAndClear(box());
     }

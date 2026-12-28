@@ -3,7 +3,7 @@
 #include <algorithm>  // for all_of
 #include <utility>    // for move
 
-#include "control/Control.h"          // for Control
+#include "model/Document.h"          // for Control
 #include "model/kinds/ElementKind.h"  // for kindOf
 #include "util/i18n.h"                // for _
 
@@ -34,11 +34,12 @@ auto deleteText(const std::vector<const Element*>& elements) -> std::string {
     return kind ? kind->undoText(UndoVerb::REMOVE) : elements.empty() ? _("Delete") : _("Delete elements");
 }
 
-auto insertAsStep(Control& control, const PageRef& page, Layer& layer, ElementPtr element) -> Element* {
+auto insertAsStep(Document& doc, UndoRedoHandler& undoRedo, const PageRef& page, Layer& layer, ElementPtr element)
+        -> Element* {
     std::string text = insertText(*element);
-    EditRecorder edit(*control.getDocument());
+    EditRecorder edit(doc);
     Element* raw = edit.insert(page, layer, std::move(element));
-    control.getUndoRedoHandler()->addUndoAction(edit.finish(std::move(text)));
+    undoRedo.addUndoAction(edit.finish(std::move(text)));
     return raw;
 }
 

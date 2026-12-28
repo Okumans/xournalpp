@@ -114,7 +114,7 @@ protected:
         auto stroke = std::make_unique<Stroke>();
         stroke->addPoint(Point(100, 100));
         stroke->addPoint(Point(200, 100));
-        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(stroke));
     }
 
     std::vector<std::unique_ptr<Loaded>> plugins;
@@ -627,7 +627,7 @@ TEST_F(PluginPermissionsGtkTest, toolAndTextActionsRequireEditOnlyWithSelectionO
     stroke->addPoint(Point(100, 100));
     stroke->addPoint(Point(200, 100));
     Element* raw = stroke.get();
-    xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
+    xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(stroke));
     xournal->setSelection(SelectionFactory::createFromElementOnActiveLayer(control.get(), page, view, raw).release());
     pump();
 

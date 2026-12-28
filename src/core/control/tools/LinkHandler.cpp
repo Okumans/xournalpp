@@ -88,7 +88,7 @@ void LinkHandler::startEditing(const PageRef& page, const int x, const int y) {
                         std::shared_lock lock(*control->getDocument());
                         link->setLink(linkFromAddress(dlg->getURL(), *control->getDocument()));
                     }
-                    xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(linkOwn));
+                    xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(linkOwn));
                     page->fireElementChanged(link);
                 }),
                 []() {});

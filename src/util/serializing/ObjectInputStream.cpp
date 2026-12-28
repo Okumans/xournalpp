@@ -105,6 +105,58 @@ auto ObjectInputStream::nextObjectIs(const char* name) -> bool {
 
 void ObjectInputStream::endObject() { checkType('}'); }
 
+void ObjectInputStream::skipObject() {
+    const auto advance = [this](size_t count) {
+        if (count > remaining()) {
+            throw InputStreamException("End reached in an object which is stepped over", __FILE__, __LINE__);
+        }
+        pos += count;
+    };
+    size_t depth = 0;
+    do {
+        if (remaining() < 2 || static_cast<char>(buffer[pos]) != '_' ||
+            (depth == 0 && static_cast<char>(buffer[pos + 1]) != '{')) {
+            throw InputStreamException("Expected an object", __FILE__, __LINE__);
+        }
+        const char type = static_cast<char>(buffer[pos + 1]);
+        pos += 2;
+        switch (type) {
+            case '{':
+                readString();
+                ++depth;
+                break;
+            case '}':
+                --depth;
+                break;
+            case 'i':
+            case 'u':
+                advance(sizeof(uint32_t));
+                break;
+            case 'd':
+                advance(sizeof(double));
+                break;
+            case 'l':
+                advance(sizeof(size_t));
+                break;
+            case 's':
+            case 'm':
+                advance(readType<size_t>());
+                break;
+            case 'b': {
+                const size_t count = readType<size_t>();
+                const size_t width = readType<size_t>();
+                if (width != 0 && count > remaining() / width) {
+                    throw InputStreamException("End reached in data which is stepped over", __FILE__, __LINE__);
+                }
+                advance(count * width);
+                break;
+            }
+            default:
+                throw InputStreamException("Unknown type of data", __FILE__, __LINE__);
+        }
+    } while (depth > 0);
+}
+
 auto ObjectInputStream::readInt() -> int {
     checkType('i');
     return readType<int>();

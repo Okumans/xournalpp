@@ -47,7 +47,7 @@ protected:
         arrow->setBinding(ShapeEnd::Start, {101});
         arrow->setBinding(ShapeEnd::End, {102});
         for (Shape* shape: {a.release(), b.release(), arrow.release()}) {
-            xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), ElementPtr(shape));
+            xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), ElementPtr(shape));
         }
         ASSERT_EQ(arrows(), "at their shapes");
     }

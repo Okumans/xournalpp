@@ -65,7 +65,7 @@ void GeometryToolController::markOrigin() {
     cross->addPoint(Point(x - MARK_SIZE, y + MARK_SIZE));
 
     const auto page = view->getPage();
-    const auto* ptr = xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(cross));
+    const auto* ptr = xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(cross));
 
     const Rectangle<double>& rect = ptr->getBoundingBox();
     view->rerenderRect(rect.x, rect.y, rect.width, rect.height);
@@ -75,7 +75,7 @@ void GeometryToolController::addStrokeToLayer() {
     const auto xournal = view->getXournal();
     const auto control = xournal->getControl();
     const auto page = view->getPage();
-    const auto* ptr = xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(this->stroke));
+    const auto* ptr = xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(this->stroke));
     const Rectangle<double>& rect = ptr->getBoundingBox();
     view->rerenderRect(rect.x, rect.y, rect.width, rect.height);
     geometryTool->setStroke(nullptr);

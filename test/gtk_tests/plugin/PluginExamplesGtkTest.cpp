@@ -138,7 +138,7 @@ protected:
         auto stroke = std::make_unique<Stroke>();
         stroke->addPoint(Point(60, y));
         stroke->addPoint(Point(200, y));
-        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(stroke));
         std::optional<bool> saved;
         control->getDocumentSaver().save([&](bool ok) { saved = ok; });
         ASSERT_TRUE(waitFor([&] { return saved.has_value(); }, 10));

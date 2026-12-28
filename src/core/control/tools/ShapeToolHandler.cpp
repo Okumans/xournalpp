@@ -326,7 +326,7 @@ void ShapeToolHandler::onButtonReleaseEvent(const PositionInputData& pos, double
     this->viewPool->dispatchAndClear(xoj::view::ShapePreviewView::FINALIZATION_REQUEST, this->lastRange);
 
     Layer* layer = page->getSelectedLayer();
-    page->fireElementChanged(xoj::undo::insertAsStep(*control, page, *layer, std::move(this->shape)));
+    page->fireElementChanged(xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer, std::move(this->shape)));
 
     this->lastRange = Range();
     control->getCursor()->updateCursor();

@@ -270,7 +270,7 @@ void SplineHandler::finalizeSpline() {
     stroke->freeUnusedPointItems();
 
     auto rg = this->computeTotalRepaintRange(data, stroke->getWidth());
-    auto* ptr = xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
+    auto* ptr = xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(stroke));
     this->viewPool->dispatchAndClear(xoj::view::SplineToolView::FINALIZATION_REQUEST, rg);
 
     // Wait until this finishes before releasing `stroke`, so that PageView::elementChanged does not needlessly rerender

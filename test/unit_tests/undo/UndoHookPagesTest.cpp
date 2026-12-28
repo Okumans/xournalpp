@@ -118,7 +118,7 @@ TEST(UndoHookPages, hooksRunInTheOrderTheyWereAddedAndEndWithTheirRegistration) 
     std::vector<int> order;
     auto first = f.undo().addPostActionListener([&](const std::vector<PageRef>&) { order.push_back(1); });
     auto second = f.undo().addPostActionListener([&](const std::vector<PageRef>&) { order.push_back(2); });
-    xoj::undo::insertAsStep(*f.control, f.page[0], f.layer(0), f.stroke());
+    xoj::undo::insertAsStep(*f.control->getDocument(), *f.control->getUndoRedoHandler(), f.page[0], f.layer(0), f.stroke());
     EXPECT_EQ(order, (std::vector<int>{1, 2}));
     first.reset();
     order.clear();

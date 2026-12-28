@@ -18,7 +18,6 @@
 #include <string>       // for string, allocator
 #include <vector>       // for vector
 
-#include <gdk-pixbuf/gdk-pixbuf.h>  // for GdkPixbuf
 #include <gio/gio.h>                // for GApplication
 #include <glib.h>                   // for guint
 #include <gtk/gtk.h>                // for GtkLabel
@@ -38,7 +37,6 @@
 #include "util/Registration.h"
 #include "util/raii/AliveFlag.h"
 
-#include "ClipboardHandler.h"  // for ClipboardListener
 
 struct ThemePreset;
 class GeometryToolController;
@@ -71,7 +69,6 @@ class EditSelection;
 class Element;
 class Image;
 class MainWindow;
-class ObjectInputStream;
 class ScrollHandler;
 class SearchBar;
 class Settings;
@@ -94,6 +91,8 @@ class ToolController;
 class ToolHandler;
 class ToolMenuHandler;
 class ToolUi;
+class ClipboardController;
+class ClipboardUi;
 class WindowTitle;
 class WorkRecovery;
 class XojPdfRectangle;
@@ -112,7 +111,6 @@ class PrintSession;
 class Control:
         public DocumentHandler,
         public UndoRedoListener,
-        public ClipboardListener,
         public ProgressListener {
 public:
     Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath);
@@ -334,17 +332,9 @@ public:
     void setCurrentState(size_t state) override;
 
 public:
-    // ClipboardListener interface
-    void clipboardCutCopyEnabled(bool enabled) override;
-    void clipboardPasteEnabled(bool enabled) override;
-    void clipboardPasteText(std::string text) override;
-    void clipboardPasteImage(GdkPixbuf* img) override;
-    void clipboardPasteImageData(std::string data) override;
-    void clipboardPasteXournal(ObjectInputStream& in) override;
-    void deleteSelection() override;
-
-    void clipboardPaste(ElementPtr e, double offsetX = 0.0, double offsetY = 0.0);
-    void pasteImage(std::unique_ptr<Image> image, double offsetX = 0.0, double offsetY = 0.0);
+    void deleteSelection();
+    /// Cut, copy and paste, and what is put on the page from outside (a drop)
+    ClipboardController& getClipboardController() const { return *clipboard; }
 
 public:
     Autosave& getAutosave() const { return *autosave; }
@@ -452,10 +442,6 @@ private:
      */
     std::list<DocumentListener*> changedDocumentListeners;
 
-    /**
-     * Our clipboard abstraction
-     */
-    ClipboardHandler* clipboardHandler = nullptr;
     xoj::util::Registration settingsSubscription;
 
 
@@ -498,6 +484,8 @@ private:
     /// Makes the classes for the tools and the style, which hear the tool handler from then on
     void createToolClasses();
     std::unique_ptr<ToolUi> toolUi;
+    std::unique_ptr<ClipboardUi> clipboardUi;
+    std::unique_ptr<ClipboardController> clipboard;
     std::unique_ptr<StyleController> styleController;
     std::unique_ptr<ToolController> toolController;
     std::unique_ptr<StyleDialogs> styleDialogs;

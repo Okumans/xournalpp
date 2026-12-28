@@ -14,7 +14,8 @@
 #include "model/Element.h"  // for Element, ElementPtr
 #include "model/PageRef.h"  // for PageRef
 
-class Control;
+class Document;
+class UndoRedoHandler;
 class Layer;
 
 namespace xoj::undo {
@@ -27,6 +28,6 @@ std::string pasteText(const std::vector<const Element*>& elements);
 std::string deleteText(const std::vector<const Element*>& elements);
 
 /// Puts a new element on top of the layer, as one undo step. The caller redraws. The document must not be locked
-Element* insertAsStep(Control& control, const PageRef& page, Layer& layer, ElementPtr element);
+Element* insertAsStep(Document& doc, UndoRedoHandler& undoRedo, const PageRef& page, Layer& layer, ElementPtr element);
 
 }  // namespace xoj::undo

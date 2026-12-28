@@ -160,7 +160,7 @@ protected:
         stroke->setWidth(1);
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(20, 20));
-        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(stroke));
     }
 
     /// The "save before closing?" dialogs on screen
