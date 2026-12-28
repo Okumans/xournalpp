@@ -434,18 +434,22 @@ void XojPageView::finalizeSmartSelect(const PositionInputData& pos) {
     this->smartSelectAlt = false;
 }
 
+/// Drops the PDF text which is being selected
+static void cancelPdfTextDrag(const XojPageView& view) {
+    auto* pdfToolbox = view.getXournal()->getControl()->getWindow()->getPdfToolbox();
+    if (pdfToolbox->hasSelection() && !pdfToolbox->getSelection()->isFinalized()) {
+        pdfToolbox->userCancelSelection();
+        view.repaintPage();
+    }
+}
+
 void XojPageView::cancelSmartSelect() {
     if (!this->smartSelectActive) {
         return;
     }
 
     dropSelector();
-
-    auto* pdfToolbox = this->xournal->getControl()->getWindow()->getPdfToolbox();
-    if (pdfToolbox->hasSelection() && !pdfToolbox->getSelection()->isFinalized()) {
-        pdfToolbox->userCancelSelection();
-        this->repaintPage();
-    }
+    cancelPdfTextDrag(*this);
 
     if (this->smartSelectState == SmartSelectState::ObjectMove) {
         if (auto* selection = this->xournal->getSelection(); selection && selection->isMoving()) {
@@ -527,6 +531,9 @@ void XojPageView::resetShapeRecognizer() {
 }
 
 void XojPageView::cancelActiveToolInput() {
+    if (this->currentSequenceDeviceId) {
+        cancelPdfTextDrag(*this);
+    }
     this->currentSequenceDeviceId.reset();
     this->linkPress.reset();
     this->inLatexDoubleClick = false;
@@ -1199,6 +1206,7 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
     }
     currentSequenceDeviceId.reset();
 
+    cancelPdfTextDrag(*this);
     this->cancelSmartSelect();
 
     if (const auto gesture = this->inputHandler) {
