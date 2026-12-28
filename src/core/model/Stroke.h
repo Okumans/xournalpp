@@ -212,6 +212,7 @@ public:
     // Serialize interface
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
+    bool hasPlace() const override;
 
 protected:
     void calcSize() const override;

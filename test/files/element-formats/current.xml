@@ -1,0 +1,37 @@
+<?xml version="1.0" standalone="no"?>
+<xournal creator="" fileversion="8">
+<title>Xournal++ document - see https://xournalpp.github.io/</title>
+<audio fn="attachments/take.ogg"/>
+<page width="595" height="842">
+<background type="solid" color="#ffffffff" style="lined"/>
+<layer>
+<stroke tool="pen" ts="4711" fn="attachments/take.ogg" color="#123456ff" width="2.5 1.5 2" fill="120" capStyle="butt" style="cust: 6.00 3.00 1.00 3.00" plugin.stroke="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;" url="https://example.invalid/a?b=1&amp;c=&lt;2&gt;">10 20 30.125 40 50 25.5</stroke>
+<stroke tool="highlighter" color="#ffff007f" width="8.5" capStyle="square">20 60 120 60</stroke>
+<stroke tool="eraser" color="#ffffffff" width="14" capStyle="round">20 80 80 90</stroke>
+<text id="0000000000001001" font="Serif" size="17" matrix="0.8 0.6 -0.6 0.8 100 120" color="#0000aaff" styles="0-5:U2VyaWYgSXRhbGlj:17;6-10:U2VyaWYgQm9sZA==:17;11-16:U2VyaWY=:17:11141120;17-23:TW9ub3NwYWNl:11;l6-10:aHR0cHM6Ly9leGFtcGxlLmludmFsaWQvYT9iPTEmYz08Mj4=;l11-16:I3BhZ2U9Mg==" wrap="120" align="right" justify="true" ts="12" fn="voice.ogg" plugin.text="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;">Hello bold world
+second &lt;line&gt; &amp; more</text>
+<text font="Sans" size="24" x="250" y="30" color="#000000ff" url="https://example.invalid/a?b=1&amp;c=&lt;2&gt;">plain</text>
+<image id="0000000000001002" left="300" top="60" right="340" bottom="90" natural_size="4 3" plugin.image="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;" url="https://example.invalid/a?b=1&amp;c=&lt;2&gt;">iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAEElEQVR42mM4IacBRww4OQD+cwypfpeNdQAAAABJRU5ErkJggg==</image>
+<image matrix="0 20 -20 0 420 60" natural_size="2 2">iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR42mPgOiEHRAwQCgAZ/gPBQzGw3QAAAABJRU5ErkJggg==</image>
+<teximage text="x^2 &lt; &quot;y&quot;" color="#00aa00ff" left="300" top="130" right="320" bottom="145" natural_size="4 3" plugin.tex="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;" url="https://example.invalid/a?b=1&amp;c=&lt;2&gt;">iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAEElEQVR42mM4IacBRww4OQD+cwypfpeNdQAAAABJRU5ErkJggg==</teximage>
+<teximage text="\alpha" matrix="6 3 -3 6 400 130">iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR42mPgOiEHRAwQCgAZ/gPBQzGw3QAAAABJRU5ErkJggg==</teximage>
+<link align="center" font="Serif" size="14" matrix="1 0 0 1 60 200" color="#2222ffff" plugin.link="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;" url="https://example.invalid/a?b=1&amp;c=&lt;2&gt;">an old link &lt;&amp;&gt;</link>
+<shape id="0000000000002001" kind="rectangle" color="#44004400" width="3" style="cust: 4.00 2.00" fill="#ff880066" corners="round" x="360" y="250" w="120" h="80" angle="0.25" opacity="0.625" ts="99" fn="box.ogg" plugin.rectangle="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;" url="https://example.invalid/a?b=1&amp;c=&lt;2&gt;">
+<label font="Sans" size="11" color="#008800ff" styles="0-5:U2FucyBCb2xk:11" align="left" plugin.label="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;">label text</label>
+</shape>
+<shape id="0000000000002002" kind="ellipse" color="#000000ff" width="1.41" corners="sharp" x="100" y="300" w="60" h="40" angle="0"/>
+<shape id="0000000000002003" kind="diamond" color="#ff000000" width="1.41" corners="sharp" x="200" y="300" w="50" h="50" angle="1"/>
+<shape id="0000000000002004" kind="line" color="#00999900" width="2" path="sharp" heads="none none" start="0000000000002001" start-anchor="0,0.5" end="0000000000001001" plugin.line="{&quot;a&quot;:&quot;&lt;&amp;&gt; \&quot;q\&quot;&quot;}" later="héllo&#10;">
+<points>300 250 250 350 130 130</points>
+</shape>
+<shape id="0000000000002005" kind="arrow" color="#0000ff00" width="1.41" style="cust: 1.00 2.00" path="curved" heads="dot triangle" end="0000000000001002" end-anchor="0.25,1">
+<points>450 300 330 90</points>
+<label font="Sans" size="10" color="#000000ff" align="left">to</label>
+</shape>
+</layer>
+</page>
+<page width="595" height="842">
+<background type="solid" color="#ffffffff" style="lined"/>
+<layer/>
+</page>
+</xournal>

@@ -26,6 +26,7 @@
 #include "../Onlooker.h"
 #include "../TextEditorTestPeer.h"
 #include "../plugin/LuaApiFixture.h"
+#include "control/ClipboardController.h"
 #include "control/CompassController.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
@@ -343,9 +344,9 @@ protected:
         control->clearSelection();
         ObjectInputStream in;
         ASSERT_TRUE(in.read(data.data(), data.size()));
-        static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+        control->getClipboardController().clipboardPasteXournal(in);
     }
-    ClipboardListener* clipboard() const { return control.get(); }
+    ClipboardListener* clipboard() const { return &control->getClipboardController(); }
 
     static GdkPixbuf* newPicture() {
         GdkPixbuf* pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, true, 8, 40, 30);

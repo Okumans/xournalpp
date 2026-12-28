@@ -17,7 +17,7 @@
 #include <vector>        // for vector
 
 #include "control/AudioController.h"               // for Audi...
-#include "control/ClipboardHandler.h"              // for Clip...
+#include "control/ClipboardController.h"           // for ClipboardController
 #include "control/CompassController.h"             // for Comp...
 #include "control/LinkFollower.h"                  // for LinkFollower
 #include "control/NavigationHistory.h"             // for Navi...
@@ -76,6 +76,7 @@
 #include "gui/StatusLine.h"
 #include "gui/ThemeAccent.h"                            // for Sett...
 #include "gui/Toast.h"                                  // for showToast
+#include "gui/WindowClipboardUi.h"                      // for WindowClipboardUi
 #include "gui/WindowPageNavigation.h"                   // for WindowPageNavigation
 #include "gui/WindowPaperQuestions.h"                   // for WindowPaperQuestions
 #include "gui/WindowToolUi.h"                           // for WindowToolUi
@@ -106,23 +107,14 @@
 #include "model/DocumentListener.h"                     // for Docu...
 #include "model/DocumentWrite.h"                        // for DocumentWrite
 #include "model/Element.h"                              // for Element
-#include "model/Image.h"                                // for Image
 #include "model/Layer.h"                                // for Layer
-#include "model/Link.h"                                 // for Link
 #include "model/PageTransform.h"                        // for PageChange
 #include "model/PageType.h"                             // for Page...
 #include "model/Setsquare.h"                            // for Sets...
-#include "model/Shape.h"                                // for Shape
-#include "model/ShapeBinding.h"                         // for rerouteBindings, LayerBindingTargets
-#include "model/ShapeIds.h"                             // for remapIds
-#include "model/Stroke.h"                               // for Stroke
-#include "model/TexImage.h"                             // for TexI...
-#include "model/Text.h"                                 // for Text
 #include "model/XojPage.h"                              // for XojPage
 #include "plugin/PluginController.h"                    // for Plug...
 #include "settings/RecolorParameters.h"                 // for RecolorParameters
 #include "undo/EditRecorder.h"                          // for EditRecorder
-#include "undo/ElementSteps.h"                          // for insertAsStep
 #include "undo/UndoAction.h"                            // for Undo...
 #include "util/Assert.h"                                // for xoj_assert
 #include "util/Color.h"                                 // for oper...
@@ -130,7 +122,6 @@
 #include "util/PlaceholderString.h"                     // for Plac...
 #include "util/PopupWindowWrapper.h"                    // for PopupWindowWrapper
 #include "util/ShippedFonts.h"                          // for fontMap
-#include "util/Stacktrace.h"                            // for Stac...
 #include "util/Util.h"                                  // for exec...
 #include "util/XojMsgBox.h"                             // for XojM...
 #include "util/glib_casts.h"                            // for wrap_v
@@ -138,8 +129,6 @@
 #include "util/raii/CStringWrapper.h"                   // for OwnedCString
 #include "util/raii/GLibGuards.h"                       // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"                      // for GObjectSPtr
-#include "util/serializing/InputStreamException.h"      // for Inpu...
-#include "util/serializing/ObjectInputStream.h"         // for Obje...
 #include "view/CompassView.h"                           // for Comp...
 #include "view/SetsquareView.h"                         // for Sets...
 #include "view/overlays/OverlayView.h"                  // for Over...
@@ -237,6 +226,9 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 
 void Control::createToolClasses() {
     this->toolUi = std::make_unique<WindowToolUi>(*this);
+    this->clipboardUi = std::make_unique<WindowClipboardUi>(*this);
+    this->clipboard = std::make_unique<ClipboardController>(*this->doc, *this->undoRedo, *this->settings,
+                                                            *this->toolHandler, *this->clipboardUi);
     this->styleController =
             std::make_unique<StyleController>(*this->toolHandler, *this->settings, *this->undoRedo, *this->toolUi,
                                               [this](ToolType type) { this->toolController->selectTool(type); });
@@ -337,8 +329,7 @@ Control::~Control() {
     this->toolCommands.reset();
     delete this->pluginController;
     this->pluginController = nullptr;
-    delete this->clipboardHandler;
-    this->clipboardHandler = nullptr;
+    this->clipboard->detach();
     this->documentEditor.reset();
     delete this->undoRedo;
     this->undoRedo = nullptr;
@@ -460,7 +451,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 
     styleController->toolLineStyleChanged();
 
-    this->clipboardHandler = new ClipboardHandler(this, win->getXournal()->getWidget());
+    this->clipboard->attach(win->getXournal()->getWidget());
     this->statusLine = std::make_unique<StatusLine>(*this, *win);
 
     this->autosave->enableAutosave(settings->isAutosaveEnabled());
@@ -595,26 +586,11 @@ void Control::onPageViewRemoved(const XojPageView* view) {
     }
 }
 
-auto Control::copy() -> bool {
-    if (this->win && this->win->getXournal()->copy()) {
-        return true;
-    }
-    return this->clipboardHandler->copy();
-}
+auto Control::copy() -> bool { return this->clipboard->copy(); }
 
-auto Control::cut() -> bool {
-    if (this->win && this->win->getXournal()->cut()) {
-        return true;
-    }
-    return this->clipboardHandler->cut();
-}
+auto Control::cut() -> bool { return this->clipboard->cut(); }
 
-auto Control::paste() -> bool {
-    if (this->win && this->win->getXournal()->paste()) {
-        return true;
-    }
-    return this->clipboardHandler->paste();
-}
+auto Control::paste() -> bool { return this->clipboard->paste(); }
 
 void Control::endGesturesHoldingElements() {
     if (win) {
@@ -1388,240 +1364,6 @@ auto Control::loadViewMode(ViewModeId mode) -> bool {
     return true;
 }
 
-void Control::clipboardCutCopyEnabled(bool enabled) {
-    this->actionDB->enableAction(Action::CUT, enabled);
-    this->actionDB->enableAction(Action::COPY, enabled);
-}
-
-void Control::clipboardPasteEnabled(bool enabled) { this->actionDB->enableAction(Action::PASTE, enabled); }
-
-void Control::clipboardPasteText(string text) {
-    auto t = std::make_unique<Text>();
-    t->setText(std::move(text));
-    t->setFont(settings->getFont());
-    t->setColor(toolHandler->getTool(TOOL_TEXT).getColor());
-    t->setAlignment(toolHandler->getTool(TOOL_TEXT).getTextAlignment());
-    t->setJustify(toolHandler->getTool(TOOL_TEXT).getTextJustify());
-
-    clipboardPaste(std::move(t));
-}
-
-void Control::clipboardPasteImage(GdkPixbuf* img) {
-    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_apply_embedded_orientation(img), xoj::util::adopt);
-
-    gchar* png = nullptr;
-    gsize size = 0;
-    xoj::util::GErrorGuard error{};
-    if (!gdk_pixbuf_save_to_buffer(pixbuf.get(), &png, &size, "png", xoj::util::out_ptr(error), nullptr)) {
-        XojMsgBox::showErrorToUser(this->getGtkWindow(), error->message);
-        return;
-    }
-    std::string data(png, size);
-    g_free(png);
-    clipboardPasteImageData(std::move(data));
-}
-
-void Control::clipboardPasteImageData(std::string data) {
-    auto image = std::make_unique<Image>();
-    image->setImage(std::move(data));
-    if (auto error = image->renderBuffer(); error.has_value()) {
-        XojMsgBox::showErrorToUser(this->getGtkWindow(), *error);
-        return;
-    }
-
-    this->pasteImage(std::move(image));
-}
-
-void Control::pasteImage(std::unique_ptr<Image> image, double offsetX, double offsetY) {
-    auto zoom100 = this->getZoomControl()->getZoom100Value();
-
-    auto [imageWidth, imageHeight] = image->getNaturalSize();
-    auto width = imageWidth / zoom100;
-    auto height = imageHeight / zoom100;
-
-    auto pageNr = getCurrentPageNo();
-    if (pageNr == npos) {
-        return;
-    }
-
-    this->doc->lock_shared();
-    PageRef page = this->doc->getPage(pageNr);
-    auto pageWidth = page->getWidth();
-    auto pageHeight = page->getHeight();
-    page.reset();  // No need to hold a ref to the page anymore
-    this->doc->unlock_shared();
-
-    // Size: 3/4 of the page size
-    pageWidth = pageWidth * 3.0 / 4.0;
-    pageHeight = pageHeight * 3.0 / 4.0;
-
-
-    double scaling = 1;
-
-    if (width > pageWidth) {
-        scaling = pageWidth / width;
-    }
-    if (height > pageHeight) {
-        scaling = std::min(scaling, pageHeight / height);
-    }
-
-    scaling /= zoom100;
-
-    image->setTransformation(xoj::util::Matrix::SCALING(scaling, scaling));
-
-    clipboardPaste(std::move(image), offsetX, offsetY);
-}
-
-void Control::clipboardPaste(ElementPtr e, double offsetX, double offsetY) {
-    double x = 0;
-    double y = 0;
-    auto pageNr = getCurrentPageNo();
-    if (pageNr == npos) {
-        return;
-    }
-
-    XojPageView* view = win->getXournal()->getViewFor(pageNr);
-    if (view == nullptr) {
-        return;
-    }
-
-    this->doc->lock_shared();
-    PageRef page = this->doc->getPage(pageNr);
-    Layer* layer = page->getSelectedLayer();
-    const double pageWidth = page->getWidth();
-    const double pageHeight = page->getHeight();
-    this->doc->unlock_shared();
-
-    win->getXournal()->getPasteTarget(x, y);
-
-    const auto& box = e->getBoundingBox();
-
-    x = std::max(0.0, x - box.width / 2);
-    y = std::max(0.0, y - box.height / 2);
-
-    if (offsetX != 0.0 || offsetY != 0.0) {
-        const double maxX = std::max(0.0, pageWidth - box.width);
-        const double maxY = std::max(0.0, pageHeight - box.height);
-        x += offsetX;
-        y += offsetY;
-        if (maxX > 0.0 && x > maxX) {
-            x = std::fmod(x, maxX);
-        }
-        if (maxY > 0.0 && y > maxY) {
-            y = std::fmod(y, maxY);
-        }
-        x = std::clamp(x, 0.0, maxX);
-        y = std::clamp(y, 0.0, maxY);
-    }
-
-    e->move(x, y);
-
-    Element* const pasted = xoj::undo::insertAsStep(*this, page, *layer, std::move(e));
-    auto sel = SelectionFactory::createFromElementOnLayer(this, page, layer, view, pasted,
-                                                          std::numeric_limits<Element::Index>::max());
-
-    win->getXournal()->setSelection(sel.release());
-}
-
-void Control::clipboardPasteXournal(ObjectInputStream& in) {
-    auto pNr = getCurrentPageNo();
-    if (pNr == npos && win != nullptr) {
-        return;
-    }
-
-    PageRef page;
-    {
-        std::shared_lock lock(*this->doc);
-        page = this->doc->getPage(pNr);
-    }
-    XojPageView* view = win->getXournal()->getViewFor(pNr);
-    if (!view || !page) {
-        return;
-    }
-    Layer* layer = page->getSelectedLayer();
-    auto selection = std::make_unique<EditSelection>(this, page, layer, view);
-
-    try {
-        ElementPtr element;
-        std::string version = in.readString();
-        if (version != PROJECT_STRING) {
-            g_warning("Paste from Xournal Version %s to Xournal Version %s", version.c_str(), PROJECT_STRING);
-        }
-
-        selection->readSerialized(in);
-
-        int count = in.readInt();
-        std::vector<ElementPtr> owned;  // Until all of it has been read: an error leaves the document as it was
-        std::vector<SelectedElement> selected;
-
-        for (int i = 0; i < count; i++) {
-            std::string name = in.getNextObjectName();
-            element.reset();
-
-            if (name == "Stroke") {
-                element = std::make_unique<Stroke>();
-            } else if (name == "Image") {
-                element = std::make_unique<Image>();
-            } else if (name == "TexImage") {
-                element = std::make_unique<TexImage>();
-            } else if (name == "Text") {
-                element = std::make_unique<Text>();
-            } else if (name == "Link") {
-                element = std::make_unique<Link>();
-            } else if (name == "Shape") {
-                element = std::make_unique<Shape>();
-            } else {
-                throw InputStreamException(FS(FORMAT_STR("Get unknown object {1}") % name), __FILE__, __LINE__);
-            }
-
-            element->readSerialized(in);
-            selected.push_back({element.get(), std::numeric_limits<Element::Index>::max()});
-            owned.push_back(std::move(element));
-        }
-        // The clipboard keeps shape ids and bindings: the paste must not share ids with the copied shapes, and its
-        // arrows are bound to the pasted targets, or to nothing. Done once, as the batch is complete.
-        xoj::shape::remapIds(owned);
-        {
-            // An address leads to the same place from anywhere, a page only from its own notebook
-            std::shared_lock lock(*this->doc);
-            for (auto& e: owned) {
-                e->keepLinks([this](const LinkTarget& target) { return target.isWithin(*this->doc); });
-            }
-        }
-
-        double x = 0;
-        double y = 0;
-        // calculate x/y of paste target, see clipboardPaste(Element* e)
-        win->getXournal()->getPasteTarget(x, y);
-
-        x = std::max(0.0, x - selection->getWidth() / 2);
-        y = std::max(0.0, y - selection->getHeight() / 2);
-
-        // calculate difference between current selection position and destination
-        auto dx = x - selection->getXOnView();
-        auto dy = y - selection->getYOnView();
-
-        // They get their geometry before anybody else can see them
-        selection->setElements(selected);
-        const auto selectedElements = selection->getElementsView().clone();
-        selection->moveSelection(dx, dy);
-        selection->settle();
-        EditRecorder edit(*this->doc);
-        InsertionOrder onTop;
-        onTop.reserve(owned.size());
-        for (auto& e: owned) {
-            onTop.emplace_back(std::move(e));
-        }
-        edit.insert(page, *layer, std::move(onTop));
-        undoRedo->addUndoAction(edit.finish(xoj::undo::pasteText({selectedElements.begin(), selectedElements.end()})));
-
-        win->getXournal()->setSelection(selection.release());
-    } catch (const std::exception& e) {
-        g_warning("could not paste, Exception occurred: %s", e.what());
-        Stacktrace::printStacktrace();
-    }
-}
-
 void Control::moveSelectionToLayer(size_t layerNo) {
     PageRef currentP = getCurrentPage();
     if (!currentP || layerNo >= currentP->getLayerCount()) {
@@ -1661,8 +1403,8 @@ void Control::clearSelection(bool keepFocus) {
 }
 
 void Control::setClipboardHandlerSelection(EditSelection* selection) {
-    if (this->clipboardHandler) {
-        this->clipboardHandler->setSelection(selection);
+    if (this->clipboard) {
+        this->clipboard->setSelection(selection);
     }
     if (statusLine) {
         statusLine->setSelectionActive(selection != nullptr);
@@ -1676,7 +1418,7 @@ void Control::addChangedDocumentListener(DocumentListener* dl) { this->changedDo
 
 void Control::removeChangedDocumentListener(DocumentListener* dl) { this->changedDocumentListeners.remove(dl); }
 
-void Control::setCopyCutEnabled(bool enabled) { this->clipboardHandler->setCopyCutEnabled(enabled); }
+void Control::setCopyCutEnabled(bool enabled) { this->clipboard->setCopyCutEnabled(enabled); }
 
 /**
  * GETTER / SETTER

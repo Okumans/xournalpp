@@ -39,6 +39,7 @@
 
 #include "../LatexControllerTestPeer.h"
 #include "../TextEditorTestPeer.h"
+#include "control/ClipboardController.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
@@ -182,7 +183,7 @@ public:
         control->clearSelectionEndText();
         ObjectInputStream in;
         in.read(data.data(), data.size());
-        static_cast<ClipboardListener*>(control.get())->clipboardPasteXournal(in);
+        control->getClipboardController().clipboardPasteXournal(in);
         pump();
     }
 
@@ -399,7 +400,7 @@ Done image(Editor& ed, Random& r) {
     const int height = 20 + r.below(30);
     GdkPixbuf* pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, true, 8, width, height);
     gdk_pixbuf_fill(pixbuf, 0x336699ff);
-    static_cast<ClipboardListener*>(ed.control.get())->clipboardPasteImage(pixbuf);
+    ed.control->getClipboardController().clipboardPasteImage(pixbuf);
     g_object_unref(pixbuf);
     ed.pump();
     return "";
@@ -426,7 +427,8 @@ Done linkElement(Editor& ed, Random& r) {
     link->setFont(XojFont("Sans", 20));
     link->move(at.first, at.second);
     const PageRef page = ed.page();
-    xoj::undo::insertAsStep(*ed.control, page, *page->getSelectedLayer(), std::move(link));
+    xoj::undo::insertAsStep(*ed.control->getDocument(), *ed.control->getUndoRedoHandler(), page,
+                            *page->getSelectedLayer(), std::move(link));
     page->firePageChanged();
     return "";
 }

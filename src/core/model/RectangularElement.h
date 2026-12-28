@@ -44,6 +44,7 @@ public:
 
     void serialize(ObjectOutputStream& out) const override;
     void readSerialized(ObjectInputStream& in) override;
+    bool hasPlace() const override;
 
     const xoj::util::Size<double>& getNaturalSize() const;
 

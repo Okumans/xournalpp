@@ -26,13 +26,11 @@
 #include "model/BackgroundImage.h"  // for BackgroundImage
 #include "model/PageRef.h"          // for PageRef
 #include "model/ShapeTypes.h"       // for ShapeId
-#include "util/Color.h"             // for Color
 #include "util/PathUtil.h"          // for safeRenameFile
 
-#include "filesystem.h"  // for path
+#include "ElementFormat.h"  // for FileTarget, SaveContext
+#include "filesystem.h"     // for path
 
-class XmlPointNode;
-class XmlImageNode;
 class ProgressListener;
 class AudioAttachment;
 class AudioContent;
@@ -41,15 +39,13 @@ class Element;
 namespace xoj {
 class Extras;
 }
-class Image;
 class Layer;
 class OutputStream;
+class XmlImageNode;
 class PageNumbers;
-class Shape;
-class Stroke;
-class Text;
 
-class SaveHandler {
+/// Writes a document into a file of the current format. How an element of each kind is written, its ElementFormat says
+class SaveHandler: private xoj::xojfile::SaveContext {
 public:
     SaveHandler();
     virtual ~SaveHandler() = default;
@@ -112,34 +108,17 @@ protected:
         fs::path name;          ///< Of the attachment
         std::vector<XmlNode*> nodes;  ///< The <background> elements naming it
     };
-    static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
     virtual void visitLayer(XmlNode* page, const Layer* l, const Document* doc);
-    /// Whether the file keeps what the loaded one said that this version does not understand (see xoj::Extras)
-    virtual bool allowExtras() const;
-    void writeExtras(XmlNode* node, const xoj::Extras& extras);
-    /// Writes the tag(s) of an element, without its link
-    void visitElement(XmlNode* layer, const Element* e, const PageNumbers& pages);
-    /// Whether any element can have the address of a link, not only the element made for it
-    virtual bool allowElementLinks() const;
-    virtual void visitImage(XmlImageNode* image, const Image* i);
-    virtual void visitShape(XmlNode* layer, const Shape* s, const PageNumbers& pages);
-    /// For formats without shape support: writes the shape as plain strokes (via visitStroke)
-    void visitShapeAsStrokes(XmlNode* layer, const Shape* s, const PageNumbers& pages);
-    virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
-    void visitText(XmlNode* layer, const Text* t, const PageNumbers& pages);
-    /// The `styles` attribute: empty if there is nothing to write
-    std::string stylesOf(const Text& t, const PageNumbers& pages) const;
 
-    /**
-     * Export the fill attributes
-     */
-    virtual void visitStrokeExtended(XmlPointNode* stroke, const Stroke* s);
+    /// What the file being written can hold. The formats of the elements ask
+    virtual xoj::xojfile::FileTarget fileTarget() const;
+    /// Writes the tag(s) of an element of the layer with its extras, without its link
+    void visitElement(XmlNode& layer, const Element& e);
 
     virtual void writeHeader();
     virtual void writeSolidBackground(XmlNode* background, ConstPageRef p);
-    virtual void writeAudio(XmlNode* node, const AudioContent& audio);
     virtual void writeBackgroundName(XmlNode* background, ConstPageRef p);
 
 protected:
@@ -187,8 +166,6 @@ protected:
     /// The image as PNG; empty upon failure
     std::string encodeImage(const ImageInfo& info);
     void appendError(const std::string& msg);
-    /// To be called while prepareSave() runs: the target is not written, and `why` is the error message
-    void refuse(const std::string& why);
 
     struct Sidecar {
         std::string stem;
@@ -220,4 +197,23 @@ protected:
     std::string pdfPassword;
     /// The PDF pages in use, ascending: the page at position i becomes page i of the written PDF
     std::vector<size_t> referencedPdfPages;
+
+private:
+    // SaveContext
+    const xoj::xojfile::FileTarget& file() const override { return this->content; }
+    const PageNumbers& pages() const override;
+    size_t pageNumber() const override { return this->currentPageNumber; }
+    bool isBindTarget(ShapeId id) const override { return this->layerShapeTargets.contains(id); }
+    bool isReferenced(ShapeId id) const override { return this->referencedTargets.contains(id); }
+    void writeAudio(XmlNode& node, const AudioContent& audio) override;
+    void writeExtras(XmlNode& node, const xoj::Extras& extras) override;
+    void savePart(XmlNode& layer, const Element& part) override;
+    /// To be called while prepareSave() runs: the target is not written, and `why` is the error message
+    void refuse(const std::string& why) override;
+
+    xoj::xojfile::FileTarget content;
+    const Document* savedDocument = nullptr;  ///< While prepareSave() runs
+    size_t currentPageNumber = 0;
+    /// The ids of the kinds which could not be written, each named in the error message once
+    std::unordered_set<std::string> unwritable;
 };

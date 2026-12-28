@@ -33,6 +33,8 @@ public:
     std::string getNextObjectName();
     bool nextObjectIs(const char* name);
     void endObject();
+    /// Steps over the next object with all that is in it, without knowing what it is
+    void skipObject();
 
     int readInt();
     uint32_t readUInt();

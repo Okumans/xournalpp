@@ -456,6 +456,16 @@ void Shape::serialize(ObjectOutputStream& out) const {
     out.endObject();
 }
 
+auto Shape::hasPlace() const -> bool {
+    if (!Point::isPlace(style.width, 0)) {
+        return false;
+    }
+    if (isClosed()) {
+        return frame.hasPlace();
+    }
+    return std::ranges::all_of(points, [](const auto& p) { return Point::isPlace(p.x, p.y); });
+}
+
 void Shape::readSerialized(ObjectInputStream& in) {
     in.readObject("Shape");
 

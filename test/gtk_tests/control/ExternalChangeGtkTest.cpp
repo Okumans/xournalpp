@@ -236,7 +236,8 @@ protected:
         stroke->setWidth(2.0);
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(50, 50));
-        xoj::undo::insertAsStep(*control, page, *page->getSelectedLayer(), std::move(stroke));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page,
+                                *page->getSelectedLayer(), std::move(stroke));
     }
 
     bool saveAndWait() {
@@ -581,7 +582,8 @@ TEST_F(ExternalChangeGtkTest, twoWindowsWithSameFileSecondAsks) {
     stroke->setWidth(2.0);
     stroke->addPoint(Point(20, 20));
     stroke->addPoint(Point(60, 60));
-    xoj::undo::insertAsStep(*control2, page2, *page2->getSelectedLayer(), std::move(stroke));
+    xoj::undo::insertAsStep(*control2->getDocument(), *control2->getUndoRedoHandler(), page2,
+                            *page2->getSelectedLayer(), std::move(stroke));
 
     const auto saved2 = std::make_shared<std::optional<bool>>();
     control2->getDocumentSaver().save([saved2](bool ok) { *saved2 = ok; });
