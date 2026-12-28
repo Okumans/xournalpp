@@ -16,6 +16,7 @@
 #include "model/Image.h"
 
 #include "LuaApiFixture.h"
+#include "TinyJpeg.h"
 
 #ifdef ENABLE_PLUGINS
 
@@ -92,6 +93,43 @@ assert(not ok and message:find("outside of the plugin's folder", 1, true), messa
     fs::copy_file(p.dir / "stamp.png", outside, fs::copy_options::overwrite_existing);
     EXPECT_TRUE(p.call("run"));
     fs::remove(outside);
+}
+
+TEST_F(LuaImageGtk, aPictureWhichClaimsTooManyPixelsIsRefusedByItsHeader) {
+    TestPlugin& p = withPicture(R"lua(
+local ok, message = pcall(xoj.image, "huge.png")
+report(ok, message)
+)lua");
+    // The start of the small picture, up to the end of its header, which claims 100000 x 100000 pixels
+    std::string huge = bytesOf(p.dir / "stamp.png").substr(0, 33);
+    for (size_t at: {16U, 20U}) {
+        huge.replace(at, 4, std::string("\x00\x01\x86\xa0", 4));
+    }
+    std::ofstream(p.dir / "huge.png", std::ios::binary) << huge;
+    ASSERT_TRUE(p.call("run"));
+    ASSERT_EQ(p.output().size(), 1U);
+    EXPECT_NE(p.output()[0].find("\"huge.png\" cannot be used: a picture has at most 16 megapixels"), std::string::npos)
+            << p.output()[0];
+}
+
+/// A photo which says in its EXIF data that it is turned: its size is that of the picture as it is painted
+TEST_F(LuaImageGtk, theSizeIsThatOfTheTurnedPicture) {
+    TestPlugin& p = withPicture(R"lua(
+local picture = xoj.image("turned.jpg")
+report(picture.width, picture.height)
+xoj.document.edit("Photo", function()
+  xoj.document.currentPage().layerInUse:insert{kind = "image", image = picture, x = 10, y = 20, width = 20, height = 40}
+end)
+)lua");
+    std::ofstream(p.dir / "turned.jpg", std::ios::binary) << xoj::test::makeTinyJpeg(true);
+    ASSERT_TRUE(p.call("run"));
+    pump();
+    EXPECT_EQ(p.output(), (std::vector<std::string>{"2 4"}));
+    ASSERT_EQ(elementCount(), 1U);
+    const auto* element = page->getSelectedLayer()->getElementsView().front();
+    const auto bounds = element->getBoundingBox();
+    EXPECT_DOUBLE_EQ(bounds.width, 20);
+    EXPECT_DOUBLE_EQ(bounds.height, 40);
 }
 
 TEST_F(LuaImageGtk, whatCannotBeReadOrInsertedIsAnError) {

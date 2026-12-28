@@ -20,6 +20,7 @@
 #include <cairo.h>
 
 #include "model/Drawing.h"             // for Drawing
+#include "model/ImageCodec.h"          // for pixelCountOfHeader
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/PluginPermissions.h"  // for resolveInsidePluginFolder
 #include "util/PathUtil.h"             // for fromGFilename
@@ -88,6 +89,12 @@ static int applib_image(lua_State* L) {
     // How long a picture takes is not up to the script
     const ScriptClock::Uncounted reading(plugin->getClock());
     image->bytes = readBytes(findPicture(*plugin, name), name);
+
+    // Before anything is decoded, and not by a loader: see pixelCountOfHeader()
+    if (const auto pixels = xoj::media::pixelCountOfHeader(*image->bytes);
+        pixels && *pixels > Drawing::MAX_IMAGE_PIXELS) {
+        throw ScriptError("\"" + std::string(name) + "\" cannot be used: a picture has at most 16 megapixels");
+    }
 
     // Unpacked now, so that a broken picture is an error here, and once: a drawing which holds it keeps it
     DrawingItem item;
