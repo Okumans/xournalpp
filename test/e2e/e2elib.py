@@ -148,7 +148,7 @@ DROPDOWN: Mapping[str, Mapping[str, Point]] = {
 TOOL_KEYS: Mapping[str, str] = {"pen": "p", "highlighter": "h", "eraser": "e", "text": "t", "image": "shift+i",
                                 "latex": "m", "laser": "l", "select": "v", "hand": "g"}
 # Selection tools have no dropdown in the "Keyboard" layout: pick them with their accelerator or, without one, with a
-# query that matches only their Ctrl+K command ("select rectangle" would also rank "Select Text In Rectangle").
+# query that matches only their Ctrl+K command ("select rectangle" would also rank "Select PDF Text in Rectangle").
 SELECT_ACCELS: Mapping[str, str] = {"rect": "ctrl+shift+r", "region": "ctrl+shift+g", "object": "ctrl+shift+o"}
 SELECT_COMMANDS: Mapping[str, str] = {"smart": "smart select", "ml_rect": "multi rectangle",
                                       "ml_region": "multi region"}

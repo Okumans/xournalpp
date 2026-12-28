@@ -30,11 +30,11 @@ static auto makeEntries(IconNameHelper& icons, const ActionDatabase& db)
     using Entry = DrawingTypeComboToolButton::Entry;
     auto res = std::make_shared<EnumIndexedArray<Entry, Type>>();
     auto& entries = *res;
-    entries[Type::COORDINATE_SYSTEM] = Entry(_("Draw coordinate system"), icons.iconName("draw-coordinate-system"), db,
+    entries[Type::COORDINATE_SYSTEM] = Entry(_("Draw Coordinate System"), icons.iconName("draw-coordinate-system"), db,
                                              Action::TOOL_DRAW_COORDINATE_SYSTEM);
     entries[Type::SPLINE] = Entry(_("Draw Spline"), icons.iconName("draw-spline"), db, Action::TOOL_DRAW_SPLINE);
     entries[Type::SHAPE_RECOGNIZER] =
-            Entry(_("Stroke recognizer"), icons.iconName("shape-recognizer"), db, Action::TOOL_DRAW_SHAPE_RECOGNIZER);
+            Entry(_("Shape Recognizer"), icons.iconName("shape-recognizer"), db, Action::TOOL_DRAW_SHAPE_RECOGNIZER);
     return res;
 }
 
