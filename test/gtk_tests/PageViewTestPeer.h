@@ -35,6 +35,7 @@
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
 #include "gui/PdfFloatingToolbox.h"
+#include "gui/XournalView.h"
 #include "util/Rectangle.h"
 
 struct PageViewTestPeer {
@@ -108,17 +109,26 @@ struct PageViewTestPeer {
         if (v->selector) {
             add(outline(v->selector.get()));
         }
-        if (v->smartSelectActive) {
+        using Smart = XojPageView::SmartSelectState;
+        if (v->smartSelectActive && v->smartSelectState == Smart::Undecided) {
             add("smart");
         }
         if (auto* toolbox = control->getWindow()->getPdfToolbox();
-            toolbox->getSelection() && !toolbox->getSelection()->isFinalized()) {
+            (toolbox->getSelection() && !toolbox->getSelection()->isFinalized()) ||
+            (v->smartSelectActive && v->smartSelectState == Smart::PdfText)) {
             add("pdftext");
+        }
+        if (const auto* selection = v->xournal->getSelection(); selection && selection->isMoving()) {
+            add("moves");
         }
         if (v->textEditor) {
             add("text");
         }
         return out;
+    }
+    /// What the release of the running press opens
+    static std::string opensOnRelease(XojPageView* v) {
+        return v->inLatexDoubleClick ? "formula" : v->startEditingOnButtonRelease ? "link" : "";
     }
     /// What is marked under the hovering pointer
     static std::string hover(XojPageView* v) {

@@ -79,10 +79,14 @@ public:
         cairo_t* cr = cairo_create(pdf);
         cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
         cairo_set_font_size(cr, 20);
-        cairo_tag_begin(cr, CAIRO_TAG_LINK, "uri='https://example.invalid/'");
-        cairo_move_to(cr, 60, 600);
-        cairo_show_text(cr, "A link on the page");
-        cairo_tag_end(cr, CAIRO_TAG_LINK);
+        if (drawPdf) {
+            drawPdf(cr);
+        } else {
+            cairo_tag_begin(cr, CAIRO_TAG_LINK, "uri='https://example.invalid/'");
+            cairo_move_to(cr, 60, 600);
+            cairo_show_text(cr, "A link on the page");
+            cairo_tag_end(cr, CAIRO_TAG_LINK);
+        }
         cairo_destroy(cr);
         cairo_surface_destroy(pdf);
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
@@ -171,6 +175,9 @@ public:
     }
 
     size_t elementCount() const { return page->getSelectedLayer()->getElementsView().size(); }
+
+    /// Draws another PDF; to be set before setUp()
+    void (*drawPdf)(cairo_t*) = nullptr;
 
     GladeSearchpath paths;
     GtkApplication* app = nullptr;
