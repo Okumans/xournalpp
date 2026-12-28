@@ -182,7 +182,8 @@ static int applib_processCancel(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::processFunctions[] = {
-        {"run", applib_processRun, xoj::plugin::Permission::PROCESSES}, {nullptr, nullptr}};
+        {"run", applib_processRun, xoj::plugin::Permission::PROCESSES, xoj::plugin::api::NOT_DRAWING},
+        {nullptr, nullptr}};
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::processMethods[] = {{"cancel", applib_processCancel},
                                                                      {nullptr, nullptr}};

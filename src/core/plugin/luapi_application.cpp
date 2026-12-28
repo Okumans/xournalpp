@@ -74,8 +74,7 @@ int applib_missing(lua_State* L) {
 void addFunctions(lua_State* L, const char* prefix, const xoj::plugin::api::ApiReg* functions) {
     for (const xoj::plugin::api::ApiReg* entry = functions; entry->name; ++entry) {
         const std::string qualified = std::string(prefix) + entry->name + "()";
-        pushGuarded(L, entry->func, entry->permission, qualified.c_str(),
-                    entry->inEdit == xoj::plugin::api::NOT_IN_EDIT);
+        pushGuarded(L, entry->func, entry->permission, qualified.c_str(), static_cast<int>(entry->inEdit));
         lua_setfield(L, -2, entry->name);
     }
 }
@@ -186,6 +185,13 @@ int luaopen_xoj(lua_State* L) {
     xoj::plugin::api::openDocumentFields(L);
     lua_setfield(L, -2, "document");
 
+    xoj::plugin::api::openImages(L);
+    addFunctions(L, "xoj.", xoj::plugin::api::imageFunctions);
+
+    lua_newtable(L);
+    addFunctions(L, "xoj.tools.", xoj::plugin::api::toolsFunctions);
+    lua_setfield(L, -2, "tools");
+
     lua_newtable(L);
     addFunctions(L, "xoj.events.", xoj::plugin::api::eventsFunctions);
     lua_setfield(L, -2, "events");
@@ -209,6 +215,7 @@ int luaopen_xoj(lua_State* L) {
     addHandleMethods(L, xoj::plugin::api::SUBSCRIPTION_METATABLE,
                      "Subscription:", xoj::plugin::api::subscriptionMethods);
     addHandleMethods(L, xoj::plugin::api::TIMER_METATABLE, "Timer:", xoj::plugin::api::timerMethods);
+    addHandleMethods(L, xoj::plugin::api::TOOL_METATABLE, "Tool:", xoj::plugin::api::toolMethods);
     addHandleMethods(L, xoj::plugin::api::PROCESS_METATABLE, "Process:", xoj::plugin::api::processMethods);
     return 1;
 }

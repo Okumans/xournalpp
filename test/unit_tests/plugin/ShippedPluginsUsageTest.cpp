@@ -176,7 +176,7 @@ std::set<std::string> probeShippedPlugin(const std::string& pluginName, const st
     return recorded;
 }
 
-TEST(ShippedPluginsUsageTest, allElevenShippedPluginsPresent) {
+TEST(ShippedPluginsUsageTest, allShippedPluginsArePresent) {
     const fs::path pluginsDir = fs::path(PROJECT_SOURCE_DIR) / "plugins";
     std::set<std::string> dirs;
     for (const auto& entry: fs::directory_iterator(pluginsDir)) {
@@ -185,9 +185,8 @@ TEST(ShippedPluginsUsageTest, allElevenShippedPluginsPresent) {
         }
     }
     const std::set<std::string> expected = {
-            "BeamerPresentation", "ColorCycle",        "Example",      "Export",
-            "FitToContent",       "HighlightPosition", "ImageActions", "LayerActions",
-            "QuickScreenshot",    "SpaceForNotes",     "ToggleGrid",
+            "BeamerPresentation", "ColorCycle",   "DrawingTools", "Example",         "Export",        "FitToContent",
+            "HighlightPosition",  "ImageActions", "LayerActions", "QuickScreenshot", "SpaceForNotes", "ToggleGrid",
     };
     EXPECT_EQ(dirs, expected);
 }

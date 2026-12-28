@@ -12,8 +12,11 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <memory>   // for shared_ptr
 #include <string>   // for string
 
+#include "model/Element.h"             // for ElementPtr
+#include "model/Ids.h"                 // for PageId, LayerId
 #include "plugin/BackgroundProcess.h"  // for BackgroundProcess
 #include "plugin/PluginPermissions.h"  // for Permission
 
@@ -23,6 +26,7 @@ extern "C" {
 }
 
 class Control;
+class Drawing;
 namespace xoj::events {
 struct ChangeSet;
 enum class Event : size_t;
@@ -38,9 +42,12 @@ struct ApiReg {
     Permission permission = Permission::NONE;
     /// Whether it can be called while a function given to xoj.document.edit() runs. Not what changes the document in
     /// another way, runs commands or opens and writes files
-    enum class InEdit : bool { NO, YES } inEdit = InEdit::YES;
+    /// Such a function is not called either while a tool draws its preview or is cancelled. NOT_DRAWING: it is only
+    /// refused then
+    enum class InEdit { NO, YES, NOT_DRAWING } inEdit = InEdit::YES;
 };
 constexpr auto NOT_IN_EDIT = ApiReg::InEdit::NO;
+constexpr auto NOT_DRAWING = ApiReg::InEdit::NOT_DRAWING;
 
 extern const ApiReg actionsFunctions[];
 extern const ApiReg dialogsFunctions[];
@@ -79,6 +86,36 @@ extern const ApiReg toastFunctions[];
 void pushTimer(lua_State* L, int id);
 /// Pushes the table which onDone of a process gets
 void pushProcessResult(lua_State* L, const BackgroundProcess::Result& result);
+/// What xoj.image() gives
+struct ScriptImage {
+    std::shared_ptr<const std::string> bytes;  ///< of the file
+    std::shared_ptr<const Drawing> unpacked;   ///< Keeps the picture unpacked
+    int width = 0;                             ///< in pixels
+    int height = 0;
+};
+/// The function xoj.image
+extern const ApiReg imageFunctions[];
+/// Makes the metatable of a picture
+void openImages(lua_State* L);
+/// The picture at `index`, or nullptr
+const ScriptImage* toImage(lua_State* L, int index);
+
+/**
+ * The element which the table at `index` describes, as layer:insert() takes it, without what the plugin keeps on it
+ * ("data"). Runs no code of the script.
+ * @throw ScriptError
+ */
+ElementPtr readNewElement(lua_State* L, int index);
+
+/// The module xoj.tools
+extern const ApiReg toolsFunctions[];
+/// What can be called on a tool, and the name of its metatable
+extern const ApiReg toolMethods[];
+constexpr const char* TOOL_METATABLE = "xoj.Tool";
+/// Pushes the handle of the page or the layer
+void pushPageHandle(lua_State* L, PageId id);
+void pushLayerHandle(lua_State* L, LayerId id);
+
 /// The module xoj.document
 extern const ApiReg documentFunctions[];
 /// What can be called on a page, a layer and an element

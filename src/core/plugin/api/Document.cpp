@@ -14,6 +14,7 @@
 #ifdef ENABLE_PLUGINS
 
 #include <algorithm>         // for find, min
+#include <array>             // for array
 #include <cstdint>           // for uint64_t
 #include <initializer_list>  // for initializer_list
 #include <memory>            // for make_shared, make_unique
@@ -26,6 +27,7 @@
 
 #include "control/edit/DocumentEditor.h"       // for EditResult
 #include "control/edit/Transaction.h"          // for Transaction, Refusal
+#include "model/Image.h"                       // for Image
 #include "model/Layer.h"                       // for Layer
 #include "model/PageBackground.h"              // for PageBackground
 #include "model/PluginData.h"                  // for PluginData
@@ -697,6 +699,9 @@ static int applib_moduleNewIndex(lua_State* L) {
     return 0;
 }
 
+void xoj::plugin::api::pushPageHandle(lua_State* L, PageId id) { pushHandle(L, id); }
+void xoj::plugin::api::pushLayerHandle(lua_State* L, LayerId id) { pushHandle(L, id); }
+
 void xoj::plugin::api::openDocumentFields(lua_State* L) {
     lua_createtable(L, 0, 2);
     pushGuarded(L, applib_moduleIndex);
@@ -741,9 +746,15 @@ static int applib_documentEdit(lua_State* L) {
         if (text.empty()) {
             throw ScriptError("an edit needs a text for the undo menu");
         }
+        // Applying the edit takes as long as the document makes it take: that is no time of the script
+        std::optional<ScriptClock::Uncounted> applying;
         result = doc.edit(std::move(text), [&] {
             lua_pushvalue(L, 2);
             status = lua_pcall(L, 0, 1, 0);
+            // A script of a test has the document alone, and no clock
+            if (Plugin* plugin = Plugin::getPluginFromLua(L)) {
+                applying.emplace(plugin->getClock());
+            }
             return status == LUA_OK && !(lua_isboolean(L, -1) && !lua_toboolean(L, -1));
         });
     }
@@ -1137,40 +1148,63 @@ static int applib_layerElements(lua_State* L) {
     return pushElements(L, doc, {id}, readWanted(L, 2));
 }
 
-/**
- * Makes a new element. Only inside of xoj.document.edit.
- *
- * Beside the kind the table has the properties of the element. Needed are
- *  - for a "stroke": points. `tool` is "pen" (default), "highlighter" or "eraser"
- *  - for a "text": text. `x` and `y` are its upper left corner
- *  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
- *    "arrow" points
- * Images and formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
- *
- * @param element table
- * @param position integer|nil its place, 1 is the lowest. Default: on top
- * @return Element
- *
- * Example:
- * layer:insert{ kind = "text", text = "Title", x = 50, y = 50, font = { name = "Sans", size = 24 } }
- */
-static int applib_layerInsert(lua_State* L) {
-    const LayerId id = checkHandle<LayerId>(L);
-    luaL_checktype(L, 2, LUA_TTABLE);
-    lua_settop(L, 3);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
-    const Element::Index position = readPosition(L, 3);
-    const ElementKind* kind = readKind(L, 2);
+// ---- New elements
+
+namespace {
+ElementPtr readPicture(lua_State* L, int index) {
+    auto img = std::make_unique<Image>();
+    double box[4] = {};
+    constexpr std::array<const char*, 4> names = {"x", "y", "width", "height"};
+    lua_pushnil(L);
+    while (lua_next(L, index) != 0) {
+        const std::string name = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "(not a text)";
+        if (name != "kind" && name != "data" && name != "image" &&
+            std::find(names.begin(), names.end(), name) == names.end()) {
+            throw ScriptError("a new image has no " + inQuotes(name) + " which could be set");
+        }
+        lua_pop(L, 1);
+    }
+    option(L, index, "image");
+    const auto* picture = xoj::plugin::api::toImage(L, -1);
+    if (!picture) {
+        throw ScriptError("a new image needs \"image\", from xoj.image()");
+    }
+    img->setImage(picture->bytes);
+    const double width = picture->width;
+    const double height = picture->height;
+    lua_pop(L, 1);
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (!option(L, index, names[i])) {
+            throw ScriptError("a new image needs numbers for \"x\", \"y\", \"width\" and \"height\"");
+        }
+        box[i] = named(names[i], [&] { return xoj::plugin::readNumber(L, -1); });
+        if (i > 1 && box[i] <= 0) {
+            throw ScriptError("the width and height of an image are positive");
+        }
+        lua_pop(L, 1);
+    }
+    // Known from unpacking it for xoj.image()
+    img->setNaturalSize({width, height});
+    img->setTransformation({box[2] / width, 0, 0, box[3] / height, {box[0], box[1]}});
+    return img;
+}
+}  // namespace
+
+ElementPtr xoj::plugin::api::readNewElement(lua_State* L, int index) {
+    index = lua_absindex(L, index);
+    const int top = lua_gettop(L);
+    const ElementKind* kind = readKind(L, index);
     if (!kind) {
         throw ScriptError("a new element needs a \"kind\", such as \"stroke\"");
     }
-    const std::optional<std::string> data =
-            option(L, 2, "data") ? named("data", [&] { return readData(L, -1); }) : std::nullopt;
-    lua_settop(L, 3);
+    if (kind->id() == "image") {
+        ElementPtr picture = readPicture(L, index);
+        lua_settop(L, top);
+        return picture;
+    }
     xoj::kinds::Values values;
     lua_pushnil(L);
-    while (lua_next(L, 2) != 0) {
+    while (lua_next(L, index) != 0) {
         if (lua_type(L, -2) != LUA_TSTRING) {
             throw ScriptError("the properties of an element have names");
         }
@@ -1192,6 +1226,39 @@ static int applib_layerInsert(lua_State* L) {
     if (!e) {
         throw ScriptError(problem);
     }
+    lua_settop(L, top);
+    return e;
+}
+
+/**
+ * Makes a new element. Only inside of xoj.document.edit.
+ *
+ * Beside the kind the table has the properties of the element. Needed are
+ *  - for a "stroke": points. `tool` is "pen" (default), "highlighter" or "eraser"
+ *  - for a "text": text. `x` and `y` are its upper left corner
+ *  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
+ *    "arrow" points
+ *  - for an "image": `image`, from xoj.image(), and x, y, width and height, which it is stretched into
+ * Formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
+ *
+ * @param element table
+ * @param position integer|nil its place, 1 is the lowest. Default: on top
+ * @return Element
+ *
+ * Example:
+ * layer:insert{ kind = "text", text = "Title", x = 50, y = 50, font = { name = "Sans", size = 24 } }
+ */
+static int applib_layerInsert(lua_State* L) {
+    const LayerId id = checkHandle<LayerId>(L);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    lua_settop(L, 3);
+    ScriptDocument& doc = documentOf(L);
+    Transaction& edit = editOf(doc);
+    const Element::Index position = readPosition(L, 3);
+    ElementPtr e = xoj::plugin::api::readNewElement(L, 2);
+    const std::optional<std::string> data =
+            option(L, 2, "data") ? named("data", [&] { return readData(L, -1); }) : std::nullopt;
+    lua_settop(L, 3);
     if (data) {
         named("data", [&] { checkSet(doc.setData(*e, data)); });
     }

@@ -30,12 +30,16 @@ extern "C" {
  * inside a call share the budget of the outermost one.
  *
  * The hook cannot stop a single long call inside C. Coroutines inherit the hook.
+ *
+ * What C++ does for the script and whose length the script does not choose (applying its edit, reading a picture) is
+ * not counted, see Uncounted. That ends after MAX_UNCOUNTED in one call, or a loop of edits would never be stopped.
  */
 class ScriptClock {
 public:
     using Clock = std::chrono::steady_clock;
     static constexpr auto DEFAULT_LIMIT = std::chrono::seconds(10);
     static constexpr auto MAX_STEP = std::chrono::milliseconds(50);
+    static constexpr auto MAX_UNCOUNTED = std::chrono::seconds(2);
     static constexpr int INSTRUCTIONS = 1000;
 
     /// To be called once, before the state creates any coroutine
@@ -50,6 +54,7 @@ public:
     void enter() {
         if (depth++ == 0) {
             used = {};
+            uncounted = {};
             expired = false;
             last = Clock::now();
         }
@@ -57,13 +62,47 @@ public:
     void leave() { --depth; }
     bool isRunning() const { return depth > 0; }
 
+    /**
+     * While one of these exists, no time is counted. What was used before stays used.
+     * If earlier ones of the same call took MAX_UNCOUNTED together, it counts as one step of the script (MAX_STEP). A
+     * single long one is never counted.
+     */
+    class Uncounted {
+    public:
+        explicit Uncounted(ScriptClock& clock): clock(clock) { clock.pause(); }
+        ~Uncounted() { clock.resume(); }
+        Uncounted(const Uncounted&) = delete;
+        Uncounted& operator=(const Uncounted&) = delete;
+
+    private:
+        ScriptClock& clock;
+    };
+
     /// Whether the running call was stopped
     bool isExpired() const { return expired; }
 
 private:
+    void pause() {
+        if (depth > 0 && paused++ == 0) {
+            const auto now = Clock::now();
+            used += std::min<Clock::duration>(now - last, MAX_STEP);
+            last = now;
+        }
+    }
+    void resume() {
+        if (depth > 0 && --paused == 0) {
+            const auto now = Clock::now();
+            if (uncounted >= MAX_UNCOUNTED) {
+                used += std::min<Clock::duration>(now - last, MAX_STEP);
+            }
+            uncounted += now - last;
+            last = now;
+        }
+    }
+
     bool tick() {
-        if (depth == 0) {
-            return false;
+        if (depth == 0 || paused > 0) {
+            return depth > 0 && expired;
         }
         const auto now = Clock::now();
         used += std::min<Clock::duration>(now - last, MAX_STEP);
@@ -88,8 +127,10 @@ private:
 
     Clock::duration limit = DEFAULT_LIMIT;
     Clock::duration used{};
+    Clock::duration uncounted{};
     Clock::time_point last{};
     int depth = 0;
+    int paused = 0;
     bool expired = false;
 };
 

@@ -54,10 +54,18 @@ inline int applib_guarded(lua_State* L) {
         const char* what = lua_tostring(L, lua_upvalueindex(3));
         xoj::plugin::requirePermission(L, required, what ? what : "this function");
     }
-    if (lua_toboolean(L, lua_upvalueindex(4))) {
+    // ApiReg::InEdit
+    if (const auto when = lua_tointeger(L, lua_upvalueindex(4)); when != 1) {
         const auto* document = xoj::plugin::ScriptDocument::of(L);
-        if (document && document->getEdit()) {
+        if (when == 0 && document && document->getEdit()) {
             return luaL_error(L, "%s cannot be called inside of xoj.document.edit()",
+                              lua_tostring(L, lua_upvalueindex(3)));
+        }
+        // There is none in a script of a test, which only has the document
+        if (const Plugin* plugin = Plugin::getPluginFromLua(L); plugin && plugin->isReadOnly()) {
+            return luaL_error(L,
+                              "%s cannot be called while a tool draws its preview or is cancelled: the document is "
+                              "changed in release",
                               lua_tostring(L, lua_upvalueindex(3)));
         }
     }
@@ -75,11 +83,11 @@ inline int applib_guarded(lua_State* L) {
 
 inline void pushGuarded(lua_State* L, lua_CFunction function,
                         xoj::plugin::Permission permission = xoj::plugin::Permission::NONE,
-                        const char* qualifiedName = nullptr, bool notInEdit = false) {
+                        const char* qualifiedName = nullptr, int inEdit = 1) {
     lua_pushcfunction(L, function);
     lua_pushinteger(L, static_cast<lua_Integer>(permission));
     lua_pushstring(L, qualifiedName ? qualifiedName : "this function");
-    lua_pushboolean(L, notInEdit);
+    lua_pushinteger(L, inEdit);
     lua_pushcclosure(L, applib_guarded, 4);
 }
 

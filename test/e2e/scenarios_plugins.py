@@ -1,6 +1,7 @@
 """Commands of plugins with real keys: which of two commands with the same accelerator runs."""
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from e2elib import T, StrokeSpec, frame_diff, region, scenario
@@ -310,4 +311,70 @@ def color_by_tag(t: T) -> None:
     t.settle()
     t.save()
     t.check(colors() == before, "one undo takes it back", str(colors()))
+    t.check(t.alive(), "application alive")
+
+
+# The buttons of the three tools, at the end of the header bar
+DRAWING_TOOL_BUTTONS = {"stamp": (806, 27), "ruler": (842, 27), "note": (877, 27)}
+
+
+@scenario("plugins.drawing_tools", "plugins")
+def drawing_tools(t: T) -> None:
+    """The shipped plugin DrawingTools: each tool from its button, its preview, the result, and one undo step each."""
+    t.start(plugins=["DrawingTools"])
+    empty = t.settle()
+    t.snap("toolbar")
+
+    t.click(*DRAWING_TOOL_BUTTONS["stamp"])
+    t.settle(timeout=3, quiet=0.3)
+    t.move(*t.pt(150, 120))
+    t.down()
+    t.move(*t.pt(152, 122))
+    t.check(t.wait_for(lambda: frame_diff(empty, t.frame()) > 1000, 5, what="preview"), "the stamp is under the pen")
+    t.snap("stamp preview")
+    t.up()
+    t.settle(timeout=3, quiet=0.4)
+    t.save()
+    t.check(len(t.doc().images) == 1, "a click places the stamp", str(len(t.doc().images)))
+
+    def hold(start: tuple[float, float], end: tuple[float, float], label: str) -> None:
+        before = t.settle()
+        t.move(*t.pt(*start))
+        t.down()
+        for i in range(1, 21):
+            t.move(*t.pt(start[0] + (end[0] - start[0]) * i / 20, start[1] + (end[1] - start[1]) * i / 20))
+            time.sleep(0.01)
+        t.check(t.wait_for(lambda: frame_diff(before, t.frame()) > 500, 5, what="preview"), f"{label}: a preview")
+        t.settle(timeout=2, quiet=0.2)
+        t.snap(f"{label} preview")
+
+    t.click(*DRAWING_TOOL_BUTTONS["ruler"])
+    t.park_pointer()
+    before = t.settle(quiet=0.5)
+    hold((100, 220), (420, 260), "ruler")
+    t.up()
+    t.park_pointer()
+    after = t.settle(timeout=3, quiet=0.5)
+    t.check(frame_diff(before, after) < 500, "the ruler leaves nothing", str(frame_diff(before, after)))
+
+    t.click(*DRAWING_TOOL_BUTTONS["note"])
+    t.settle(timeout=3, quiet=0.3)
+    hold((200, 380), (420, 330), "arrow with note")
+    t.up()
+    t.settle(timeout=3, quiet=0.4)
+    t.snap("results")
+    t.save()
+    doc = t.doc()
+    t.check([len(doc.shapes), len(doc.texts), len(doc.images)] == [2, 1, 1], "the note adds an arrow, a box and a text",
+            str([len(doc.shapes), len(doc.texts), len(doc.images)]))
+
+    t.combo("ctrl+z")
+    t.settle(timeout=3, quiet=0.4)
+    t.save()
+    doc = t.doc()
+    t.check([len(doc.shapes), len(doc.texts), len(doc.images)] == [0, 0, 1], "one undo takes the note")
+    t.combo("ctrl+z")
+    t.settle(timeout=3, quiet=0.4)
+    t.save()
+    t.check(len(t.doc().images) == 0, "one undo takes the stamp")
     t.check(t.alive(), "application alive")

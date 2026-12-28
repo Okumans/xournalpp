@@ -51,7 +51,10 @@ auto Image::clone() const -> ElementPtr { return std::unique_ptr<Image>(new Imag
 void Image::setImage(std::string_view data) { setImage(std::string(data)); }
 
 void Image::setImage(std::string&& data) {
-    auto sharedData = data.empty() ? emptyPayload() : std::make_shared<const std::string>(std::move(data));
+    setImage(data.empty() ? emptyPayload() : std::make_shared<const std::string>(std::move(data)));
+}
+
+void Image::setImage(std::shared_ptr<const std::string> sharedData) {
     const auto probe = xoj::media::probeEncodedImage(*sharedData);
 
     std::lock_guard lock(this->stateMutex);

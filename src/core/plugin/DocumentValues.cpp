@@ -81,10 +81,10 @@ std::vector<Point> readPoints(lua_State* L, int index) {
             throw ScriptError("point " + std::to_string(i) + " must be a table with x and y");
         }
         Point p(numberField(L, -1, "x"), numberField(L, -1, "y"));
-        if (rawField(L, -1, "pressure")) {
+        if (rawField(L, -1, "width")) {
             p.z = readNumber(L, -1);
             if (p.z < 0) {
-                throw ScriptError("a pressure must not be negative");
+                throw ScriptError("the width at a point must not be negative");
             }
         }
         lua_pop(L, 2);
@@ -104,7 +104,7 @@ void pushPoints(lua_State* L, const std::vector<Point>& points) {
         lua_setfield(L, -2, "y");
         if (p.z != Point::NO_PRESSURE) {
             lua_pushnumber(L, p.z);
-            lua_setfield(L, -2, "pressure");
+            lua_setfield(L, -2, "width");
         }
         lua_rawseti(L, -2, ++n);
     }

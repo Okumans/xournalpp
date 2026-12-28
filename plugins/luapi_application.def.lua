@@ -1140,7 +1140,7 @@ local Layer = {}
 ---@field endHead string|nil see startHead
 ---@field tool string|nil read only, what a stroke was drawn with: "pen", "highlighter", "eraser"
 ---@field shape string|nil read only: "rectangle", "diamond", "ellipse", "line", "arrow"
----@field points {x:number, y:number, pressure:number|nil}[]|nil a copy: set it as a whole
+---@field points {x:number, y:number, width:number|nil}[]|nil a copy: set it as a whole. width: of the line there, for all or none
 ---@field text string|nil new words have one look
 ---@field font {name:string, size:number}|nil of the words without one of their own. A copy: set it as a whole
 ---@field textFont {name:string, size:number}|userdata|nil of all words
@@ -1177,6 +1177,19 @@ xoj.document.data = nil
 local Subscription = {}
 
 xoj.events = {}
+
+---A picture, see xoj.image
+---@class Image
+---@field width integer in pixels
+---@field height integer
+local Image = {}
+
+---A tool which the plugin has added, see xoj.tools.add
+---@class Tool
+---@field id string
+local Tool = {}
+
+xoj.tools = {}
 
 ---A running timer, see xoj.timer
 ---@class Timer
@@ -1305,7 +1318,8 @@ function Layer:exists() end
 ---  - for a "text": text. `x` and `y` are its upper left corner
 ---  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
 ---    "arrow" points
---- Images and formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
+---  - for an "image": `image`, from xoj.image(), and x, y, width and height, which it is stretched into
+--- Formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
 --- 
 --- @param element table
 --- @param position integer|nil its place, 1 is the lowest. Default: on top
@@ -1394,6 +1408,16 @@ function Subscription:remove() end
 --- 
 --- Example: timer:remove()
 function Timer:remove() end
+
+--- Takes the tool away. A gesture of it which is running ends, and none of its functions is called any more.
+--- 
+--- Example: dot:remove()
+function Tool:remove() end
+
+--- Chooses the tool, as a click on its button does.
+--- 
+--- Example: dot:select()
+function Tool:select() end
 
 --- Adds a command: it appears in the menu of the plugin and in the command palette. This can be called at any time.
 --- 
@@ -1549,6 +1573,16 @@ function xoj.document.selection() end
 --- end)
 function xoj.events.on(event, run) end
 
+--- Reads a picture, a PNG or JPEG file in the folder of the plugin (with the permission "files": anywhere). Load it
+--- once, at the top of the script, and use it in every preview and new element. Its fields `width` and `height` are its
+--- pixels.
+--- 
+--- @param name string the file, such as "stamp.png"
+--- @return Image
+--- 
+--- Example: local stamp = xoj.image("stamp.png")
+function xoj.image(name) end
+
 --- Switches the plugin off, as the plugin manager does: it stays off until the user switches it on there. This happens
 --- once the call which asks for it has returned; its timers and programs end at once.
 --- 
@@ -1671,6 +1705,49 @@ function xoj.timer(ms, run) end
 --- 
 --- Example: xoj.toast("Saved to git")
 function xoj.toast(text) end
+
+--- Adds a tool of the canvas. It is chosen like the other tools: from the menu of the plugin, the command palette, its
+--- button at the end of the toolbar or a key. A plugin has at most 16.
+--- 
+--- While the pen is down, `press` and `move` return the preview, which is painted over the page and is no part of the
+--- document. `release` changes the document with xoj.document.edit(), which makes one undo step. Each function may run
+--- for 50 milliseconds. `press`, `move` and `cancel` cannot change anything.
+--- 
+--- app.getToolInfo("active") gives the type "none" while such a tool is chosen.
+--- 
+--- The functions get `e` and `g`. `g` is a table which is new for each press, for what the script keeps during the
+--- gesture. `e` has:
+---  - x, y: the place on the page, in points. start: {x, y} of the press
+---  - force: the pressure of the pen, 1 without one. device: "pen", "eraser", "mouse" or "touch"
+---  - shift, control, alt: whether the key is held
+---  - page, layer: the page of the press and its current layer
+---  - color, lineWidth: what the tool is set to, if it has "color" or "widths"
+--- `cancel` gets only `g`: it is called instead of `release` when the gesture is broken off.
+--- 
+--- The preview is a list of items. nil keeps the preview, false or an empty list removes it. An item is an element as
+--- layer:insert() takes it (kind "shape" with "rectangle" or "ellipse", "text" with x, y, font and color, or "image"),
+--- or a path, which only a preview has:
+--- {kind = "path", points = {{x, y}, ...} or steps = {{"move", x, y}, {"line", x, y}, {"curve", x1, y1, x2, y2, x, y},
+--- {"close"}}, close = boolean, color = color, lineWidth = number, fill = color, opacity = 0..1, fillOpacity = 0..1}
+--- 
+--- @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
+--- description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,
+--- toolbar:boolean}
+---   `id`, `label` and `press` are needed, the others are optional
+---  - id: letters, digits, "-", "_" and "."; other tools of the plugin have other ids
+---  - icon: the name of an icon, or an image in the folder of the plugin
+---  - cursor: "crosshair" (default), "arrow", "pointer", "text", "move" or "none"
+---  - color: if given, the tool has a color of its own, which starts with this one
+---  - widths: five widths in points, from very fine to very thick. If given, the tool has a width of its own
+---  - accelerator, canvasKey: as of xoj.commands.add
+---  - toolbar: whether there is a button at the end of the toolbar (default: true)
+--- @return Tool the tool. The field `id` is the id of the plugin, a dot and the given id
+--- 
+--- Example:
+--- local dot = xoj.tools.add{ id = "dot", label = "Dot",
+---                            press = function(e) return {{kind = "shape", shape = "ellipse",
+---                                                         x = e.x - 3, y = e.y - 3, width = 6, height = 6}} end }
+function xoj.tools.add(opts) end
 
 ---@alias Action
 ---| "new-file"

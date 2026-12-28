@@ -55,8 +55,11 @@ enum class Event : size_t;
 namespace xoj::plugin {
 class DocumentWindow;
 class ScriptDocument;
+class ToolScript;
+struct ToolDefinition;
 }  // namespace xoj::plugin
 struct CommandSpec;
+struct CommandPlace;
 
 /// What a callback of a plugin gets: nothing, a mode or button, a file path, or whether a switch is on
 using PluginArgument = std::variant<std::monostate, ptrdiff_t, std::string, bool>;
@@ -86,6 +89,22 @@ enum class PluginCall {
     ANSWER,           ///< The answer of a dialog opened by a user action: run when the block ends
     CALLBACK_ANSWER,  ///< The answer of a dialog opened by a callback nobody clicked for
     SETUP,            ///< While the application starts: initUi()
+    GESTURE,          ///< A function of a tool of the plugin: the user has pressed on the page
+};
+
+/// A call with arguments of its own, whose result is read
+struct ScriptCall {
+    PluginCall kind = PluginCall::GESTURE;
+    /// Pushes the arguments and returns how many
+    std::function<int(lua_State*)> arguments{};
+    /// Gets the first value which the function returned, on top of the stack. Runs as part of the call: it may throw
+    std::function<void(lua_State*)> result{};
+    /// The most this call may run, if that is less than the plugin may otherwise
+    std::optional<ScriptClock::Clock::duration> limit{};
+    /// The function may read and draw, and change nothing
+    bool readOnly = false;
+    /// If set, gets the message of a failure, which is not shown
+    std::string* error = nullptr;
 };
 
 /// What a script can ask for itself. It is done once the call has returned
@@ -137,6 +156,7 @@ public:
 
     /// Whether a function of the script runs at this moment. Then it cannot be unloaded
     bool isRunning() const { return clock.isRunning(); }
+    ScriptClock& getClock() { return clock; }
     /// Whether loadScript() tried to run the script, whether it worked or not
     bool isStarted() const { return started; }
     /// Whether the script is being loaded, or its initUi() runs
@@ -231,6 +251,14 @@ public:
     /// Does nothing for a timer which is not there
     void removeTimer(int timer) { timers.erase(timer); }
 
+    /// How many tools a plugin may have at once
+    static constexpr size_t MAX_TOOLS = 16;
+    /// @return why the tool cannot be added, or nullptr
+    const char* addTool(xoj::plugin::ToolDefinition definition);
+    /// Does nothing for a tool which is not there
+    void removeTool(const std::string& id);
+    bool hasTool(const std::string& id) const;
+
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
      * @param onDone may be empty
@@ -278,6 +306,18 @@ public:
      */
     bool call(const PluginCallback& fnc, PluginArgument argument = {}, PluginCall kind = PluginCall::COMMAND);
 
+    /**
+     * The same way into Lua, for a function which gets and returns values.
+     * @return whether it ran to its end without an error, and its result could be read
+     */
+    bool call(const PluginCallback& fnc, const ScriptCall& how);
+
+    /// Whether the running function may only read and draw
+    bool isReadOnly() const { return readOnly; }
+
+    /// Shows the message as an error of the plugin, also one which has been shown before
+    void reportAgain(const std::string& message);
+
     /// The state on which the script was started
     lua_State* getLuaState() const { return lua.get(); }
 
@@ -289,8 +329,13 @@ private:
     void runPostponedCalls();
     bool invoke(const PluginCallback& fnc, const PluginArgument& argument, bool userAsked);
     void addToRegistry(CommandSpec spec, std::string id);
+    /// Of what is added now
+    CommandPlace currentPlace() const;
+    /// Takes away the tools which removeTool() could not take away at once
+    void sweepTools();
     /// Runs the function and the `nargs` arguments on top of the stack, with the time limit and the error report
-    bool runProtected(int nargs, bool report = true, bool userAsked = false);
+    bool runProtected(int nargs, bool report = true, bool userAsked = false, std::string* error = nullptr);
+    void pushFunction(const PluginCallback& fnc, int& nargs);
     void deliverEvent(int handler, xoj::events::Event event, const xoj::events::ChangeSet& set);
     /// Whether a function which nobody asked for can be called now: no job, gesture or other call of the script
     bool isFreeForCallbacks() const;
@@ -362,6 +407,14 @@ private:
     bool loading = false;  ///< The main file runs
     bool closing = false;  ///< Nothing can be added any more
     bool stoppedBackgroundWork = false;
+    bool readOnly = false;  ///< See isReadOnly()
+    int toolCalls = 0;      ///< Functions of tools which run: their tools stay until they have returned
+    struct ScriptToolEntry {
+        std::shared_ptr<xoj::plugin::ToolScript> script;
+        xoj::util::Registration registration;  ///< Of the tool which knows the script weakly
+    };
+    std::map<std::string, ScriptToolEntry> tools;  ///< By their id
+    xoj::util::GSourceURef toolSweep;
 
     std::string name;             ///< Plugin name
     std::string description;      ///< Description of the plugin

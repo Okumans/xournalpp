@@ -46,6 +46,9 @@ public:
     /// Set the image data by moving the data.
     void setImage(std::string&& data);
 
+    /// Shares the data, which must not be null, with whoever else holds it
+    void setImage(std::shared_ptr<const std::string> data);
+
     /// Set the image data by copying the data from the provided pixbuf.
     ///
     /// \deprecated Pass the raw image data instead.

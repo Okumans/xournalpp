@@ -16,6 +16,7 @@
 #include <glib.h>     // for guint32
 
 #include "DeviceId.h"
+#include "InputEvents.h"  // for InputDeviceClass
 
 class PositionInputData {
 public:
@@ -29,6 +30,7 @@ public:
     double pressure;
     guint32 timestamp;
     DeviceId deviceId;
+    InputDeviceClass deviceClass = INPUT_DEVICE_MOUSE;
 
     /**
      * State flags from GDKevent (Shift down etc.)

@@ -29,6 +29,8 @@ void ToolCommands::toolAdded(const CanvasTool& tool) {
     spec.group = shown.group.id.empty() ? CommandGroup{"xournalpp.tools", _("Tools")} : shown.group;
     spec.label = *tool.spec().displayName ? tool.spec().displayName : tool.id();
     spec.icon = shown.icon;
+    spec.description = shown.description;
+    spec.place = shown.place;
     spec.accelerator = shown.accelerator;
     spec.canvasKey = shown.canvasKey;
     if (shown.toolbarButton) {

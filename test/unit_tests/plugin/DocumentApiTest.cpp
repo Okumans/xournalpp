@@ -319,7 +319,7 @@ TEST_F(DocumentApiTest, valuesAreThoseOfLua) {
         local d = xoj.document
         local pen, text = table.unpack(d.page(1):elements())
         report(pen.color == 0x101010, pen.lineWidth, pen.fill, pen.fillOpacity, pen.lineStyle)
-        report(#pen.points, pen.points[1].x, pen.points[1].pressure, d.page(1):elements()[3].points[1].pressure)
+        report(#pen.points, pen.points[1].x, pen.points[1].width, d.page(1):elements()[3].points[1].width)
         report(text.textColor == d.MIXED, text.textColor, text.font.size, text.font.name, text.textHighlightOpacity > 0.4)
         local box, labelled = table.unpack(d.page(1):elements{ layer = 2 })
         report(box.x, box.y, box.width, box.height, box.fill == 0x112233, box.shape, box.text)
@@ -654,7 +654,7 @@ TEST_F(DocumentApiTest, wrongValuesAreErrorsWhichSayWhatIsWrong) {
     expectEditError(pen + "e.lineStyle = 'wavy'", "is no line style");
     expectEditError(pen + "e.points = { { x = 1, y = 1 } }", "\"points\" of this stroke cannot be set to this table");
     expectEditError(pen + "e.points = { { x = 1, y = 1 }, 5 }", "point 2 must be a table");
-    expectEditError(pen + "e.points = { { x = 1, y = 1, pressure = -1 }, { x = 1, y = 2 } }", "not be negative");
+    expectEditError(pen + "e.points = { { x = 1, y = 1, width = -1 }, { x = 1, y = 2 } }", "not be negative");
     expectEditError(pen + "e.tool = 'highlighter'", "\"tool\" of this stroke can only be read");
     expectEditError(pen + "e.font = { name = 'Sans', size = 3 }", "this stroke has no \"font\"");
     expectEditError(pen + "e.colour = 1", "this stroke has no \"colour\"");
@@ -681,7 +681,7 @@ TEST_F(DocumentApiTest, wrongValuesAreErrorsWhichSayWhatIsWrong) {
     expectEditError(page + "page:layer(1):insert{ text = 'x' }", "needs a \"kind\"");
     expectEditError(page + "page:layer(1):insert{ kind = 'text' }", "text");
     expectEditError(page + "page:layer(1):insert{ kind = 'text', text = 'x', lineWidth = 1 }", "has no \"lineWidth\"");
-    expectEditError(page + "page:layer(1):insert{ kind = 'image' }", "cannot be made");
+    expectEditError(page + "page:layer(1):insert{ kind = 'image' }", "needs \"image\"");
     expectEditError(page + "xoj.document.insertPage(1, { width = -1 })", "\"width\": must be a number above 0");
     expectEditError(page + "page:remove() xoj.document.page(1):remove()", "last page cannot be deleted");
     expectNothingHappened();
