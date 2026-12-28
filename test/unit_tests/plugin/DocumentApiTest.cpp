@@ -681,7 +681,7 @@ TEST_F(DocumentApiTest, wrongValuesAreErrorsWhichSayWhatIsWrong) {
     expectEditError(page + "page:layer(1):insert{ text = 'x' }", "needs a \"kind\"");
     expectEditError(page + "page:layer(1):insert{ kind = 'text' }", "text");
     expectEditError(page + "page:layer(1):insert{ kind = 'text', text = 'x', lineWidth = 1 }", "has no \"lineWidth\"");
-    expectEditError(page + "page:layer(1):insert{ kind = 'image' }", "cannot be made");
+    expectEditError(page + "page:layer(1):insert{ kind = 'image' }", "needs \"image\"");
     expectEditError(page + "xoj.document.insertPage(1, { width = -1 })", "\"width\": must be a number above 0");
     expectEditError(page + "page:remove() xoj.document.page(1):remove()", "last page cannot be deleted");
     expectNothingHappened();

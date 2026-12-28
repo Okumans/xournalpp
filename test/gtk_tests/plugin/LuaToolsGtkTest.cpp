@@ -596,7 +596,9 @@ xoj.tools.add{id = "stamp", label = "Stamp", press = function() return {things()
         ASSERT_TRUE(waitFor([&] { return extent()[2] >= 0; }, 10));
         const auto element = extent();
         for (size_t i = 0; i < 4; ++i) {
-            EXPECT_NEAR(preview[i], element[i], 1) << "side " << i;
+            // A preview lays text out without hinted metrics, to look the same at every zoom; the page hints them
+            const int tolerance = std::string_view(what) == "text" ? 2 : 1;
+            EXPECT_NEAR(preview[i], element[i], tolerance) << "side " << i;
         }
         undo();
         ASSERT_TRUE(waitFor([&] { return extent()[2] < 0; }, 10));

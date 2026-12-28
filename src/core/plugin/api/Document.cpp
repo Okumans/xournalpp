@@ -751,7 +751,10 @@ static int applib_documentEdit(lua_State* L) {
         result = doc.edit(std::move(text), [&] {
             lua_pushvalue(L, 2);
             status = lua_pcall(L, 0, 1, 0);
-            applying.emplace(Plugin::getPluginFromLua(L)->getClock());
+            // A script of a test has the document alone, and no clock
+            if (Plugin* plugin = Plugin::getPluginFromLua(L)) {
+                applying.emplace(plugin->getClock());
+            }
             return status == LUA_OK && !(lua_isboolean(L, -1) && !lua_toboolean(L, -1));
         });
     }
