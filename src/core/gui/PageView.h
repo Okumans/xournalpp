@@ -263,6 +263,8 @@ public:  // verbs for xoj::interaction::ElementInteraction::activate
     void startText(double x, double y);
     /// Ends a Smart Select gesture in progress without applying it
     void cancelSmartSelect();
+    /// The press which is under way does nothing more: another one takes its place before the release
+    void cancelPress();
     /// Opens the LaTeX editor for the selected TeX image when the button of this press is released
     void editLatexOnRelease(const PositionInputData& pos);
     /// Opens the link editor when the button of this press is released

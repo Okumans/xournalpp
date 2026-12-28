@@ -269,4 +269,32 @@ TEST_F(GestureRulesGtk, anAddedSelectToolKeepsTheSelectionWithShift) {
     EXPECT_EQ(script.log, (Log{"press", "release", "gone"}));
 }
 
+class DoubleClickWithSelectTool: public GestureRulesGtk, public ::testing::WithParamInterface<ToolType> {};
+
+/// Nothing is selected by the first click, so the second press starts a box or a lasso, or selects. The text opens, and
+/// what the press started is over.
+TEST_P(DoubleClickWithSelectTool, opensTheText) {
+    auto text = std::make_unique<Text>();
+    text->setText("some words");
+    text->move(100, 300);
+    const auto box = text->getBoundingBox();
+    edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(text)); });
+    page->firePageChanged();
+    choose(GetParam());
+
+    const auto at = pos(box.x + box.width / 2, box.y + box.height / 2);
+    view->onButtonPressEvent(at);
+    view->onButtonDoublePressEvent(at);
+    EXPECT_NE(view->getTextEditor(), nullptr);
+    view->onButtonReleaseEvent(at);
+    EXPECT_EQ(PageViewTestPeer::gesture(view, control.get()), "text");
+    EXPECT_EQ(xournal->getSelection(), nullptr);
+    expectThePenDraws();
+}
+
+INSTANTIATE_TEST_SUITE_P(Tools, DoubleClickWithSelectTool,
+                         ::testing::Values(TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_MULTILAYER_RECT,
+                                           TOOL_SELECT_MULTILAYER_REGION, TOOL_SELECT_OBJECT),
+                         [](const auto& info) { return std::string(toolTypeToString(info.param)); });
+
 }  // namespace

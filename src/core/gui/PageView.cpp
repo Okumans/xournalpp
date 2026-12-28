@@ -496,6 +496,11 @@ void XojPageView::cancelGestureOfPress() {
     }
 }
 
+void XojPageView::cancelPress() {
+    cancelGestureOfPress();
+    this->currentSequenceDeviceId.reset();
+}
+
 void XojPageView::endSpline() {
     if (SplineHandler* h = dynamic_cast<SplineHandler*>(this->inputHandler.get()); h) {
         h->finalizeSpline();

@@ -49,6 +49,7 @@ bool TextInteraction::activate(const Element&, const ActivateContext& ctx) const
         }
     } else {
         ToolHandler* toolHandler = xournal->getControl()->getToolHandler();
+        view.cancelPress();  // The second press of the double click may have started a box or a lasso
         toolHandler->selectTool(TOOL_TEXT);
         toolHandler->fireToolChanged();
         // Simulate a button press; there's too many things that we could forget to do if we manually call
