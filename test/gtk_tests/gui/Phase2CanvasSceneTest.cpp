@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../TextEditorTestPeer.h"
 #include "control/Control.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ToolEnums.h"
@@ -17,6 +18,7 @@
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/RecolorParameters.h"
 #include "control/settings/Settings.h"
+#include "control/tools/TextEditor.h"
 #include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
@@ -358,6 +360,10 @@ TEST_F(Phase2CanvasSceneTest, ActiveOverlayUsesLayoutSpaceTilesAndClipsMultiTile
     pv->onButtonPressEvent(pos);
     pv->onButtonReleaseEvent(pos);
     ASSERT_TRUE(pv->hasOverlayViews());
+    // The overlay covers the text and no more: write enough for several tiles, the damaged ones among them
+    for (int line = 0; line < 12; ++line) {
+        TextEditorTestPeer::insertPasted(pv->getTextEditor(), "a line which is long enough to cross tiles\n");
+    }
 
     (void)renderCanvas(1);
     const auto firstOvStats = gtk_xournal_get_last_snapshot_stats(canvas());
