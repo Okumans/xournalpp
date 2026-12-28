@@ -112,6 +112,26 @@ TEST_F(InputButtonsGtk, aStylusGetsItsToolBackWhenTheLastButtonIsReleased) {
     }
 }
 
+/// The text a button writes outlives the button: its tool is the chosen one afterwards. Other tools go back
+TEST_F(InputButtonsGtk, onlyAButtonSetToTextLeavesItsToolChosen) {
+    for (InputDeviceClass source: {INPUT_DEVICE_MOUSE, INPUT_DEVICE_PEN}) {
+        deviceClass = source;
+        for (ToolType type: {TOOL_HAND, TOOL_TEXT}) {
+            SCOPED_TRACE(std::string(toolTypeToString(type)) + (source == INPUT_DEVICE_PEN ? " pen" : " mouse"));
+            choose(TOOL_PEN);
+            const Button button = source == INPUT_DEVICE_PEN ? BUTTON_STYLUS_ONE : BUTTON_MOUSE_RIGHT;
+            *control->getSettings()->getButtonConfig(button) =
+                    ButtonConfig(type, std::nullopt, TOOL_SIZE_NONE, DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_NONE);
+            control->getToolHandler()->loadButtonSettings();
+            const guint number = source == INPUT_DEVICE_PEN ? 2 : 3;
+            send(BUTTON_PRESS_EVENT, number, 100);
+            send(BUTTON_RELEASE_EVENT, number, 100);
+            EXPECT_EQ(control->getToolHandler()->getToolbarToolType(), type == TOOL_TEXT ? TOOL_TEXT : TOOL_PEN);
+            xournal->endTextAllPages();
+        }
+    }
+}
+
 TEST_F(InputButtonsGtk, touchDrawingIgnoresPalmDuringPenMoveAndEraserGestures) {
     auto* input = GTK_XOURNAL(xournal->getWidget())->input;
     control->getSettings()->setTouchDrawingEnabled(true);

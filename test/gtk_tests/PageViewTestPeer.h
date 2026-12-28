@@ -156,4 +156,6 @@ struct PageViewTestPeer {
     static bool linkPressed(XojPageView* v) { return v->linkPress.has_value(); }
     /// Whether a link is marked under the hovering pointer
     static bool linkHovered(XojPageView* v) { return v->linkHovered && v->linkHoverLook; }
+    /// Whether the popovers of the Link tool are there
+    static bool hasLinkHandler(XojPageView* v) { return v->linkHandler != nullptr; }
 };
