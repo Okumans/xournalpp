@@ -69,12 +69,18 @@ std::string withoutPictureBytes(const std::string& xml) {
     return std::regex_replace(xml, std::regex("(<image [^>]*>)[A-Za-z0-9+/=\n]+(</image>)"), "$1(picture)$2");
 }
 
+/// An export for an older version writes the label of a shape as a text of its own. How high it stands depends on the
+/// fonts of the machine
+std::string withoutLabelHeights(const std::string& xml) {
+    return std::regex_replace(xml, std::regex("(<text [^>]*x=\"[^\"]*\") y=\"[^\"]*\"([^>]* wrap=)"), "$1 y=\"\"$2");
+}
+
 void expectGolden(const std::string& actual, const char* name) {
     const fs::path file = fs::path(GET_TESTFILE(u8"element-formats")) / name;
     std::ifstream in(file, std::ios::binary);
     std::stringstream expected;
     expected << in.rdbuf();
-    if (actual != expected.str()) {
+    if (withoutLabelHeights(actual) != withoutLabelHeights(expected.str())) {
         const fs::path got = fs::path(PROJECT_BINARY_DIR) / (std::string("xoj-golden-") + name);
         std::ofstream(got, std::ios::binary) << actual;
         ADD_FAILURE() << "differs from " << file << ", written to " << got;
