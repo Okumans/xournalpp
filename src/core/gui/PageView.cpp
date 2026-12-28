@@ -1233,12 +1233,7 @@ void XojPageView::onTapEvent(const PositionInputData& pos) {
     auto* settings = xournal->getControl()->getSettings();
     if (settings->getTrySelectOnStrokeFiltered()) {
         double zoom = xournal->getZoom();
-        SelectObject select(this);
-        if (pos.isShiftDown()) {
-            select.atAggregate(pos.x / zoom, pos.y / zoom);
-        } else {
-            select.at(pos.x / zoom, pos.y / zoom);
-        }
+        xoj::select::selectAt(*this, pos.x / zoom, pos.y / zoom, pos.isShiftDown(), false);
     }
 }
 

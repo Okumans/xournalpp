@@ -297,4 +297,14 @@ INSTANTIATE_TEST_SUITE_P(Tools, DoubleClickWithSelectTool,
                                            TOOL_SELECT_MULTILAYER_REGION, TOOL_SELECT_OBJECT),
                          [](const auto& info) { return std::string(toolTypeToString(info.param)); });
 
+/// "Try to select" for strokes which the filter takes as a tap: Shift adds, also if there is nothing to add to
+TEST_F(GestureRulesGtk, aTapWithShiftSelectsWithoutASelection) {
+    addStroke(200);
+    choose(TOOL_PEN);
+    control->getSettings()->setTrySelectOnStrokeFiltered(true);
+    view->onTapEvent(pos(130, 200, GDK_SHIFT_MASK));
+    ASSERT_NE(xournal->getSelection(), nullptr);
+    EXPECT_EQ(xournal->getSelection()->getElementsView().size(), 1U);
+}
+
 }  // namespace
