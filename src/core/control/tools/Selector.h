@@ -51,7 +51,7 @@ public:
         return viewPool;
     }
 
-    auto isMultiLayerSelection() -> bool;
+    auto isMultiLayerSelection() const -> bool;
     /**
      * Get the selected elements and clears them (std::move)
      */

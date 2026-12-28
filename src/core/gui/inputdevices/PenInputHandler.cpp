@@ -39,6 +39,14 @@
 #include "PositionInputData.h"     // for PositionInputData
 #include "config-debug.h"          // for DEBUG_INPUT
 
+using xoj::canvastool::SelectionAtPress;
+
+static auto heldKeys(const InputEvent& event) -> xoj::canvastool::HeldKeys {
+    return {.shift = (event.state & GDK_SHIFT_MASK) != 0,
+            .control = (event.state & GDK_CONTROL_MASK) != 0,
+            .alt = (event.state & GDK_ALT_MASK) != 0};
+}
+
 #define WIDGET_SCROLL_BORDER 25
 
 PenInputHandler::PenInputHandler(InputContext* inputContext): AbstractInputHandler(inputContext) {}
@@ -203,18 +211,12 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     GtkXournal* xournal = this->inputContext->getXournal();
 
-    // hand tool don't change the selection, so you can scroll e.g. with your touchscreen without remove the selection
-    bool changeSelection = xournal->selection && !toolHandler->activeCanvasTool().pansView();
-    if ((event.state & GDK_SHIFT_MASK)) {
-        // When tap single selection is enabled
-        if (toolHandler->supportsTapFilter() && inputContext->getSettings()->getStrokeFilterEnabled()) {
-            changeSelection = false;
-        }
-        // Selection tools does not change selection with Shift pressed
-        const ToolType type = toolHandler->getToolType();
-        if (isSelectToolTypeSingleLayer(type) && !isSmartSelectToolType(type)) {
-            changeSelection = false;
-        }
+    const SelectionAtPress fate = toolHandler->activeCanvasTool().selectionAtPress(heldKeys(event));
+    bool changeSelection = xournal->selection && fate != SelectionAtPress::PASSED_OVER;
+    // When tap single selection is enabled
+    if ((event.state & GDK_SHIFT_MASK) && toolHandler->supportsTapFilter() &&
+        inputContext->getSettings()->getStrokeFilterEnabled()) {
+        changeSelection = false;
     }
     if (changeSelection) {
         EditSelection* selection = xournal->selection;
@@ -240,7 +242,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
             return true;
         }
         if (currentPage) {
-            if (!isSmartSelectToolType(toolHandler->getToolType())) {
+            if (fate == SelectionAtPress::ENDS) {
                 xournal->view->clearSelection();
                 changeTool(event);
             }
@@ -450,18 +452,12 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
     bool isShiftDown = (event.state & GDK_SHIFT_MASK);
     bool handleSelectionMove = xournal->selection != nullptr;
 
-    // Smart Select uses an existing selection only when the press actually
-    // hit one of its handles.  Otherwise the selection is retained for a
-    // Shift-aggregate rectangle (or discarded when the Smart gesture commits
-    // another route), and page routing must receive the motion.
-    if (xournal->selection && isSmartSelectToolType(toolHandler->getToolType()) && this->deviceClassPressed &&
-        !xournal->selection->isMoving()) {
-        handleSelectionMove = false;
-    }
-
-    if (xournal->selection && isSelectToolTypeSingleLayer(toolHandler->getToolType()) &&
-        !xournal->selection->isMoving()) {
-        if (isShiftDown || this->deviceClassPressed) {
+    // A press that did not hit the selection, but left it, belongs to the tool: so do the motions. Shift can be let go
+    // on the way, so ask the select tools for more than the keys.
+    if (xournal->selection && !xournal->selection->isMoving()) {
+        const auto& tool = toolHandler->activeCanvasTool();
+        const bool toolsPress = tool.selectionAtPress(heldKeys(event)) != SelectionAtPress::ENDS;
+        if (this->deviceClassPressed ? toolsPress || tool.spec().isSelect : isShiftDown && toolsPress) {
             handleSelectionMove = false;
             // Cursor mode to match the multiple-selection mode
             xournal->view->getCursor()->setMouseSelectionType(CURSOR_SELECTION_NONE);
@@ -673,7 +669,9 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
         if (toolRestored) {
             xournal->view->syncSelectionEditTools();
         }
-        if (!(event.state & GDK_SHIFT_MASK) || !isSelectToolTypeSingleLayer(toolHandler->getToolType())) {
+        const auto& tool = toolHandler->activeCanvasTool();
+        if (!(event.state & GDK_SHIFT_MASK) || tool.pansView() ||
+            tool.selectionAtPress(heldKeys(event)) == SelectionAtPress::ENDS) {
             auto pos = getInputDataRelativeToCurrentPage(activeSelection->getView(), event);
             cursor->setMouseSelectionType(
                     activeSelection->getSelectionTypeForPos(pos.x, pos.y, xournal->view->getZoom()));

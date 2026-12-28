@@ -35,6 +35,9 @@ class Repaintable;
  * The InputHandler receives various events from a XojPageView
  * and updates the XojPageView to display strokes being
  * drawn
+ *
+ * The page view keeps the gesture until its own call has returned: it may choose another tool or change the selection
+ * from inside an event. That can cancel it, but not delete it.
  */
 class InputHandler: public OverlayBase {
 public:
@@ -79,13 +82,22 @@ public:
     virtual void onButtonDoublePressEvent(const PositionInputData&, double) {}
 
     /**
+     * Asked after a press and a motion: the gesture has done its work although the button is still down. The page view
+     * drops it at once; it gets neither the release nor a cancel. The rest of the input sequence does nothing.
+     */
+    virtual bool isFinished() const { return false; }
+
+    /**
      * This method is called when an action taken by the pointer is canceled.
      * It is used, for instance, to cancel a stroke drawn when a user starts
      * to zoom on a touchscreen device.
      */
     virtual void onSequenceCancelEvent() = 0;
 
-    /// The preview of the gesture, or nullptr if it draws none
+    /**
+     * The preview of the gesture, or nullptr if it draws none. Asked once, after the press. The page view removes it
+     * together with the gesture (OverlayView::isViewOf).
+     */
     virtual std::unique_ptr<xoj::view::OverlayView> createView(xoj::view::Repaintable* parent) const;
 
     /// What becomes of a gesture once its input sequence is over (released or cancelled)

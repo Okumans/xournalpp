@@ -67,6 +67,20 @@ struct ToolPresentation {
     bool toolbarButton = true;
 };
 
+/// The keys which are held down
+struct HeldKeys {
+    bool shift = false;
+    bool control = false;
+    bool alt = false;
+};
+
+/// What a press does with the elements which are selected already
+enum class SelectionAtPress {
+    ENDS,        ///< A press on them moves them; a press elsewhere ends the selection first
+    STAYS,       ///< A press on them moves them; a press elsewhere is the tool's, which decides what becomes of them
+    PASSED_OVER  ///< Every press is the tool's, as if nothing were selected
+};
+
 /// Where a gesture runs
 struct GestureContext {
     XojPageView& view;
@@ -101,6 +115,8 @@ public:
     virtual bool isFreehand(DrawingType) const { return false; }
     /// Dragging scrolls the view and leaves the selection alone
     virtual bool pansView() const { return false; }
+    /// Asked at the press and while the pointer moves. By default the tools which add to a selection with Shift do so.
+    virtual SelectionAtPress selectionAtPress(const HeldKeys& keys) const;
     /// A plain click on a PDF link follows it; other tools need Ctrl
     virtual bool followsLinksOnClick() const { return toolSpec.isPdfSelection; }
     /// The pointer changes while the button is down
