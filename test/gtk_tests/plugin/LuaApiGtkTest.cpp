@@ -96,6 +96,24 @@ TEST_F(LuaApiTest, anErrorInABatchAddsNothing) {
     }
 }
 
+TEST_F(LuaApiTest, aNumberWhichNoElementCanHaveAddsNothing) {
+    // Finite, but more than a text can be laid out with: see Element::hasPlace()
+    const std::string font = "font = { name = 'Sans', size = 1e8 }";
+    for (const std::string& call: {
+                 "app.addTexts{ texts = { { text = 'a', x = 1, y = 1 }, { text = 'b', x = 1, y = 1, " + font + " } } }",
+                 std::string("app.addTexts{ texts = { { text = 'a', x = 1, y = 1, wrap = 1e8 } } }"),
+                 "app.addLinks{ links = { { text = 'a', url = 'https://example.invalid', x = 1, y = 1, " + font +
+                         " } } }",
+         }) {
+        SCOPED_TRACE(call);
+        auto out = run("report(pcall(function() " + call + " end))");
+        ASSERT_EQ(out.size(), 1u);
+        EXPECT_EQ(out[0].substr(0, 5), "false") << out[0];
+        EXPECT_EQ(elementCount(), 0u);
+        EXPECT_FALSE(changed());
+    }
+}
+
 TEST_F(LuaApiTest, validBatchesKeepTheirResults) {
     TestPlugin& images = load("");
     auto out = run(writeImage(images.dir) + R"(

@@ -175,7 +175,15 @@ static int readElements(lua_State* L) {
         if (!lua_istable(L, -1)) {
             return luaL_error(L, "Entry %d is not a table", static_cast<int>(a));
         }
+        const size_t before = batch->elements.size();
         batch->read(L, *batch);
+        // Each kind knows which of its numbers it can live with: a finite one can still be too large
+        if (batch->elements.size() > before) {
+            const auto& element = batch->elements.back().element;
+            if (element && !element->hasPlace()) {
+                return luaL_error(L, "Entry %d has a number which is too large", static_cast<int>(a));
+            }
+        }
         lua_settop(L, 2);
     }
     return 0;

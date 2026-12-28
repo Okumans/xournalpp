@@ -52,6 +52,7 @@
 #include "util/Util.h"                            // for cairo_set_dash_from_vector
 #include "util/glib_casts.h"                      // for wrap_v
 #include "util/i18n.h"                            // for _
+#include "util/serializing/InputStreamException.h"  // for InputStreamException
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 
@@ -1802,6 +1803,11 @@ void EditSelection::readSerialized(ObjectInputStream& in) {
     this->snappedBounds = Rectangle<double>{xSnap, ySnap, wSnap, hSnap};
 
     this->rotation = in.readDouble();
+    // The elements are placed by these numbers: they are checked as theirs are
+    if (!Point::isPlace(this->x, this->y) || !Point::isPlace(this->width, this->height) ||
+        !Point::isPlace(xSnap, ySnap) || !Point::isPlace(wSnap, hSnap) || !std::isfinite(this->rotation)) {
+        throw InputStreamException("A selection with a damaged position", __FILE__, __LINE__);
+    }
 
     this->contents->readSerialized(in);
 

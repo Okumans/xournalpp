@@ -48,6 +48,7 @@
 #include "util/glib_casts.h"                      // for wrap_v
 #include "util/i18n.h"                            // for _
 #include "util/safe_casts.h"                      // for as_signed, ceil_cast, floor_cast
+#include "util/serializing/InputStreamException.h"  // for InputStreamException
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 #include "view/ElementContainerView.h"            // for ElementContainerView
@@ -879,6 +880,9 @@ void EditSelectionContents::readSerialized(ObjectInputStream& in) {
         const double y = in.readDouble();
         const double w = in.readDouble();
         const double h = in.readDouble();
+        if (!Point::isPlace(x, y) || !Point::isPlace(w, h)) {
+            throw InputStreamException("A selection with a damaged position", __FILE__, __LINE__);
+        }
         return Rectangle<double>{x, y, w, h};
     };
     this->originalBounds = readRectangle();
