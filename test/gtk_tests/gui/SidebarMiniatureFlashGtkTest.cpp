@@ -90,7 +90,7 @@ protected:
             return;
         }
         // No ruling under the pixel looked at
-        edit([this](const DocumentWrite& write) { page()->setBackgroundType(write, PageType(PageTypeFormat::Plain)); });
+        edit([this](const DocumentWrite& write) { page()->setBackgroundType(write, PageType("plain")); });
         showTab(PAGES_TAB);
     }
 
@@ -162,7 +162,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, theEmptyPageFollowsTheBackground) {
     // PDF pages are rendered on white
     edit([this](const DocumentWrite& write) {
         page()->setBackgroundColor(write, Color(0xff000000U | DARK));
-        page()->setBackgroundType(write, PageType(PageTypeFormat::Pdf));
+        page()->setBackgroundType(write, PageType(PageType::PDF));
     });
     layers()->fireRebuildLayerMenu();
     showTab(PAGES_TAB);

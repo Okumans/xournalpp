@@ -302,7 +302,7 @@ bool DocumentOpener::openPngFile(fs::path filepath, bool attachToDocument, int s
                   "pixbuf");
     }
     page->setBackgroundImage(write, std::move(img));
-    page->setBackgroundType(write, PageType(PageTypeFormat::Image));
+    page->setBackgroundType(write, PageType(PageType::IMAGE));
 
     this->replacer->replaceDocument(std::move(newDoc), -1);
     host.setBusy(false);

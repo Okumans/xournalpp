@@ -223,7 +223,7 @@ TEST_F(SavedPreview, inAContainerWithItsPdf) {
 }
 
 TEST_F(SavedPreview, inPlainXml) {
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Lined));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType("lined"));
     expectSameFileAsWithThePreviewFirst();
     EXPECT_TRUE(zipEntries(dir / "doc.xopp").empty());
     EXPECT_NE(gunzip(dir / "doc.xopp").find("<preview>"), std::string::npos);

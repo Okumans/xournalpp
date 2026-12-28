@@ -141,7 +141,7 @@ private:
     PageId id = newPageId();
     const Document* document = nullptr;
 
-    PageBackground background{PageType(PageTypeFormat::Lined)};
+    PageBackground background{PageType(PageType::LINED)};
 
     /**
      * The size of the page

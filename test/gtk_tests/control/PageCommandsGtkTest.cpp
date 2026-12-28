@@ -616,8 +616,8 @@ public:
         }
         ASSERT_FALSE(picture.isEmpty());
         edit([&](const DocumentWrite& write) {
-            doc->getPage(0)->setBackgroundType(write, PageType(PageTypeFormat::Plain));
-            doc->getPage(1)->setBackgroundType(write, PageType(PageTypeFormat::Image));
+            doc->getPage(0)->setBackgroundType(write, PageType("plain"));
+            doc->getPage(1)->setBackgroundType(write, PageType(PageType::IMAGE));
             doc->getPage(1)->setBackgroundImage(write, picture);
             doc->getPage(2)->setBackgroundPdfPageNr(write, 0);
             doc->getPage(2)->setSize(write, 300, 200);
@@ -638,7 +638,7 @@ public:
         std::string res;
         for (const PageRef& page: pages()) {
             const PageType& type = page->getBackgroundType();
-            res += PageTypeHandler::getStringForPageTypeFormat(type.format);
+            res += type.id;
             if (type.isPdfPage()) {
                 res += std::to_string(page->getPdfPageNr() + 1);
             }
@@ -689,13 +689,11 @@ public:
 };
 
 auto PaperCommandsGtk::backgrounds() -> std::vector<PaperRow> {
-    using Format = PageTypeFormat;
-    const PageType graph(Format::Graph);
+    const PageType graph("graph");
     return {
             {"graph paper", [=, this] { papers().changeBackground({control->getCurrentPage()}, graph); },
              "graph 100x200, :image30 110x200, :pdf1 300x200, @0 c", "Undo: Page background changed"},
-            {"the same paper",
-             [=, this] { papers().changeBackground({control->getCurrentPage()}, PageType(Format::Plain)); },
+            {"the same paper", [=, this] { papers().changeBackground({control->getCurrentPage()}, PageType("plain")); },
              "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", ""},
             {"graph paper on the page with the picture",
              [=, this] {
@@ -711,27 +709,27 @@ auto PaperCommandsGtk::backgrounds() -> std::vector<PaperRow> {
              "plain 100x200, :image30 110x200, graph 300x200, @2 c", "Undo: Page background changed"},
             {"a picture",
              [=, this] {
-                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Image));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(PageType::IMAGE));
                  acceptProposal();
              },
              ":image30 30x20, :image30 110x200, :pdf1 300x200, @1 -", "Undo: Page background changed"},
             {"a picture on the page of the PDF",
              [=, this] {
                  goTo(2);
-                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Image));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(PageType::IMAGE));
                  acceptProposal();
              },
              "plain 100x200, :image30 110x200, :image30 30x20, @1 -", "Undo: Page background changed"},
             {"a PDF page",
              [=, this] {
-                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Pdf));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(PageType::PDF));
                  acceptProposal();
              },
              ":pdf2 300x200, :image30 110x200, :pdf1 300x200, @0 -", "Undo: Page background changed"},
             {"a PDF page instead of the picture",
              [=, this] {
                  goTo(1);
-                 papers().changeBackground({control->getCurrentPage()}, PageType(Format::Pdf));
+                 papers().changeBackground({control->getCurrentPage()}, PageType(PageType::PDF));
                  acceptProposal();
              },
              "plain 100x200, :pdf2 300x200, :pdf1 300x200, @1 -", "Undo: Page background changed"},
@@ -749,13 +747,13 @@ auto PaperCommandsGtk::backgrounds() -> std::vector<PaperRow> {
              ":image30 30x20, :image30 30x20, :image30 30x20, @0 -", "Undo: Page background changed"},
             {"a PDF page on all pages",
              [=, this] {
-                 papers().applyBackgroundToAllPages(PageType(Format::Pdf));
+                 papers().applyBackgroundToAllPages(PageType(PageType::PDF));
                  acceptProposal();
              },
              ":pdf2 300x200, :pdf2 300x200, :pdf2 300x200, @0 -", "Undo: Page background changed"},
             {"without the missing PDF",
              [=, this] {
-                 papers().applyBackgroundToAllPages(PageType(Format::Plain),
+                 papers().applyBackgroundToAllPages(PageType("plain"),
                                                     [](const XojPage& p) { return p.getBackgroundType().isPdfPage(); });
              },
              "plain 100x200, :image30 110x200, plain 300x200, @0 c", "Undo: Page background changed"},
@@ -799,8 +797,7 @@ auto PaperCommandsGtk::sizesAndColors() -> std::vector<PaperRow> {
 }
 
 auto PaperCommandsGtk::newPages() -> std::vector<PaperRow> {
-    using Format = PageTypeFormat;
-    const PageType graph(Format::Graph);
+    const PageType graph("graph");
     return {
             {"new page like this one",
              [=, this] {
@@ -833,14 +830,14 @@ auto PaperCommandsGtk::newPages() -> std::vector<PaperRow> {
              "plain 100x200, graph 400x500, :image30 110x200, :pdf1 300x200, @1 c | 1 1", "Undo: Page inserted"},
             {"new page with a picture",
              [=, this] {
-                 papers().setPageTypeForNewPages(PageType(Format::Image));
+                 papers().setPageTypeForNewPages(PageType(PageType::IMAGE));
                  papers().insertNewPage(1);
                  acceptProposal();
              },
              "plain 100x200, :image30 30x20, :image30 110x200, :pdf1 300x200, @1 - | 1 1", "Undo: Page inserted"},
             {"new page with a PDF page",
              [=, this] {
-                 papers().setPageTypeForNewPages(PageType(Format::Pdf));
+                 papers().setPageTypeForNewPages(PageType(PageType::PDF));
                  papers().insertNewPage(1);
                  acceptProposal();
              },
@@ -853,7 +850,7 @@ auto PaperCommandsGtk::newPages() -> std::vector<PaperRow> {
              "plain 100x200, :image30 110x200, :pdf1 300x200, graph 841x595, @0 c | 0 3", "Undo: Page inserted"},
             {"no picture while drawing",
              [=, this] {
-                 papers().setPageTypeForNewPages(PageType(Format::Image));
+                 papers().setPageTypeForNewPages(PageType(PageType::IMAGE));
                  papers().insertNewPage(3, true);
              },
              "plain 100x200, :image30 110x200, :pdf1 300x200, @0 c", ""},

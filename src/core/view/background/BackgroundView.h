@@ -35,8 +35,8 @@ public:
      */
     virtual void draw(cairo_t* cr) const {}
 
-    static bool isSupportedRuledFormat(const PageType& pt);
-
+    /// Paper and pattern of a page which is neither a PDF nor a picture, over the clip of `cr`. A pattern which is
+    /// not there leaves the paper plain
     static bool drawRuled(cairo_t* cr, double width, double height, Color backgroundColor, const PageType& pt,
                           double lineWidthFactor = 1.0);
 

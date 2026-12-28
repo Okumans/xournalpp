@@ -7,6 +7,8 @@
 #include "view/background/OneColorBackgroundView.h"  // for OneColorBackgrou...
 #include "view/background/PlainBackgroundView.h"     // for PlainBackgroundView
 
+#include "PatternValues.h"  // for loadSpacing, loadLineWidth, loadMargin
+
 using namespace background_config_strings;
 using namespace xoj::view;
 
@@ -14,7 +16,7 @@ RuledBackgroundView::RuledBackgroundView(double pageWidth, double pageHeight, Co
                                          const BackgroundConfig& config):
         OneColorBackgroundView(pageWidth, pageHeight, backgroundColor, config, DEFAULT_LINE_WIDTH, DEFAULT_H_LINE_COLOR,
                                ALT_DEFAULT_H_LINE_COLOR) {
-    config.loadValue(CFG_RASTER, lineSpacing);
+    loadSpacing(config, lineSpacing);
 }
 
 void RuledBackgroundView::draw(cairo_t* cr) const {

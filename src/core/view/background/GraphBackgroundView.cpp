@@ -9,6 +9,8 @@
 #include "view/background/OneColorBackgroundView.h"  // for OneColorBackgrou...
 #include "view/background/PlainBackgroundView.h"     // for PlainBackgroundView
 
+#include "PatternValues.h"  // for loadSpacing, loadLineWidth, loadMargin
+
 using namespace background_config_strings;
 using namespace xoj::view;
 
@@ -17,10 +19,10 @@ GraphBackgroundView::GraphBackgroundView(double pageWidth, double pageHeight, Co
         OneColorBackgroundView(pageWidth, pageHeight, backgroundColor, config, DEFAULT_LINE_WIDTH, DEFAULT_LINE_COLOR,
                                ALT_DEFAULT_LINE_COLOR) {
 
-    config.loadValue(CFG_RASTER, squareSize);
-    config.loadValue(CFG_MARGIN, margin);
+    loadSpacing(config, squareSize);
+    loadMargin(config, margin);
     config.loadValue(CFG_BOLD_LINE_INTERVAL, boldLineInterval);
-    config.loadValue(CFG_BOLD_LINE_WIDTH, boldLineWidth);
+    loadLineWidth(config, CFG_BOLD_LINE_WIDTH, boldLineWidth);
 
     if (int roundToGrid = 0; margin > 0.0 && config.loadValue(CFG_ROUND_MARGIN, roundToGrid) && roundToGrid) {
         roundUpMargin = true;

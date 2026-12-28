@@ -180,6 +180,8 @@ public:
     void gotoPage();
 
     void paperTemplate();
+    /// Of every page whose paper has this pattern
+    void repaintPagesWithPattern(std::string_view id);
     void paperFormat();
     void changePageBackgroundColor();
 
@@ -445,6 +447,8 @@ private:
     std::list<DocumentListener*> changedDocumentListeners;
 
     xoj::util::Registration settingsSubscription;
+    /// Pages whose paper pattern came or went are drawn anew
+    xoj::util::Registration patternSubscription;
 
 
     XournalScheduler* scheduler;

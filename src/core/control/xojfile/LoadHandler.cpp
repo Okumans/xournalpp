@@ -32,7 +32,7 @@
 #include "model/Image.h"                // for Image
 #include "model/Layer.h"                // for Layer
 #include "model/Link.h"                 // for Link
-#include "model/PageType.h"             // for PageType, PageTypeFormat
+#include "model/PageType.h"             // for PageType
 #include "model/Point.h"                // for Point
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"        // for rerouteBindings, LayerBindingTargets
@@ -154,7 +154,7 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
     const auto key = std::make_pair(attach, filename);
     if (const auto it = this->backgroundImages.find(key); it != this->backgroundImages.end()) {
         this->page->setBackgroundImage(*this->write, it->second);
-        this->page->setBackgroundType(*this->write, PageType{PageTypeFormat::Image});
+        this->page->setBackgroundType(*this->write, PageType{PageType::IMAGE});
         return;
     }
 
@@ -201,7 +201,7 @@ void LoadHandler::setBgPixmap(bool attach, const fs::path& filename) {
     }
     this->backgroundImages.emplace(key, img);
     this->page->setBackgroundImage(*this->write, img);
-    this->page->setBackgroundType(*this->write, PageType{PageTypeFormat::Image});
+    this->page->setBackgroundType(*this->write, PageType{PageType::IMAGE});
 }
 
 void LoadHandler::setBgPixmapCloned(size_t pageNr) {
@@ -213,7 +213,7 @@ void LoadHandler::setBgPixmapCloned(size_t pageNr) {
     }
 
     this->page->setBackgroundImage(*this->write, this->pages[pageNr]->getBackgroundImage());
-    this->page->setBackgroundType(*this->write, PageType{PageTypeFormat::Image});
+    this->page->setBackgroundType(*this->write, PageType{PageType::IMAGE});
 }
 
 void LoadHandler::setBgPdf(size_t pageno) { this->page->setBackgroundPdfPageNr(*this->write, pageno); }

@@ -22,13 +22,13 @@
 #include "control/Control.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/layer/LayerController.h"
-#include "control/pagetype/PageTypeHandler.h"
 #include "model/Document.h"
 #include "model/PageBackground.h"
 #include "model/XojPage.h"  // IWYU pragma: keep for XojPage
 #include "plugin/Plugin.h"
 #include "util/i18n.h"        // for _
 #include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
+#include "view/background/PagePattern.h"  // for findPagePattern
 
 #include "Common.h"
 #include "Tables.h"
@@ -42,9 +42,8 @@
  * changes the page background of the current page to graph paper
  */
 static int applib_changeCurrentPageBackground(lua_State* L) {
-    PageType pt;
-    pt.format = PageTypeHandler::getPageTypeFormatForString(luaL_checkstring(L, 1));
-    pt.config = luaL_optstring(L, 2, "");
+    const std::string style = xoj::view::pageStyleNamed(luaL_checkstring(L, 1));
+    const PageType pt(style, luaL_optstring(L, 2, ""));
 
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* ctrl = plugin->getControl();
@@ -174,7 +173,7 @@ static int applib_getDocumentStructure(lua_State* L) {
         lua_setfield(L, -2, "isAnnotated");       // insert
 
         PageType pt = page->getBackgroundType();
-        std::string pageTypeFormat = PageTypeHandler::getStringForPageTypeFormat(pt.format);
+        std::string pageTypeFormat = xoj::view::shownPageStyle(pt);
         lua_pushstring(L, pageTypeFormat.c_str());  // value
         lua_setfield(L, -2, "pageTypeFormat");      // insert
 

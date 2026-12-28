@@ -11,55 +11,33 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <string>   // for string
+#include <utility>  // for move
 
-
-enum class PageTypeFormat { Plain, Ruled, Lined, Staves, Graph, Dotted, IsoDotted, IsoGraph, Pdf, Image };
-
+/**
+ * What is behind the layers, apart from its colour, PDF page and picture: a pattern, a PDF page or a picture, said by
+ * the name it has in the file.
+ */
 class PageType {
 public:
-    PageType();
-    explicit PageType(PageTypeFormat format);
-    PageType(const PageType& other);
-    ~PageType();
+    static constexpr const char* PLAIN = "plain";
+    static constexpr const char* LINED = "lined";
+    static constexpr const char* PDF = ":pdf";
+    static constexpr const char* IMAGE = ":image";
 
-private:
-public:
-    /**
-     * Compare Operator
-     */
-    bool operator==(const PageType& other) const;
-    bool operator!=(const PageType& other) const;
+    PageType() = default;
+    explicit PageType(std::string id, std::string config = {}): id(std::move(id)), config(std::move(config)) {}
 
-    /**
-     * PDF background
-     */
-    bool isPdfPage() const;
+    bool operator==(const PageType& other) const = default;
 
-    /**
-     * Image Background
-     */
-    bool isImagePage() const;
+    bool isPdfPage() const { return id == PDF; }
+    bool isImagePage() const { return id == IMAGE; }
+    /// A PDF page or a picture: no pattern
+    bool isSpecial() const { return isPdfPage() || isImagePage(); }
 
-    /**
-     * Special background
-     */
-    bool isSpecial() const;
+    /// The style in the file. PDF and IMAGE, or a pattern (view/background/PagePattern.h) which need not be there
+    std::string id = LINED;
 
-public:
-    /**
-     * Base format
-     */
-    PageTypeFormat format;
-
-    /**
-     * Arguments for the format
-     */
+    /// Arguments for the pattern
     std::string config;
-
-    /**
-     * The style written in the file if this version does not know it: the page is drawn as `format` (plain), and the
-     * name is saved again
-     */
-    std::string unknownStyle;
 };

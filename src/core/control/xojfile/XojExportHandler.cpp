@@ -3,13 +3,13 @@
 #include <memory>  // for unique_ptr, __shared_p...
 #include <string>  // for string, allocator, ope...
 
-#include "control/pagetype/PageTypeHandler.h"  // for PageTypeHandler
 #include "control/xml/XmlNode.h"               // for XmlNode
 #include "control/xml/XmlTextNode.h"           // for XmlTextNode
 #include "control/xojfile/XmlAttrs.h"          // for xml_attrs
 #include "control/xojfile/XmlTags.h"           // for xml_tags
-#include "model/PageType.h"                    // for PageTypeFormat, PageType
+#include "model/PageType.h"                    // for PageType
 #include "model/XojPage.h"                     // for XojPage
+#include "view/background/PagePattern.h"       // for findPagePattern
 
 #include "config.h"  // for PROJECT_STRING, PROJEC...
 
@@ -44,14 +44,9 @@ void XojExportHandler::writeSolidBackground(XmlNode* background, ConstPageRef p)
     background->setAttrib(xoj::xml_attrs::TYPE_STR, BackgroundType::NAMES[BackgroundType::SOLID]);
     background->setAttrib(xoj::xml_attrs::COLOR_STR, xoj::xojfile::colorString(p->getBackgroundColor()));
 
-    PageTypeFormat bgFormat = p->getBackgroundType().format;
-    std::string format;
-
-    format = PageTypeHandler::getStringForPageTypeFormat(bgFormat);
-    if (bgFormat != PageTypeFormat::Plain && bgFormat != PageTypeFormat::Ruled && bgFormat != PageTypeFormat::Lined &&
-        bgFormat != PageTypeFormat::Graph) {
-        format = "plain";
-    }
+    const std::string id = p->getBackgroundType().id;
+    const auto pattern = xoj::view::findPagePattern(id);
+    const std::string format = pattern && pattern->knownToXournal() ? id : PageType::PLAIN;
 
     background->setAttrib(xoj::xml_attrs::STYLE_STR, format);
 }

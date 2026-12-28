@@ -17,7 +17,7 @@ TEST(XojPageHighlighterOperatorTest, DefaultPageUsesLightBackgroundOperator) {
 
 TEST(XojPageHighlighterOperatorTest, StandardBackgroundColorSelectsOperatorByLuminance) {
     XojPage page(500.0, 700.0);
-    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Plain));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType("plain"));
 
     page.setBackgroundColor(xoj::test::writeTo(page), Colors::black);
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_SCREEN);
@@ -37,7 +37,7 @@ TEST(XojPageHighlighterOperatorTest, PdfBackgroundForcesMultiplyEvenWithDarkColo
 TEST(XojPageHighlighterOperatorTest, ImageBackgroundForcesMultiplyEvenWithDarkColor) {
     XojPage page(500.0, 700.0);
     page.setBackgroundColor(xoj::test::writeTo(page), Colors::black);
-    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Image));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageType::IMAGE));
 
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_MULTIPLY);
 }
@@ -45,13 +45,13 @@ TEST(XojPageHighlighterOperatorTest, ImageBackgroundForcesMultiplyEvenWithDarkCo
 TEST(XojPageHighlighterOperatorTest, SwitchingBackgroundTypesUpdatesOperator) {
     XojPage page(500.0, 700.0);
     page.setBackgroundColor(xoj::test::writeTo(page), Colors::black);
-    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Plain));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType("plain"));
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_SCREEN);
 
-    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Image));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageType::IMAGE));
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_MULTIPLY);
 
-    page.setBackgroundType(xoj::test::writeTo(page), PageType(PageTypeFormat::Graph));
+    page.setBackgroundType(xoj::test::writeTo(page), PageType("graph"));
     EXPECT_EQ(page.getHighlighterOperator(), CAIRO_OPERATOR_SCREEN);
 }
 

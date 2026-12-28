@@ -60,7 +60,7 @@ void setAttachedImage(Document& doc, size_t page, const fs::path& dir, guint32 r
     img.setAttach(true);
     fs::remove(source);
     doc.getPage(page)->setBackgroundImage(xoj::test::writeTo(*doc.getPage(page)), img);
-    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType{PageTypeFormat::Image});
+    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType{PageType::IMAGE});
 }
 
 }  // namespace

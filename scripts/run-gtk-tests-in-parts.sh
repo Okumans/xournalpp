@@ -1,7 +1,6 @@
 #!/bin/bash
 # Runs the GTK tests in several parts at the same time, each with its own display and its own folders.
-# Usage: run-gtk-tests-in-parts.sh wayland <test program>
-#        run-gtk-tests-in-parts.sh x11 <test program> <folder of the core dumps>
+# Usage: run-gtk-tests-in-parts.sh wayland|x11 <test program> <folder of the core dumps>
 # wayland needs cage, x11 needs xvfb-run. XOPP_TEST_PARTS sets the number of parts instead of the number of processors.
 #
 # The exit status is 0 only if every part ran at least one test and passed, and if the parts together ran as many tests
@@ -12,16 +11,12 @@ usage() {
     sed -n '3,4s/^# //p' "$0" >&2
     exit 2
 }
-[ $# -ge 2 ] || usage
+[ $# -ge 3 ] || usage
 display=$1
 program=$(realpath "$2")
-cores=
+cores=$3
 case $display in
-    wayland) ;;
-    x11)
-        [ $# -ge 3 ] || usage
-        cores=$3
-        ;;
+    wayland | x11) ;;
     *) usage ;;
 esac
 scripts=$(dirname "$(realpath "$0")")
@@ -48,24 +43,42 @@ own_folders() {
         XDG_CACHE_HOME=$1/cache TMPDIR=$1/tmp XDG_RUNTIME_DIR=$1/run
 }
 
+# A shell which writes its process ID to XOPP_CRASH_PID_FILE and then becomes the command: the name of the core dump
+# begins with it. Plain sh, as no function of this script gets through the shells of cage and xvfb-run.
+export write_pid='echo $$ > "$XOPP_CRASH_PID_FILE"; exec "$@"'
+
+# Runs a command in a compositor of its own and returns its exit status, which cage may not hand on: it is written down
+in_cage() {
+    local status=$XOPP_CRASH_PID_FILE.status code
+    rm -f "$status"
+    # The first shell stays to write the status down, whatever the second one's program dies of
+    cage -- sh -c 'sh -c "$write_pid" sh "$@"; echo $? > "$0"' "$status" "$@"
+    code=$?
+    [ -s "$status" ] && return "$(cat "$status")"
+    # cage itself failed, or was killed: never a success
+    [ "$code" != 0 ] || code=1
+    return "$code"
+}
+export -f in_cage
+
 # start <name> <gtest filter> <number of shards> <shard>
 start() {
     local dir=$root/$1 number=${#names[@]}
     (
         own_folders "$dir"
         export GTEST_TOTAL_SHARDS=$3 GTEST_SHARD_INDEX=$4
+        # The process ID names the core dump of this part, so that a crash of another part is not taken for it
+        export XOPP_CRASH_PID_FILE=$dir/pid
         if [ "$display" = wayland ]; then
-            # cage may not forward the client's exit status, so it is written down
             WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-                cage -- sh -c '"$1" "--gtest_filter=$2"; echo $? > "$3"' sh "$program" "$2" "$dir/status"
+                "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" in_cage "$program" "--gtest_filter=$2"
         else
-            # The process ID names the core dump of this part, so that a crash of another part is not taken for it.
             # The server numbers are far apart: two calls of xvfb-run -a can otherwise pick the same one.
-            GDK_BACKEND=x11 XOPP_CRASH_PID_FILE=$dir/pid "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" \
+            GDK_BACKEND=x11 "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" \
                 xvfb-run -a -n $((100 + 20 * number)) \
-                sh -c 'echo $$ > "$XOPP_CRASH_PID_FILE"; exec "$@"' sh "$program" "--gtest_filter=$2"
-            echo $? > "$dir/status"
+                sh -c "$write_pid" sh "$program" "--gtest_filter=$2"
         fi
+        echo $? > "$dir/status"
     ) > "$dir.log" 2>&1 &
     names+=("$1")
     pids+=($!)

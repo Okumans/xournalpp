@@ -77,12 +77,12 @@ BackgroundImage attachedImage(const fs::path& path) {
 void addImagePage(Document& doc, const BackgroundImage& image) {
     auto page = std::make_shared<XojPage>(300, 400);
     page->setBackgroundImage(xoj::test::writeTo(*page), image);
-    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageTypeFormat::Image));
+    page->setBackgroundType(xoj::test::writeTo(*page), PageType(PageType::IMAGE));
     doc.addPage(xoj::test::writeTo(doc), std::move(page));
 }
 
 void removeImage(Document& doc, size_t page) {
-    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType(PageTypeFormat::Plain));
+    doc.getPage(page)->setBackgroundType(xoj::test::writeTo(*doc.getPage(page)), PageType("plain"));
 }
 
 /// A document whose pages are those of a PDF which it links to

@@ -24,10 +24,8 @@ struct PageBackground {
     BackgroundImage image{};     ///< of a picture. Copies share it
     Color color{Colors::white};  ///< of the paper. A PDF page or a picture covers it, but the page keeps it
 
-    static PageBackground ofPdfPage(size_t pdfPage) { return {PageType(PageTypeFormat::Pdf), pdfPage}; }
-    static PageBackground ofImage(BackgroundImage image) {
-        return {PageType(PageTypeFormat::Image), npos, std::move(image)};
-    }
+    static PageBackground ofPdfPage(size_t pdfPage) { return {PageType(PageType::PDF), pdfPage}; }
+    static PageBackground ofImage(BackgroundImage image) { return {PageType(PageType::IMAGE), npos, std::move(image)}; }
 
     friend bool operator==(const PageBackground&, const PageBackground&) = default;
 };

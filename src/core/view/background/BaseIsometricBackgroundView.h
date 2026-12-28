@@ -16,6 +16,7 @@
 #include "util/Color.h"  // for Color
 
 #include "OneColorBackgroundView.h"  // for OneColorBackgroundView
+#include "SnapGrid.h"                // for SnapGrid
 
 class BackgroundConfig;
 
@@ -28,12 +29,29 @@ public:
 
     virtual void draw(cairo_t* cr) const override;
 
+    /// The corners and the middles of the upright sides of the triangles
+    static SnapGrid snapGrid(double pageWidth, double pageHeight, const BackgroundConfig& config);
+
+private:
+    /// Where the triangles are on a page: centred, one side length away from the edges at least
+    struct Layout {
+        double xstep, ystep;
+        int cols, rows;
+        double xOffset, yOffset;
+    };
+    static Layout layout(double pageWidth, double pageHeight, double triangleSize);
+
+protected:
+    /// Of the lines or dots which paintGrid() leaves in the path
+    virtual double strokeWidth() const { return lineWidth; }
+
 protected:
     virtual void paintGrid(cairo_t* cr, int cols, int rows, double xstep, double ystep, double xOffset,
                            double yOffset) const = 0;
 
 protected:
-    double triangleSize = 14.17;  // 5mm
+    constexpr static double DEFAULT_TRIANGLE_SIZE = 14.17;  // 5mm
+    double triangleSize = DEFAULT_TRIANGLE_SIZE;
 
     constexpr static Color DEFAULT_LINE_COLOR = Colors::xopp_silver;
     constexpr static Color ALT_DEFAULT_LINE_COLOR = Colors::xopp_darkslategray;
