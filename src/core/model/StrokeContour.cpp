@@ -6,6 +6,7 @@
 #include "model/MathVect.h"
 #include "model/Point.h"
 #include "util/Assert.h"
+#include "util/PairView.h"
 #include "util/safe_casts.h"
 
 static_assert(std::numeric_limits<double>::is_iec559);  // Ensures atan2(0., 0.) does not error
@@ -232,6 +233,19 @@ static inline void dashSegment(cairo_t* cr, std::vector<ReturnOp>& ops, double& 
 }
 
 double xoj::view::StrokeContourDashes::addToCairo(cairo_t* cr, double globalDashOffset) const {
+    // Every dash needs memory. A damaged file can put a point so far away that there is not enough of it.
+    constexpr double MAX_DASHES = 200000;
+    double length = 0;
+    for (const auto& [p, q]: PairView(path)) {
+        length += p.lineLengthTo(q);
+    }
+    const double dashPeriod = std::accumulate(dashPattern.begin(), dashPattern.end(), 0.);
+    // Not "greater": also for a length which is no number
+    if (!(length / dashPeriod * static_cast<double>(dashPattern.size()) <= MAX_DASHES)) {
+        StrokeContour(path).addToCairo(cr);
+        return globalDashOffset + length;
+    }
+
     std::vector<ReturnOp> ops;
     auto dashIt = dashPattern.begin();
     bool on = true;
@@ -241,7 +255,6 @@ double xoj::view::StrokeContourDashes::addToCairo(cairo_t* cr, double globalDash
     if (dashoffset != 0.) {
         // We need to advance dashIt to account for the offset
 
-        double dashPeriod = std::accumulate(dashPattern.begin(), dashPattern.end(), 0.);
         xoj_assert(dashoffset >= 0.);
         xoj_assert(dashPeriod >= 0.);
 
