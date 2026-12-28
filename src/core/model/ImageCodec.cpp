@@ -275,6 +275,40 @@ ImageProbeInfo probePng(std::string_view bytes) {
     return info;
 }
 
+/// The number of pixels in the frame header of a JPEG file. Segments before it, such as Exif data with a preview, are
+/// skipped
+std::optional<uint64_t> pixelCountOfJpeg(std::string_view bytes) {
+    const auto at = [&](size_t i) -> uint32_t { return static_cast<uint8_t>(bytes[i]); };
+    size_t offset = 2;  // behind the mark of the start
+    while (offset + 4 <= bytes.size() && at(offset) == 0xFFU) {
+        const uint32_t marker = at(offset + 1);
+        if (marker == 0xFFU) {  // a fill byte
+            ++offset;
+            continue;
+        }
+        if (marker == 0x01U || (marker >= 0xD0U && marker <= 0xD7U)) {  // these have no length
+            offset += 2;
+            continue;
+        }
+        if (marker == 0xD9U || marker == 0xDAU) {  // the end, or the pixels
+            break;
+        }
+        const size_t length = at(offset + 2) << 8U | at(offset + 3);
+        const bool isFrame =
+                marker >= 0xC0U && marker <= 0xCFU && marker != 0xC4U && marker != 0xC8U && marker != 0xCCU;
+        if (isFrame) {
+            if (length < 7 || offset + 9 > bytes.size()) {
+                break;
+            }
+            const uint64_t height = at(offset + 5) << 8U | at(offset + 6);
+            const uint64_t width = at(offset + 7) << 8U | at(offset + 8);
+            return width * height;
+        }
+        offset += 2 + length;
+    }
+    return std::nullopt;
+}
+
 ImageProbeInfo probeWebp(std::string_view bytes) {
     ImageProbeInfo info;
     const auto spec = findFormatByName("webp");
@@ -717,6 +751,17 @@ ImageProbeInfo probeEncodedImage(std::string_view bytes) {
     }
 
     return {};
+}
+
+std::optional<uint64_t> pixelCountOfHeader(std::string_view bytes) {
+    const auto probe = probeEncodedImage(bytes);
+    std::optional<uint64_t> count;
+    if (probe.format == ImageFormat::Png) {
+        count = uint64_t{probe.width} * probe.height;
+    } else if (probe.format == ImageFormat::Jpeg) {
+        count = pixelCountOfJpeg(bytes);
+    }
+    return count && *count > 0 ? count : std::nullopt;
 }
 
 xoj::util::raii::CairoSurfaceSPtr surfaceFromPixbuf(GdkPixbuf* pixbuf) {

@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "model/ImageCodec.h"
+#include "util/raii/GObjectSPtr.h"
 
 namespace {
 
@@ -393,4 +394,53 @@ TEST(ImageCodec, animationSessionUsesSingleMonotonicClockAndNeverSpinsZeroDelay)
     // Deterministic first frame stays untouched even after advancing
     EXPECT_EQ(res.animationSession->getFirstFrame().get(), res.firstFrame.get());
     EXPECT_NE(res.animationSession->getCurrentFrame().get(), res.firstFrame.get());
+}
+
+namespace {
+std::string be16(unsigned v) { return {static_cast<char>(v >> 8), static_cast<char>(v & 0xFF)}; }
+
+std::string jpegSegment(unsigned char marker, const std::string& data) {
+    return std::string("\xFF") + static_cast<char>(marker) + be16(static_cast<unsigned>(data.size()) + 2) + data;
+}
+
+/// The frame header of a JPEG file
+std::string jpegFrame(unsigned char marker, unsigned width, unsigned height) {
+    return jpegSegment(marker, "\x08" + be16(height) + be16(width) + std::string("\x01\x01\x11\x00", 4));
+}
+}  // namespace
+
+TEST(ImageCodec, pixelCountIsReadFromTheHeader) {
+    using xoj::media::pixelCountOfHeader;
+    const std::string start = "\xFF\xD8";
+    const std::string preview = jpegSegment(0xE1, "Exif" + start + jpegFrame(0xC0, 16, 12));
+    EXPECT_EQ(pixelCountOfHeader(start + jpegFrame(0xC0, 65535, 65535)), uint64_t{65535} * 65535);
+    EXPECT_EQ(pixelCountOfHeader(start + preview + jpegFrame(0xC2, 300, 200)), 60000U) << "not that of the preview";
+    EXPECT_EQ(pixelCountOfHeader(start + jpegSegment(0xC4, "tables") + "\xFF\xFF" + jpegFrame(0xC1, 30, 20)), 600U)
+            << "tables are no frame, and a marker may have fill bytes";
+    EXPECT_FALSE(pixelCountOfHeader(start + jpegFrame(0xC0, 30, 0)));
+    EXPECT_FALSE(pixelCountOfHeader(start + jpegSegment(0xDA, "pixels") + jpegFrame(0xC0, 30, 20)));
+    EXPECT_FALSE(pixelCountOfHeader("GIF89a" + std::string(20, '\x01')));
+    EXPECT_FALSE(pixelCountOfHeader(""));
+
+    // A file as it is written by a library, and all its beginnings
+    xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_new(GDK_COLORSPACE_RGB, false, 8, 37, 23), xoj::util::adopt);
+    gdk_pixbuf_fill(pixbuf.get(), 0x336699ff);
+    for (const char* type: {"jpeg", "png"}) {
+        SCOPED_TRACE(type);
+        gchar* data = nullptr;
+        gsize size = 0;
+        ASSERT_TRUE(gdk_pixbuf_save_to_buffer(pixbuf.get(), &data, &size, type, nullptr, nullptr));
+        const std::string file(data, size);
+        g_free(data);
+        EXPECT_EQ(pixelCountOfHeader(file), 37U * 23U);
+        bool known = false;
+        for (size_t n = 0; n < file.size(); ++n) {
+            // An exact copy, so that the address sanitizer sees a read beyond its end
+            const std::vector<char> beginning(file.begin(), file.begin() + static_cast<std::ptrdiff_t>(n));
+            const auto count = pixelCountOfHeader({beginning.data(), beginning.size()});
+            EXPECT_TRUE(!count || *count == 37U * 23U) << n;
+            EXPECT_TRUE(count || !known) << n;
+            known = count.has_value();
+        }
+    }
 }
