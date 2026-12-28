@@ -219,8 +219,8 @@ TEST_P(OverlayBoundsGtkTest, theLaserPointer) {
     for (const Step& s: drag({{170, 160}, {200, 190}}, false)) {
         steps.push_back(s);
     }
-    // A freehand stroke paints its last point again each time, which darkens the antialiased edge of a dot. What is left
-    // over from an earlier step, or missing, differs much more
+    // A freehand stroke paints its last point again each time, which darkens the antialiased edge of a dot. What is
+    // left over from an earlier step, or missing, differs much more
     run(steps, "LaserPointerView", 70);
 }
 

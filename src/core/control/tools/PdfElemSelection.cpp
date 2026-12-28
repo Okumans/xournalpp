@@ -33,7 +33,6 @@ PdfElemSelection::PdfElemSelection(double x, double y, Control* control):
 
         this->selectionPageNr = pNr;
     }
-
 }
 
 PdfElemSelection::~PdfElemSelection() {
@@ -134,4 +133,3 @@ auto PdfElemSelection::getSelectedText() const -> const std::string& { return th
 auto PdfElemSelection::getSelectionPageNr() const -> size_t { return selectionPageNr; }
 
 auto PdfElemSelection::isFinalized() const -> bool { return this->finalized; }
-

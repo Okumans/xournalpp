@@ -299,12 +299,12 @@ guint latinKeyvalForKeycode(GdkDisplay* display, guint keycode, int targetLevel,
     return result;
 }
 
-}  // namespace
-
 const char* describe(const Entry& entry) {
     return entry.description ? _(entry.description) :
                                xoj::tool::getToolDisplayName(static_cast<ToolType>(entry.target));
 }
+
+}  // namespace
 
 std::vector<BareKeyBinding> bareKeyBindings() {
     std::vector<BareKeyBinding> bindings;
