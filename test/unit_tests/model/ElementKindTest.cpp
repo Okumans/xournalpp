@@ -132,7 +132,8 @@ TEST(ElementKindTest, aWrongValueIsRefusedAndChangesNothing) {
                                                LineStyle(),
                                                std::vector<Point>{},
                                                std::vector<Point>{{1, 1}},
-                                               std::vector<Point>{{1, 1}, {nan, 2}}};
+                                               std::vector<Point>{{1, 1}, {nan, 2}},
+                                               std::vector<Point>{{1, 1}, {2, 1e100}}};
     forEachProperty([&](Element& e, const Property& p) {
         if (!p.set) {
             return;

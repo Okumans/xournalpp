@@ -40,6 +40,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 
+#include "AnswerQuestion.h"
 #include "filesystem.h"
 
 using namespace std::chrono_literals;
@@ -228,9 +229,7 @@ protected:
     }
 
     static void answer(const char* response) {
-        GtkWindow* dialog = findMessage();
-        ASSERT_NE(dialog, nullptr);
-        adw_message_dialog_response(ADW_MESSAGE_DIALOG(dialog), response);
+        ASSERT_NO_FATAL_FAILURE(xoj::test::answerQuestion(findMessage(), response));
         runMainLoop(200);
     }
     static void closeQuestion() {  // What Escape does

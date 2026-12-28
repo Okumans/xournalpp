@@ -1,6 +1,6 @@
 #include "Point.h"
 
-#include <cmath>  // for hypot
+#include <cmath>  // for abs, hypot
 
 #include "util/Rectangle.h"  // for Rectangle
 
@@ -9,6 +9,11 @@ Point::Point(double x, double y): xoj::util::Point<double>(x, y) {}
 Point::Point(double x, double y, double z): xoj::util::Point<double>(x, y), z(z) {}
 
 auto Point::lineLengthTo(const Point& p) const -> double { return std::hypot(this->x - p.x, this->y - p.y); }
+
+auto Point::isPlace(double x, double y) -> bool {
+    constexpr double FARTHEST = 1e12;
+    return std::abs(x) <= FARTHEST && std::abs(y) <= FARTHEST;  // False for "nan"
+}
 
 auto Point::lineTo(const Point& p, double length) const -> Point { return relativeLineTo(p, length / lineLengthTo(p)); }
 
