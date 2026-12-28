@@ -148,11 +148,17 @@ std::optional<xoj::util::Registration> registerPagePattern(std::shared_ptr<const
         t.patterns.push_back(pattern);
     }
     tellListeners(id);
-    return xoj::util::Registration([id, added = std::weak_ptr(pattern)] {
+    return xoj::util::Registration([id] {
         auto& table_ = table();
+        // Declared before the lock, so that it goes after it: its destructor may ask for patterns itself
+        std::shared_ptr<const PagePattern> removed;
         {
             std::unique_lock lock(table_.mutex);
-            std::erase(table_.patterns, added.lock());
+            // No other pattern can have taken the id meanwhile
+            if (const auto it = withId(table_.patterns, id); it != table_.patterns.end()) {
+                removed = *it;
+                table_.patterns.erase(it);
+            }
         }
         tellListeners(id);
     });
@@ -167,6 +173,7 @@ xoj::util::Registration listenPagePatterns(std::function<void(std::string_view i
     }
     return xoj::util::Registration([listener] {
         auto& table_ = table();
+        // The registration holds the listener, so it goes after the lock, with what it has captured
         std::unique_lock lock(table_.mutex);
         std::erase(table_.listeners, listener);
     });

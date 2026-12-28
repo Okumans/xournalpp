@@ -404,6 +404,27 @@ TEST(PagePatternRegistry, aPatternRemovedWhileItIsDrawnLivesUntilTheEndOfTheDraw
     EXPECT_TRUE(alive.expired());
 }
 
+/// Asks for patterns when it goes, as a pattern of a plugin may
+struct AsksWhenItGoes: NamedPattern {
+    AsksWhenItGoes(std::string id, bool& asked): NamedPattern(std::move(id)), asked(asked) {}
+    ~AsksWhenItGoes() override { asked = xoj::view::findPagePattern("graph") != nullptr; }
+    bool& asked;
+};
+
+TEST(PagePatternRegistry, aRemovedPatternIsDestroyedWithoutTheLock) {
+    bool asked = false;
+    auto registration = xoj::view::registerPagePattern(std::make_shared<AsksWhenItGoes>("asks", asked));
+    ASSERT_TRUE(registration);
+    registration.reset();  // Under the lock of the table this never returns
+    EXPECT_TRUE(asked);
+    // And so for a listener with something which asks when it goes
+    bool listenerAsked = false;
+    auto held = std::make_shared<AsksWhenItGoes>("held", listenerAsked);
+    auto listening = xoj::view::listenPagePatterns([held = std::move(held)](std::string_view) {});
+    listening.reset();
+    EXPECT_TRUE(listenerAsked);
+}
+
 TEST(PagePatternRegistry, patternsAreDrawnWhileOthersComeAndGo) {
     const xoj::test::TempDir tmp;
     const auto graph = documentWithPaper(tmp.path(), "graph");
