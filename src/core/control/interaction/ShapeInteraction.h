@@ -30,6 +30,8 @@ public:
     std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
     std::vector<xoj::view::LinkedWords> linkedWords(const Element& e) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
+    /// Never cut in pieces: it is no stroke
+    EraserEffect eraserEffect(const Element&) const override { return EraserEffect::Whole; }
 };
 
 /// What lines and arrows share. A click hits the body or a head within a screen-pixel tolerance, or the label's text.
@@ -42,6 +44,8 @@ public:
     std::unique_ptr<xoj::view::LinkLook> linkLook(const Element& e) const override;
     std::vector<xoj::view::LinkedWords> linkedWords(const Element& e) const override;
     bool activate(const Element& e, const ActivateContext& ctx) const override;
+    /// Never cut in pieces: it is no stroke
+    EraserEffect eraserEffect(const Element&) const override { return EraserEffect::Whole; }
     SelectionLook selectionLook(const Element& e) const override;
     std::vector<ElementHandle> handles(const Element& e) const override;
     std::unique_ptr<HandleDrag> beginHandleDrag(Element& e, const ElementHandle& h,

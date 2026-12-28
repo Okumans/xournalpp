@@ -898,13 +898,9 @@ void XojPageView::updateHover(const PositionInputData& pos) {
         std::shared_lock lock(*xournal->getControl()->getDocument());
         const auto elements = page->getSelectedLayer()->getElementsView();
         for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
-            const auto* stroke = dynamic_cast<const Stroke*>(*it);
-            if (stroke && stroke->intersects(x, y, tools->getThickness())) {
-                element = stroke;
-                break;
-            }
-            // The eraser deletes shapes whole
-            if ((*it)->getType() == ELEMENT_SHAPE && (*it)->distanceTo(x, y) <= tools->getThickness()) {
+            const auto& interaction = xoj::interaction::interactionFor(**it);
+            if (interaction.eraserEffect(**it) != xoj::interaction::EraserEffect::None &&
+                interaction.eraserTouches(**it, x, y, tools->getThickness())) {
                 element = *it;
                 break;
             }

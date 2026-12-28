@@ -156,6 +156,13 @@ public:
     virtual std::optional<ElementHandle> activeHandle() const;
 };
 
+/// What the eraser does with an element it touches
+enum class EraserEffect : std::uint8_t {
+    None,
+    Cut,   ///< Takes away what is under it, or the whole if it is set to delete strokes. For Stroke only
+    Whole  ///< Takes it away whole, however it is set
+};
+
 /// A level line, from left to right
 struct Underline {
     double left;
@@ -191,6 +198,13 @@ public:
     /// The line that `e` draws under words of the PDF in the background, if it is one (as the bar for selected PDF text
     /// makes them). A link on it is one on these words: see xoj::pdf::wordsAbove(). Default: none.
     virtual std::optional<Underline> underline(const Element& e) const;
+
+    /// Default: None, the eraser passes over it.
+    virtual EraserEffect eraserEffect(const Element& e) const;
+
+    /// Whether an eraser which reaches `halfSize` far from (x, y) in every direction touches `e`. Asked only if it has
+    /// an effect and reaches its bounding box. Default: the distance to `e`.
+    virtual bool eraserTouches(const Element& e, double x, double y, double halfSize) const;
 
     /// How a selection made of `e` alone looks. Default: Frame.
     virtual SelectionLook selectionLook(const Element& e) const;

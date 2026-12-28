@@ -258,3 +258,26 @@ TEST(ElementInteraction, SnapAngleAboutKeepsTheLengthAndAnchor) {
     // No direction yet: the point stays
     EXPECT_EQ(snapAngleAbout(anchor, anchor), anchor);
 }
+
+/// Which elements the eraser takes away, and when it touches them
+TEST(ElementInteraction, whatTheEraserDoes) {
+    auto stroke = horizontalStroke();
+    auto rect = Shape::makeClosed(ShapeKind::Rectangle, {{50, 50}, 40, 20, 0}, Color(0x000000U), ShapeStyle{});
+    auto arrow = Shape::makeLinear(ShapeKind::Arrow, {{0, 0}, {100, 0}}, Color(0x000000U), ShapeStyle{});
+    EXPECT_EQ(interactionFor(*stroke).eraserEffect(*stroke), EraserEffect::Cut);
+    EXPECT_EQ(interactionFor(*rect).eraserEffect(*rect), EraserEffect::Whole);
+    EXPECT_EQ(interactionFor(*arrow).eraserEffect(*arrow), EraserEffect::Whole);
+    Text text;
+    TexImage tex;
+    Link link;
+    Image image;
+    for (const Element* e: {static_cast<const Element*>(&text), static_cast<const Element*>(&tex),
+                            static_cast<const Element*>(&link), static_cast<const Element*>(&image)}) {
+        EXPECT_EQ(interactionFor(*e).eraserEffect(*e), EraserEffect::None) << e->getType();
+    }
+
+    EXPECT_TRUE(interactionFor(*stroke).eraserTouches(*stroke, 50, 12, 3));
+    EXPECT_FALSE(interactionFor(*stroke).eraserTouches(*stroke, 50, 20, 3));
+    EXPECT_TRUE(interactionFor(*arrow).eraserTouches(*arrow, 50, 2, 3));
+    EXPECT_FALSE(interactionFor(*arrow).eraserTouches(*arrow, 50, 20, 3));
+}
