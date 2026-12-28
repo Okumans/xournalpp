@@ -170,8 +170,8 @@ def parse_ppm(data: bytes) -> Frame:
 
 def resample_nearest(img: Frame, w: int, h: int) -> Frame:
     """Nearest neighbour resize (keeps the screen recording at one size while a scenario changes the output scale)."""
-    ys = (np.arange(h) * img.shape[0]) // h
-    xs = (np.arange(w) * img.shape[1]) // w
+    ys: npt.NDArray[np.intp] = (np.arange(h) * img.shape[0]) // h
+    xs: npt.NDArray[np.intp] = (np.arange(w) * img.shape[1]) // w
     return img[ys][:, xs]
 
 
