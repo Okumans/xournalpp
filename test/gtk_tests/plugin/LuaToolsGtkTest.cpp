@@ -425,6 +425,30 @@ TEST_F(LuaToolsGtk, theToolIsRemovedInsideOfItsOwnMove) {
     expectNothing(before);
 }
 
+TEST_F(LuaToolsGtk, releaseOpensADialogAndRemovesItsTool) {
+    stamp(R"lua(
+function answered() report("answered") end
+function arm()
+  trouble = function(name)
+    if name == "release" then
+      app.openDialog("A question", {"Yes"}, "answered")
+      tool:remove()
+    end
+  end
+end
+)lua");
+    waitForPage();
+    const size_t before = elementCount();
+    ASSERT_TRUE(plugin->call("arm"));
+    press();
+    move(200, 160);
+    release(200, 160);
+    ASSERT_TRUE(waitFor([&] { return inUse() != TOOL; }, 10));
+    EXPECT_EQ(calls(), (Lines{"press", "move", "release"}));
+    EXPECT_EQ(elementCount(), before + 1) << "the edit after the dialog was opened";
+    EXPECT_FALSE(control->getToolController().selectTool(TOOL));
+}
+
 TEST_F(LuaToolsGtk, thePluginGoesDuringAGesture) {
     stamp();
     waitForPage();
