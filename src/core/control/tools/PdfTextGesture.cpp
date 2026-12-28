@@ -32,6 +32,12 @@ void PdfTextGesture::start(double x, double y) {
             this->control->getSettings()->getCanvasColor(CanvasRole::Selection)));
 }
 
+void PdfTextGesture::startAgain(const PositionInputData& pos, double zoom) {
+    if (!unfinished()) {
+        start(pos.x / zoom, pos.y / zoom);
+    }
+}
+
 void PdfTextGesture::select(const PositionInputData& pos, double zoom, XojPdfPageSelectionStyle style) {
     if (auto* selection = toolbox().getSelection()) {
         toolbox().selectionStyle = style;
@@ -50,10 +56,12 @@ void PdfTextGesture::onButtonPressEvent(const PositionInputData& pos, double zoo
 }
 
 void PdfTextGesture::onButtonDoublePressEvent(const PositionInputData& pos, double zoom) {
+    startAgain(pos, zoom);
     select(pos, zoom, XojPdfPageSelectionStyle::Word);
 }
 
 void PdfTextGesture::onButtonTriplePressEvent(const PositionInputData& pos, double zoom) {
+    startAgain(pos, zoom);
     select(pos, zoom, XojPdfPageSelectionStyle::Line);
 }
 

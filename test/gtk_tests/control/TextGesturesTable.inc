@@ -35,9 +35,9 @@
 {"doublePressBeside", [&] { doublePress(NOTHING); note(); release(NOTHING); },
  {"smart/- -", "pdftext/- - [] bar still drawn", "pdftext/- - [] bar still drawn", "text/- || - || still:text still drawn"}},
 {"triplePress", [&] { triplePress(T1); note(); release(T1); },
- {"smart/- -", "/- [alpha] bar - [alpha] bar still drawn", "/- [alpha] bar - [alpha] bar still drawn", "text/- || - || still:text still drawn"}},
+ {"smart/- -", "pdftext/- - [alpha beta gamma] bar still drawn", "pdftext/- - [alpha beta gamma] bar still drawn", "text/- || - || still:text still drawn"}},
 {"triplePressAndDrag", [&] { triplePress(T1); move(T2_END); note(); release(T2_END); },
- {"pdftext/- - [alpha beta gamma] bar still drawn", "/- [alpha] bar - [alpha] bar still drawn", "/- [alpha] bar - [alpha] bar still drawn", "text/- || - || still:text still drawn"}},
+ {"pdftext/- - [alpha beta gamma] bar still drawn", "pdftext/- - [alpha beta gamma] bar still drawn", "pdftext/- - [alpha beta gamma] bar still drawn", "text/- || - || still:text still drawn"}},
 {"triplePressThenEscape", [&] { triplePress(T1); release(T1); key(GDK_KEY_Escape); },
  {"-", "-", "-", "-"}},
 // Keys

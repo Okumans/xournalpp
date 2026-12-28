@@ -39,6 +39,8 @@ private:
     /// The selection while the button is down, or nullptr
     PdfElemSelection* unfinished() const;
     void start(double x, double y);
+    /// The press was on what is selected already, and brought the bar back: now something else is wanted of it
+    void startAgain(const PositionInputData& pos, double zoom);
     void select(const PositionInputData& pos, double zoom, XojPdfPageSelectionStyle style);
 
     XojPageView& view;
