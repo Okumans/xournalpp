@@ -57,38 +57,6 @@ std::string checkStroke(const DrawingItem& item) {
     return {};
 }
 
-/// Stops the loader before it unpacks more than `maxPixels`
-struct SizeCheck {
-    size_t maxPixels;
-    bool known = false;
-    size_t pixels = 0;
-};
-
-void onSizePrepared(GdkPixbufLoader* loader, gint width, gint height, gpointer data) {
-    auto* check = static_cast<SizeCheck*>(data);
-    check->known = true;
-    check->pixels = static_cast<size_t>(std::max(width, 0)) * static_cast<size_t>(std::max(height, 0));
-    if (check->pixels > check->maxPixels) {
-        gdk_pixbuf_loader_set_size(loader, 0, 0);  // no size: the loader stops here
-    }
-}
-
-/// The number of pixels, read from the header only. Nothing: the header cannot be read
-std::optional<size_t> pixelsOfFile(std::string_view bytes, size_t maxPixels) {
-    SizeCheck check{maxPixels};
-    xoj::util::GObjectSPtr<GdkPixbufLoader> loader(gdk_pixbuf_loader_new(), xoj::util::adopt);
-    g_signal_connect(loader.get(), "size-prepared", G_CALLBACK(onSizePrepared), &check);
-    constexpr size_t CHUNK = 4096;
-    for (size_t at = 0; at < bytes.size() && !check.known; at += CHUNK) {
-        if (!gdk_pixbuf_loader_write(loader.get(), reinterpret_cast<const guchar*>(bytes.data() + at),
-                                     std::min(CHUNK, bytes.size() - at), nullptr)) {
-            break;
-        }
-    }
-    gdk_pixbuf_loader_close(loader.get(), nullptr);
-    return check.known ? std::optional(check.pixels) : std::nullopt;
-}
-
 using UnpackedPtr = std::shared_ptr<const Drawing::Unpacked>;
 
 /**
@@ -133,11 +101,11 @@ std::string unpack(const std::shared_ptr<const std::string>& bytes, size_t room,
     if (probe.format != xoj::media::ImageFormat::Png && probe.format != xoj::media::ImageFormat::Jpeg) {
         return "only PNG and JPEG pictures can be used";
     }
-    const auto pixels = pixelsOfFile(*bytes, room);
+    const auto pixels = xoj::media::pixelCountOfHeader(*bytes);
     if (!pixels) {
         return "the picture cannot be read";
     }
-    if (*pixels == 0 || *pixels > room) {
+    if (*pixels > room) {
         return TOO_MANY_PIXELS;
     }
     auto decoded = xoj::media::decodeEncodedImage(bytes, probe, Drawing::MAX_IMAGE_PIXELS);
