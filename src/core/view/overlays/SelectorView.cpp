@@ -45,6 +45,12 @@ void SelectorView::draw(cairo_t* cr) const {
 
 bool SelectorView::isViewOf(const OverlayBase* overlay) const { return overlay == this->selector; }
 
+Range SelectorView::getOverlayBounds() const {
+    Range rg = this->selector->getBounds();
+    rg.addPadding(BORDER_WIDTH_IN_PIXELS / this->parent->getZoom());
+    return rg;
+}
+
 void SelectorView::on(SelectorView::FlagDirtyRegionRequest, Range rg) {
     rg.addPadding(BORDER_WIDTH_IN_PIXELS / this->parent->getZoom());
     this->parent->flagDirtyRegion(rg);

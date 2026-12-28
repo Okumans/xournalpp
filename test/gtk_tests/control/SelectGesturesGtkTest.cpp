@@ -247,4 +247,25 @@ TEST_P(SelectGesturesPicture, whileItRunsAndAfter) { runAt(GetParam()); }
 INSTANTIATE_TEST_SUITE_P(Zooms, SelectGesturesPicture, ::testing::Values(1.0, 3.0),
                          [](const auto& info) { return "zoom" + std::to_string(static_cast<int>(info.param)); });
 
+/// The canvas composes only the part of the page under the outline again
+TEST_F(SelectGesturesGtk, theOutlineSaysWhereItIs) {
+    for (ToolType type: {TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SMART_SELECT}) {
+        SCOPED_TRACE(toolTypeToString(type));
+        if (!control) {
+            open(type, 2.0);
+        }
+        tool = type;
+        reset();
+        dragAround({260, 380}, {420, 520});
+        const Range area = view->getOverlayBoundsInLayout({0, 0}, 2.0);
+        EXPECT_LE(area.minX, 520);
+        EXPECT_LE(area.minY, 760);
+        EXPECT_GE(area.maxX, 840);
+        EXPECT_GE(area.maxY, 1040);
+        EXPECT_LT(area.getWidth(), 320 + 20);
+        EXPECT_LT(area.getHeight(), 280 + 20);
+        release(last);
+    }
+}
+
 }  // namespace
