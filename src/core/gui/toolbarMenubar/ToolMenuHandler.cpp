@@ -438,9 +438,11 @@ void ToolMenuHandler::initToolItems() {
      * Menu Tool
      * ------------------------------------------------------------------------
      */
-    emplaceCustomItemWithTarget("PEN", Cat::TOOLS, Action::SELECT_TOOL, TOOL_PEN, "tool-pencil", _("Pen"));
+    emplaceCustomItemWithTarget("PEN", Cat::TOOLS, Action::SELECT_TOOL, TOOL_PEN, "tool-pencil",
+                                xoj::tool::getToolDisplayName(TOOL_PEN));
 
-    emplaceCustomItemWithTarget("ERASER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_ERASER, "tool-eraser", _("Eraser"));
+    emplaceCustomItemWithTarget("ERASER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_ERASER, "tool-eraser",
+                                xoj::tool::getToolDisplayName(TOOL_ERASER));
 
     // Add individual line styles as toolbar items
     emplaceCustomItemWithTarget("PLAIN", Cat::TOOLS, Action::TOOL_PEN_LINE_STYLE, "plain", "line-style-plain-with-pen",
@@ -454,20 +456,24 @@ void ToolMenuHandler::initToolItems() {
 
 
     emplaceCustomItemWithTarget("HIGHLIGHTER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_HIGHLIGHTER, "tool-highlighter",
-                                _("Highlighter"));
+                                xoj::tool::getToolDisplayName(TOOL_HIGHLIGHTER));
 
-    emplaceCustomItemWithTarget("TEXT", Cat::TOOLS, Action::SELECT_TOOL, TOOL_TEXT, "tool-text", _("Text"));
-    emplaceCustomItemWithTarget("LINK", Cat::TOOLS, Action::SELECT_TOOL, TOOL_LINK, "tool-link", _("Add/Edit Link"));
+    emplaceCustomItemWithTarget("TEXT", Cat::TOOLS, Action::SELECT_TOOL, TOOL_TEXT, "tool-text",
+                                xoj::tool::getToolDisplayName(TOOL_TEXT));
+    emplaceCustomItemWithTarget("LINK", Cat::TOOLS, Action::SELECT_TOOL, TOOL_LINK, "tool-link",
+                                xoj::tool::getToolDisplayName(TOOL_LINK));
     emplaceCustomItemWithTarget("MATH_TEX", Cat::TOOLS, Action::SELECT_TOOL, TOOL_LATEX, "tool-math-tex",
-                                _("Add/Edit TeX"));
-    emplaceCustomItemWithTarget("IMAGE", Cat::TOOLS, Action::SELECT_TOOL, TOOL_IMAGE, "tool-image", _("Image"));
+                                xoj::tool::getToolDisplayName(TOOL_LATEX));
+    emplaceCustomItemWithTarget("IMAGE", Cat::TOOLS, Action::SELECT_TOOL, TOOL_IMAGE, "tool-image",
+                                xoj::tool::getToolDisplayName(TOOL_IMAGE));
     emplaceCustomItem("DEFAULT_TOOL", Cat::TOOLS, Action::SELECT_DEFAULT_TOOL, "default", _("Default Tool"));
     emplaceCustomItemWithTarget("SELECT_PDF_TEXT_LINEAR", Cat::SELECTION, Action::SELECT_TOOL,
-                                TOOL_SELECT_PDF_TEXT_LINEAR, "select-pdf-text-ht", _("Select Linear PDF Text"));
+                                TOOL_SELECT_PDF_TEXT_LINEAR, "select-pdf-text-ht",
+                                xoj::tool::getToolDisplayName(TOOL_SELECT_PDF_TEXT_LINEAR));
     emplaceCustomItemWithTarget("SELECT_PDF_TEXT_RECT", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_PDF_TEXT_RECT,
-                                "select-pdf-text-area", _("Select PDF Text in Rectangle"));
+                                "select-pdf-text-area", xoj::tool::getToolDisplayName(TOOL_SELECT_PDF_TEXT_RECT));
     emplaceCustomItemWithTarget("SMART_SELECT", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SMART_SELECT, "object-select",
-                                _("Smart Select"));
+                                xoj::tool::getToolDisplayName(TOOL_SMART_SELECT));
 
     emplaceCustomItemTgl("SETSQUARE", Cat::MISC, Action::SETSQUARE, "setsquare", _("Setsquare"));
     emplaceCustomItemTgl("COMPASS", Cat::MISC, Action::COMPASS, "compass", _("Compass"));
@@ -493,22 +499,23 @@ void ToolMenuHandler::initToolItems() {
     emplaceCustomItemTgl("DRAW_SPLINE", Cat::TOOLS, Action::TOOL_DRAW_SPLINE, "draw-spline", _("Draw Spline"));
 
     emplaceCustomItemWithTarget("SELECT_REGION", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_REGION,
-                                "select-lasso", _("Select Region"));
+                                "select-lasso", xoj::tool::getToolDisplayName(TOOL_SELECT_REGION));
     emplaceCustomItemWithTarget("SELECT_RECTANGLE", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_RECT,
-                                "select-rect", _("Select Rectangle"));
+                                "select-rect", xoj::tool::getToolDisplayName(TOOL_SELECT_RECT));
     emplaceCustomItemWithTarget("SELECT_MULTILAYER_REGION", Cat::SELECTION, Action::SELECT_TOOL,
                                 TOOL_SELECT_MULTILAYER_REGION, "select-multilayer-lasso",
-                                _("Select Multi-Layer Region"));
+                                xoj::tool::getToolDisplayName(TOOL_SELECT_MULTILAYER_REGION));
     emplaceCustomItemWithTarget("SELECT_MULTILAYER_RECTANGLE", Cat::SELECTION, Action::SELECT_TOOL,
                                 TOOL_SELECT_MULTILAYER_RECT, "select-multilayer-rect",
-                                _("Select Multi-Layer Rectangle"));
+                                xoj::tool::getToolDisplayName(TOOL_SELECT_MULTILAYER_RECT));
     emplaceCustomItemWithTarget("SELECT_OBJECT", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_OBJECT,
-                                "object-select", _("Select Object"));
+                                "object-select", xoj::tool::getToolDisplayName(TOOL_SELECT_OBJECT));
     emplaceCustomItemWithTarget("VERTICAL_SPACE", Cat::SELECTION, Action::SELECT_TOOL, TOOL_VERTICAL_SPACE,
-                                "vertical-space", _("Vertical Space"));
+                                "vertical-space", xoj::tool::getToolDisplayName(TOOL_VERTICAL_SPACE));
     emplaceCustomItemWithTarget("PLAY_OBJECT", Cat::SELECTION, Action::SELECT_TOOL, TOOL_PLAY_OBJECT, "object-play",
-                                _("Play Object"));
-    emplaceCustomItemWithTarget("HAND", Cat::SELECTION, Action::SELECT_TOOL, TOOL_HAND, "hand", _("Hand"));
+                                xoj::tool::getToolDisplayName(TOOL_PLAY_OBJECT));
+    emplaceCustomItemWithTarget("HAND", Cat::SELECTION, Action::SELECT_TOOL, TOOL_HAND, "hand",
+                                xoj::tool::getToolDisplayName(TOOL_HAND));
 
     emplaceItem<FontButton>("SELECT_FONT", *control->getActionDatabase());
     emplaceStockItemTgl("FORMAT_BOLD", Cat::TOOLS, Action::TEXT_BOLD, "format-text-bold", _("Bold text"));
@@ -573,9 +580,11 @@ void ToolMenuHandler::initToolItems() {
 
     auto laserIcon = this->iconNameHelper.iconName("laser-pointer");
     emplaceItem<ComboToolButton>(
-            "LASER_POINTER", Cat::TOOLS, laserIcon, _("Laser pointer"),
-            ComboToolButton::Entries{{_("Pen"), laserIcon, TOOL_LASER_POINTER_PEN},
-                                     {_("Highlighter"), laserIcon, TOOL_LASER_POINTER_HIGHLIGHTER}},
+            "LASER_POINTER", Cat::TOOLS, laserIcon, xoj::tool::getToolDisplayName(TOOL_LASER_POINTER_PEN),
+            ComboToolButton::Entries{
+                    {xoj::tool::getToolDisplayName(TOOL_LASER_POINTER_PEN), laserIcon, TOOL_LASER_POINTER_PEN},
+                    {xoj::tool::getToolDisplayName(TOOL_LASER_POINTER_HIGHLIGHTER), laserIcon,
+                     TOOL_LASER_POINTER_HIGHLIGHTER}},
             this->control->getActionDatabase()->getAction(Action::SELECT_TOOL));
 
     // General tool configuration - working for every tool which support it

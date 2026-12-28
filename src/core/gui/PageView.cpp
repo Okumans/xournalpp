@@ -1155,7 +1155,7 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
     this->requestedZoom = zoom;
     this->requestedDpiScale = dpiScale;
-    this->requestedLook = {this->xournal->getControl()->getToolHandler()->getToolType() == TOOL_PLAY_OBJECT,
+    this->requestedLook = {this->xournal->getControl()->getToolHandler()->activeCanvasTool().fadesSilentElements(),
                            this->settings->getCanvasColor(CanvasRole::LinkHighlight), hiddenElements()};
 }
 
@@ -1775,9 +1775,6 @@ Range XojPageView::getOverlayBoundsInLayout(xoj::util::Point<int> pos, double zo
         if (ob.isValid()) {
             rg = rg.unite(Range(pos.x + ob.minX * zoom - 4, pos.y + ob.minY * zoom - 4, pos.x + ob.maxX * zoom + 4,
                                 pos.y + ob.maxY * zoom + 4));
-        } else {
-            rg = rg.unite(
-                    Range(pos.x - 16, pos.y - 16, pos.x + getDisplayWidth() + 16, pos.y + getDisplayHeight() + 16));
         }
     }
     return rg;

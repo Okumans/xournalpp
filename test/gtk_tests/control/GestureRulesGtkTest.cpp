@@ -44,6 +44,7 @@ public:
     ForgottenView(xoj::view::Repaintable* parent, const OverlayBase* gesture): OverlayView(parent), gesture(gesture) {}
     void draw(cairo_t*) const override {}
     bool isViewOf(const OverlayBase* o) const override { return o == gesture; }
+    Range getOverlayBounds() const override { return {}; }
 
 private:
     const OverlayBase* gesture;

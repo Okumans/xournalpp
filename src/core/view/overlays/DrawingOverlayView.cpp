@@ -48,9 +48,7 @@ bool DrawingOverlayView::isViewOf(const OverlayBase* overlay) const { return ove
 
 Range DrawingOverlayView::getOverlayBounds() const {
     const Drawing* drawing = preview.drawing();
-    const Range range = drawing ? drawing->repaintBounds(parent->getZoom()) : Range();
-    // An invalid range would mean "the whole page"
-    return range.isValid() ? range : Range(0, 0, 0, 0);
+    return drawing ? drawing->repaintBounds(parent->getZoom()) : Range();
 }
 
 void DrawingOverlayView::on(const Drawing* before, const Drawing* after) const {

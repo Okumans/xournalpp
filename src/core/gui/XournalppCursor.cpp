@@ -9,7 +9,6 @@
 #include <gtk/gtk.h>      // for gtk_widget_set_cursor
 
 #include "control/Control.h"      // for Control
-#include "control/ToolEnums.h"    // for TOOL_LINK
 #include "control/ToolHandler.h"  // for ToolHandler
 #include "control/canvastool/CanvasTool.h"
 #include "control/settings/Settings.h"       // for Settings
@@ -221,7 +220,8 @@ void XournalppCursor::updateCursor() {
         const auto& tool = handler->activeCanvasTool();
 
 
-        if (this->linkHighlighted && handler->getToolType() != TOOL_LINK && !this->mouseDown) {
+        // A tool with its own ways with links shows its own pointer over them
+        if (this->linkHighlighted && tool.linkClicks() != xoj::canvastool::LinkClicks::NEVER && !this->mouseDown) {
             setCursor(CRSR_HAND2);  // over a PDF link that a click (or Ctrl+click) follows
         } else if (temporaryHand || tool.pansView()) {
             if (this->mouseDown) {

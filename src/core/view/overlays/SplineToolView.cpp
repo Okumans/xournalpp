@@ -116,6 +116,23 @@ Range SplineToolView::getDrawnRange() const {
     return rg;
 }
 
+Range SplineToolView::getOverlayBounds() const {
+    auto data = this->splineHandler->getData();
+    if (!data) {
+        return {};
+    }
+    // Beside the spline: a circle around each knot, the tangents and the segment to the pointer
+    Range rg = this->getDrawnRange();
+    Range aids(data->currPoint.x, data->currPoint.y);
+    for (const Point& knot: data->knots) {
+        aids.addPoint(knot.x - data->knotsAttractionRadius, knot.y - data->knotsAttractionRadius);
+        aids.addPoint(knot.x + data->knotsAttractionRadius, knot.y + data->knotsAttractionRadius);
+    }
+    // The line width of the aids is a number of pixels
+    aids.addPadding((0.5 * LINE_WIDTH_WITHOUT_ZOOM + 1.0) / std::max(0.1, this->parent->getZoom()));
+    return rg.unite(aids);
+}
+
 void SplineToolView::drawSpline(cairo_t* cr, const SplineHandlerData& data) const {
     if (data.knots.size() > 1) {
         cairo_t* effCr = this->prepareContext(cr);

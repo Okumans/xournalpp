@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <optional>
 #include <regex>
 #include <string>
 #include <vector>
@@ -19,6 +20,9 @@
 #include "control/pagetype/PageTypeHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/GladeSearchpath.h"
+#include "gui/MainWindow.h"
+#include "gui/menus/MenuIndex.h"
+#include "gui/menus/popoverMenus/PageTypeSelectionPopover.h"
 #include "model/PageType.h"
 #include "util/OutputStream.h"
 
@@ -144,7 +148,7 @@ TEST_F(NinthPatternGtkTest, isOfferedInTheMenuAndSetFromLua) {
     EXPECT_EQ(saved(types.back()->page), "hexdots");
 
     g_action_group_activate_action(G_ACTION_GROUP(control->getGtkWindow()), "menu.pick-page-type",
-                                   g_variant_new_uint64(types.size() - 1));
+                                   PageTypeSelectionMenuBase::targetOf(types.back()->page));
     pump();
     EXPECT_EQ(control->getCurrentPage()->getBackgroundType().id, "hexdots");
 
@@ -168,6 +172,67 @@ struct ChangedPages: DocumentListener {
     void documentChanged(DocumentChangeType) override {}
     std::vector<size_t> pages;
 };
+
+/// The entry of the "Paper Background" menu with this label
+std::optional<xoj::menu::MenuCommand> paperEntry(Control& control, const std::string& label) {
+    for (auto& command: xoj::menu::collectMenuCommands(control.getWindow()->getMenuModel())) {
+        if (command.action == "win.menu.pick-page-type" && command.label == label) {
+            return std::move(command);
+        }
+    }
+    return std::nullopt;
+}
+
+/// The button of a popover of page types whose preview has this name
+GtkWidget* previewNamed(GtkWidget* widget, const std::string& name) {
+    if (GTK_IS_TOGGLE_BUTTON(widget)) {
+        GtkWidget* child = gtk_button_get_child(GTK_BUTTON(widget));
+        const char* tooltip = child ? gtk_widget_get_tooltip_text(child) : nullptr;
+        if (tooltip && name == tooltip) {
+            return widget;
+        }
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(widget); c; c = gtk_widget_get_next_sibling(c)) {
+        if (GtkWidget* found = previewNamed(c, name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+TEST_F(PagePatternGtkTest, aPatternWhichComesAndGoesIsInTheMenusAtOnce) {
+    PageTypeSelectionPopover selection(control.get(), control->getSettings(),
+                                       GTK_APPLICATION_WINDOW(control->getWindow()->getWindow()));
+    xoj::util::WidgetSPtr popover(GTK_WIDGET(g_object_ref_sink(selection.createPopover())), xoj::util::adopt);
+    ASSERT_FALSE(paperEntry(*control, "Hexagon dots"));
+    ASSERT_FALSE(previewNamed(popover.get(), "Hexagon dots"));
+
+    auto registration = xoj::test::registerHexDots();
+    ASSERT_TRUE(registration);
+    const auto entry = paperEntry(*control, "Hexagon dots");
+    ASSERT_TRUE(entry) << "the menu bar";
+    GtkWidget* preview = previewNamed(popover.get(), "Hexagon dots");
+    ASSERT_TRUE(preview) << "the popover for new pages, which was made before";
+
+    g_action_group_activate_action(G_ACTION_GROUP(control->getGtkWindow()), "menu.pick-page-type", entry->target.get());
+    pump();
+    EXPECT_EQ(control->getCurrentPage()->getBackgroundType().id, "hexdots");
+
+    GVariant* target = gtk_actionable_get_action_target_value(GTK_ACTIONABLE(preview));
+    g_action_group_activate_action(G_ACTION_GROUP(control->getGtkWindow()), "select-page-type-of-new-page", target);
+    pump();
+    xoj::util::GVariantSPtr state(
+            g_action_group_get_action_state(G_ACTION_GROUP(control->getGtkWindow()), "select-page-type-of-new-page"),
+            xoj::util::adopt);
+    EXPECT_TRUE(g_variant_equal(state.get(), target));
+
+    registration.reset();
+    EXPECT_FALSE(paperEntry(*control, "Hexagon dots"));
+    EXPECT_FALSE(previewNamed(popover.get(), "Hexagon dots"));
+    // What was chosen for new pages is kept: a page of it is plain until the pattern is back
+    registration = xoj::test::registerHexDots();
+    EXPECT_TRUE(paperEntry(*control, "Hexagon dots"));
+}
 
 TEST_F(PagePatternGtkTest, anOpenPageIsDrawnAnewWhenItsPatternComes) {
     control->getCurrentPage()->setBackgroundType(xoj::test::writeTo(*control->getCurrentPage()),

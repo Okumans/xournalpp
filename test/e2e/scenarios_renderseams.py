@@ -119,10 +119,11 @@ def describe(bad: Mask) -> str:
     """Rows/columns (device pixels, relative to the scanned area) that hold most defects: a seam is one of them."""
     if not bad.any():
         return "none"
-    per_row = bad.sum(axis=1)
-    per_col = bad.sum(axis=0)
-    top_rows = [(int(i), int(per_row[i])) for i in per_row.argsort()[::-1][:4] if per_row[i]]
-    top_cols = [(int(i), int(per_col[i])) for i in per_col.argsort()[::-1][:4] if per_col[i]]
+    # As lists of int: the types of NumPy for sums and for indexing with a sorted order change between its versions
+    per_row: list[int] = bad.sum(axis=1).tolist()
+    per_col: list[int] = bad.sum(axis=0).tolist()
+    top_rows = sorted(((i, n) for i, n in enumerate(per_row) if n), key=lambda line: line[1], reverse=True)[:4]
+    top_cols = sorted(((i, n) for i, n in enumerate(per_col) if n), key=lambda line: line[1], reverse=True)[:4]
     return f"rows (y, px) {top_rows}, cols (x, px) {top_cols}"
 
 

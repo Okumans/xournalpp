@@ -9,15 +9,19 @@
 
 static std::vector<ComboToolButton::Entry> makeEntries(IconNameHelper& icons, bool hideAudio) {
     using Entry = ComboToolButton::Entry;
-    std::vector<Entry> res = {Entry(_("Smart Select"), icons.iconName("combo-selection"), TOOL_SMART_SELECT),
-                              Entry(_("Select Rectangle"), icons.iconName("select-rect"), TOOL_SELECT_RECT),
-                              Entry(_("Select Region"), icons.iconName("select-lasso"), TOOL_SELECT_REGION),
-                              Entry(_("Select Multi-Layer Rectangle"), icons.iconName("select-multilayer-rect"),
-                                    TOOL_SELECT_MULTILAYER_RECT),
-                              Entry(_("Select Multi-Layer Region"), icons.iconName("select-multilayer-lasso"),
-                                    TOOL_SELECT_MULTILAYER_REGION),
-                              Entry(_("Select Object"), icons.iconName("object-select"), TOOL_SELECT_OBJECT),
-                              Entry(_("Play Object"), icons.iconName("object-play"), TOOL_PLAY_OBJECT)};
+    std::vector<Entry> res = {
+            Entry(xoj::tool::getToolDisplayName(TOOL_SMART_SELECT), icons.iconName("combo-selection"),
+                  TOOL_SMART_SELECT),
+            Entry(xoj::tool::getToolDisplayName(TOOL_SELECT_RECT), icons.iconName("select-rect"), TOOL_SELECT_RECT),
+            Entry(xoj::tool::getToolDisplayName(TOOL_SELECT_REGION), icons.iconName("select-lasso"),
+                  TOOL_SELECT_REGION),
+            Entry(xoj::tool::getToolDisplayName(TOOL_SELECT_MULTILAYER_RECT), icons.iconName("select-multilayer-rect"),
+                  TOOL_SELECT_MULTILAYER_RECT),
+            Entry(xoj::tool::getToolDisplayName(TOOL_SELECT_MULTILAYER_REGION),
+                  icons.iconName("select-multilayer-lasso"), TOOL_SELECT_MULTILAYER_REGION),
+            Entry(xoj::tool::getToolDisplayName(TOOL_SELECT_OBJECT), icons.iconName("object-select"),
+                  TOOL_SELECT_OBJECT),
+            Entry(xoj::tool::getToolDisplayName(TOOL_PLAY_OBJECT), icons.iconName("object-play"), TOOL_PLAY_OBJECT)};
     if (hideAudio) {
         res.pop_back();
     }

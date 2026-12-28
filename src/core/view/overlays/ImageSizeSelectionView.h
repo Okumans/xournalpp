@@ -14,11 +14,11 @@
 
 #include "util/Color.h"         // for Color
 #include "util/DispatchPool.h"  // for Listener
+#include "util/Range.h"         // for Range
 
 #include "OverlayView.h"  // for OverlayView
 
 class ImageSizeSelection;
-class Range;
 
 namespace xoj::view {
 class Repaintable;
@@ -34,6 +34,7 @@ public:
     void draw(cairo_t* cr) const override;
 
     auto isViewOf(const OverlayBase* overlay) const -> bool override;
+    auto getOverlayBounds() const -> Range override;
 
     // Listener
     static constexpr struct FlagDirtyRegionRequest {

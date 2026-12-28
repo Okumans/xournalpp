@@ -608,8 +608,8 @@ TEST(DrawingPreview, leavesNoTracesWhenTheDrawingMovesShrinksOrGoes) {
         preview->show(next);
         screen.refresh();
         EXPECT_EQ(screen.canvas.pixels(), screen.fresh());
-        const Range bounds = screen.view->getOverlayBounds();
-        ASSERT_TRUE(bounds.isValid()) << "an invalid range would mean the whole page";
+        const bool drawsSomething = next && !next->items().empty();
+        EXPECT_EQ(screen.view->getOverlayBounds().isValid(), drawsSomething);
     }
 
     preview->show(shape(50, 50));

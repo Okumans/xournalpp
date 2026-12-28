@@ -47,6 +47,15 @@ Range ShapePreviewView::getDrawnRange() const {
     return rg;
 }
 
+Range ShapePreviewView::getOverlayBounds() const {
+    // The highlighted binding targets are drawn too, beside the shape
+    Range rg = this->getDrawnRange();
+    for (const auto& h: this->toolHandler->getBindHighlights()) {
+        rg = rg.unite(h.bounds(this->parent->getZoom()));
+    }
+    return rg;
+}
+
 bool ShapePreviewView::isViewOf(const OverlayBase* overlay) const { return overlay == this->toolHandler; }
 
 void ShapePreviewView::on(FlagDirtyRegionRequest, const Range& rg) { this->parent->flagDirtyRegion(rg); }

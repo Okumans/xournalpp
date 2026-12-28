@@ -42,6 +42,7 @@ public:
     void draw(cairo_t* cr) const override;
     void drawWithoutDrawingAids(cairo_t* cr) const override;
     [[nodiscard]] Range getDrawnRange() const override;
+    [[nodiscard]] Range getOverlayBounds() const override;
 
     bool isViewOf(const OverlayBase* overlay) const override;
 

@@ -16,7 +16,9 @@
 #include <string>
 #include <vector>
 
+#include "../CanvasPicture.h"
 #include "../PageViewTestPeer.h"
+#include "../WholePageView.h"
 #include "../control/ToolFixture.h"
 #include "control/ToolHandler.h"
 #include "gui/inputdevices/InputEvents.h"
@@ -27,13 +29,6 @@
 #include "view/overlays/OverlayView.h"
 
 namespace {
-
-struct Picture {
-    int width = 0;
-    int height = 0;
-    std::vector<uint32_t> pixels;
-    bool operator==(const Picture& o) const = default;
-};
 
 class StrokeEndRepaintGtkTest: public ::testing::Test, public ToolFixture {
 protected:
@@ -238,52 +233,6 @@ TEST_F(StrokeEndRepaintGtkTest, OnlyTheDrawnPartIsCopiedAndNothingIsLeftOut) {
     }
 }
 
-/// The canvas as it is shown, in device pixels
-Picture canvasPicture(GtkWidget* w) {
-    const int scale = std::max(1, gtk_widget_get_scale_factor(w));
-    const int width = gtk_widget_get_width(w) * scale;
-    const int height = gtk_widget_get_height(w) * scale;
-    GtkSnapshot* snapshot = gtk_snapshot_new();
-    gtk_snapshot_scale(snapshot, static_cast<float>(scale), static_cast<float>(scale));
-    GTK_WIDGET_GET_CLASS(w)->snapshot(w, snapshot);
-    GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
-    GskRenderer* renderer = gsk_cairo_renderer_new();
-    EXPECT_TRUE(gsk_renderer_realize_for_display(renderer, gtk_widget_get_display(w), nullptr));
-    const graphene_rect_t viewport =
-            GRAPHENE_RECT_INIT(0.f, 0.f, static_cast<float>(width), static_cast<float>(height));
-    GdkTexture* texture = gsk_renderer_render_texture(renderer, node, &viewport);
-    Picture p{width, height, std::vector<uint32_t>(static_cast<size_t>(width) * height)};
-    gdk_texture_download(texture, reinterpret_cast<guchar*>(p.pixels.data()), width * 4U);
-    g_object_unref(texture);
-    gsk_render_node_unref(node);
-    gsk_renderer_unrealize(renderer);
-    g_object_unref(renderer);
-    return p;
-}
-
-/// Pixels where a colour channel differs by more than rounding
-size_t differingPixels(const Picture& a, const Picture& b) {
-    size_t n = 0;
-    for (size_t i = 0; i < std::min(a.pixels.size(), b.pixels.size()); ++i) {
-        for (int shift = 0; shift < 32; shift += 8) {
-            const int ca = static_cast<int>((a.pixels[i] >> shift) & 0xffU);
-            const int cb = static_cast<int>((b.pixels[i] >> shift) & 0xffU);
-            if (std::abs(ca - cb) > 2) {
-                ++n;
-                break;
-            }
-        }
-    }
-    return n;
-}
-
-/// Draws nothing and does not say where: while a page has one, its tiles cover all of it
-struct UnboundedView: public xoj::view::OverlayView {
-    using xoj::view::OverlayView::OverlayView;
-    void draw(cairo_t*) const override {}
-    bool isViewOf(const OverlayBase*) const override { return false; }
-};
-
 TEST_F(StrokeEndRepaintGtkTest, OverlayTilesCoverOnlyTheStrokeAndLookLikeTilesOverTheWholePage) {
     for (double z: {1.0, 2.5}) {
         for (const Case& c: cases()) {
@@ -323,7 +272,7 @@ TEST_F(StrokeEndRepaintGtkTest, OverlayTilesCoverOnlyTheStrokeAndLookLikeTilesOv
             const Picture drawing = canvasPicture(canvas);
             const auto few = gtk_xournal_get_last_snapshot_stats(canvas).overlayTilesCached;
 
-            auto blank = std::make_unique<UnboundedView>(view);
+            auto blank = std::make_unique<WholePageView>(view);
             auto* blankPtr = blank.get();
             view->addOverlayView(std::move(blank));
             gtk_xournal_repaint(canvas);

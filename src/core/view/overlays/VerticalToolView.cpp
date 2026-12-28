@@ -68,6 +68,19 @@ Range VerticalToolView::getDrawnRange() const {
     return rg;
 }
 
+Range VerticalToolView::getOverlayBounds() const {
+    const double zoom = std::max(0.1, this->parent->getZoom());
+    // The band across the page, with its border
+    Range band(0, toolHandler->getStartY());
+    band.addPoint(toolHandler->getPageWidth(), toolHandler->getEndY());
+    band.addPadding((0.5 * BORDER_WIDTH_IN_PIXELS + 1.0) / zoom);
+    // And the elements which move with it, wherever they are
+    Range moved = toolHandler->getElementsBounds();
+    moved.translate(0, toolHandler->getEndY() - toolHandler->getStartY());
+    moved.addPadding(2.0 / zoom);
+    return band.unite(moved);
+}
+
 bool VerticalToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->toolHandler; }
 
 void VerticalToolView::on(VerticalToolView::SetVerticalShiftRequest, double shift) {

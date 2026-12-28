@@ -51,6 +51,11 @@ void LaserPointerView::draw(cairo_t* cr) const {
 
 bool LaserPointerView::isViewOf(const OverlayBase* overlay) const { return overlay == this->handler; }
 
+Range LaserPointerView::getOverlayBounds() const {
+    // The finished strokes, and the one being drawn
+    return this->activeStrokeView ? this->extents.unite(this->activeStrokeView->getOverlayBounds()) : this->extents;
+}
+
 void xoj::view::LaserPointerView::on(StartNewStrokeRequest, StrokeHandler* handler) {
     this->activeStrokeView = std::make_unique<StrokeToolView>(handler, *handler->getStroke(), parent);
     if (!this->extents.empty()) {

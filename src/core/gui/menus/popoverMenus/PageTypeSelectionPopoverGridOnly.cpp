@@ -34,7 +34,7 @@ xoj::util::WidgetSPtr PageTypeSelectionPopoverGridOnly::createPopover() {
     prefixedActionName += SELECTION_ACTION_NAME;
 
     GtkWidget* popover = gtk_popover_new();
-    GtkWidget* grid = PageTypeSelectionPopover::createPreviewGrid(types->getPageTypes(), prefixedActionName);
+    GtkWidget* grid = PageTypeSelectionPopover::createPreviewGrid(*types, prefixedActionName);
     gtk_widget_set_margin_bottom(grid, 10);
     gtk_popover_set_child(GTK_POPOVER(popover), grid);
 

@@ -770,9 +770,6 @@ void requirePermission(lua_State* L, Permission required, const char* what) {
         return;
     }
     const Plugin* plugin = Plugin::getPluginFromLua(L);
-    if (!plugin) {
-        return;
-    }
     if (hasAny(required, Permission::EVERYTHING) && !plugin->hasPermission(Permission::EVERYTHING)) {
         raisePermissionError(L, Permission::EVERYTHING, what);
     }
@@ -789,9 +786,6 @@ void requirePermission(lua_State* L, Permission required, const char* what) {
 
 void requireActionPermission(lua_State* L, const Control* control, Action action, const char* what) {
     const Plugin* plugin = Plugin::getPluginFromLua(L);
-    if (!plugin) {
-        return;
-    }
     if (ActionDatabase::requiresUserAction(action) && !PluginCallScope::canRunUserAction(control, *plugin)) {
         raisePermissionError(L, Permission::EVERYTHING, what);
     }

@@ -284,28 +284,29 @@ void ButtonConfigGui::listTools(const std::string& selectedId, const std::string
         auto item = xoj_tool_item_new(icon, label.c_str(), id.c_str(), toolName.c_str(), gone);
         g_list_store_append(typeModel.get(), item.get());
     };
-    auto addTypeCB = [&](const char* icon, const char* label, ToolType type) {
-        append(iconNameHelper.iconName(icon).c_str(), label, xoj::tool::builtinToolId(type), "", false);
+    auto addTypeCB = [&](const char* icon, ToolType type, const char* label = nullptr) {
+        append(iconNameHelper.iconName(icon).c_str(), label ? label : xoj::tool::getToolDisplayName(type),
+               xoj::tool::builtinToolId(type), "", false);
     };
 
-    addTypeCB("transparent", _("Tool - don't change"), TOOL_NONE);
-    addTypeCB("tool-pencil", _("Pen"), TOOL_PEN);
-    addTypeCB("tool-eraser", _("Eraser"), TOOL_ERASER);
-    addTypeCB("tool-highlighter", _("Highlighter"), TOOL_HIGHLIGHTER);
-    addTypeCB("tool-text", _("Text"), TOOL_TEXT);
-    addTypeCB("draw-rect", _("Shape"), TOOL_SHAPE);
-    addTypeCB("tool-image", _("Insert image"), TOOL_IMAGE);
-    addTypeCB("laser-pointer", _("Laser Pointer - Pen"), TOOL_LASER_POINTER_PEN);
-    addTypeCB("laser-pointer", _("Laser Pointer - Highlighter"), TOOL_LASER_POINTER_HIGHLIGHTER);
-    addTypeCB("vertical-space", _("Vertical space"), TOOL_VERTICAL_SPACE);
-    addTypeCB("select-lasso", _("Select region"), TOOL_SELECT_REGION);
-    addTypeCB("select-rect", _("Select rectangle"), TOOL_SELECT_RECT);
-    addTypeCB("select-multilayer-lasso", _("Select multi layer region"), TOOL_SELECT_MULTILAYER_REGION);
-    addTypeCB("select-multilayer-rect", _("Select multi layer rect"), TOOL_SELECT_MULTILAYER_RECT);
-    addTypeCB("hand", _("Hand"), TOOL_HAND);
-    addTypeCB("select-pdf-text-ht", _("Select Text from pdf"), TOOL_SELECT_PDF_TEXT_LINEAR);
-    addTypeCB("select-pdf-text-area", _("Select Area Text from pdf"), TOOL_SELECT_PDF_TEXT_RECT);
-    addTypeCB("combo-selection", _("Smart Select"), TOOL_SMART_SELECT);
+    addTypeCB("transparent", TOOL_NONE, _("Tool - don't change"));
+    addTypeCB("tool-pencil", TOOL_PEN);
+    addTypeCB("tool-eraser", TOOL_ERASER);
+    addTypeCB("tool-highlighter", TOOL_HIGHLIGHTER);
+    addTypeCB("tool-text", TOOL_TEXT);
+    addTypeCB("draw-rect", TOOL_SHAPE);
+    addTypeCB("tool-image", TOOL_IMAGE);
+    addTypeCB("laser-pointer", TOOL_LASER_POINTER_PEN);
+    addTypeCB("laser-pointer", TOOL_LASER_POINTER_HIGHLIGHTER);
+    addTypeCB("vertical-space", TOOL_VERTICAL_SPACE);
+    addTypeCB("select-lasso", TOOL_SELECT_REGION);
+    addTypeCB("select-rect", TOOL_SELECT_RECT);
+    addTypeCB("select-multilayer-lasso", TOOL_SELECT_MULTILAYER_REGION);
+    addTypeCB("select-multilayer-rect", TOOL_SELECT_MULTILAYER_RECT);
+    addTypeCB("hand", TOOL_HAND);
+    addTypeCB("select-pdf-text-ht", TOOL_SELECT_PDF_TEXT_LINEAR);
+    addTypeCB("select-pdf-text-area", TOOL_SELECT_PDF_TEXT_RECT);
+    addTypeCB("combo-selection", TOOL_SMART_SELECT);
 
     for (const auto& tool: this->tools.getTools()) {
         if (tool->spec().type != TOOL_NONE) {

@@ -38,6 +38,7 @@
 #include "model/Text.h"
 #include "model/XojPage.h"
 #include "plugin/DocumentValues.h"
+#include "plugin/Plugin.h"
 #include "plugin/ScriptClock.h"
 #include "plugin/ScriptDocument.h"
 #include "plugin/luapi_application.h"
@@ -93,12 +94,35 @@ struct FakeWindow: DocumentWindow {
     Selected answer = Selected::DONE;
 };
 
+/// The Plugin behind a script, made without a window: the API functions ask it who calls them
+struct TestedPlugin {
+    explicit TestedPlugin(const std::string& name) {
+        char* tmp = g_dir_make_tmp("xoj-document-api-XXXXXX", nullptr);
+        folder = tmp;
+        g_free(tmp);
+        std::ofstream(folder / "plugin.ini") << "[default]\nenabled=true\n\n[plugin]\nmainfile=main.lua\n";
+        plugin.emplace(nullptr, name, folder);
+    }
+    ~TestedPlugin() {
+        std::error_code ignored;
+        fs::remove_all(folder, ignored);
+    }
+    TestedPlugin(const TestedPlugin&) = delete;
+    TestedPlugin& operator=(const TestedPlugin&) = delete;
+
+    fs::path folder;
+    std::optional<Plugin> plugin;
+};
+
 /// The state of one plugin. report(a, b, ...) adds a line to `lines`; step() calls onStep
 class Script {
 public:
-    Script(Document& doc, DocumentEditor& editor, DocumentWindow* window, std::string plugin):
-            L(luaL_newstate()), document(doc, editor, window, std::move(plugin)) {
+    Script(Document& doc, DocumentEditor& editor, DocumentWindow* window, const std::string& name):
+            plugin(name), clock(plugin.plugin->getClock()), L(luaL_newstate()), document(doc, editor, window, name) {
         clock.install(L);
+        // As Plugin::loadScript() does
+        lua_pushlightuserdata(L, &*plugin.plugin);
+        lua_setfield(L, LUA_REGISTRYINDEX, "Xournalpp_Plugin");
         luaL_openlibs(L);
         luaL_requiref(L, "xoj", luaopen_xoj, 1);
         lua_pop(L, 1);
@@ -143,7 +167,8 @@ public:
         return std::exchange(lines, {});
     }
 
-    ScriptClock clock;
+    TestedPlugin plugin;
+    ScriptClock& clock;
     lua_State* L;
     ScriptDocument document;
     Lines lines;

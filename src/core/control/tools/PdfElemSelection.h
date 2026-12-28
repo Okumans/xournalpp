@@ -65,7 +65,6 @@ public:
     bool isFinalized() const;
 
     size_t getSelectionPageNr() const;
-    void setToolType(ToolType toolType);
 
     const cairo_region_t* getSelectedRegion() const { return selectedTextRegion.get(); }
     /// The extents of the region, in page coordinates. Invalid while nothing is selected
@@ -92,9 +91,6 @@ private:
 
     /// The area containing the selected text. Used for rendering.
     xoj::util::CairoRegionSPtr selectedTextRegion;
-
-    /// The PDF selection tool used for the selection.
-    ToolType toolType;
 
     size_t selectionPageNr = npos;
 

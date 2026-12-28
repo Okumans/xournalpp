@@ -215,6 +215,9 @@ ToolType builtinToolType(std::string_view id);
 /// \return The declarative metadata for `type` (falls back to `TOOL_NONE` spec when out of range).
 const ToolSpec& getToolSpec(ToolType type);
 
+/// The one name of the tool in the user interface, translated (the `displayName` of its ToolSpec)
+const char* getToolDisplayName(ToolType type);
+
 /// \return All tool metadata entries indexed by `ToolType`.
 const std::array<ToolSpec, TOOL_END_ENTRY>& allToolSpecs();
 

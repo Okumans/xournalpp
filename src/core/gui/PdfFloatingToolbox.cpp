@@ -565,7 +565,6 @@ void PdfFloatingToolbox::switchSelectTypeCb(GtkButton* button, PdfFloatingToolbo
     }
 
     pft->selectionStyle = PdfElemSelection::selectionStyleForToolType(type);
-    pft->pdfElemSelection->setToolType(type);
     pft->pdfElemSelection->finalizeSelection(pft->selectionStyle);
 }
 

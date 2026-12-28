@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -37,6 +36,13 @@ public:
      */
     void setSelectedPT(const std::optional<PageType>& selected);
 
+    /**
+     * @brief The target of the entry for this page type: its style and configuration. std::nullopt is "Copy current
+     * page". A floating reference.
+     */
+    static GVariant* targetOf(const std::optional<PageType>& pt);
+    static std::optional<PageType> pageTypeOf(GVariant* target);
+
 private:
     /**
      * @brief The user chose an entry. The state of the menu has not been touched.
@@ -54,9 +60,6 @@ protected:
     xoj::util::GObjectSPtr<GSimpleAction> typeSelectionAction;
 
     PageTypeHandler* types;
-
-public:
-    static constexpr size_t COPY_CURRENT_PLACEHOLDER = std::numeric_limits<size_t>::max();
 };
 
 /**

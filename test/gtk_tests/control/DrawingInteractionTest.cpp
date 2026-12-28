@@ -1115,7 +1115,6 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
     auto* toolbox = window->getPdfToolbox();
     toolbox->newSelection(55, 60);
     auto* selected = toolbox->getSelection();
-    selected->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
     selected->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
     ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
     toolbox->show(200, 200);
@@ -1141,7 +1140,6 @@ TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupports
     auto* toolbox = window->getPdfToolbox();
     toolbox->newSelection(55, 60);
     auto* selected = toolbox->getSelection();
-    selected->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
     selected->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
     ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
     toolbox->show(200, 200);

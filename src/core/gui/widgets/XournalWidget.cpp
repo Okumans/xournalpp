@@ -720,6 +720,9 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                 // Whole tiles: each tile shown must be new everywhere, also beside what the views draw
                 constexpr int size = GtkXournalTileCache::tileSize;
                 const Range ovRg = pv->getOverlayBoundsInLayout(pos, zoom);
+                if (!ovRg.isValid()) {
+                    continue;  // Its views draw nothing
+                }
                 const int x0 = floorDiv(floor_cast<int>(ovRg.minX), size) * size;
                 const int y0 = floorDiv(floor_cast<int>(ovRg.minY), size) * size;
                 const int x1 = (floorDiv(ceil_cast<int>(ovRg.maxX), size) + 1) * size;

@@ -101,7 +101,6 @@ protected:
     void selectText(double toX = 250, double toY = 80) {
         bar()->newSelection(55, 60);
         auto* selected = bar()->getSelection();
-        selected->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
         selected->currentPos(toX, toY, XojPdfPageSelectionStyle::Linear);
         ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
         bar()->show(200, 200);
@@ -357,7 +356,6 @@ TEST_F(PdfTextBarGtkTest, theSelectionOfPdfTextSaysWhereItIs) {
     EXPECT_LE(empty.getWidth(), 16);
     EXPECT_LE(empty.getHeight(), 16);
 
-    selection->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
     selection->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
     ASSERT_TRUE(selection->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
     const Range region = selection->getRegionBbox();
@@ -498,7 +496,6 @@ TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
     auto selectBox = [&](double x1, double y1, double x2, double y2) -> std::vector<XojPdfRectangle> {
         bar()->newSelection(x1, y1);
         auto* selected = bar()->getSelection();
-        selected->setToolType(TOOL_SELECT_PDF_TEXT_LINEAR);
         selected->currentPos(x2, y2, XojPdfPageSelectionStyle::Linear);
         EXPECT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
         EXPECT_FALSE(selected->getSelectedText().empty());

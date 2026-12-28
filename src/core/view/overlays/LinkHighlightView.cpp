@@ -3,6 +3,8 @@
 #include "control/settings/Settings.h"
 #include "control/tools/LinkHandler.h"
 #include "model/Link.h"
+#include "util/Range.h"
+#include "util/Rectangle.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/Repaintable.h"  // for Repaintable
 
@@ -36,6 +38,16 @@ void LinkHighlightView::draw(cairo_t* cr) const {
             cairo_stroke(cr);
         }
     }
+}
+
+Range LinkHighlightView::getOverlayBounds() const {
+    Range rg;
+    for (const auto& rect: {handler->getHighlightRect(), handler->getSelectRect()}) {
+        if (rect.has_value()) {
+            rg = rg.unite(Range(rect.value()));  // The border is inside
+        }
+    }
+    return rg;
 }
 
 bool LinkHighlightView::isViewOf(const OverlayBase* overlay) const { return overlay == this->handler; }

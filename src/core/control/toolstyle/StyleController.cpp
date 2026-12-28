@@ -5,7 +5,8 @@
 #include <variant>  // for get
 #include <vector>   // for vector
 
-#include "control/settings/Settings.h"    // for Settings
+#include "control/canvastool/CanvasTool.h"  // for CanvasTool
+#include "control/settings/Settings.h"      // for Settings
 #include "control/tools/EditSelection.h"  // for EditSelection
 #include "control/tools/TextEditor.h"     // for TextEditor
 #include "model/Element.h"                // for Element
@@ -183,9 +184,7 @@ void StyleController::changeColorOfSelection() {
         TextEditor* edit = ui.textEditor();
 
         // A label editor is only open with a select tool: the palette colours its text with any of them
-        if (edit != nullptr &&
-            (this->toolHandler.getToolType() == TOOL_TEXT || this->toolHandler.getToolType() == TOOL_SMART_SELECT ||
-             edit->getLabelShape() != nullptr)) {
+        if (edit != nullptr && (this->toolHandler.activeCanvasTool().editsText() || edit->getLabelShape() != nullptr)) {
             // Todo move into selection
             edit->setColor(toolHandler.getColor());
         }

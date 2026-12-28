@@ -49,6 +49,7 @@ public:
     ~StampView() noexcept override { unregisterFromPool(); }
     void draw(cairo_t* cr) const override;
     bool isViewOf(const OverlayBase* overlay) const override;
+    Range getOverlayBounds() const override;
 
     void on(const Range& damaged) { parent->flagDirtyRegion(damaged); }
     void deleteOn(const Range& damaged) { parent->deleteOverlayView(this, damaged); }  // deletes *this
@@ -144,6 +145,8 @@ inline StampView::StampView(const StampHandler& handler, xoj::view::Repaintable*
         OverlayView(parent), handler(handler) {
     registerToPool(handler.pool);
 }
+
+inline Range StampView::getOverlayBounds() const { return handler.box(); }
 
 inline void StampView::draw(cairo_t* cr) const {
     xoj::util::CairoSaveGuard saveGuard(cr);

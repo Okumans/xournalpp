@@ -42,6 +42,12 @@ void ImageSizeSelectionView::draw(cairo_t* cr) const {
     cairo_fill(cr);
 }
 
+auto ImageSizeSelectionView::getOverlayBounds() const -> Range {
+    Range rg(this->imageSizeSelection->getSelectedSpace());
+    rg.addPadding(BORDER_WIDTH_IN_PIXELS / this->parent->getZoom());
+    return rg;
+}
+
 auto ImageSizeSelectionView::isViewOf(const OverlayBase* overlay) const -> bool {
     return overlay == this->imageSizeSelection;
 }
