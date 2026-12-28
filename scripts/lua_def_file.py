@@ -10,7 +10,9 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
               "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
               "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
-              "settingsFunctions": "xoj.settings.", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
+              "settingsFunctions": "xoj.settings.", "imageFunctions": "xoj.",
+    "toolsFunctions": "xoj.tools.",
+    "toolMethods": "Tool:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
               "layerMethods": "Layer:", "elementMethods": "Element:"}
 
 # The fields of the handles of xoj.document: name -> (type, what it is). The names are checked against the sources
@@ -381,6 +383,16 @@ if __name__ == "__main__":
         print("---@class Subscription", file=f_out)
         print("local Subscription = {}\n", file=f_out)
         print("xoj.events = {}\n", file=f_out)
+        print("---A picture, see xoj.image", file=f_out)
+        print("---@class Image", file=f_out)
+        print("---@field width integer in pixels", file=f_out)
+        print("---@field height integer", file=f_out)
+        print("local Image = {}\n", file=f_out)
+        print("---A tool which the plugin has added, see xoj.tools.add", file=f_out)
+        print("---@class Tool", file=f_out)
+        print("---@field id string", file=f_out)
+        print("local Tool = {}\n", file=f_out)
+        print("xoj.tools = {}\n", file=f_out)
         print("---A running timer, see xoj.timer", file=f_out)
         print("---@class Timer", file=f_out)
         print("local Timer = {}\n", file=f_out)

@@ -17,6 +17,7 @@
 #include <utility>  // for move, pair
 
 #include "control/Control.h"                       // for Control
+#include "control/ToolHandler.h"                   // for ToolHandler
 #include "control/commands/CommandRegistry.h"      // for CommandRegistry, CommandSpec
 #include "control/commands/PlaceholderRegistry.h"  // for PlaceholderRegistry
 #include "control/events/AppEvents.h"              // for AppEvents
@@ -39,6 +40,7 @@ extern "C" {
 
 #include "PluginDocumentWindow.h"  // for PluginDocumentWindow
 #include "ScriptDocument.h"        // for ScriptDocument
+#include "ScriptTool.h"            // for ToolScript, makeScriptTool
 #include "luapi_application.h"     // for luaopen_app
 
 /*
@@ -159,6 +161,12 @@ void Plugin::withdraw() {
     // They hold functions of the script
     eventHandlers.clear();
     commands.clear();
+    // None of their functions is called any more, also not the one which ends a gesture
+    for (const auto& [_, tool]: tools) {
+        tool.script->remove();
+    }
+    toolSweep.cancel();
+    tools.clear();
     placeholders.clear();
     postponed.clear();
     stopBackgroundWork();
@@ -296,18 +304,83 @@ void Plugin::registerToolbar() {
     inInitUi = false;
 }
 
+CommandPlace Plugin::currentPlace() const {
+    // What is added while the program starts keeps the order of the plugins when one is loaded again later
+    if (loading) {
+        return {CommandPlace::LOADING, rank};
+    }
+    if (inInitUi) {
+        return {CommandPlace::INIT_UI, rank};
+    }
+    return {};
+}
+
+const char* Plugin::addTool(xoj::plugin::ToolDefinition definition) {
+    if (closing) {
+        return "the plugin is being unloaded";
+    }
+    sweepTools();
+    const std::string toolId = definition.id;
+    if (tools.contains(toolId)) {
+        return "there is a tool with this id already";
+    }
+    if (tools.size() >= MAX_TOOLS) {
+        return "a plugin has at most 16 tools";
+    }
+    definition.group = {this->id, name};
+    definition.place = currentPlace();
+    auto script = std::make_shared<xoj::plugin::ToolScript>(*this, std::move(definition));
+    auto registration = control->getToolHandler()->getToolRegistry().add(xoj::plugin::makeScriptTool(script));
+    if (!registration) {
+        return "its id cannot be written to the files of the toolbar and the settings";
+    }
+    tools.emplace(toolId, ScriptToolEntry{std::move(script), std::move(*registration)});
+    return nullptr;
+}
+
+bool Plugin::hasTool(const std::string& id) const {
+    const auto tool = tools.find(id);
+    return tool != tools.end() && !tool->second.script->isRemoved();
+}
+
+void Plugin::removeTool(const std::string& id) {
+    const auto tool = tools.find(id);
+    if (tool == tools.end()) {
+        return;
+    }
+    tool->second.script->remove();
+    if (toolCalls == 0) {
+        sweepTools();
+    } else if (!toolSweep) {
+        // Not from inside a call of the tool or of its gesture
+        struct Call {
+            Plugin* plugin;
+        };
+        toolSweep = g_idle_add_full(
+                G_PRIORITY_HIGH,
+                +[](gpointer data) -> gboolean {
+                    auto* plugin = static_cast<Call*>(data)->plugin;
+                    plugin->toolSweep.consume();
+                    plugin->sweepTools();
+                    return G_SOURCE_REMOVE;
+                },
+                new Call{this}, +[](gpointer data) { delete static_cast<Call*>(data); });
+    }
+}
+
+void Plugin::sweepTools() {
+    if (toolCalls == 0) {
+        std::erase_if(tools, [](const auto& tool) { return tool.second.script->isRemoved(); });
+    }
+}
+
 void Plugin::addToRegistry(CommandSpec spec, std::string id) {
     if (closing) {
         return;
     }
     spec.id = id;
     spec.group = {this->id, name};
-    // What is added while the program starts keeps the order of the plugins when one is loaded again later
-    if (loading) {
-        spec.place = {CommandPlace::LOADING, rank};
-    } else if (inInitUi) {
-        spec.place = {CommandPlace::INIT_UI, rank};
-    }
+    spec.place = currentPlace();
     if (auto registration = control->getCommands().add(std::move(spec))) {
         commands.emplace(std::move(id), std::move(*registration));
     }
@@ -590,9 +663,8 @@ void Plugin::runPostponedCalls() {
     }
 }
 
-bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument, bool userAsked) {
+void Plugin::pushFunction(const PluginCallback& fnc, int& nargs) {
     lua_State* L = lua.get();
-    int nargs = 0;
     if (const auto* function = std::get_if<std::shared_ptr<const LuaFunction>>(&fnc)) {
         (*function)->push(L);
     } else {
@@ -600,6 +672,62 @@ bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument, b
         lua_pushstring(L, std::get<std::string>(fnc).c_str());
         ++nargs;
     }
+}
+
+namespace {
+/// Gets a function and a ScriptCall
+int runScriptCall(lua_State* L) {
+    const auto& how = *static_cast<const ScriptCall*>(lua_touserdata(L, 2));
+    // Lua errors pass through; a C++ exception becomes one outside of the handler
+    try {
+        lua_pushvalue(L, 1);
+        const int nargs = how.arguments ? how.arguments(L) : 0;
+        lua_call(L, nargs, 1);
+        if (how.result) {
+            how.result(L);
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        lua_pushstring(L, e.what());
+    }
+    return lua_error(L);
+}
+}  // namespace
+
+bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
+    if (!this->lua || !this->valid || closing || (how.kind == PluginCall::GESTURE && control->isBlocked())) {
+        return false;
+    }
+    lua_State* L = lua.get();
+    lua_pushcfunction(L, runScriptCall);
+    int unused = 0;
+    pushFunction(fnc, unused);
+    xoj_assert(unused == 0);  // by name: there is no need for that
+    lua_pushlightuserdata(L, const_cast<ScriptCall*>(&how));
+
+    const auto before = clock.getLimit();
+    if (how.limit) {
+        clock.setLimit(std::min<ScriptClock::Clock::duration>(before, *how.limit));
+    }
+    const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
+    const bool forTool = how.kind == PluginCall::GESTURE;
+    toolCalls += forTool;
+    const bool ok = runProtected(2, true, how.kind == PluginCall::GESTURE && !how.readOnly, how.error);
+    toolCalls -= forTool;
+    readOnly = wasReadOnly;
+    clock.setLimit(before);
+    return ok;
+}
+
+void Plugin::reportAgain(const std::string& message) {
+    reportedErrors.erase(message);
+    reportError(message);
+}
+
+bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument, bool userAsked) {
+    lua_State* L = lua.get();
+    int nargs = 0;
+    pushFunction(fnc, nargs);
     if (const auto* mode = std::get_if<ptrdiff_t>(&argument)) {
         lua_pushinteger(L, *mode);
         ++nargs;
@@ -797,7 +925,7 @@ void Plugin::stopBackgroundWork() {
     processes.clear();
 }
 
-bool Plugin::runProtected(int nargs, bool report, bool userAsked) {
+bool Plugin::runProtected(int nargs, bool report, bool userAsked, std::string* error) {
     lua_State* L = lua.get();
     // What the script changes is its own
     const xoj::events::AppEvents::Origin origin(control->getEvents(), id);
@@ -807,7 +935,10 @@ bool Plugin::runProtected(int nargs, bool report, bool userAsked) {
     const bool stopped = clock.isExpired();
     // A script which was stopped must not run again for the text of its error
     std::string message;
-    if (stopped) {
+    if (stopped && clock.getLimit() < std::chrono::seconds(1)) {
+        message = FS(_F("The script was stopped: it ran for more than {1} ms") %
+                     static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(clock.getLimit()).count()));
+    } else if (stopped) {
         message = FS(_F("The script was stopped: it ran for more than {1} seconds") %
                      static_cast<int>(std::chrono::ceil<std::chrono::seconds>(clock.getLimit()).count()));
     } else if (!ok) {
@@ -827,7 +958,9 @@ bool Plugin::runProtected(int nargs, bool report, bool userAsked) {
     if (loading || inInitUi) {
         loadProblem = message;
     }
-    if (report) {
+    if (error) {
+        *error = message;
+    } else if (report) {
         reportError(message);
     } else {
         g_warning("Plugin \"%s\": %s", name.c_str(), message.c_str());

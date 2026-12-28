@@ -189,9 +189,10 @@ static int applib_openDialog(lua_State* L) {
     return 0;
 }
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::dialogsFunctions[] = {{"openDialog", applib_openDialog},
-                                                                       {"fileDialogSave", applib_fileDialogSave},
-                                                                       {"fileDialogOpen", applib_fileDialogOpen},
-                                                                       {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::dialogsFunctions[] = {
+        {"openDialog", applib_openDialog, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_DRAWING},
+        {"fileDialogSave", applib_fileDialogSave, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_DRAWING},
+        {"fileDialogOpen", applib_fileDialogOpen, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_DRAWING},
+        {nullptr, nullptr}};
 
 #endif
