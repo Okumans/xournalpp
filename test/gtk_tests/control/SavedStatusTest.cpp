@@ -31,6 +31,7 @@
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "model/Document.h"
+#include "model/Extras.h"
 #include "model/Layer.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
@@ -40,6 +41,7 @@
 #include "util/Util.h"
 
 #include "AnswerQuestion.h"
+#include "DocumentEdit.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 
@@ -390,6 +392,19 @@ TEST_F(RestoredEmergencySaveGtkTest, aCopyIsKeptIfLoadingHadErrors) {
     saveAndMeanwhile([] {});
     EXPECT_FALSE(fs::exists(emergency));
     EXPECT_TRUE(fs::exists(copies[0]));
+}
+
+TEST_F(SavedStatusGtkTest, savingSaysThatMoreUnknownDataIsThereThanCanBeReadAgain) {
+    // As copies made by the user can gather it: loading keeps xoj::Extras::MAX_BYTES_PER_DOCUMENT and no more
+    xoj::Extras::List list;
+    list.emplace_back("x-much", std::string(xoj::Extras::MAX_BYTES_PER_DOCUMENT, 'a'));
+    xoj::test::editDocument(*control, [&](const DocumentWrite& write) {
+        control->getDocument()->setExtras(write, xoj::Extras(std::move(list)));
+    });
+    saveAndMeanwhile([] {});
+    ASSERT_TRUE(waitFor([] { return findMessage() != nullptr; }, 10));
+    EXPECT_NE(textOfMessage().find("unknown"), std::string::npos) << textOfMessage();
+    EXPECT_TRUE(fs::exists(target)) << "the file is saved with all of it";
 }
 
 }  // namespace
