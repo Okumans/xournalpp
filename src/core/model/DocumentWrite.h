@@ -16,8 +16,9 @@ class Document;
  * Whoever holds one may change this document. The functions which change what is on a layer, a page or in the list of
  * pages ask for it, so a change without the lock does not compile.
  *
- * The lock is not recursive: whoever has the object hands it on, and does not make a second one. Debug builds stop at
- * the second one, and at the object of another document.
+ * The lock is not recursive: whoever has the object hands it on, and does not make a second one. Whoever has locked the
+ * document for reading lets go of it first. Debug builds stop at the second one, at a reader who wants to write, and at
+ * the object of another document.
  *
  * While it lives, other threads which draw or save wait. So it lives in a small block: tell no listener and call no
  * function of GTK in there.

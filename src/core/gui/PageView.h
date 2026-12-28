@@ -255,13 +255,16 @@ public:  // event handler
 
 private:
     /// Double-click with a select tool off the selection: activates the topmost element under (x, y)
-    void activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType);
+    /// @return false if there is nothing that opens
+    bool activateTopmostAt(const PositionInputData& pos, double x, double y, ToolType toolType);
 
 public:  // verbs for xoj::interaction::ElementInteraction::activate
     /// Opens (or moves the cursor of) the text editor at (x, y) in page coordinates
     void startText(double x, double y);
     /// Ends a Smart Select gesture in progress without applying it
     void cancelSmartSelect();
+    /// The press which is under way does nothing more: another one takes its place before the release
+    void cancelPress();
     /// Opens the LaTeX editor for the selected TeX image when the button of this press is released
     void editLatexOnRelease(const PositionInputData& pos);
     /// Opens the link editor when the button of this press is released
@@ -330,9 +333,18 @@ private:
     bool startToolGesture(const xoj::canvastool::CanvasTool& tool, const PositionInputData& pos);
     /// The input sequence of the current gesture is over: drop it, keep it or set it aside, as it says
     void settleGesture();
+    /// Drops the gesture if it is still the running one and says that it has done its work
+    void dropIfFinished(const std::shared_ptr<InputHandler>& gesture);
+    /// Ends the running gesture, if there is one, because something else starts
+    void interruptGesture();
+    /// Cancels the gesture which the last press started, if there is one
+    void cancelGestureOfPress();
+    /// Forgets the running gesture and removes what it draws
+    void dropRunningGesture();
+    void removeViewsOf(const InputHandler& gesture);
 
     void deleteView(xoj::view::OverlayView* v);
-    /// Forgets a rectangle or lasso which is being drawn
+    /// Forgets the rectangle of Smart Select which is being drawn
     void dropSelector();
 
 private:
@@ -343,8 +355,8 @@ private:
     std::unique_ptr<ShapeRecognizer> shapeRecognizer;
     std::optional<ShapeId> bindTargetAtPress;
     Layer* shapeRecognizerLayer = nullptr;
-    /// The gesture which takes the input
-    std::unique_ptr<InputHandler> inputHandler;
+    /// The gesture which takes the input. Shared with the event it handles: it can be dropped from inside its own call
+    std::shared_ptr<InputHandler> inputHandler;
     /// Who a gesture belongs to
     struct GestureOwner {
         /// CanvasTool::gestureFamily() of the tool which started it, if a tool's factory did
@@ -355,13 +367,11 @@ private:
     };
     GestureOwner gestureOwner;
     /// Finished gestures which are still visible. Before overlayViews: their views are destroyed first
-    std::vector<std::pair<GestureOwner, std::unique_ptr<InputHandler>>> lingeringGestures;
+    std::vector<std::pair<GestureOwner, std::shared_ptr<InputHandler>>> lingeringGestures;
 
     std::vector<std::unique_ptr<xoj::view::OverlayView>> overlayViews;
 
-    /**
-     * The selected (while selection)
-     */
+    /// The rectangle of Smart Select
     std::unique_ptr<Selector> selector;
 
     /**

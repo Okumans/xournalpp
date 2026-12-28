@@ -65,7 +65,7 @@ auto Selector::finalize(PageRef page, bool disableMultilayer, Document* doc) -> 
     return layerId;
 }
 
-auto Selector::isMultiLayerSelection() -> bool { return this->multiLayer; }
+auto Selector::isMultiLayerSelection() const -> bool { return this->multiLayer; }
 
 auto Selector::releaseElements() -> InsertionOrderRef { return std::move(this->selectedElements); }
 

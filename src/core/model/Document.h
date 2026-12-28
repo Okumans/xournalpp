@@ -230,6 +230,8 @@ public:
 
 private:
     void noteOwner();
+    /// Debug builds know who reads: a thread which wants to write as well would wait for itself
+    void noteReader() const;
     /// The caller may change this document
     void check(const DocumentWrite& write) const;
     /// The page is in this document from now on

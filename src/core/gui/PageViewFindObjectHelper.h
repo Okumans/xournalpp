@@ -13,7 +13,6 @@
 
 // No include needed, this is included after PageView.h
 
-#include <iterator>  // for distance
 #include <optional>
 #include <shared_mutex>
 
@@ -28,7 +27,6 @@
 #include "gui/PageView.h"
 #include "model/Layer.h"
 #include "model/XojPage.h"
-#include "util/safe_casts.h"
 
 #include "XournalView.h"
 
@@ -39,7 +37,7 @@ public:
     virtual ~BaseSelectObject() = default;
 
 public:
-    bool findAt(double x, double y, bool multiLayer = false, bool clearSelection = true) {
+    bool findAt(double x, double y, bool clearSelection = true) {
         this->x = x;
         this->y = y;
 
@@ -50,19 +48,7 @@ public:
         }
 
         std::shared_lock lock(*ctrl->getDocument());
-        if (multiLayer) {
-            const auto& layers = this->view->getPage()->getLayers();
-            for (auto l = layers.rbegin(); l != layers.rend(); l++) {
-                if (checkLayer(*l)) {
-                    ctrl->getLayerController()->switchToLay(as_unsigned(std::distance(l, layers.rend())));
-                    return true;
-                }
-            }
-            return false;
-        } else {
-            Layer* layer = this->view->getPage()->getSelectedLayer();
-            return checkLayer(layer);
-        }
+        return checkLayer(this->view->getPage()->getSelectedLayer());
     }
 
 protected:
@@ -86,23 +72,27 @@ public:
             ctrl->clearSelection();
         }
 
-        std::shared_lock lock(*ctrl->getDocument());
-        auto layers = xoj::interaction::pickLayers(*this->view->getPage(), multiLayer);
-        const EditSelection* selection = this->view->getXournal()->getSelection();
-        if (const auto selected = selection ? selection->getHiddenElements(this->view->getPage()) : nullptr) {
-            for (auto& layer: layers) {
-                std::erase_if(layer.elements, [&](const Element* e) { return selected->hides(e); });
+        Layer::Index matchLayer = 0;
+        {
+            std::shared_lock lock(*ctrl->getDocument());
+            auto layers = xoj::interaction::pickLayers(*this->view->getPage(), multiLayer);
+            const EditSelection* selection = this->view->getXournal()->getSelection();
+            if (const auto selected = selection ? selection->getHiddenElements(this->view->getPage()) : nullptr) {
+                for (auto& layer: layers) {
+                    std::erase_if(layer.elements, [&](const Element* e) { return selected->hides(e); });
+                }
             }
+            const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType(),
+                                                   xoj::interaction::HitPurpose::Pick};
+            const auto picked = xoj::interaction::pickAt(layers, x, y, ctx);
+            if (!picked) {
+                return false;
+            }
+            this->match = picked.element;
+            matchLayer = layers[picked.layer].layerId;
         }
-        const xoj::interaction::HitContext ctx{view->getXournal()->getZoom(), ctrl->getToolHandler()->getToolType(),
-                                               xoj::interaction::HitPurpose::Pick};
-        const auto picked = xoj::interaction::pickAt(layers, x, y, ctx);
-        if (!picked) {
-            return false;
-        }
-        this->match = picked.element;
         if (multiLayer) {
-            ctrl->getLayerController()->switchToLay(layers[picked.layer].layerId);
+            ctrl->getLayerController()->switchToLay(matchLayer);  // Locks the document itself
         }
         return true;
     }
@@ -158,7 +148,7 @@ public:
     std::optional<Status> playbackStatus;
 
 public:
-    bool at(double x, double y, bool multiLayer = false) { return findAt(x, y, multiLayer); }
+    bool at(double x, double y) { return findAt(x, y); }
 
 protected:
     static constexpr double ACTION_RADIUS = 15.;

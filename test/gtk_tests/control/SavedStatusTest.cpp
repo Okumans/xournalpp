@@ -39,6 +39,7 @@
 #include "util/PathUtil.h"
 #include "util/Util.h"
 
+#include "AnswerQuestion.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 
@@ -84,13 +85,7 @@ constexpr const char* DISCARD = "2";
 constexpr const char* CANCEL = "3";
 
 void answer(const char* response) {
-    GtkWindow* dialog = findMessage();
-    ASSERT_NE(dialog, nullptr);
-    adw_message_dialog_response(ADW_MESSAGE_DIALOG(dialog), response);
-    // XojMsgBox hands on the answer in an idle callback, which drawing can hold up for long: this one comes after it
-    const auto handedOn = std::make_shared<bool>(false);
-    Util::execInUiThread([handedOn] { *handedOn = true; });
-    ASSERT_TRUE(waitFor([&] { return *handedOn; }));
+    ASSERT_NO_FATAL_FAILURE(xoj::test::answerQuestion(findMessage(), response));
     runMainLoop(100);
 }
 

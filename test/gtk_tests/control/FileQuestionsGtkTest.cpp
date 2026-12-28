@@ -37,6 +37,7 @@
 #include "util/PathUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "AnswerQuestion.h"
 #include "DocumentEdit.h"
 #include "HeldWorker.h"
 
@@ -80,9 +81,7 @@ GtkWindow* question(const std::string& text) {
 }
 
 void answer(GtkWindow* question, const char* response) {
-    ASSERT_NE(question, nullptr);
-    const xoj::util::GObjectSPtr<GtkWindow> ref(question, xoj::util::ref);
-    adw_message_dialog_response(ADW_MESSAGE_DIALOG(question), response);
+    ASSERT_NO_FATAL_FAILURE(xoj::test::answerQuestion(question, response));
     runMainLoop(100);
 }
 
