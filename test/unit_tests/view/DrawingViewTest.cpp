@@ -100,9 +100,9 @@ auto picture(std::shared_ptr<const std::string> bytes, double x, double y, doubl
 }
 
 std::shared_ptr<const Drawing> made(Items items) {
-    std::string error;
-    auto drawing = Drawing::make(std::move(items), error);
-    EXPECT_TRUE(drawing) << error;
+    Drawing::Problem problem;
+    auto drawing = Drawing::make(std::move(items), problem);
+    EXPECT_TRUE(drawing) << problem.what;
     return drawing;
 }
 
@@ -187,11 +187,11 @@ struct Canvas {
 };
 
 bool refused(Items items, const std::string& expected = {}) {
-    std::string error;
-    const auto drawing = Drawing::make(std::move(items), error);
+    Drawing::Problem problem;
+    const auto drawing = Drawing::make(std::move(items), problem);
     EXPECT_FALSE(drawing);
-    EXPECT_FALSE(error.empty());
-    EXPECT_NE(error.find(expected), std::string::npos) << error;
+    EXPECT_FALSE(problem.what.empty());
+    EXPECT_NE(problem.what.find(expected), std::string::npos) << problem.what;
     return !drawing;
 }
 
@@ -252,11 +252,11 @@ TEST(Drawing, refusesBadTextAndPaths) {
 }
 
 TEST(Drawing, saysWhichItemIsWrong) {
-    std::string error;
-    Drawing::make({rect(0, 0, 1, 1, RED), ellipse(0, 0, -1, 1, RED)}, error);
-    EXPECT_EQ(error.rfind("item 2 (ellipse): ", 0), 0U) << error;
-    EXPECT_TRUE(Drawing::make({}, error));
-    EXPECT_TRUE(error.empty());
+    Drawing::Problem problem;
+    Drawing::make({rect(0, 0, 1, 1, RED), ellipse(0, 0, -1, 1, RED)}, problem);
+    EXPECT_EQ(problem.item, std::optional<size_t>(1));
+    EXPECT_TRUE(Drawing::make({}, problem));
+    EXPECT_TRUE(problem.what.empty());
 }
 
 TEST(Drawing, refusesMoreThanItsLimits) {

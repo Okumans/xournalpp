@@ -93,12 +93,18 @@ public:
     static constexpr size_t MAX_IMAGE_BYTES = size_t{16} << 20;
     static constexpr size_t MAX_IMAGE_PIXELS = size_t{1} << 24;  ///< all images together, unpacked
 
+    /// Why make() gave nothing, for the author of the script. The caller names the item: it knows what it was asked for
+    struct Problem {
+        std::optional<size_t> item;  ///< Its index; none if it is about the drawing as a whole
+        std::string what;
+    };
+
     /**
-     * Makes a drawing, or gives nullptr and a message for the author of the script in `error`. Texts are laid out
+     * Makes a drawing, or gives nullptr and fills in `problem`. Texts are laid out
      * here; an image is unpacked here unless a drawing which still exists has unpacked the same bytes (the same
      * object) before.
      */
-    static std::shared_ptr<const Drawing> make(std::vector<DrawingItem> items, std::string& error);
+    static std::shared_ptr<const Drawing> make(std::vector<DrawingItem> items, Problem& problem);
 
     const std::vector<DrawingItem>& items() const { return itemList; }
 

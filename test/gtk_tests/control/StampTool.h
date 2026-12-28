@@ -128,8 +128,8 @@ private:
         item.path = {PathStep::move(r.minX, r.minY), PathStep::line(r.maxX, r.minY), PathStep::line(r.maxX, r.maxY),
                      PathStep::line(r.minX, r.maxY), PathStep::close()};
         item.fill = Color{255, 0, 0};
-        std::string error;
-        drawingPreview.show(Drawing::make({item}, error));
+        Drawing::Problem problem;
+        drawingPreview.show(Drawing::make({item}, problem));
     }
 
     Log& log;

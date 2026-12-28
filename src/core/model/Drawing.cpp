@@ -24,20 +24,6 @@ bool isWithin(double v) { return std::abs(v) <= Drawing::MAX_COORDINATE; }
 bool isWithin(const xoj::util::Point<double>& p) { return isWithin(p.x) && isWithin(p.y); }
 bool isWithin(const Range& r) { return isWithin(r.minX) && isWithin(r.minY) && isWithin(r.maxX) && isWithin(r.maxY); }
 
-const char* nameOf(DrawingItem::Type type) {
-    switch (type) {
-        case DrawingItem::Type::Path:
-            return "path";
-        case DrawingItem::Type::Ellipse:
-            return "ellipse";
-        case DrawingItem::Type::Text:
-            return "text";
-        case DrawingItem::Type::Image:
-            return "image";
-    }
-    return "?";
-}
-
 bool isValidUtf8(std::string_view s) { return g_utf8_validate(s.data(), static_cast<gssize>(s.size()), nullptr); }
 
 bool isVisible(const std::optional<Color>& c) { return c && c->alpha != 0; }
@@ -171,15 +157,14 @@ std::string checkPath(const std::vector<PathStep>& path, Range& range) {
 
 }  // namespace
 
-auto Drawing::make(std::vector<DrawingItem> items, std::string& error) -> std::shared_ptr<const Drawing> {
-    error.clear();
+auto Drawing::make(std::vector<DrawingItem> items, Problem& error) -> std::shared_ptr<const Drawing> {
+    error = {};
     const auto fail = [&](size_t index, std::string_view what) -> std::shared_ptr<const Drawing> {
-        error = "item " + std::to_string(index + 1) + " (" + nameOf(items[index].type) + "): ";
-        error += what;
+        error = {index, std::string(what)};
         return nullptr;
     };
     if (items.size() > MAX_ITEMS) {
-        error = "a drawing has at most " + std::to_string(MAX_ITEMS) + " items";
+        error.what = "a drawing has at most " + std::to_string(MAX_ITEMS) + " items";
         return nullptr;
     }
 
