@@ -38,8 +38,8 @@ constexpr double A4_HEIGHT = 841.89;
 std::vector<std::string> badConfigs() {
     std::vector<std::string> res;
     for (const char* key: {"r1", "lw", "blw", "m1", "bli", "rm"}) {
-        for (const char* value: {"0", "-5", "-12", "1e-300", "0.0001", "1e300", "-1e300", "1e400", "nan", "inf",
-                                 "-inf", "abc", "5x", "", "99999999999"}) {
+        for (const char* value: {"0", "-5", "-12", "1e-300", "0.0001", "1e300", "-1e300", "1e400", "nan", "inf", "-inf",
+                                 "abc", "5x", "", "99999999999"}) {
             // The other keys of graph paper, so that the one under test is used
             const std::string others = key == std::string("blw") ? "bli=5," : key == std::string("rm") ? "m1=20," : "";
             res.push_back(others + key + "=" + value);
