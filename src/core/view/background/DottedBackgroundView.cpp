@@ -7,6 +7,8 @@
 #include "view/background/OneColorBackgroundView.h"  // for OneColorBackgrou...
 #include "view/background/PlainBackgroundView.h"     // for PlainBackgroundView
 
+#include "PatternValues.h"  // for loadSpacing, loadLineWidth, loadMargin
+
 using namespace background_config_strings;
 using namespace xoj::view;
 
@@ -15,7 +17,7 @@ DottedBackgroundView::DottedBackgroundView(double pageWidth, double pageHeight, 
         OneColorBackgroundView(pageWidth, pageHeight, backgroundColor, config, DEFAULT_LINE_WIDTH, DEFAULT_LINE_COLOR,
                                ALT_DEFAULT_LINE_COLOR) {
 
-    config.loadValue(CFG_RASTER, squareSize);
+    loadSpacing(config, squareSize);
 }
 
 void DottedBackgroundView::draw(cairo_t* cr) const {
@@ -50,7 +52,7 @@ void DottedBackgroundView::draw(cairo_t* cr) const {
 
     cairo_save(cr);
     Util::cairo_set_source_rgbi(cr, foregroundColor);
-    cairo_set_line_width(cr, lineWidth);
+    cairo_set_line_width(cr, dotWidth(lineWidth, squareSize));
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_stroke(cr);
     cairo_restore(cr);

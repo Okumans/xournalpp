@@ -42,6 +42,10 @@ private:
     static Layout layout(double pageWidth, double pageHeight, double triangleSize);
 
 protected:
+    /// Of the lines or dots which paintGrid() leaves in the path
+    virtual double strokeWidth() const { return lineWidth; }
+
+protected:
     virtual void paintGrid(cairo_t* cr, int cols, int rows, double xstep, double ystep, double xOffset,
                            double yOffset) const = 0;
 

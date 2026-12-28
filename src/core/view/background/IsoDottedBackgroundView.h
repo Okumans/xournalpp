@@ -26,6 +26,7 @@ public:
     virtual ~IsoDottedBackgroundView() = default;
 
 protected:
+    double strokeWidth() const override;
     virtual void paintGrid(cairo_t* cr, int cols, int rows, double xstep, double ystep, double xOffset,
                            double yOffset) const override;
 

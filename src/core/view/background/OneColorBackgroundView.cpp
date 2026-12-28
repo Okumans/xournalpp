@@ -6,6 +6,8 @@
 #include "view/background/BackgroundView.h"       // for view
 #include "view/background/PlainBackgroundView.h"  // for PlainBackgroundView
 
+#include "PatternValues.h"  // for loadSpacing, loadLineWidth, loadMargin
+
 using namespace background_config_strings;
 using namespace xoj::view;
 
@@ -14,7 +16,7 @@ OneColorBackgroundView::OneColorBackgroundView(double pageWidth, double pageHeig
                                                Color defaultLineColor, Color altDefaultLineColor):
         PlainBackgroundView(pageWidth, pageHeight, backgroundColor), lineWidth(defaultLineWidth) {
 
-    config.loadValue(CFG_LINE_WIDTH, lineWidth);
+    loadLineWidth(config, CFG_LINE_WIDTH, lineWidth);
 
     if (backgroundColor.isLight()) {
         foregroundColor = getColorOr(config, CFG_FOREGROUND_COLOR_1, defaultLineColor);

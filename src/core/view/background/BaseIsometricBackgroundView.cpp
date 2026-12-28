@@ -9,6 +9,8 @@
 #include "view/background/OneColorBackgroundView.h"  // for OneColorBackgrou...
 #include "view/background/PlainBackgroundView.h"     // for PlainBackgroundView
 
+#include "PatternValues.h"  // for loadSpacing, loadLineWidth, loadMargin
+
 using namespace background_config_strings;
 using namespace xoj::view;
 
@@ -17,7 +19,7 @@ BaseIsometricBackgroundView::BaseIsometricBackgroundView(double pageWidth, doubl
         OneColorBackgroundView(pageWidth, pageHeight, backgroundColor, config, defaultLineWidth, DEFAULT_LINE_COLOR,
                                ALT_DEFAULT_LINE_COLOR) {
 
-    config.loadValue(CFG_RASTER, triangleSize);
+    loadSpacing(config, triangleSize);
 }
 
 auto BaseIsometricBackgroundView::layout(double pageWidth, double pageHeight, double triangleSize) -> Layout {
@@ -36,8 +38,11 @@ auto BaseIsometricBackgroundView::layout(double pageWidth, double pageHeight, do
 auto BaseIsometricBackgroundView::snapGrid(double pageWidth, double pageHeight, const BackgroundConfig& config)
         -> SnapGrid {
     double triangleSize = DEFAULT_TRIANGLE_SIZE;
-    config.loadValue(CFG_RASTER, triangleSize);
+    loadSpacing(config, triangleSize);
     const Layout l = layout(pageWidth, pageHeight, triangleSize);
+    if (l.cols < 0 || l.rows < 0) {
+        return {};  // The triangles do not fit on the page: nothing is drawn
+    }
     return {l.xOffset, l.yOffset, std::pair{l.xstep, l.ystep}};
 }
 
@@ -46,6 +51,9 @@ void BaseIsometricBackgroundView::draw(cairo_t* cr) const {
     PlainBackgroundView::draw(cr);
 
     auto [xstep, ystep, cols, rows, contentXOffset, contentYOffset] = layout(pageWidth, pageHeight, triangleSize);
+    if (cols < 0 || rows < 0) {
+        return;  // Not one triangle fits on the page
+    }
     const double contentWidth = cols * xstep;
     const double contentHeight = rows * ystep;
 
@@ -90,7 +98,7 @@ void BaseIsometricBackgroundView::draw(cairo_t* cr) const {
 
     cairo_save(cr);
     Util::cairo_set_source_rgbi(cr, foregroundColor);
-    cairo_set_line_width(cr, lineWidth);
+    cairo_set_line_width(cr, strokeWidth());
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_stroke(cr);
     cairo_restore(cr);
