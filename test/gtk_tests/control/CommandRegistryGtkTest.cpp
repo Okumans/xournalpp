@@ -236,7 +236,7 @@ TEST_F(CommandRegistryTest, sharedKeysAreDescribed) {
     using Lines = std::vector<std::string>;
     EXPECT_EQ(xoj::menu::describeSharedKeys(commands(), "/plugins/sample", app, window->getMenuModel()),
               (Lines{"Ctrl+Shift+F9 is the key of \"Label of one\" and of: Label of two",
-                     "P is the key of \"Label of one\" and of: Freehand pen (leaves shapes)",
+                     "P is the key of \"Label of one\" and of: Pen (leaves shapes)",
                      "Ctrl+Z is the key of \"Label of three\" and of: Undo",
                      "J is the key of \"Label of three\" and of: Label of two"}));
     EXPECT_EQ(xoj::menu::describeSharedKeys(commands(), "/plugins/other", app, window->getMenuModel()),
