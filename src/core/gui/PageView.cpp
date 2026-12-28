@@ -1251,7 +1251,7 @@ void XojPageView::repaintArea(double x1, double y1, double x2, double y2) const 
 void XojPageView::flagDirtyRegion(const Range& rg) const { repaintArea(rg.minX, rg.minY, rg.maxX, rg.maxY); }
 
 void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg) {
-    if (v->isViewOf(this->inputHandler.get()) || v->isViewOf(this->textEditor.get())) {
+    if (v->isViewOf(this->inputHandler.get())) {
         // Draw the inputHandler's view onto the page buffer only if buffer matches current zoom and HiDPI scale.
         uint64_t updatedBufferGen = 0;
         bool drewOnBuffer = false;
