@@ -449,6 +449,35 @@ end
     EXPECT_FALSE(control->getToolController().selectTool(TOOL));
 }
 
+TEST_F(LuaToolsGtk, releaseAddsItsToolAnewWithTheSameId) {
+    stamp(R"lua(
+function arm()
+  trouble = function(name)
+    if name ~= "release" then return end
+    local function add(label)
+      return xoj.tools.add{id = "stamp", label = label, press = function() report("new-press") return {} end}
+    end
+    tool:remove()
+    local gone = add("Gone at once")
+    gone:remove()
+    tool = add("Anew")
+    report("twice", pcall(add, "Twice"))
+    tool:select()
+  end
+end
+)lua");
+    waitForPage();
+    ASSERT_TRUE(plugin->call("arm"));
+    press();
+    release(100, 100);
+    const auto label = [&] { return std::string(control->getToolHandler()->activeCanvasTool().spec().displayName); };
+    ASSERT_TRUE(waitFor([&] { return label() == "Anew"; }, 10)) << label() << "\n" << plugin->output().back();
+    EXPECT_TRUE(said("twice false")) << "one tool of this id at a time";
+    press();
+    release(100, 100);
+    EXPECT_EQ(plugin->output().back(), "new-press");
+}
+
 TEST_F(LuaToolsGtk, thePluginGoesDuringAGesture) {
     stamp();
     waitForPage();

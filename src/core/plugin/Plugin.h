@@ -258,6 +258,10 @@ public:
     /// Does nothing for a tool which is not there
     void removeTool(const std::string& id);
     bool hasTool(const std::string& id) const;
+    /// @return false if there is no such tool
+    bool selectTool(const std::string& id);
+    /// Gives the tool to the application. @return why it cannot be, or nullptr
+    const char* registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script);
 
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
@@ -414,6 +418,12 @@ private:
         xoj::util::Registration registration;  ///< Of the tool which knows the script weakly
     };
     std::map<std::string, ScriptToolEntry> tools;  ///< By their id
+    struct PendingTool {
+        std::shared_ptr<xoj::plugin::ToolScript> script;
+        bool select = false;  ///< The script has chosen it already
+    };
+    /// Added under the id of a tool which was removed during a call of a tool: they wait until that one is gone
+    std::map<std::string, PendingTool> replacements;
     xoj::util::GSourceURef toolSweep;
 
     std::string name;             ///< Plugin name
