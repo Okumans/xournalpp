@@ -132,7 +132,8 @@ void BaseShapeHandler::onButtonReleaseEvent(const PositionInputData& pos, double
     repaintRange.addPadding(0.5 * this->stroke->getWidth());
     this->viewPool->dispatchAndClear(xoj::view::ShapeToolView::FINALIZATION_REQUEST, repaintRange);
 
-    page->fireElementChanged(xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer, std::move(stroke)));
+    page->fireElementChanged(xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page,
+                                                     *layer, std::move(stroke)));
 
     control->getCursor()->updateCursor();
 }

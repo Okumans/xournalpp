@@ -16,14 +16,13 @@
 #include <shared_mutex>  // for shared_mutex, shared_lock
 #include <vector>        // for vector
 
-#include "control/xml/XmlNode.h"      // for XmlNode
+#include "control/xml/XmlNode.h"       // for XmlNode
 #include "control/xojfile/XmlAttrs.h"  // for xml_attrs
+#include "format/BuiltInFormats.h"
 #include "model/LinkTarget.h"          // for toLinkAddress
 #include "model/Text.h"                // for Text
 #include "model/kinds/BuiltInKinds.h"  // for strokeKind, ...
 #include "util/Assert.h"               // for xoj_assert_message
-
-#include "format/BuiltInFormats.h"
 
 namespace xoj::xojfile {
 
@@ -36,12 +35,10 @@ struct Entry {
 /// A new format is one line here (or one call of registerFormat())
 struct Table {
     std::shared_mutex mutex;
-    std::vector<Entry> entries{{&xoj::kinds::strokeKind(), &strokeFormat()},
-                               {&xoj::kinds::shapeKind(), &shapeFormat()},
-                               {&xoj::kinds::textKind(), &textFormat()},
-                               {&xoj::kinds::formulaKind(), &formulaFormat()},
-                               {&xoj::kinds::imageKind(), &imageFormat()},
-                               {&xoj::kinds::linkKind(), &linkFormat()}};
+    std::vector<Entry> entries{
+            {&xoj::kinds::strokeKind(), &strokeFormat()}, {&xoj::kinds::shapeKind(), &shapeFormat()},
+            {&xoj::kinds::textKind(), &textFormat()},     {&xoj::kinds::formulaKind(), &formulaFormat()},
+            {&xoj::kinds::imageKind(), &imageFormat()},   {&xoj::kinds::linkKind(), &linkFormat()}};
 };
 Table& table() {
     static Table formats;
@@ -77,8 +74,7 @@ const ElementFormat* findFormat(const xoj::kinds::ElementKind& kind) {
 const ElementFormat* findClipboardFormat(std::string_view name) {
     auto& t = table();
     std::shared_lock lock(t.mutex);
-    const auto it =
-            std::ranges::find_if(t.entries, [&](const Entry& e) { return e.format->clipboardName() == name; });
+    const auto it = std::ranges::find_if(t.entries, [&](const Entry& e) { return e.format->clipboardName() == name; });
     return it == t.entries.end() ? nullptr : it->format;
 }
 

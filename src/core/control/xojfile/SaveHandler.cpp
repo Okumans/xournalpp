@@ -304,8 +304,9 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const Document* doc)
 
         const auto* format = xoj::xojfile::findFormat(xoj::kinds::kindOf(*e));
         const bool always = format && format->alwaysWritesAddress();
-        const auto address =
-                always || (e->getLink() && this->content.elementLinks) ? toLinkAddress(e->getLink(), *doc) : std::string();
+        const auto address = always || (e->getLink() && this->content.elementLinks) ?
+                                     toLinkAddress(e->getLink(), *doc) :
+                                     std::string();
         if (always || !address.empty()) {
             // An element can be written as several tags (a shape in a format without shapes)
             for (size_t i = first; i < layer->getChildren().size(); ++i) {

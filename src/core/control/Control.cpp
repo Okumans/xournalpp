@@ -74,7 +74,7 @@
 #include "gui/StatusLine.h"
 #include "gui/ThemeAccent.h"                            // for Sett...
 #include "gui/Toast.h"                                  // for showToast
-#include "gui/WindowClipboardUi.h"                   // for WindowClipboardUi
+#include "gui/WindowClipboardUi.h"                      // for WindowClipboardUi
 #include "gui/WindowPageNavigation.h"                   // for WindowPageNavigation
 #include "gui/WindowPaperQuestions.h"                   // for WindowPaperQuestions
 #include "gui/WindowToolUi.h"                           // for WindowToolUi

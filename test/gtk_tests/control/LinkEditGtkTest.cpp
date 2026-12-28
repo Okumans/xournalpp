@@ -69,7 +69,8 @@ protected:
         link->setExtras(xoj::Extras({{"later", "value"}}));
         link->move(100, 100);
         this->id = link->getElementId();
-        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(link));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page,
+                                *page->getSelectedLayer(), std::move(link));
         addStroke(400);
         handler = std::make_unique<LinkHandler>(xournal);
     }

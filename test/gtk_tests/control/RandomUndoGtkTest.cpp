@@ -427,7 +427,8 @@ Done linkElement(Editor& ed, Random& r) {
     link->setFont(XojFont("Sans", 20));
     link->move(at.first, at.second);
     const PageRef page = ed.page();
-    xoj::undo::insertAsStep(*ed.control->getDocument(), *ed.control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(link));
+    xoj::undo::insertAsStep(*ed.control->getDocument(), *ed.control->getUndoRedoHandler(), page,
+                            *page->getSelectedLayer(), std::move(link));
     page->firePageChanged();
     return "";
 }

@@ -17,10 +17,10 @@
 #include <string>       // for string
 #include <string_view>  // for string_view
 
-#include "model/Element.h"       // for Element, ElementPtr
-#include "model/ShapeTypes.h"    // for ShapeId
-#include "util/Color.h"          // for Color
-#include "util/Registration.h"   // for Registration
+#include "model/Element.h"      // for Element, ElementPtr
+#include "model/ShapeTypes.h"   // for ShapeId
+#include "util/Color.h"         // for Color
+#include "util/Registration.h"  // for Registration
 
 class AudioContent;
 class PageNumbers;
@@ -40,8 +40,8 @@ struct FileTarget {
     bool shapes = true;            ///< else a shape is written as strokes and a text
     bool strokeExtensions = true;  ///< fill, cap style and dashes of a stroke
     bool audio = true;
-    bool elementLinks = true;  ///< any element can have the address of a link, not only the element made for one
-    bool extras = true;        ///< what the loaded file said that this version does not understand
+    bool elementLinks = true;     ///< any element can have the address of a link, not only the element made for one
+    bool extras = true;           ///< what the loaded file said that this version does not understand
     bool encodedPictures = true;  ///< a picture keeps its own bytes. Else it has to be a PNG
 };
 
@@ -60,7 +60,8 @@ public:
     virtual void writeAudio(XmlNode& node, const AudioContent& audio) = 0;
     /// Does nothing if the file holds no unknown attributes
     virtual void writeExtras(XmlNode& node, const xoj::Extras& extras) = 0;
-    /// Writes an element which is none of the layer: a piece of the one being written. Its extras are left to the caller
+    /// Writes an element which is none of the layer: a piece of the one being written. Its extras are left to the
+    /// caller
     virtual void savePart(XmlNode& layer, const Element& part) = 0;
     /// The file must not be written at all
     virtual void refuse(const std::string& why) = 0;

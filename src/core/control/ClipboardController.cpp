@@ -19,29 +19,29 @@
 
 #include <glib.h>  // for g_warning, g_free
 
-#include "control/ToolHandler.h"            // for ToolHandler
-#include "control/edit/Transaction.h"       // for EditRecorder
-#include "control/settings/Settings.h"      // for Settings
-#include "control/tools/EditSelection.h"    // for EditSelection
-#include "control/xojfile/ElementFormat.h"  // for findClipboardFormat
-#include "model/Document.h"                 // for Document
-#include "model/Image.h"                    // for Image
-#include "model/Layer.h"                    // for Layer
-#include "model/LinkTarget.h"               // for LinkTarget
+#include "control/ToolHandler.h"                  // for ToolHandler
+#include "control/edit/Transaction.h"             // for EditRecorder
+#include "control/settings/Settings.h"            // for Settings
+#include "control/tools/EditSelection.h"          // for EditSelection
 #include "control/tools/EditSelectionContents.h"  // for SelectedElement
-#include "model/ShapeIds.h"                 // for remapIds
-#include "model/Text.h"                     // for Text
-#include "model/XojPage.h"                  // for XojPage
-#include "undo/ElementSteps.h"              // for insertAsStep, pasteText
-#include "undo/UndoRedoHandler.h"           // for UndoRedoHandler
-#include "util/PlaceholderString.h"         // for PlaceholderString
-#include "util/i18n.h"                      // for _, FS, _F
-#include "util/raii/GLibGuards.h"           // for GErrorGuard
-#include "util/raii/GObjectSPtr.h"          // for GObjectSPtr
-#include "util/serializing/ObjectInputStream.h"  // for ObjectInputStream
+#include "control/xojfile/ElementFormat.h"        // for findClipboardFormat
+#include "model/Document.h"                       // for Document
+#include "model/Image.h"                          // for Image
+#include "model/Layer.h"                          // for Layer
+#include "model/LinkTarget.h"                     // for LinkTarget
+#include "model/ShapeIds.h"                       // for remapIds
+#include "model/Text.h"                           // for Text
+#include "model/XojPage.h"                        // for XojPage
+#include "undo/ElementSteps.h"                    // for insertAsStep, pasteText
+#include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
+#include "util/PlaceholderString.h"               // for PlaceholderString
+#include "util/Stacktrace.h"                      // for Stacktrace
+#include "util/i18n.h"                            // for _, FS, _F
+#include "util/raii/GLibGuards.h"                 // for GErrorGuard
+#include "util/raii/GObjectSPtr.h"                // for GObjectSPtr
+#include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 
 #include "ClipboardUi.h"
-#include "util/Stacktrace.h"                     // for Stacktrace
 #include "config.h"  // for PROJECT_STRING
 
 namespace {

@@ -49,7 +49,8 @@ protected:
         auto stroke = std::make_unique<Stroke>();
         stroke->addPoint(Point(100, 100));
         stroke->addPoint(Point(200, 100));
-        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(stroke));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page,
+                                *page->getSelectedLayer(), std::move(stroke));
     }
 };
 

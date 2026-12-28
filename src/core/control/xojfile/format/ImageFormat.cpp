@@ -17,9 +17,8 @@
 #include "util/PlaceholderString.h"         // for PlaceholderString
 #include "util/i18n.h"                      // for _F, FS
 
-#include "TagTransformation.h"
-
 #include "BuiltInFormats.h"
+#include "TagTransformation.h"
 
 namespace xoj::xojfile {
 

@@ -169,7 +169,8 @@ protected:
         stroke->setWidth(1);
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(50, 50));
-        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer, std::move(stroke));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer,
+                                std::move(stroke));
     }
 
     void setFile(const fs::path& file) {

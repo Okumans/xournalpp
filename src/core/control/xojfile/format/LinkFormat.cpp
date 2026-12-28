@@ -15,9 +15,8 @@
 #include "control/xojfile/XmlTags.h"        // for xml_tags
 #include "model/Link.h"                     // for Link
 
-#include "TagTransformation.h"
-
 #include "BuiltInFormats.h"
+#include "TagTransformation.h"
 
 namespace xoj::xojfile {
 

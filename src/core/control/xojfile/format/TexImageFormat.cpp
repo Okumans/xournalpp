@@ -16,9 +16,8 @@
 #include "control/xojfile/XmlTags.h"        // for xml_tags
 #include "model/TexImage.h"                 // for TexImage
 
-#include "TagTransformation.h"
-
 #include "BuiltInFormats.h"
+#include "TagTransformation.h"
 
 namespace xoj::xojfile {
 
@@ -29,7 +28,8 @@ public:
     ElementPtr create() const override { return std::make_unique<TexImage>(); }
     void save(XmlNode& layer, const Element& e, SaveContext& context) const override {
         const auto& i = static_cast<const TexImage&>(e);
-        auto* image = new XmlTexNode(xoj::xml_tags::NAMES[xoj::xml_tags::Type::TEXIMAGE], std::string(i.getBinaryData()));
+        auto* image =
+                new XmlTexNode(xoj::xml_tags::NAMES[xoj::xml_tags::Type::TEXIMAGE], std::string(i.getBinaryData()));
         layer.addChild(image);
         writeReferencedId(*image, i.getId(), context);
 

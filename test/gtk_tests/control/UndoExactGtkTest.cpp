@@ -451,7 +451,8 @@ TEST_F(UndoExactGtkTest, drawingOnTheLayerWhichReplacedTheDeletedOne) {
     expectExactUndoRedo(
             [&] {
                 layers().deleteCurrentLayer();
-                xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer(), makeStroke(150));
+                xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer(),
+                                        makeStroke(150));
             },
             {}, 2);
 }
@@ -817,7 +818,8 @@ TEST_F(UndoExactGtkTest, paperColorCanBeUndone) {
 
 // MODEL-9
 TEST_F(UndoExactGtkTest, insertingALinkIsNamed) {
-    xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer(), std::make_unique<Link>());
+    xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer(),
+                            std::make_unique<Link>());
     EXPECT_NE(control->getUndoRedoHandler()->undoDescription().find("link"), std::string::npos)
             << control->getUndoRedoHandler()->undoDescription();
 }

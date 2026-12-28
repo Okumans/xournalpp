@@ -336,7 +336,8 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
     Range range = Range(recognizedPtr->getBoundingBox()).unite(Range(stroke->getBoundingBox()));
     this->stroke.reset();
 
-    xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer, std::move(recognized));
+    xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *layer,
+                            std::move(recognized));
 
     this->viewPool->dispatch(xoj::view::StrokeToolView::STROKE_REPLACEMENT_REQUEST, *recognizedPtr);
 

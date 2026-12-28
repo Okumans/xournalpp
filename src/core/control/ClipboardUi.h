@@ -14,7 +14,7 @@
 #include <utility>  // for pair
 
 #include "enums/Action.enum.h"  // for Action
-#include "model/PageRef.h"              // for PageRef
+#include "model/PageRef.h"      // for PageRef
 
 class EditSelection;
 class Element;

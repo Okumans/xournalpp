@@ -17,9 +17,8 @@
 #include "control/xojfile/XmlValues.h"      // for xml_values
 #include "model/Text.h"                     // for Text
 
-#include "TagTransformation.h"
-
 #include "BuiltInFormats.h"
+#include "TagTransformation.h"
 
 namespace xoj::xojfile {
 

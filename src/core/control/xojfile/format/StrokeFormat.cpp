@@ -13,12 +13,12 @@
 
 #include <glib.h>  // for g_warning
 
-#include "control/xml/XmlPointNode.h"    // for XmlPointNode
+#include "control/xml/XmlPointNode.h"       // for XmlPointNode
 #include "control/xojfile/ElementFormat.h"  // for ElementFormat
-#include "control/xojfile/XmlAttrs.h"    // for xml_attrs
-#include "control/xojfile/XmlTags.h"     // for xml_tags
-#include "model/Stroke.h"                // for Stroke
-#include "model/StrokeStyle.h"           // for StrokeStyle
+#include "control/xojfile/XmlAttrs.h"       // for xml_attrs
+#include "control/xojfile/XmlTags.h"        // for xml_tags
+#include "model/Stroke.h"                   // for Stroke
+#include "model/StrokeStyle.h"              // for StrokeStyle
 
 #include "BuiltInFormats.h"
 

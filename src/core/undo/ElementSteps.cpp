@@ -3,7 +3,7 @@
 #include <algorithm>  // for all_of
 #include <utility>    // for move
 
-#include "model/Document.h"          // for Control
+#include "model/Document.h"           // for Control
 #include "model/kinds/ElementKind.h"  // for kindOf
 #include "util/i18n.h"                // for _
 

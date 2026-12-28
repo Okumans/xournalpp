@@ -179,7 +179,8 @@ protected:
         stroke->addPoint(Point(10, 10));
         stroke->addPoint(Point(50, 50));
         stroke->setWidth(1);
-        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page, *page->getSelectedLayer(), std::move(stroke));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), page,
+                                *page->getSelectedLayer(), std::move(stroke));
     }
 
     void setTarget(const fs::path& path) {

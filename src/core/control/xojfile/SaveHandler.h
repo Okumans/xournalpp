@@ -29,8 +29,7 @@
 #include "util/PathUtil.h"          // for safeRenameFile
 
 #include "ElementFormat.h"  // for FileTarget, SaveContext
-
-#include "filesystem.h"  // for path
+#include "filesystem.h"     // for path
 
 class ProgressListener;
 class AudioAttachment;
