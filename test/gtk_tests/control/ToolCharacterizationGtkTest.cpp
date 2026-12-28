@@ -50,6 +50,8 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "../TextEditorTestPeer.h"
+#include "control/toolstyle/ToolController.h"
 #include "ToolFixture.h"
 
 namespace {
@@ -160,6 +162,52 @@ TEST_P(ToolCharacterizationGtk, whatChoosingItDoesToATextBeingEdited) {
     choose(row.type);
     const std::string after = xournal->getTextEditor() ? "open" : xournal->getSelection() ? "selected" : "closed";
     EXPECT_EQ(after, row.text);
+}
+
+TEST_P(ToolCharacterizationGtk, handOverAPdfLink) {
+    const Row& row = GetParam();
+    choose(row.type);
+    auto* cursor = control->getCursor();
+    cursor->setInsidePage(true);
+    cursor->setIsLinkHighlighted(true);
+    cursor->updateCursor();
+    // The link tool shows its own pointer over a link element
+    EXPECT_EQ(cursorName(), row.type == TOOL_LINK ? "alias" : "pointer");
+}
+
+TEST_P(ToolCharacterizationGtk, onlyThePlayToolFadesElementsWithoutRecording) {
+    const Row& row = GetParam();
+    addStroke(300);
+    choose(row.type);
+    view->rerenderPage();
+    auto darkest = [&]() {
+        int best = 255;
+        cairo_surface_t* buffer = PageViewTestPeer::buffer(view);
+        if (buffer) {
+            cairo_surface_flush(buffer);
+            const auto* data = cairo_image_surface_get_data(buffer);
+            const int stride = cairo_image_surface_get_stride(buffer);
+            const double scale = view->getDpiScaleFactor();
+            const int x = static_cast<int>(130 * scale);
+            for (int y = static_cast<int>(296 * scale); y < static_cast<int>(304 * scale); ++y) {
+                best = std::min<int>(best, data[y * stride + 4 * x]);
+            }
+        }
+        return best;
+    };
+    auto settled = [&]() {
+        const gint64 end = g_get_monotonic_time() + 300 * 1000;
+        while (g_get_monotonic_time() < end) {
+            g_main_context_iteration(nullptr, false);
+        }
+    };
+    settled();
+    if (row.type == TOOL_PLAY_OBJECT) {
+        EXPECT_GT(darkest(), 100);
+        EXPECT_LT(darkest(), 250);
+    } else {
+        EXPECT_LT(darkest(), 30);
+    }
 }
 
 TEST_P(ToolCharacterizationGtk, pdfLinks) {
@@ -308,6 +356,28 @@ TEST_F(ToolActions, ofEveryTool) {
         choose(row.type);
         const auto it = expected.find(row.type);
         EXPECT_EQ(enabledActions(*control->getActionDatabase()), it == expected.end() ? "" : it->second);
+    }
+}
+
+/// The Text tool formats the next new text box; the palette colours the text being written with it and Smart Select
+using ToolTextEditing = ToolGestureModes;
+
+TEST_F(ToolTextEditing, formattingAndColourByTool) {
+    for (ToolType type: {TOOL_TEXT, TOOL_SMART_SELECT, TOOL_PEN}) {
+        SCOPED_TRACE(toolTypeToString(type));
+        choose(type);
+        view->startText(300, 300);
+        ASSERT_NE(view->getTextEditor(), nullptr);
+        TextEditorTestPeer::commitString(view->getTextEditor(), "words");
+        const Color other(0x123400U + static_cast<uint32_t>(type));  // one no earlier text has
+        control->getActionDatabase()->fireChangeActionState(Action::TOOL_COLOR, other);
+        const Color written = view->getTextEditor()->getTextElement()->getColor();
+        EXPECT_EQ((uint32_t(written) & 0xffffffU) == (uint32_t(other) & 0xffffffU), type != TOOL_PEN);
+        view->endText();
+        pump();
+        const bool formats = type == TOOL_TEXT;
+        EXPECT_EQ(control->getActionDatabase()->isActionEnabled(Action::TEXT_BOLD), formats);
+        EXPECT_EQ(control->getActionDatabase()->isActionEnabled(Action::TEXT_SUBSCRIPT), formats);
     }
 }
 
