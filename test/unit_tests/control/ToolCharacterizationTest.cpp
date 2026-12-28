@@ -336,7 +336,8 @@ std::string blockOf(const fs::path& file, const std::string& name) {
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     const auto begin = text.find("  <data name=\"" + name + "\">");
     const auto end = text.find("\n  </data>\n", begin);
-    return begin == std::string::npos || end == std::string::npos ? "" : text.substr(begin, end - begin) + "\n  </data>\n";
+    return begin == std::string::npos || end == std::string::npos ? "" :
+                                                                    text.substr(begin, end - begin) + "\n  </data>\n";
 }
 
 /// Every built-in tool with a value of its own in every setting it has
