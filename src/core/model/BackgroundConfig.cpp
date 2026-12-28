@@ -57,7 +57,9 @@ auto BackgroundConfig::loadValue(const string& key, int& value) const -> bool {
 auto BackgroundConfig::loadValue(const string& key, double& value) const -> bool {
     string str;
     double read = 0;
-    if (!loadValue(key, str) || !readNumber(str, read) || !std::isfinite(read)) {
+    // libc++ reads "0x10" as 16, libstdc++ does not: a file has to look the same everywhere
+    if (!loadValue(key, str) || str.find_first_of("xX") != string::npos || !readNumber(str, read) ||
+        !std::isfinite(read)) {
         return false;
     }
     value = read;

@@ -97,7 +97,7 @@ struct StringOutput: OutputStream {
 };
 
 TEST(BadConfigValues, whatCannotBeReadLeavesTheDefault) {
-    for (const char* bad: {"abc", "5x", "", "nan", "inf", "-inf", "1e400", "1.2.3", "0x10"}) {
+    for (const char* bad: {"abc", "5x", "", "nan", "inf", "-inf", "1e400", "1.2.3", "0x10", "0X1p3"}) {
         SCOPED_TRACE(bad);
         const BackgroundConfig config(std::string("v=") + bad);
         double d = 7.5;
