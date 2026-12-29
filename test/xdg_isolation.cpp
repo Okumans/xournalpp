@@ -9,7 +9,8 @@
  * that ctest sets. TMPDIR gets a private directory too, so tests that write fixed file names to the temp directory
  * (e.g. the save/reload round trips in LoadHandlerTest) cannot race against each other when ctest runs them in
  * parallel. Desktop portals are turned off as well: with them, a file dialog of a test opens on the developer's own
- * desktop. Every test starts with empty directories: a Control saves its settings, and the page and zoom of its
+ * desktop. A link which a test opens goes to a program which does nothing, not to the browser of the developer. Every
+ * test starts with empty directories: a Control saves its settings, and the page and zoom of its
  * document, which the next test would load.
  *
  * @license GNU GPLv2 or later
@@ -34,6 +35,21 @@ void removeIsolatedRoot() {
     if (!isolatedRoot().empty()) {
         std::filesystem::remove_all(isolatedRoot(), ec);
     }
+}
+
+void write(const std::filesystem::path& file, const char* contents) {
+    g_mkdir_with_parents(file.parent_path().string().c_str(), 0700);
+    g_file_set_contents(file.string().c_str(), contents, -1, nullptr);
+}
+
+/// The applications for links of this user, in the directories made above
+void openLinksWithNothing() {
+    write(isolatedRoot() / "data" / "applications" / "xopp-test-nothing.desktop",
+          "[Desktop Entry]\nType=Application\nName=Nothing\nExec=true %u\nNoDisplay=true\n");
+    write(isolatedRoot() / "config" / "mimeapps.list", "[Default Applications]\n"
+                                                       "x-scheme-handler/http=xopp-test-nothing.desktop\n"
+                                                       "x-scheme-handler/https=xopp-test-nothing.desktop\n"
+                                                       "x-scheme-handler/mailto=xopp-test-nothing.desktop\n");
 }
 
 // Priority 101: run before the constructors of other translation units and libraries that might query the user
@@ -64,6 +80,8 @@ __attribute__((constructor(101))) void isolateXdgDirectories() {
         g_free(path);
     }
     g_free(root);
+
+    openLinksWithNothing();
 
     std::atexit(removeIsolatedRoot);
 }
