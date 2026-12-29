@@ -225,6 +225,7 @@ public:
     OpacityFeature fillOpacity() const override { return OPACITY_SELECT_PDF_TEXT_MARKER; }
     /// Shift can mean a move, a box or text: that is known only when the pointer has moved
     SelectionAtPress selectionAtPress(const HeldKeys&) const override { return SelectionAtPress::STAYS; }
+    bool shiftClickInSelectionAdds() const override { return true; }
     LinkClicks linkClicks() const override { return LinkClicks::BESIDE_ELEMENTS; }
     bool editsText() const override { return true; }
     bool showsSelectionBar() const override { return true; }

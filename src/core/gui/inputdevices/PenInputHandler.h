@@ -47,6 +47,8 @@ protected:
 
     /// Where Ctrl was held at a press on the selection: without a drag, the release follows a link there
     std::optional<xoj::util::Point<double>> selectionCtrlPress;
+    /// A press with Shift on the selection, of a tool whose Shift+click there adds (CanvasTool)
+    std::optional<xoj::util::Point<double>> selectionShiftPress;
 
     /// A press on the selection which takes a copy along once it is dragged, and not before
     struct CopyPress {

@@ -24,6 +24,13 @@ namespace xoj::select {
 bool selectAt(XojPageView& view, double x, double y, bool add, bool allLayers);
 
 /**
+ * Adds to the selection the topmost element at (x, y), in page coordinates, if it is not selected: a selected element
+ * on top is not clicked through.
+ * @return whether an element was added. A drag of the selection which was running is then cancelled.
+ */
+bool addTopmostAt(XojPageView& view, double x, double y);
+
+/**
  * Selects what is inside the finished area, or the element under it if the area is only a tap. An area on all layers
  * takes the topmost layer with something in it, and makes it the active one.
  * @param x, y where the pointer was released, in page coordinates
