@@ -268,6 +268,8 @@ public:
     ToolCursor cursor(const CursorState& state) const override { return state.overLink ? CRSR_ALIAS : CRSR_HAND2; }
     LinkClicks linkClicks() const override { return LinkClicks::NEVER; }
     HoverFeedback hoverFeedback(const ToolHandler&) const override { return HoverFeedback::LINK_ELEMENT; }
+    /// The popover of a link, with its button to edit it, closes when another tool is chosen
+    bool staysAfterButton() const override { return true; }
     std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
         return std::make_unique<LinkGesture>(&c.control, c.page, c.view);
     }

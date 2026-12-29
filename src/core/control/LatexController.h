@@ -59,8 +59,9 @@ public:
      * insert the rendered formula into the document at the given position if
      * the supplied LaTeX is valid.
      * An existing text or latex element at the given position is replaced.
+     *
+     * @param color of a new formula; without one, that of the LaTeX tool
      */
-    /// @param color of a new formula; without one, that of the LaTeX tool
     static void insertLatex(PageRef page, Control* ctrl, double x, double y, std::optional<Color> color = {});
 
     /// What recoloring needs. `alive` says whether the others are still there

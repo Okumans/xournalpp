@@ -144,6 +144,9 @@ public:
     virtual bool editsText() const { return false; }
     /// New text boxes are its own: the formatting chosen while it is active is what the next one starts with
     virtual bool formatsNewText() const { return false; }
+    /// What it opens stays for the user after a button which is set to it was released, such as a text being written:
+    /// it is the chosen tool from then on
+    virtual bool staysAfterButton() const { return formatsNewText(); }
     /// What it selects gets the floating bar (PdfFloatingToolbox::showForObjectSelection)
     virtual bool showsSelectionBar() const { return false; }
     /// The pointer changes while the button is down

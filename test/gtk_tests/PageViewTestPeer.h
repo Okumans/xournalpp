@@ -37,6 +37,7 @@
 #include "control/tools/TextGesture.h"
 #include "control/tools/VerticalToolHandler.h"
 #include "gui/MainWindow.h"
+#include "control/tools/LinkHandler.h"
 #include "gui/PageView.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
@@ -158,4 +159,6 @@ struct PageViewTestPeer {
     static bool linkHovered(XojPageView* v) { return v->linkHovered && v->linkHoverLook; }
     /// Whether the popovers of the Link tool are there
     static bool hasLinkHandler(XojPageView* v) { return v->linkHandler != nullptr; }
+    /// The popover of a clicked link is there
+    static bool linkIsSelected(XojPageView* v) { return v->linkHandler && v->linkHandler->getSelectRect().has_value(); }
 };

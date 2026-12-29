@@ -7,6 +7,7 @@
  */
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,8 +22,10 @@
 #include "gui/inputdevices/TouchDrawingInputHandler.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/DocumentWrite.h"
+#include "model/Link.h"
 #include "undo/UndoRedoHandler.h"
 
+#include "../PageViewTestPeer.h"
 #include "ToolFixture.h"
 
 namespace {
@@ -112,11 +115,12 @@ TEST_F(InputButtonsGtk, aStylusGetsItsToolBackWhenTheLastButtonIsReleased) {
     }
 }
 
-/// The text a button writes outlives the button: its tool is the chosen one afterwards. Other tools go back
-TEST_F(InputButtonsGtk, onlyAButtonSetToTextLeavesItsToolChosen) {
+/// A text being written and the popover of a link outlive the button: their tool is the chosen one afterwards. Other
+/// tools go back
+TEST_F(InputButtonsGtk, onlyAButtonSetToTextOrLinkLeavesItsToolChosen) {
     for (InputDeviceClass source: {INPUT_DEVICE_MOUSE, INPUT_DEVICE_PEN}) {
         deviceClass = source;
-        for (ToolType type: {TOOL_HAND, TOOL_TEXT}) {
+        for (ToolType type: {TOOL_HAND, TOOL_TEXT, TOOL_LINK}) {
             SCOPED_TRACE(std::string(toolTypeToString(type)) + (source == INPUT_DEVICE_PEN ? " pen" : " mouse"));
             choose(TOOL_PEN);
             const Button button = source == INPUT_DEVICE_PEN ? BUTTON_STYLUS_ONE : BUTTON_MOUSE_RIGHT;
@@ -126,10 +130,27 @@ TEST_F(InputButtonsGtk, onlyAButtonSetToTextLeavesItsToolChosen) {
             const guint number = source == INPUT_DEVICE_PEN ? 2 : 3;
             send(BUTTON_PRESS_EVENT, number, 100);
             send(BUTTON_RELEASE_EVENT, number, 100);
-            EXPECT_EQ(control->getToolHandler()->getToolbarToolType(), type == TOOL_TEXT ? TOOL_TEXT : TOOL_PEN);
+            EXPECT_EQ(control->getToolHandler()->getToolbarToolType(), type == TOOL_HAND ? TOOL_PEN : type);
             xournal->endTextAllPages();
         }
     }
+}
+
+/// Else nobody could reach the button in the popover which edits the link
+TEST_F(InputButtonsGtk, thePopoverOfALinkOutlivesTheButtonWhichOpenedIt) {
+    edit([&](const DocumentWrite& write) {
+        auto link = std::make_unique<Link>();
+        link->setText("A link");
+        link->move(80, 195);
+        page->getSelectedLayer()->addElement(write, std::move(link));
+    });
+    page->firePageChanged();
+    *control->getSettings()->getButtonConfig(BUTTON_MOUSE_RIGHT) =
+            ButtonConfig(TOOL_LINK, std::nullopt, TOOL_SIZE_NONE, DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_NONE);
+    control->getToolHandler()->loadButtonSettings();
+    send(BUTTON_PRESS_EVENT, 3, 90);
+    send(BUTTON_RELEASE_EVENT, 3, 90);
+    EXPECT_TRUE(PageViewTestPeer::linkIsSelected(view));
 }
 
 TEST_F(InputButtonsGtk, aButtonSetToSelectObjectSelectsAndOneSetToLinkAsksForALink) {
@@ -139,7 +160,7 @@ TEST_F(InputButtonsGtk, aButtonSetToSelectObjectSelectsAndOneSetToLinkAsksForALi
         control->getToolHandler()->loadButtonSettings();
         send(BUTTON_PRESS_EVENT, 3, x);
         send(BUTTON_RELEASE_EVENT, 3, x);
-        EXPECT_EQ(tool(), TOOL_PEN);
+        EXPECT_EQ(tool(), type == TOOL_LINK ? TOOL_LINK : TOOL_PEN);
     };
     addStroke(200);
     right(TOOL_SELECT_OBJECT, 100);

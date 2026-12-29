@@ -8,8 +8,8 @@
 
 #include <glib.h>  // for g_message
 
-#include "control/ToolHandler.h"
-#include "control/canvastool/CanvasTool.h"       // for ToolHandler
+#include "control/ToolHandler.h"               // for ToolHandler
+#include "control/canvastool/CanvasTool.h"     // for CanvasTool
 #include "control/settings/Settings.h"           // for Settings
 #include "control/settings/SettingsEnums.h"      // for Button, BUTTON_ERASER
 #include "gui/PageView.h"                        // for XojPageView
@@ -232,8 +232,7 @@ auto StylusInputHandler::changeTool(InputEvent const& event) -> bool {
         toolChanged = toolHandler->pointActiveToolToToolbarTool();
 
     if (toolChanged) {
-        // What a button writes stays after its release: its tool is the chosen one from now on
-        if (const auto& tool = toolHandler->activeCanvasTool(); tool.formatsNewText()) {
+        if (const auto& tool = toolHandler->activeCanvasTool(); tool.staysAfterButton()) {
             toolHandler->selectTool(std::string_view(tool.id()));
         }
         toolHandler->fireToolChanged();
