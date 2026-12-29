@@ -389,9 +389,6 @@ def tool_style_bar(t: T) -> None:
     note = ("stroke", "width")
     t.start(plugins=["DrawingTools"], settings=app_settings(themeVariant="forceLight"))
 
-    t.click(*DRAWING_TOOL_BUTTONS["stamp"])
-    t.park_pointer()
-    t.check(not row_visible(t), "the stamp has neither a color nor a width: no bar")
     t.click(*DRAWING_TOOL_BUTTONS["ruler"])
     t.park_pointer()
     t.check(row_visible(t), "the ruler has a bar")
@@ -436,4 +433,76 @@ def tool_style_bar(t: T) -> None:
     t.park_pointer()
     t.check(row_visible(t) and separators(t.frame()) == [], "480 px: the ruler has its color")
     t.snap("ruler 480")
+    t.check(t.alive(), "application alive")
+
+
+# In the bar of the stamp, from the line between its two options
+STAMP_OPTIONS = {"less": -87, "width": -54, "more": -21, "centered": 50}
+
+
+@scenario("plugins.tool_options", "plugins")
+def tool_options(t: T) -> None:
+    """The options of the stamp in the style bar: a step, typing with Enter, Escape and a click elsewhere, the switch.
+    Each holds for the next stamp, and the tool keys work again afterwards."""
+    t.start(plugins=["DrawingTools"], settings=app_settings(themeVariant="forceLight"))
+    t.click(*DRAWING_TOOL_BUTTONS["stamp"])
+    t.park_pointer()
+    t.check(row_visible(t), "the stamp has a bar")
+    lines = separators(t.frame())
+    t.snap("stamp")
+    t.check(len(lines) == 1, "with two options", str(lines))
+
+    def press_option(name: str) -> None:
+        t.click(separators(t.frame())[0] + STAMP_OPTIONS[name], 73)
+        t.settle(timeout=2, quiet=0.25)
+
+    def place(x: float, y: float) -> tuple[int, int]:
+        """Stamps there. Returns the width of the picture and how far its left edge is from the pointer."""
+        relocate(t)
+        t.click(*t.pt(x, y))
+        t.settle(timeout=3, quiet=0.4)
+        t.save()
+        image = t.doc().images[-1]
+        return round(image.right - image.left), round(x - image.left)
+
+    t.check(place(100, 200) == (48, 24), "the defaults", str(t.doc().images[-1]))
+    press_option("more")
+    press_option("more")
+    placed = place(200, 200)
+    t.check(placed == (50, 25), "two steps", str(placed))
+
+    press_option("width")
+    t.combo("ctrl+a")
+    t.type("120")
+    t.snap("typing")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.25)
+    placed = place(300, 200)
+    t.check(placed == (120, 60), "typed, with Enter", str(placed))
+
+    press_option("width")
+    t.combo("ctrl+a")
+    t.type("300")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    placed = place(300, 400)
+    t.check(placed == (120, 60), "Escape gives it up", str(placed))
+
+    press_option("width")
+    t.combo("ctrl+a")
+    t.type("30")
+    t.click(200, 600)
+    t.settle(timeout=2, quiet=0.25)
+    press_option("centered")
+    t.park_pointer()
+    t.snap("not centered")
+    placed = place(150, 450)
+    t.check(placed == (30, 0), "typed, with a click elsewhere, and not centered", str(placed))
+
+    press_option("width")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    t.key("p")
+    t.settle(timeout=2, quiet=0.25)
+    t.check(separators(t.frame()) != lines, "the key of the pen works after a popover")
     t.check(t.alive(), "application alive")

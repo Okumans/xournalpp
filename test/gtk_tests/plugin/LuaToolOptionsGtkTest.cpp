@@ -1,0 +1,410 @@
+/*
+ * Xournal++
+ *
+ * The options of a plugin's tool in the style bar: what is stored and when, a refused value, and what
+ * happens when the tool, the setting or the plugin goes while something of it is open
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <string>
+#include <vector>
+
+#include "ToolOptionsFixture.h"
+
+#ifdef ENABLE_PLUGINS
+
+namespace {
+
+constexpr const char* FOUR = R"LUA(
+    { kind = "number", id = "number", label = "Number", min = 10, max = 400, step = 0.5, default = 48,
+      check = function(v, all) if v == 99 then return "Not with " .. all.choice end end },
+    { kind = "switch", id = "switch", label = "Center on it", shortLabel = "Centered", description = "Or not" },
+    { kind = "choice", id = "choice", label = "Shape", choices = { "one", { id = "two", label = "Second" } } },
+    { kind = "color", id = "color", label = "Paper", default = 0x123456 }
+)LUA";
+
+class LuaToolOptions: public ToolOptionsFixture {};
+
+TEST_F(LuaToolOptions, theyStandInTheirOrderAndShowTheirValues) {
+    startWith(toolWith(FOUR));
+    EXPECT_EQ(options(), (Lines{"number", "switch", "choice", "color"}));
+    EXPECT_EQ(text("number"), "Number|48.0");
+    EXPECT_EQ(text("switch"), "Centered");
+    EXPECT_EQ(text("choice"), "Shape|one");
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(GTK_WIDGET(toggle("switch"))), "Center on it\nOr not");
+    control->getToolController().selectTool("xournalpp.pen");
+    pump();
+    EXPECT_EQ(options(), Lines{});
+    EXPECT_EQ(option("number", true), nullptr);
+}
+
+TEST_F(LuaToolOptions, aNumber) {
+    startWith(toolWith(FOUR));
+    press(option("number"), "list-add-symbolic");
+    EXPECT_EQ(stored("number"), "48.5");
+    EXPECT_EQ(text("number"), "Number|48.5");
+    GtkPopover* p = open("number");
+    EXPECT_TRUE(hasFocus(entry(p)));
+    enter(p, "9999");
+    EXPECT_FALSE(isOpen(p));
+    EXPECT_EQ(stored("number"), "400") << "the nearest it can have";
+    GtkWidget* more = findWidget(option("number"), [](GtkWidget* w) {
+        return GTK_IS_BUTTON(w) && g_strcmp0(gtk_button_get_icon_name(GTK_BUTTON(w)), "list-add-symbolic") == 0;
+    });
+    EXPECT_FALSE(gtk_widget_get_sensitive(more));
+    open("number");
+    enter(p, "many");
+    EXPECT_TRUE(isOpen(p));
+    EXPECT_EQ(message(p), "Enter a number");
+    escape(p);
+
+    // The slider: a step as with a key
+    open("number");
+    auto* slider = GTK_RANGE(findWidget(GTK_WIDGET(p), [](GtkWidget* w) { return GTK_IS_SCALE(w); }));
+    EXPECT_EQ(gtk_range_get_value(slider), 400);
+    gtk_editable_set_text(entry(p), "77");
+    gtk_range_set_value(slider, 20.2);
+    EXPECT_EQ(stored("number"), "20");
+    gtk_popover_popdown(p);
+    pump();
+    EXPECT_EQ(stored("number"), "20") << "the slider came after the typing";
+    open("number");
+    EXPECT_TRUE(hasFocus(entry(p))) << "also after the slider was used";
+    escape(p);
+
+    // Back to the default forgets it
+    open("number");
+    enter(p, "48");
+    EXPECT_EQ(stored("number"), "");
+    EXPECT_EQ(text("number"), "Number|48.0");
+}
+
+TEST_F(LuaToolOptions, aSwitchAndAChoice) {
+    startWith(toolWith(FOUR));
+    gtk_toggle_button_set_active(toggle("switch"), true);
+    EXPECT_EQ(stored("switch"), "true");
+    EXPECT_TRUE(gtk_toggle_button_get_active(toggle("switch", true))) << "the one in the menu follows";
+    gtk_toggle_button_set_active(toggle("switch", true), false);
+    EXPECT_EQ(stored("switch"), "");
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggle("switch")));
+
+    GtkPopover* p = open("choice");
+    press(GTK_WIDGET(p), "Second");
+    EXPECT_FALSE(isOpen(p));
+    EXPECT_EQ(stored("choice"), "\"two\"");
+    EXPECT_EQ(text("choice"), "Shape|Second");
+    // Changes which come together are heard together
+    EXPECT_TRUE(waitFor([&]() { return !output().empty(); }));
+    EXPECT_EQ(output().back().substr(0, 3), "[] ");
+}
+
+TEST_F(LuaToolOptions, aColor) {
+    startWith(toolWith(FOUR));
+    GtkPopover* p = open("color");
+    GtkWidget* swatch =
+            findWidget(GTK_WIDGET(p), [](GtkWidget* w) { return gtk_widget_has_css_class(w, "style-bar-swatch"); });
+    ASSERT_TRUE(swatch);
+    const auto color = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(swatch), "xoj-swatch-color")) & 0xffffffU;
+    g_signal_emit_by_name(swatch, "clicked");
+    pump();
+    EXPECT_FALSE(isOpen(p));
+    EXPECT_EQ(stored("color"), std::to_string(color));
+    open("color");
+    EXPECT_TRUE(gtk_widget_has_css_class(swatch, "selected"));
+    gtk_popover_popdown(p);
+}
+
+TEST_F(LuaToolOptions, whatIsTypedIsKeptByEnterAndByAClickElsewhereButNotByEscape) {
+    startWith(toolWith(FOUR));
+    GtkPopover* p = open("number");
+    EXPECT_STREQ(gtk_editable_get_text(entry(p)), "48.0");
+    gtk_editable_set_text(entry(p), "50");
+    pump();
+    EXPECT_EQ(stored("number"), "") << "not each letter";
+    g_signal_emit_by_name(entry(p), "activate");
+    pump();
+    EXPECT_FALSE(isOpen(p));
+    EXPECT_EQ(stored("number"), "50");
+
+    open("number");
+    gtk_editable_set_text(entry(p), "60");
+    gtk_popover_popdown(p);
+    pump();
+    EXPECT_EQ(stored("number"), "60");
+
+    open("number");
+    gtk_editable_set_text(entry(p), "70");
+    escape(p);
+    EXPECT_EQ(stored("number"), "60");
+    open("number");
+    EXPECT_STREQ(gtk_editable_get_text(entry(p)), "60.0");
+    gtk_popover_popdown(p);
+    pump();
+    EXPECT_EQ(toast(), "");
+}
+
+TEST_F(LuaToolOptions, whatIsTypedIsRefused) {
+    startWith(toolWith(FOUR));
+    GtkPopover* p = open("number");
+    enter(p, "99");
+    EXPECT_TRUE(isOpen(p));
+    EXPECT_EQ(message(p), "Not with one");
+    EXPECT_TRUE(gtk_widget_has_css_class(GTK_WIDGET(entry(p)), "error"));
+    EXPECT_EQ(text("number"), "Number|48.0") << "the bar shows only what holds";
+    gtk_editable_set_text(entry(p), "98");
+    EXPECT_EQ(message(p), "");
+    gtk_editable_set_text(entry(p), "99");
+    escape(p);
+    EXPECT_EQ(toast(), "");
+
+    open("number");
+    gtk_editable_set_text(entry(p), "99");
+    gtk_popover_popdown(p);
+    EXPECT_TRUE(waitFor([&]() { return !toast().empty(); }));
+    EXPECT_EQ(toast(), "\"Number\" of calltest was not changed: Not with one");
+    EXPECT_EQ(stored("number"), "");
+    EXPECT_EQ(output(), Lines{});
+}
+
+TEST_F(LuaToolOptions, aRefusedSwitchAndStepGoBack) {
+    startWith(toolWith(R"LUA(
+        { kind = "switch", id = "a", label = "A", check = function() return "No" end },
+        { kind = "number", id = "n", label = "N", default = 1, check = function(v) if v > 1 then return "Low" end end }
+    )LUA"));
+    gtk_toggle_button_set_active(toggle("a"), true);
+    EXPECT_FALSE(gtk_toggle_button_get_active(toggle("a")));
+    EXPECT_TRUE(waitFor([&]() { return toast() == "\"A\" of calltest was not changed: No"; })) << toast();
+    press(option("n"), "list-add-symbolic");
+    EXPECT_EQ(text("n"), "N|1");
+    EXPECT_TRUE(waitFor([&]() { return toast() == "\"N\" of calltest was not changed: Low"; })) << toast();
+    EXPECT_EQ(stored("a") + stored("n"), "");
+}
+
+TEST_F(LuaToolOptions, theScriptWritesWhileSomethingIsTyped) {
+    startWith(toolWith(FOUR) + "function set() xoj.settings.set('number', 70) xoj.settings.set('choice', 'two') end");
+    GtkPopover* p = open("number");
+    call("set");
+    EXPECT_TRUE(waitFor([&]() { return text("choice") == "Shape|Second"; }));
+    EXPECT_STREQ(gtk_editable_get_text(entry(p)), "70.0");
+    gtk_editable_set_text(entry(p), "80");
+    call("set");
+    settle(100);
+    EXPECT_STREQ(gtk_editable_get_text(entry(p)), "80");
+    g_signal_emit_by_name(entry(p), "activate");
+    EXPECT_EQ(stored("number"), "80");
+}
+
+TEST_F(LuaToolOptions, aSettingOfThePreferencesIsOneToo) {
+    startWith(R"LUA(
+        function group(choices)
+            g = xoj.settings.add{ fields = { { kind = "choice", id = "c", label = "C", choices = choices },
+                                             { kind = "switch", id = "other", label = "Other" } } }
+        end
+        group{ "a", "b" }
+        function change() g:remove() group{ "x", "y" } end
+        function drop() g:remove() end
+        function back() group{ "a" } end
+    )LUA" + toolWith(R"LUA("c", { kind = "switch", id = "own", label = "Own" })LUA"));
+    EXPECT_EQ(options(), (Lines{"c", "own"}));
+    const Plugin* plugin = plugins().find("calltest");
+    ASSERT_EQ(plugin->getFieldGroups().size(), 2U);
+
+    GtkPopover* p = open("c");
+    g_object_ref(p);
+    call("change");
+    EXPECT_EQ(text("c"), "C|x");
+    EXPECT_FALSE(isOpen(p));
+    g_object_unref(p);
+    EXPECT_EQ(options(), (Lines{"c", "own"}));
+    call("drop");
+    EXPECT_EQ(options(), Lines{"own"});
+    call("back");
+    EXPECT_EQ(options(), (Lines{"c", "own"}));
+}
+
+TEST_F(LuaToolOptions, theOnesOfAToolGoWithIt) {
+    startWith(toolWith("{ kind = 'switch', id = 'own', label = 'Own', default = true }") + R"LUA(
+        function drop() tool:remove() report(xoj.settings.get("own")) end
+        function again() tool:remove() add() tool:select() report(xoj.settings.get("own")) end
+    )LUA");
+    gtk_toggle_button_set_active(toggle("own"), false);
+    settle(50);
+    call("again");
+    settle(50);
+    EXPECT_EQ(options(), Lines{"own"});
+    EXPECT_EQ(output().back(), "false");
+    call("drop");
+    EXPECT_TRUE(waitFor([&]() { return options().empty(); })) << "they slide out with the bar";
+    EXPECT_EQ(output().back(), "false") << "what is stored stays";
+    EXPECT_TRUE(plugins().find("calltest")->getFieldGroups().empty());
+}
+
+TEST_F(LuaToolOptions, anotherToolDropsWhatIsTyped) {
+    startWith(toolWith(FOUR));
+    GtkPopover* p = open("number");
+    g_object_ref(p);
+    gtk_editable_set_text(entry(p), "77");
+    control->getToolController().selectTool("xournalpp.pen");
+    settle(50);
+    EXPECT_FALSE(isOpen(p));
+    EXPECT_EQ(stored("number"), "");
+    g_object_unref(p);
+
+    // Nothing piles up
+    const size_t handlers = bar().handlerCount();
+    for (int i = 0; i < 20; ++i) {
+        chooseTool();
+        EXPECT_GT(bar().handlerCount(), handlers);
+        control->getToolController().selectTool("xournalpp.pen");
+        pump();
+        ASSERT_EQ(bar().handlerCount(), handlers) << i;
+    }
+}
+
+TEST_F(LuaToolOptions, thePluginGoesWithAnOpenPopover) {
+    startWith(toolWith(FOUR));
+    for (const bool reload: {true, false}) {
+        for (const char* id: {"number", "choice", "color"}) {
+            chooseTool();
+            GtkPopover* p = open(id);
+            g_object_ref(p);
+            if (GtkEditable* line = entry(p)) {
+                gtk_editable_set_text(line, "77");
+            }
+            if (reload) {
+                plugins().reload("calltest");
+            } else {
+                plugins().setOn("calltest", false);
+            }
+            EXPECT_FALSE(isOpen(p)) << id;
+            // Whoever still holds the widgets reaches nobody
+            g_signal_emit_by_name(p, "closed");
+            if (GtkEditable* line = entry(p)) {
+                g_signal_emit_by_name(line, "activate");
+            }
+            settle(20);
+            EXPECT_EQ(stored("number"), "");
+            g_object_unref(p);
+            plugins().setOn("calltest", true);
+        }
+    }
+}
+
+TEST_F(LuaToolOptions, thePluginGoesBetweenTheClickAndItsDelivery) {
+    startWith(toolWith(FOUR));
+    for (const bool reload: {false, true}) {
+        chooseTool();
+        gtk_toggle_button_set_active(toggle("switch"), !gtk_toggle_button_get_active(toggle("switch")));
+        EXPECT_EQ(output(), Lines{});
+        if (reload) {
+            plugins().reload("calltest");
+        } else {
+            plugins().setOn("calltest", false);
+        }
+        settle(50);
+        EXPECT_EQ(stored("switch"), reload ? "" : "true") << "the change itself holds";
+        plugins().setOn("calltest", true);
+        settle(50);
+    }
+}
+
+TEST_F(LuaToolOptions, aCheckMayTakeItsToolAway) {
+    startWith(toolWith("{ kind = 'switch', id = 'own', label = 'Own', check = function() tool:remove() end }"));
+    gtk_toggle_button_set_active(toggle("own"), true);
+    EXPECT_TRUE(waitFor([&]() { return options().empty(); }));
+    EXPECT_FALSE(control->getToolController().selectTool("calltest.t"));
+    EXPECT_TRUE(plugins().find("calltest")->getFieldGroups().empty());
+    EXPECT_EQ(stored("own"), "true") << "it was accepted";
+}
+
+TEST_F(LuaToolOptions, theScriptTakesThemAwayWhenOneChanges) {
+    // The tool and its bar stay
+    startWith(R"LUA(
+        local group
+        function fields()
+          group = xoj.settings.add{ fields = {
+            { kind = "switch", id = "s", label = "S" }, { kind = "number", id = "n", label = "N", default = 0 },
+          } }
+        end
+        fields()
+        xoj.events.on("settingsChanged", function() group:remove() end)
+    )LUA" + toolWith(R"LUA("s", { kind = "switch", id = "own", label = "Own" }, "n")LUA"));
+    const Lines all{"s", "own", "n"};
+    const auto expectGone = [&](const char* id, const char* value) {
+        EXPECT_TRUE(waitFor([&]() { return options() == Lines{"own"}; })) << id;
+        settle(20);
+        EXPECT_EQ(option("s"), nullptr);
+        EXPECT_EQ(option("n", true), nullptr);
+        EXPECT_EQ(stored(id), value);
+        call("fields");
+        EXPECT_EQ(options(), all) << "in their old order";
+    };
+    ASSERT_EQ(options(), all);
+    gtk_toggle_button_set_active(toggle("s"), true);
+    expectGone("s", "true");
+    press(option("n"), "list-add-symbolic");
+    expectGone("n", "1");
+    enter(open("n"), "5");
+    expectGone("n", "5");
+}
+
+TEST_F(LuaToolOptions, theyDoNotCountAsGroupsOfSettings) {
+    startWith("for n = 1, 16 do\n"
+              "  xoj.settings.add{ fields = { { kind = 'switch', id = 's' .. n, label = 'S' } } }\nend\n" +
+              toolWith("{ kind = 'switch', id = 'own', label = 'Own' }") +
+              "report((pcall(xoj.settings.add, { fields = { { kind = 'switch', id = 'x', label = 'S' } } })))");
+    EXPECT_EQ(options(), Lines{"own"});
+    EXPECT_EQ(output(), Lines{"false"});
+}
+
+class LuaToolOptionsErrors: public LuaApiTest {};
+
+TEST_F(LuaToolOptionsErrors, aBadOneAddsNothing) {
+    struct Case {
+        const char* options;
+        const char* error;
+    };
+    const Case cases[] = {
+            {"{ 'wdth' }", "xoj.tools.add: option 1 (\"wdth\"): there is no field with this id. Add it with "
+                           "xoj.settings.add first"},
+            {"{ 'width', { kind = 'switch', id = 'width', label = 'W' } }",
+             "xoj.tools.add: option 2 (\"width\"): there is a setting with this id already. To use it, write only its "
+             "id"},
+            {"{ 'width', 'width' }", "xoj.tools.add: option 2 (\"width\"): it is there twice"},
+            {"{ { kind = 'switch', id = 'a', label = 'A' }, { kind = 'switch', id = 'a', label = 'A' } }",
+             "xoj.tools.add: option 2 (\"a\"): it is there twice"},
+            {"{ { kind = 'number', id = 'a', label = 'A' } }",
+             "xoj.tools.add: option 1 (\"a\"): it needs a \"default\": a whole number"},
+            {"{ { kind = 'text', id = 'a', label = 'A' } }",
+             "xoj.tools.add: option 1 (\"a\"): the style bar has the kinds"},
+            {"{ 5 }", "xoj.tools.add: option 1: it must be a table"},
+            {"{ width = 'width' }", "xoj.tools.add: \"options\" must be a list of ids of settings and of tables"},
+            {"{}", "xoj.tools.add: \"options\" must be a list of ids of settings and of tables"},
+            {"'width'", "xoj.tools.add: \"options\" must be a list of ids of settings and of tables"},
+            {"many", "xoj.tools.add: a tool has at most 8 options"},
+    };
+    std::string script = "xoj.settings.add{ fields = { { kind = 'switch', id = 'width', label = 'W' } } }\n"
+                         "many = {} for n = 1, 9 do many[n] = { kind = 'switch', id = 'm' .. n, label = 'M' } end\n"
+                         "function try(options)\n"
+                         "  local ok, e = pcall(xoj.tools.add, { id = 't', label = 'T', press = print,\n"
+                         "                                       options = options })\n"
+                         "  report(ok, e)\nend\n";
+    for (const Case& c: cases) {
+        script += "try(" + std::string(c.options) + ")\n";
+    }
+    script += "try{ { kind = 'switch', id = 'a', label = 'A' }, 'width' }\n";
+    TestPlugin& p = load(script);
+    ASSERT_TRUE(p.valid()) << p.loadProblem();
+    const auto lines = p.output();
+    ASSERT_EQ(lines.size(), std::size(cases) + 1);
+    for (size_t n = 0; n < std::size(cases); ++n) {
+        EXPECT_EQ(lines[n].substr(0, 6), "false ") << cases[n].options;
+        EXPECT_NE(lines[n].find(cases[n].error), std::string::npos) << lines[n];
+    }
+    EXPECT_EQ(lines.back().substr(0, 4), "true") << lines.back();
+}
+
+}  // namespace
+
+#endif
