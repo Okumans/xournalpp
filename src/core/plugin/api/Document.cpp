@@ -833,6 +833,19 @@ static int applib_documentCurrentPage(lua_State* L) {
 }
 
 /**
+ * The pages which the user has chosen in the sidebar, in their order. If none are chosen, a table with the current
+ * page. These are the pages on which the commands of the page menu work.
+ *
+ * @return Page[]
+ *
+ * Example: for _, page in ipairs(xoj.document.selectedPages()) do print(page.number) end
+ */
+static int applib_documentSelectedPages(lua_State* L) {
+    pushHandles(L, windowOf(documentOf(L)).getSelectedPages());
+    return 1;
+}
+
+/**
  * The elements of all pages and layers, the lowest ones of the first page first.
  *
  * @param options {kind:string, hasData:boolean}|nil only elements of this kind: "stroke", "shape", "text", "formula",
@@ -1102,6 +1115,7 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::documentFunctions[] = {
         {"page", applib_documentPage},
         {"pageCount", applib_documentPageCount},
         {"currentPage", applib_documentCurrentPage},
+        {"selectedPages", applib_documentSelectedPages},
         {"elements", applib_documentElements},
         {"insertPage", applib_documentInsertPage},
         {"selection", applib_documentSelection},

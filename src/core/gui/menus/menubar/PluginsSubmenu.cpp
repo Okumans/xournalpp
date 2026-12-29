@@ -4,10 +4,10 @@
 #include <string_view>
 #include <vector>
 
+#include "gui/menus/CommandMenuItems.h"
 #include "gui/menus/MenuIndex.h"
 #include "util/Assert.h"
 #include "util/i18n.h"
-#include "util/raii/GVariantSPtr.h"
 
 #include "Menubar.h"
 
@@ -16,7 +16,6 @@ static constexpr int POSITION_IN_MENUBAR_FROM_END = 1;
 
 namespace {
 using MenuSPtr = xoj::util::GObjectSPtr<GMenu>;
-using MenuItemSPtr = xoj::util::GObjectSPtr<GMenuItem>;
 
 /// "//File///New/" -> {"File", "New"}
 std::vector<std::string> splitPath(std::string_view path) {
@@ -55,40 +54,6 @@ public:
 private:
     std::map<std::string, GMenu*> menus;
 };
-
-MenuItemSPtr makeItem(const Command& command) {
-    const CommandSpec& spec = command.spec;
-    const std::string label = spec.labelHasMnemonic ? spec.label : xoj::menu::escapeMnemonic(spec.label);
-    MenuItemSPtr item(g_menu_item_new(label.c_str(), command.action.c_str()), xoj::util::adopt);
-    if (!spec.canvasKey.empty()) {
-        g_menu_item_set_attribute(item.get(), xoj::menu::CANVAS_KEY_ATTRIBUTE, "s", spec.canvasKey.c_str());
-    }
-    return item;
-}
-
-/// Changes an item without closing the submenus around it
-bool replaceItem(GMenu* menu, const Command& command) {
-    GMenuModel* model = G_MENU_MODEL(menu);
-    for (int i = 0; i < g_menu_model_get_n_items(model); ++i) {
-        xoj::util::GObjectSPtr<GMenuModel> child(g_menu_model_get_item_link(model, i, G_MENU_LINK_SUBMENU),
-                                                 xoj::util::adopt);
-        if (child) {
-            if (replaceItem(G_MENU(child.get()), command)) {
-                return true;
-            }
-            continue;
-        }
-        xoj::util::GVariantSPtr action(
-                g_menu_model_get_item_attribute_value(model, i, G_MENU_ATTRIBUTE_ACTION, G_VARIANT_TYPE_STRING),
-                xoj::util::adopt);
-        if (action && command.action == g_variant_get_string(action.get(), nullptr)) {
-            g_menu_remove(menu, i);
-            g_menu_insert_item(menu, i, makeItem(command).get());
-            return true;
-        }
-    }
-    return false;
-}
 }  // namespace
 
 PluginsSubmenu::PluginsSubmenu(CommandRegistry& commands):
@@ -116,7 +81,7 @@ void PluginsSubmenu::rebuildGroup(const CommandGroup& group) {
     SubmenuTree tree(menu.get());
     for (const Command* command: commands.getCommands()) {
         if (command->spec.group.id == group.id) {
-            g_menu_append_item(tree.get(splitPath(command->spec.menuPath)), makeItem(*command).get());
+            g_menu_append_item(tree.get(splitPath(command->spec.menuPath)), xoj::menu::makeItem(*command).get());
         }
     }
     if (g_menu_model_get_n_items(G_MENU_MODEL(menu.get())) > 0) {
@@ -152,7 +117,7 @@ int PluginsSubmenu::placeOfGroup(const std::string& id) const {
 void PluginsSubmenu::commandAdded(const Command& command) { rebuildGroup(command.spec.group); }
 void PluginsSubmenu::commandRemoved(const Command& command) { rebuildGroup(command.spec.group); }
 void PluginsSubmenu::commandLabelChanged(const Command& command) {
-    replaceItem(groups.at(command.spec.group.id).get(), command);
+    xoj::menu::replaceItem(groups.at(command.spec.group.id).get(), command);
 }
 
 void PluginsSubmenu::addToMenubar(Menubar& menubar) {

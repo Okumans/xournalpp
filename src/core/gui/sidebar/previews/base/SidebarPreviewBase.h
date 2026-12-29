@@ -17,6 +17,8 @@
 
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
+#include "control/commands/CommandRegistry.h"  // for CommandMenu
+#include "gui/menus/ContextMenuSection.h"      // for ContextMenuSection
 #include "gui/sidebar/AbstractSidebarPage.h"  // for AbstractSidebarPage
 #include "model/DocumentChangeType.h"         // for DocumentChangeType
 #include "util/Util.h"
@@ -29,7 +31,13 @@ class Control;
 
 class SidebarPreviewBase: public AbstractSidebarPage {
 public:
-    SidebarPreviewBase(Control* control, const char* menuId, const char* toolbarId);
+    /// Ids in sidebar.ui
+    struct Menus {
+        const char* context;     ///< Of a right click. Its last section is the one which deletes
+        const char* moreButton;  ///< Has the other menu
+        CommandMenu commands;    ///< Which commands of plugins are in both
+    };
+    SidebarPreviewBase(Control* control, const Menus& menus, const char* toolbarId);
     ~SidebarPreviewBase() override;
 
 public:
@@ -115,6 +123,9 @@ private:
     bool scrollRetryUsed = false;
     gulong mapSignalId = 0;
     gulong adjPageSizeSignalId = 0;
+
+    /// The commands of plugins, in both menus
+    ContextMenuSection commandSection;
 
 protected:
     /// The scrollable area with the miniatures
