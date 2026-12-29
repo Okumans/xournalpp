@@ -1,6 +1,6 @@
 #include "Alignment.h"
 
-#include <algorithm>      // for max, sort
+#include <algorithm>      // for count_if, iter_swap, max, min_element, sort
 #include <cmath>          // for hypot, abs
 #include <numeric>        // for iota
 #include <unordered_map>  // for unordered_map
@@ -168,6 +168,50 @@ std::vector<Move> align(std::span<const AlignUnit> units, AlignEdge edge, const 
         if (dx != 0 || dy != 0) {
             moves.push_back({i, dx, dy});
         }
+    }
+    return moves;
+}
+
+bool canSpaceEvenly(std::span<const AlignUnit> units) {
+    return std::count_if(units.begin(), units.end(), [](const AlignUnit& u) { return u.movable; }) >= 3;
+}
+
+std::vector<Move> spaceEvenly(std::span<const AlignUnit> units, SpaceAxis axis) {
+    if (!canSpaceEvenly(units)) {
+        return {};
+    }
+    const bool across = axis == SpaceAxis::ACROSS;
+    const auto size = [&](size_t i) { return across ? units[i].bounds.width : units[i].bounds.height; };
+    const auto start = [&](size_t i) { return across ? units[i].bounds.x : units[i].bounds.y; };
+    const auto end = [&](size_t i) { return start(i) + size(i); };
+
+    std::vector<size_t> row;
+    for (size_t i = 0; i < units.size(); ++i) {
+        if (units[i].movable) {
+            row.push_back(i);
+        }
+    }
+    // The outermost are those at the edges of the selection, the others lie between them in the order of their centres
+    std::iter_swap(row.begin(), std::ranges::min_element(row, {}, start));
+    std::iter_swap(row.end() - 1,
+                   std::max_element(row.begin() + 1, row.end(), [&](size_t a, size_t b) { return end(a) < end(b); }));
+    std::stable_sort(row.begin() + 1, row.end() - 1,
+                     [&](size_t a, size_t b) { return start(a) + end(a) < start(b) + end(b); });
+
+    double gap = start(row.back()) - end(row.front());
+    for (size_t k = 1; k + 1 < row.size(); ++k) {
+        gap -= size(row[k]);
+    }
+    gap /= static_cast<double>(row.size() - 1);
+
+    std::vector<Move> moves;
+    double at = end(row.front()) + gap;
+    for (size_t k = 1; k + 1 < row.size(); ++k) {
+        const double d = at - start(row[k]);
+        if (std::abs(d) >= IN_PLACE) {
+            moves.push_back({row[k], across ? d : 0, across ? 0 : d});
+        }
+        at += size(row[k]) + gap;
     }
     return moves;
 }

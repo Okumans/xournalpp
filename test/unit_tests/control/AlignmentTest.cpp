@@ -103,6 +103,100 @@ TEST(Alignment, whatIsInPlaceCannotMoveOrStaysIsLeftOut) {
     EXPECT_FALSE(boundsOf(std::vector<AlignUnit>{}).has_value());
 }
 
+/// The gaps between the boxes in the order of their starts
+std::vector<double> gapsAcross(std::vector<Rectangle<double>> boxes) {
+    std::ranges::sort(boxes, {}, [](const auto& b) { return b.x; });
+    std::vector<double> gaps;
+    for (size_t i = 1; i < boxes.size(); ++i) {
+        gaps.push_back(boxes[i].x - boxes[i - 1].x - boxes[i - 1].width);
+    }
+    return gaps;
+}
+
+TEST(Alignment, equalSpacesBetweenTheOutermostWhichStay) {
+    // Not in the order of the page, and of different sizes
+    const std::vector<AlignUnit> units{unit(200, 5, 50, 10), unit(0, 70, 30, 20), unit(40, 200, 10, 40),
+                                       unit(60, 0, 20, 8)};
+    const auto moves = spaceEvenly(units, SpaceAxis::ACROSS);
+    ASSERT_EQ(moves.size(), 2U);
+    const auto across = moved(units, moves);
+    EXPECT_EQ(across[0], units[0].bounds);
+    EXPECT_EQ(across[1], units[1].bounds);
+    for (double gap: gapsAcross(across)) {
+        EXPECT_NEAR(gap, 140.0 / 3, 1e-9);
+    }
+    EXPECT_LT(across[2].x, across[3].x) << "the order stays";
+    EXPECT_DOUBLE_EQ(across[2].y, 200) << "nothing moves the other way";
+
+    const auto down = moved(units, spaceEvenly(units, SpaceAxis::DOWN));
+    // From the top: 0..8, 10 high, 20 high, 200..240. Room 200 - 8 - 30 for three gaps
+    EXPECT_DOUBLE_EQ(down[3].y, 0);
+    EXPECT_DOUBLE_EQ(down[0].y, 62);
+    EXPECT_DOUBLE_EQ(down[1].y, 126);
+    EXPECT_DOUBLE_EQ(down[2].y, 200);
+    EXPECT_DOUBLE_EQ(down[0].x, 200);
+}
+
+TEST(Alignment, withTooLittleRoomAllOverlapEqually) {
+    const std::vector<AlignUnit> units{unit(0, 0, 40, 10), unit(5, 0, 40, 10), unit(50, 0, 40, 10),
+                                       unit(60, 0, 40, 10)};
+    const auto after = moved(units, spaceEvenly(units, SpaceAxis::ACROSS));
+    for (double gap: gapsAcross(after)) {
+        EXPECT_NEAR(gap, -20, 1e-9);
+    }
+    EXPECT_DOUBLE_EQ(after[0].x, 0);
+    EXPECT_DOUBLE_EQ(after[3].x, 60);
+}
+
+TEST(Alignment, theOutermostAreThoseAtTheEdgesOfTheSelection) {
+    // The one which ends last begins before another one
+    const std::vector<AlignUnit> units{unit(0, 0, 10, 10), unit(40, 0, 100, 10), unit(50, 0, 10, 10)};
+    const auto after = moved(units, spaceEvenly(units, SpaceAxis::ACROSS));
+    EXPECT_DOUBLE_EQ(after[0].x, 0);
+    EXPECT_DOUBLE_EQ(after[1].x, 40);
+    EXPECT_DOUBLE_EQ(after[2].x, 20);
+    // One which is as wide as all: another one is at the other end, and none is lost
+    const std::vector<AlignUnit> wide{unit(0, 0, 100, 10), unit(10, 0, 10, 10), unit(60, 0, 10, 10)};
+    const auto moves = spaceEvenly(wide, SpaceAxis::ACROSS);
+    ASSERT_EQ(moves.size(), 1U);
+    EXPECT_EQ(moves[0].unit, 1U);
+}
+
+TEST(Alignment, spacesWhichAreEqualAlreadyNeedNoMove) {
+    const std::vector<AlignUnit> units{unit(0, 0, 10, 10), unit(1.0 / 3, 0, 10, 10), unit(100, 0, 20, 10),
+                                       unit(47, 0, 3, 10)};
+    for (SpaceAxis axis: {SpaceAxis::ACROSS, SpaceAxis::DOWN}) {
+        auto again = units;
+        const auto after = moved(units, spaceEvenly(units, axis));
+        for (size_t i = 0; i < again.size(); ++i) {
+            again[i].bounds = after[i];
+        }
+        EXPECT_TRUE(spaceEvenly(again, axis).empty());
+    }
+}
+
+TEST(Alignment, spacesTakeThreeWhichCanMoveAndMarksOnPdfTextDoNotCount) {
+    const std::vector<AlignUnit> two{unit(0, 0, 10, 10), unit(90, 0, 10, 10)};
+    EXPECT_FALSE(canSpaceEvenly({}));
+    EXPECT_FALSE(canSpaceEvenly(two));
+    EXPECT_TRUE(spaceEvenly({}, SpaceAxis::ACROSS).empty());
+    EXPECT_TRUE(spaceEvenly(two, SpaceAxis::ACROSS).empty());
+
+    // A mark between two, or outside of them, is no third one
+    const std::vector<AlignUnit> marked{two[0], two[1], unit(20, 0, 10, 10, false), unit(300, 0, 10, 10, false)};
+    EXPECT_FALSE(canSpaceEvenly(marked));
+    EXPECT_TRUE(spaceEvenly(marked, SpaceAxis::ACROSS).empty());
+
+    // With a third one the spaces are the same as without the marks
+    auto three = marked;
+    three.push_back(unit(12, 0, 10, 10));
+    ASSERT_TRUE(canSpaceEvenly(three));
+    const auto moves = spaceEvenly(three, SpaceAxis::ACROSS);
+    ASSERT_EQ(moves.size(), 1U);
+    EXPECT_EQ(moves[0].unit, 4U);
+    EXPECT_DOUBLE_EQ(moves[0].dx, 33);
+}
+
 TEST(Alignment, closeStrokesOfOneToolAreOneUnit) {
     Elements e;
     e.stroke(0, 0, 10, 10);

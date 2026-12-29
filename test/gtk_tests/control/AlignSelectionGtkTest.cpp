@@ -31,6 +31,7 @@ namespace {
 using P = xoj::util::Point<double>;
 using xoj::align::AlignEdge;
 using xoj::align::AlignTo;
+using xoj::align::SpaceAxis;
 
 class AlignSelectionGtk: public ::testing::Test, public ToolFixture {
 protected:
@@ -71,6 +72,13 @@ protected:
         ASSERT_TRUE(enabled(Action::ALIGN_SELECTION));
         gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.align-selection", "t",
                                    static_cast<guint64>(edge));
+        pump();
+    }
+
+    void space(SpaceAxis axis) {
+        ASSERT_TRUE(enabled(Action::SPACE_SELECTION));
+        gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.space-selection", "t",
+                                   static_cast<guint64>(axis));
         pump();
     }
 
@@ -250,9 +258,73 @@ TEST_F(AlignSelectionGtk, theCommandsAreOffWhenThereIsNothingToAlign) {
     EXPECT_FALSE(enabled(Action::ALIGN_SELECTION));
 }
 
+TEST_F(AlignSelectionGtk, equalSpacesAreOneStepOfTheirOwn) {
+    Shape* a = box(20, 100);
+    Shape* b = box(80, 200);
+    Shape* c = box(300, 150, 60);
+    const std::string before = saved();
+    selectAll();
+    undoStack().clearContents();
+    alignTo(AlignTo::PAGE);  // it has no effect on the spaces
+
+    space(SpaceAxis::ACROSS);
+    EXPECT_NEAR(a->getSnappedBounds().x, 20, 1e-9);
+    EXPECT_NEAR(b->getSnappedBounds().x, 160, 1e-9);
+    EXPECT_NEAR(c->getSnappedBounds().x, 300, 1e-9);
+    EXPECT_NEAR(b->getSnappedBounds().y, 200, 1e-9);
+    EXPECT_EQ(undoStack().undoDescription(), "Undo: Space evenly");
+    EXPECT_EQ(selectionSize(), 3U);
+    const std::string after = saved();
+
+    space(SpaceAxis::ACROSS);  // equal already
+    EXPECT_EQ(saved(), after);
+    UndoRedoController::undo(control.get());
+    EXPECT_EQ(saved(), before);
+    EXPECT_FALSE(undoStack().canUndo()) << "one step";
+    UndoRedoController::redo(control.get());
+    EXPECT_EQ(saved(), after);
+
+    space(SpaceAxis::DOWN);
+    EXPECT_NEAR(c->getSnappedBounds().y, 150, 1e-9);
+    EXPECT_FALSE(undoStack().canRedo());
+}
+
+TEST_F(AlignSelectionGtk, equalSpacesTakeThreeObjectsWhichCanMove) {
+    box(20, 100);
+    box(80, 200);
+    selectAll();
+    EXPECT_TRUE(enabled(Action::ALIGN_SELECTION));
+    EXPECT_FALSE(enabled(Action::SPACE_SELECTION));
+
+    auto mark = std::make_unique<Stroke>();  // as the PDF text tool makes it
+    mark->setToolType(StrokeTool::HIGHLIGHTER);
+    mark->setStrokeCapStyle(StrokeCapStyle::BUTT);
+    mark->setWidth(10);
+    mark->addPoint(Point(200, 50));
+    mark->addPoint(Point(280, 50));
+    Stroke* m = add(std::move(mark));
+    control->clearSelection();
+    selectAll();
+    EXPECT_FALSE(enabled(Action::SPACE_SELECTION)) << "a mark on PDF text is no third object";
+
+    Shape* c = box(300, 330);
+    control->clearSelection();
+    selectAll();
+    space(SpaceAxis::DOWN);
+    EXPECT_DOUBLE_EQ(m->getSnappedBounds().y, 50) << "it stays";
+    EXPECT_NEAR(c->getSnappedBounds().y, 330, 1e-9);
+    control->clearSelection();
+    pump();
+    EXPECT_FALSE(enabled(Action::SPACE_SELECTION));
+}
+
 TEST_F(AlignSelectionGtk, theKeysStayWithTextFields) {
     for (guint key: {GDK_KEY_a, GDK_KEY_h, GDK_KEY_d, GDK_KEY_w, GDK_KEY_v, GDK_KEY_s, GDK_KEY_b}) {
         EXPECT_TRUE(xoj::keys::textFieldKeepsAccelerator(app, key, GDK_ALT_MASK)) << gdk_keyval_name(key);
+    }
+    for (guint key: {GDK_KEY_h, GDK_KEY_v}) {
+        const auto modifiers = static_cast<GdkModifierType>(GDK_ALT_MASK | GDK_SHIFT_MASK);
+        EXPECT_TRUE(xoj::keys::textFieldKeepsAccelerator(app, key, modifiers)) << gdk_keyval_name(key);
     }
     char** accels = gtk_application_get_accels_for_action(app, "win.align-selection(uint64 4)");
     EXPECT_STREQ(accels[0], "<Alt>v");

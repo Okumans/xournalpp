@@ -3,6 +3,7 @@
 #include <algorithm>     // for any_of
 #include <memory>        // for make_unique
 #include <shared_mutex>  // for shared_lock
+#include <utility>       // for move
 
 #include "control/Control.h"                 // for Control
 #include "control/RememberedSelection.h"     // for RememberedSelection
@@ -92,6 +93,7 @@ void AlignController::selectionChanged() {
     const bool usable = s && s->movable;
     actions->enableAction(Action::ALIGN_SELECTION, usable);
     actions->enableAction(Action::ALIGN_TO, usable);
+    actions->enableAction(Action::SPACE_SELECTION, s && canSpaceEvenly(s->units));
     if (s) {
         actions->setActionState(Action::ALIGN_TO, s->target);
     }
@@ -111,13 +113,27 @@ void AlignController::align(AlignEdge edge) {
         return;
     }
     const PageRef page = selection->getSourcePage();
-    const auto targetOf = [&](const std::vector<AlignUnit>& units) {
-        return s->target == AlignTo::PAGE ? Rectangle<double>(0, 0, page->getWidth(), page->getHeight()) :
-                                            boundsOf(units).value_or(Rectangle<double>{});
-    };
-    if (xoj::align::align(s->units, edge, targetOf(s->units)).empty()) {
+    move(
+            [edge, page, toPage = s->target == AlignTo::PAGE](const std::vector<AlignUnit>& units) {
+                const auto target = toPage ? Rectangle<double>(0, 0, page->getWidth(), page->getHeight()) :
+                                             boundsOf(units).value_or(Rectangle<double>{});
+                return xoj::align::align(units, edge, target);
+            },
+            _("Align"));
+}
+
+void AlignController::spaceEvenly(SpaceAxis axis) {
+    move([axis](const std::vector<AlignUnit>& units) { return xoj::align::spaceEvenly(units, axis); },
+         _("Space evenly"));
+}
+
+void AlignController::move(const MovesOf& movesOf, std::string description) {
+    const EditSelection* selection = selectionOf(control);
+    const auto s = situation();
+    if (!selection || !s || movesOf(s->units).empty()) {
         return;  // in place already: no undo step, and the file is not changed
     }
+    const PageRef page = selection->getSourcePage();
 
     std::vector<Element*> elements;
     {
@@ -128,16 +144,16 @@ void AlignController::align(AlignEdge edge) {
     // The elements are the page's again, with all that the selection had still to give them
     control.clearSelectionEndText(true);
 
-    auto step = std::make_unique<GeometryUndoAction>(page, _("Align"));
+    auto step = std::make_unique<GeometryUndoAction>(page, std::move(description));
     Range changed;
     {
         DocumentWrite write(*control.getDocument());
         const auto units = unitsOf(elements);
-        for (const Move& move: xoj::align::align(units, edge, targetOf(units))) {
-            for (Element* e: units[move.unit].elements) {
+        for (const Move& m: movesOf(units)) {
+            for (Element* e: units[m.unit].elements) {
                 auto before = e->rememberGeometry();
                 changed = changed.unite(Range(e->getBoundingBox()));
-                e->move(move.dx, move.dy);
+                e->move(m.dx, m.dy);
                 changed = changed.unite(Range(e->getBoundingBox()));
                 step->add(e, std::move(before), e->rememberGeometry());
             }
