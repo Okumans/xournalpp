@@ -4,7 +4,6 @@
 #include <cmath>
 
 #include "control/Control.h"
-#include "control/ShapeToolKind.h"
 #include "control/ToolHandler.h"
 #include "control/actions/ActionDatabase.h"
 #include "control/canvastool/CanvasTool.h"
@@ -13,22 +12,6 @@
 #include "gui/toolbarMenubar/ToolPageLayer.h"
 #include "model/Document.h"
 #include "util/i18n.h"
-
-namespace {
-
-const char* toolName(const ToolHandler& tools) {
-    if (tools.getToolType() == TOOL_SHAPE) {
-        return _(getShapeToolKindSpec(tools.getShapeKind()).label);
-    }
-    const auto drawing = tools.getDrawingType();
-    if ((tools.getToolType() == TOOL_PEN || tools.getToolType() == TOOL_HIGHLIGHTER) && drawing >= DRAWING_TYPE_LINE) {
-        return _(xoj::tool::getDrawingTypeSpec(drawing).displayName);
-    }
-
-    return _(tools.activeCanvasTool().spec().displayName);
-}
-
-}  // namespace
 
 StatusLine::StatusLine(Control& control, MainWindow& window):
         control(control),
@@ -83,7 +66,7 @@ StatusLine::~StatusLine() { control.getZoomControl()->removeZoomListener(this); 
 
 void StatusLine::updateTool() {
     const auto& tools = *control.getToolHandler();
-    gtk_label_set_text(tool, toolName(tools));
+    gtk_label_set_text(tool, tools.activeCanvasTool().currentName(tools));
     gtk_widget_set_visible(GTK_WIDGET(color), tools.hasCapability(TOOL_CAP_COLOR));
     gtk_widget_queue_draw(GTK_WIDGET(color));
 
@@ -114,9 +97,9 @@ void StatusLine::updateHint() {
         text = _("Esc finish · Ctrl+B bold");
     } else if (selectionActive) {
         text = _("Del delete · arrows nudge");
-    } else if (control.getToolHandler()->getToolType() == TOOL_HAND) {
+    } else if (control.getToolHandler()->activeCanvasTool().pansView()) {
         text = _("Drag to pan");
-    } else if (control.getToolHandler()->getToolType() == TOOL_TEXT) {
+    } else if (control.getToolHandler()->activeCanvasTool().formatsNewText()) {
         text = _("Click to start typing");
     } else {
         text = _("Ctrl+K commands · ? shortcuts");

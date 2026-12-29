@@ -204,7 +204,8 @@ bool runTool(Control* control, GtkWidget*, const Entry& entry, guint) {
     }
     const auto tool = static_cast<ToolType>(entry.target);
     actions->fireChangeActionState(Action::SELECT_TOOL, tool);
-    if (tool == TOOL_PEN || tool == TOOL_HIGHLIGHTER) {
+    constexpr unsigned int DRAWING_MODES = TOOL_CAP_SPLINE | TOOL_CAP_RECOGNIZER | TOOL_CAP_COORDINATE_SYSTEM;
+    if (xoj::tool::typeToCapabilities(tool) & DRAWING_MODES) {
         // These keys return to freehand when a drawing mode is active.
         const Action shapeAction = xoj::tool::drawingTypeAction(control->getToolHandler()->getDrawingType());
         if (shapeAction != Action::ENUMERATOR_COUNT) {
@@ -243,7 +244,7 @@ bool runSize(Control* control, GtkWidget*, const Entry&, guint keyval) {
     auto* actions = control->getActionDatabase();
     auto* tools = control->getToolHandler();
     const int step = keyval == GDK_KEY_bracketright ? 1 : -1;
-    if (tools->getToolType() == TOOL_TEXT && actions->isActionEnabled(Action::FONT)) {
+    if (tools->activeCanvasTool().formatsNewText() && actions->isActionEnabled(Action::FONT)) {
         xoj::font::stepSize(G_ACTION(actions->getAction(Action::FONT).get()), step);
         return true;
     }

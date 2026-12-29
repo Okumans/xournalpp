@@ -381,6 +381,8 @@ public:
 
     /// How the active tool behaves
     const xoj::canvastool::CanvasTool& activeCanvasTool() const;
+    /// The one chosen, also while a button or a gesture uses another, see getToolbarToolType()
+    const xoj::canvastool::CanvasTool& toolbarCanvasTool() const;
 
     /**
      * @brief Get the Tool Type of the tool selected in the toolbar
