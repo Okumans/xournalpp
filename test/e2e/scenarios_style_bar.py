@@ -668,3 +668,27 @@ def gallery_light_dark_narrow(t: T) -> None:
 
         t.kill_app()
         t.set_output_size(1280)
+
+
+@scenario("stylebar.undo_with_popover_open", "stylebar")
+def undo_with_popover_open(t: T) -> None:
+    """Undo and redo work while a popover of the style bar is open, and the popover stays."""
+    t.start()
+    t.tool("pen")
+    t.draw([(200, 140), (360, 140)], step=5)
+    t.draw([(200, 240), (360, 240)], step=5)
+    relocate(t)
+    open_popover(t, PEN_TOOL, "fill")
+    open_band = region(t.frame(), 0, 104, 1280, 116).copy()
+    t.combo("ctrl+z")
+    t.combo("ctrl+z")
+    t.combo("ctrl+y")
+    t.combo("ctrl+z")
+    t.combo("ctrl+shift+z")
+    t.settle(timeout=2, quiet=0.25)
+    t.snap("after-undo-redo")
+    t.check(frame_diff(open_band, region(t.frame(), 0, 104, 1280, 116)) < 300, "the popover is still open")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    n = len(saved(t).strokes)
+    t.check(n == 1, "undo and both kinds of redo went through", f"strokes={n}")

@@ -15,6 +15,7 @@
 #include "control/ToolEnums.h"  // for ToolSize, EraserType
 #include "control/tools/TextEditor.h"
 #include "gui/stylebar/PopoverOverCanvas.h"         // for keepOpenOverCanvas
+#include "gui/stylebar/PopoverShortcuts.h"          // for passUndoAndRedo
 #include "gui/stylebar/StylePreview.h"              // for newCorners, newPathMode, newHead, newNoFill, newHollowDot
 #include "gui/stylebar/StyleRowBox.h"               // for XojStyleRowBox
 #include "gui/toolbarMenubar/SizeDot.h"             // for newSizeDot, toolSizeName
@@ -360,6 +361,7 @@ GtkWidget* StyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkW
     gtk_popover_set_child(GTK_POPOVER(popover), content);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(button), popover);
     popovers.push_back(GTK_POPOVER(popover));
+    xoj::stylebar::passUndoAndRedo(GTK_POPOVER(popover));
 
     // When a popover closes while editing text or with a selection, restore canvas focus after GTK finishes popover
     // teardown (GTK4 returns focus to the parent GtkMenuButton after emitting "closed").
@@ -569,6 +571,7 @@ StyleBar::StyleBar(GtkRevealer* revealer, GtkBox* slot, StyleBarSource* source, 
     gtk_popover_set_child(morePopover, buildMenu());
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(more), menu);
     popovers.push_back(morePopover);
+    xoj::stylebar::passUndoAndRedo(morePopover);
     xoj_style_row_box_set_more(XOJ_STYLE_ROW_BOX(r), more);
     xoj_style_row_box_set_overflow_callback(XOJ_STYLE_ROW_BOX(r),
                                             [this](uint32_t overflow) { updateMenuRows(overflow); });
