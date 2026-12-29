@@ -10,8 +10,8 @@ from scenarios_shape_style import (MENU_DY, MENU_Y0, MIXED, ROW_Y, STROKE_SELECT
 
 SQUARES = [square(150, 100, "#000000ff"), square(300, 190, "#ff0000ff"), square(450, 280, "#0000ffff")]
 # From the Align button to the buttons of its popover
-LEFT, TOP = (-41, 127), (50, 127)
-TO_PAGE = (64, 203)
+LEFT, TOP = (-71, 127), (20, 127)
+TO_PAGE = (160, 203)
 
 
 def select_all(t: T) -> None:

@@ -1,13 +1,17 @@
 #include "AlignController.h"
 
-#include <memory>        // for make_unique
-#include <shared_mutex>  // for shared_lock
-#include <utility>       // for move
+#include <algorithm>      // for any_of, find, find_if
+#include <memory>         // for make_unique
+#include <shared_mutex>   // for shared_lock
+#include <span>           // for span
+#include <unordered_map>  // for unordered_map
+#include <utility>        // for move
 
 #include "control/Control.h"                      // for Control
 #include "control/RememberedSelection.h"          // for RememberedSelection
 #include "control/actions/ActionDatabase.h"       // for ActionDatabase
 #include "control/events/AppEvents.h"             // for AppEvents
+#include "control/interaction/PickAt.h"           // for pickAt, PickLayer
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/tools/EditSelection.h"          // for EditSelection
 #include "gui/MainWindow.h"                       // for MainWindow
@@ -63,6 +67,8 @@ AlignController::AlignController(Control& control):
             // Told when the main loop is idle: a selection which was only built again is there by then
             if (changes.selection && !selectionOf(this->control)) {
                 this->pageChosenFor.clear();
+                this->chosen.reset();
+                this->toChosen = false;
             }
         })) {}
 
@@ -71,14 +77,25 @@ auto AlignController::situation() const -> std::optional<Situation> {
     if (!selection) {
         return std::nullopt;
     }
-    Situation s;
-    std::vector<Element*> elements;
-    {
-        std::shared_lock lock(*control.getDocument());
-        elements = elementsOf(*selection);
-        s.units = unitsOf(elements);
+    std::shared_lock lock(*control.getDocument());
+    return situationOf(elementsOf(*selection));
+}
+
+auto AlignController::situationOf(const std::vector<Element*>& elements) const -> Situation {
+    Situation s{unitsOf(elements), std::nullopt, AlignTo::SELECTION};
+    if (chosen && s.units.size() > 1) {
+        const auto unit = std::ranges::find_if(s.units, [&](const AlignUnit& u) {
+            return std::ranges::any_of(u.elements, [&](const Element* e) { return e->getElementId() == *chosen; });
+        });
+        if (unit != s.units.end()) {
+            s.chosen = static_cast<size_t>(unit - s.units.begin());
+        }
     }
-    s.pageChosen = !pageChosenFor.empty() && pageChosenFor == idsOf(elements);
+    if (toChosen && s.chosen) {
+        s.wanted = AlignTo::CHOSEN;
+    } else if (!pageChosenFor.empty() && pageChosenFor == idsOf(elements)) {
+        s.wanted = AlignTo::PAGE;
+    }
     return s;
 }
 
@@ -88,21 +105,114 @@ void AlignController::selectionChanged() {
         return;
     }
     const auto s = situation();
-    currentOffer = s ? offerFor(s->units, s->pageChosen) : AlignOffer{};
+    if (s && !s->chosen) {
+        // It has left the selection, or is the only object in it. Without a selection it is too early to say: undo and
+        // the commands build it again
+        chosen.reset();
+        toChosen = false;
+    }
+    currentOffer = s ? offerFor(s->units, s->wanted, s->chosen.has_value()) : AlignOffer{};
     actions->enableAction(Action::ALIGN_SELECTION, currentOffer.align);
     actions->enableAction(Action::ALIGN_TO, currentOffer.align);
+    actions->enableAction(Action::ALIGN_TO_CHOSEN, currentOffer.allows(AlignTo::CHOSEN));
+    actions->enableAction(Action::ALIGN_TO_NEXT, currentOffer.choose);
     actions->enableAction(Action::SPACE_SELECTION, currentOffer.space);
     if (s) {
         actions->setActionState(Action::ALIGN_TO, currentOffer.target);
+        actions->setActionState(Action::ALIGN_TO_CHOSEN, currentOffer.target);
     }
+    showPin(s);
+}
+
+void AlignController::showPin(const std::optional<Situation>& s) const {
+    EditSelection* selection = selectionOf(control);
+    if (!selection) {
+        return;
+    }
+    std::optional<Rectangle<double>> area;
+    if (s && s->chosen && currentOffer.target == AlignTo::CHOSEN) {
+        std::shared_lock lock(*control.getDocument());
+        Range range;
+        for (const Element* e: s->units[*s->chosen].elements) {
+            range = range.unite(Range(e->getSelectionBounds()));  // with the line width, as the frame of the selection
+        }
+        area = Rectangle<double>(range);
+    }
+    selection->setPinned(area);
+}
+
+void AlignController::targetChanged() {
+    selectionChanged();
+    control.getStyleBarController()->notifyChanged();
+}
+
+void AlignController::choose(const AlignUnit* unit) {
+    chosen = unit ? std::optional(unit->elements.front()->getElementId()) : std::nullopt;
+    toChosen = chosen.has_value();
+    targetChanged();
+}
+
+auto AlignController::unitAt(const Situation& s, double x, double y) const -> std::optional<size_t> {
+    using namespace xoj::interaction;
+    std::unordered_map<const Element*, size_t> unitOf;
+    for (size_t i = 0; i < s.units.size(); ++i) {
+        for (const Element* e: s.units[i].elements) {
+            unitOf.emplace(e, i);
+        }
+    }
+    PickLayer selected;  // back to front, as pickAt wants them
+    const EditSelection* selection = selectionOf(control);
+    for (const Element* e: selection->getElementsView()) {
+        if (unitOf.contains(e)) {
+            selected.elements.push_back(e);
+        }
+    }
+    // As a double click on the selection finds what to open: generous, and inside a hollow shape too
+    const HitContext ctx{control.getWindow()->getXournal()->getZoom(), HitPurpose::Activate};
+    std::shared_lock lock(*control.getDocument());
+    const Element* found = pickAt(std::span(&selected, 1), x, y, ctx, {.interior = true}).element;
+    return found ? std::optional(unitOf.at(found)) : std::nullopt;
+}
+
+void AlignController::clickAt(double x, double y) {
+    const auto s = situation();
+    if (!s || !currentOffer.choose) {
+        return;
+    }
+    if (const auto unit = unitAt(*s, x, y)) {
+        const bool isTarget = currentOffer.target == AlignTo::CHOSEN && s->chosen == unit;
+        choose(isTarget ? nullptr : &s->units[*unit]);
+    }
+}
+
+void AlignController::doublePressAt(double x, double y) {
+    if (const auto s = situation(); s && s->chosen && unitAt(*s, x, y)) {
+        choose(nullptr);
+    }
+}
+
+void AlignController::chooseNext() {
+    const auto s = situation();
+    if (!s || !currentOffer.choose) {
+        return;
+    }
+    const auto order = readingOrder(s->units);
+    auto next = order.begin();
+    if (currentOffer.target == AlignTo::CHOSEN && s->chosen) {
+        next = std::ranges::find(order, *s->chosen) + 1;
+    }
+    choose(next == order.end() ? nullptr : &s->units[*next]);
+    selectionOf(control)->ensurePinnedIsVisible();
 }
 
 void AlignController::setTarget(AlignTo target) {
     if (const EditSelection* selection = selectionOf(control)) {
-        pageChosenFor = target == AlignTo::PAGE ? idsOf(elementsOf(*selection)) : decltype(pageChosenFor){};
+        toChosen = target == AlignTo::CHOSEN && chosen;
+        if (target != AlignTo::CHOSEN) {
+            pageChosenFor = target == AlignTo::PAGE ? idsOf(elementsOf(*selection)) : decltype(pageChosenFor){};
+        }
     }
-    selectionChanged();
-    control.getStyleBarController()->notifyChanged();
+    targetChanged();
 }
 
 void AlignController::align(AlignEdge edge) {
@@ -112,23 +222,25 @@ void AlignController::align(AlignEdge edge) {
     }
     const PageRef page = selection->getSourcePage();
     move(
-            [edge, page, toPage = currentOffer.target == AlignTo::PAGE](const std::vector<AlignUnit>& units) {
-                const auto target = toPage ? Rectangle<double>(0, 0, page->getWidth(), page->getHeight()) :
-                                             boundsOf(units).value_or(Rectangle<double>{});
-                return xoj::align::align(units, edge, target);
+            [edge, page, to = currentOffer.target](const Situation& s) {
+                if (to == AlignTo::CHOSEN && s.chosen) {
+                    return xoj::align::align(s.units, edge, s.units[*s.chosen].bounds, s.chosen);
+                }
+                const auto target = to == AlignTo::PAGE ? Rectangle<double>(0, 0, page->getWidth(), page->getHeight()) :
+                                                          boundsOf(s.units).value_or(Rectangle<double>{});
+                return xoj::align::align(s.units, edge, target);
             },
             _("Align"));
 }
 
 void AlignController::spaceEvenly(SpaceAxis axis) {
-    move([axis](const std::vector<AlignUnit>& units) { return xoj::align::spaceEvenly(units, axis); },
-         _("Space evenly"));
+    move([axis](const Situation& s) { return xoj::align::spaceEvenly(s.units, axis); }, _("Space evenly"));
 }
 
 void AlignController::move(const MovesOf& movesOf, std::string description) {
     const EditSelection* selection = selectionOf(control);
     const auto s = situation();
-    if (!selection || !s || movesOf(s->units).empty()) {
+    if (!selection || !s || movesOf(*s).empty()) {
         return;  // in place already: no undo step, and the file is not changed
     }
     const PageRef page = selection->getSourcePage();
@@ -148,9 +260,9 @@ void AlignController::move(const MovesOf& movesOf, std::string description) {
     Range changed;
     {
         DocumentWrite write(*control.getDocument());
-        const auto units = unitsOf(elements);
-        for (const Move& m: movesOf(units)) {
-            for (Element* e: units[m.unit].elements) {
+        const Situation now = situationOf(elements);
+        for (const Move& m: movesOf(now)) {
+            for (Element* e: now.units[m.unit].elements) {
                 auto before = e->rememberGeometry();
                 changed = changed.unite(Range(e->getBoundingBox()));
                 e->move(m.dx, m.dy);

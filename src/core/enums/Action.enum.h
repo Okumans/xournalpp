@@ -48,6 +48,8 @@ enum class Action : size_t {
     ARRANGE_SELECTION_ORDER,
     ALIGN_SELECTION,
     ALIGN_TO,
+    ALIGN_TO_CHOSEN,
+    ALIGN_TO_NEXT,
     SPACE_SELECTION,
     UNDO,
     REDO,

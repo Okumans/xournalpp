@@ -23,7 +23,7 @@ namespace xoj::align {
 enum class AlignEdge { LEFT, CENTER, RIGHT, TOP, MIDDLE, BOTTOM, BOTH };
 
 /// What the units are lined up with; the order is that of the targets of win.align-to
-enum class AlignTo { SELECTION, PAGE };
+enum class AlignTo { SELECTION, CHOSEN, PAGE };
 
 /// The order is that of the targets of win.space-selection
 enum class SpaceAxis { ACROSS, DOWN };
@@ -46,6 +46,10 @@ constexpr double HANDWRITING_GAP = 16.0;
 /// Which of the elements move together. The only place which knows what a unit is. In the order of the first element of
 /// each unit. The caller holds the document lock.
 std::vector<AlignUnit> unitsOf(std::span<Element* const> selected, double handwritingGap = HANDWRITING_GAP);
+
+/// The units row by row, each from left to right. A row are those whose middle lies above the lower edge of its first
+/// one
+std::vector<size_t> readingOrder(std::span<const AlignUnit> units);
 
 /// The box around all units, nothing if there is none
 std::optional<xoj::util::Rectangle<double>> boundsOf(std::span<const AlignUnit> units);

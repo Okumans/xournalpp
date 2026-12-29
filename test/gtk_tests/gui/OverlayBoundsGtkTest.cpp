@@ -20,7 +20,9 @@
 #include "../WholePageView.h"
 #include "../control/ToolFixture.h"
 #include "control/ToolHandler.h"
+#include "control/align/AlignController.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/tools/EditSelection.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Link.h"
 #include "model/Text.h"
@@ -131,6 +133,14 @@ protected:
     /// Runs the steps; after each one, every view keeps to its bounds and the canvas looks as if it was composed anew.
     /// The tolerance is for each colour channel, see differingPixels()
     void run(const std::vector<Step>& steps, const char* viewClass, int tolerance = 2) {
+        compareSteps(steps, tolerance);
+        bool painted = false;
+        for (const std::string& name: seen) {
+            painted = painted || name.find(viewClass) != std::string::npos;
+        }
+        EXPECT_TRUE(painted) << "no " << viewClass << " painted anything";
+    }
+    void compareSteps(const std::vector<Step>& steps, int tolerance) {
         GtkWidget* canvas = xournal->getWidget();
         waitForPage();
         canvasPicture(canvas);
@@ -158,11 +168,6 @@ protected:
                 checkView(*v);
             }
         }
-        bool painted = false;
-        for (const std::string& name: seen) {
-            painted = painted || name.find(viewClass) != std::string::npos;
-        }
-        EXPECT_TRUE(painted) << "no " << viewClass << " painted anything";
     }
 
     /// Press, the motions, release
@@ -314,6 +319,38 @@ TEST_P(OverlayBoundsGtkTest, aHoveredLink) {
     run({[this] { move(90, 105, GdkModifierType(0)); }}, "LinkHighlightView");
     move(250, 250, GdkModifierType(0));  // the pointer leaves it
     canvasPicture(xournal->getWidget());
+}
+
+/// The selection is no overlay view, but the canvas asks it in the same way. The pin reaches out of its frame
+TEST_P(OverlayBoundsGtkTest, theChosenObjectOfASelection) {
+    addStroke(60);
+    addStroke(160);
+    edit([&](const DocumentWrite& write) {
+        auto dot = std::make_unique<Stroke>();  // at the top of the page: its pin is below
+        dot->setWidth(2);
+        dot->addPoint(Point(250, 2));
+        dot->addPoint(Point(251, 2));
+        page->getSelectedLayer()->addElement(write, std::move(dot));
+    });
+    page->firePageChanged();
+    choose(TOOL_SMART_SELECT);
+    control->selectAllOnPage();
+    runFor(100);
+    const auto next = [this] {
+        const auto before = xournal->getSelection()->getPinned();
+        control->getAlignController().chooseNext();
+        const auto after = xournal->getSelection()->getPinned();
+        EXPECT_NE(before.has_value() ? before->y : -1, after.has_value() ? after->y : -1);
+    };
+    EditSelection* sel = xournal->getSelection();
+    ASSERT_NE(sel, nullptr);
+    const auto r = sel->getRect();
+    compareSteps(
+            {next, next, next, next, next, [&] { sel->mouseDown(CURSOR_SELECTION_MOVE, 100, 60); },
+             [&] { sel->mouseMove(120, 90, true, false); }, [&] { sel->mouseMove(60, 40, true, false); },
+             [&] { sel->mouseUp(); }, [&] { sel->mouseDown(CURSOR_SELECTION_ROTATE, r.x + r.width / 2, r.y - 20); },
+             [&] { sel->mouseMove(r.x + r.width, r.y, true, false); }, [&] { sel->mouseUp(); }, next, next, next},
+            2);
 }
 
 INSTANTIATE_TEST_SUITE_P(Zooms, OverlayBoundsGtkTest, ::testing::Values(1.0, 2.5),

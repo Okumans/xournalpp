@@ -42,6 +42,7 @@
 
 #include "CursorSelectionType.h"     // for CursorSelectionType, CURS...
 #include "SelectionHandles.h"        // for Layout
+#include "SelectionPin.h"            // for Layout
 #include "SelectionTransform.h"      // for SelectionFrame
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
@@ -305,6 +306,13 @@ public:
      */
     void ensureWithinVisibleArea();
 
+    /// Marks one of the objects with a frame and a pin: the one which the others are lined up with. Nothing: no mark.
+    /// @param area the box around it on the page of the elements, as they are without a running gesture
+    void setPinned(const std::optional<xoj::util::Rectangle<double>>& area);
+    const std::optional<xoj::util::Rectangle<double>>& getPinned() const { return pinned; }
+    /// Scrolls to the marked object, if it cannot be seen
+    void ensurePinnedIsVisible() const;
+
 public:
     /**
      * Handles mouse input for moving and resizing, in pixel-coordinates relative to "view"
@@ -428,6 +436,9 @@ private:
     /// Paints the Handles look: the element's handle dots, no box
     void paintHandlesLook(cairo_t* cr, double zoom) const;
 
+    /// The mark of the pinned object where the running gesture shows it
+    std::optional<SelectionPin::Layout> getPinLayout(double zoom) const;
+
     /// Draws the resize and rotate handles
     void paintHandles(cairo_t* cr, const SelectionHandles::Layout& layout) const;
 
@@ -530,6 +541,7 @@ private:  // DATA
         SelectionFrame frame;
     };
     std::optional<DragStart> dragStart;
+    std::optional<xoj::util::Rectangle<double>> pinned;
     /// Bound linear shapes on the layer that follow this selection live during a move/scale/rotate gesture.
     std::unique_ptr<BindingFollower> follower;
     double relMousePosX{};

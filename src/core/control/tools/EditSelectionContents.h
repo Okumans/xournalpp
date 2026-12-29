@@ -203,6 +203,9 @@ public:
     /// Call it when a gesture starts, before the functions below which describe the gesture
     void beginGesture();
 
+    /// What a running gesture, which has brought the frame to `now`, does to the elements as they are
+    auto changeSinceRelease(const SelectionFrame& now) const -> xoj::util::Matrix;
+
     /// What brings the base to the frame `now`
     auto transformFor(const SelectionFrame& now) const -> SelectionTransform;
 

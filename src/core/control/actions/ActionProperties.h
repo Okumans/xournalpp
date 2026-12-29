@@ -289,6 +289,18 @@ struct ActionProperties<Action::ALIGN_TO> {
     }
 };
 
+/// The entry of ALIGN_TO in the menu which can only be used while an object is chosen: an action is on or off as a
+/// whole
+template <>
+struct ActionProperties<Action::ALIGN_TO_CHOSEN>: ActionProperties<Action::ALIGN_TO> {};
+
+template <>
+struct ActionProperties<Action::ALIGN_TO_NEXT> {
+    static constexpr bool editsText = true;
+    static bool initiallyEnabled(Control*) { return false; }
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getAlignController().chooseNext(); }
+};
+
 template <>
 struct ActionProperties<Action::SPACE_SELECTION> {
     static constexpr bool editsDocument = true;

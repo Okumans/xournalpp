@@ -15,6 +15,7 @@
 #include "control/LinkFollower.h"  // for LinkFollower
 #include "control/ToolEnums.h"     // for TOOL_HAND
 #include "control/ToolHandler.h"   // for ToolHandler
+#include "control/align/AlignController.h"  // for AlignController
 #include "control/canvastool/CanvasTool.h"
 #include "control/settings/Settings.h"          // for Settings
 #include "control/tools/CursorSelectionType.h"  // for CursorSelectionType
@@ -57,6 +58,8 @@ static auto dragModifiers(const InputEvent& event) -> xoj::interaction::DragModi
 
 /// A press which has moved less than this on the screen is still a click
 constexpr double CLICK_DISTANCE = 5.0;
+/// ... and one which lasts less than this many milliseconds, where a short slow drag is to be told from a click
+constexpr guint32 CHOOSE_TIME = 250;
 
 PenInputHandler::PenInputHandler(InputContext* inputContext): AbstractInputHandler(inputContext) {}
 
@@ -240,9 +243,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
                 selection->getSelectionTypeForPos(selectionPos.x, selectionPos.y, xournal->view->getZoom());
         if (selType) {
             xournal->view->getCursor()->setMouseDown(true);
-            if (selType == CURSOR_SELECTION_MOVE) {
-                this->selectionPress = pressOnSelection(event, selectionPos);
-            }
+            this->selectionPress = pressOnSelection(event, selectionPos, selType);
             xournal->selection->mouseDown(selType, selectionPos.x, selectionPos.y);
             return true;
         }
@@ -585,19 +586,38 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 }
 
 bool PenInputHandler::SelectionPress::isClickAt(const InputEvent& event) const {
-    return absolute.distance(event.absolute) < CLICK_DISTANCE;
+    return absolute.distance(event.absolute) < CLICK_DISTANCE && event.timestamp - start < clickTime;
 }
 
-auto PenInputHandler::pressOnSelection(const InputEvent& event, const PositionInputData& pos) const -> SelectionPress {
-    SelectionPress press{event.absolute, {pos.x, pos.y}};
-    press.dragsCopy = this->modifier3;
-    if (pos.isControlDown()) {
+auto PenInputHandler::pressOnSelection(const InputEvent& event, const PositionInputData& pos,
+                                       CursorSelectionType type) const -> SelectionPress {
+    SelectionPress press{.absolute = event.absolute, .onPage = {pos.x, pos.y}, .start = event.timestamp};
+    // Objects at the outside lie under the edge and the handles of the frame: they are chosen there as well
+    const bool moves = type == CURSOR_SELECTION_MOVE;
+    press.dragsCopy = moves && this->modifier3;
+    if (moves && pos.isControlDown()) {
         press.click = &PenInputHandler::followLinkInSelection;
-    } else if (pos.isShiftDown() && !pos.isAltDown() &&
+    } else if (moves && pos.isShiftDown() && !pos.isAltDown() &&
                this->inputContext->getToolHandler()->activeCanvasTool().shiftClickInSelectionAdds()) {
         press.click = &PenInputHandler::addToSelection;
+    } else if (!pos.isControlDown() && !pos.isShiftDown() && !pos.isAltDown() && !modifier2 && !modifier3 &&
+               !modifier4 && !modifier5 &&
+               this->inputContext->getView()->getControl()->getAlignController().offer().choose) {
+        press.click = &PenInputHandler::chooseInSelection;
+        press.clickTime = CHOOSE_TIME;
     }
     return press;
+}
+
+void PenInputHandler::chooseInSelection(EditSelection& selection, const InputEvent& release) {
+    // A pen is never quite still: what it has moved goes back
+    if (!selection.cancelDrag()) {
+        return;  // Escape or a second finger has ended this press
+    }
+    XournalView* view = this->inputContext->getView();
+    const double zoom = view->getZoom();
+    const PositionInputData pos = getInputDataRelativeToCurrentPage(selection.getView(), release);
+    view->getControl()->getAlignController().clickAt(pos.x / zoom, pos.y / zoom);
 }
 
 void PenInputHandler::followLinkInSelection(EditSelection& selection, const InputEvent& release) {
@@ -745,6 +765,15 @@ void PenInputHandler::actionPerform(InputEvent const& event) {
     XojPageView* currentPage = this->getPageAtCurrentPosition(event);
     if (currentPage == nullptr) {
         return;
+    }
+
+    if (EditSelection* selection = this->inputContext->getView()->getSelection();
+        selection && this->selectionPress && this->selectionPress->click == &PenInputHandler::chooseInSelection) {
+        // It opens the object: neither the first click nor this one chooses it
+        this->selectionPress->click = nullptr;
+        const PositionInputData at = getInputDataRelativeToCurrentPage(selection->getView(), event);
+        const double zoom = this->inputContext->getView()->getZoom();
+        this->inputContext->getView()->getControl()->getAlignController().doublePressAt(at.x / zoom, at.y / zoom);
     }
 
     PositionInputData pos = this->getInputDataRelativeToCurrentPage(currentPage, event);

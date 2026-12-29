@@ -1967,6 +1967,7 @@ GtkWidget* StyleBar::newAlignPanel() {
     };
     std::vector<ToggleSpec> targets;
     targets.push_back(target(AlignTo::SELECTION, C_("align to", "Selection"), _("Align to Selection")));
+    targets.push_back(target(AlignTo::CHOSEN, C_("align to", "Chosen object"), _("Align to Chosen Object")));
     targets.push_back(target(AlignTo::PAGE, C_("align to", "Page"), _("Align to Page")));
     GtkWidget* targetTray = buildToggles(std::move(targets));
     gtk_widget_add_css_class(targetTray, "style-bar-text-toggles");

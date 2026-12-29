@@ -1764,6 +1764,8 @@ function xoj.tools.add(opts) end
 ---| "arrange-selection-order"
 ---| "align-selection"
 ---| "align-to"
+---| "align-to-chosen"
+---| "align-to-next"
 ---| "space-selection"
 ---| "undo"
 ---| "redo"

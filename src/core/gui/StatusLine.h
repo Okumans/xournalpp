@@ -18,7 +18,8 @@ public:
 
     void updateTool();
     void setTextEditing(bool editing);
-    void setSelectionActive(bool active);
+    /// @param canChooseObject a click on one of the selected objects lines the others up with it
+    void setSelection(bool active, bool canChooseObject);
 
 private:
     void documentChanged(DocumentChangeType type) override;
@@ -39,6 +40,7 @@ private:
     GtkButton* zoomButton;
     bool textEditing = false;
     bool selectionActive = false;
+    bool canChooseObject = false;
     size_t lastPage = npos;
     size_t lastPageCount = npos;
     long lastZoomPercent = -1;

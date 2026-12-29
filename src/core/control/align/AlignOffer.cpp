@@ -50,19 +50,30 @@ bool AlignOffer::allows(const AlignCommand& command) const {
                       command);
 }
 
-AlignOffer offerFor(std::span<const AlignUnit> units, bool pageChosen) {
+AlignOffer offerFor(std::span<const AlignUnit> units, AlignTo wanted, bool oneIsChosen) {
     AlignOffer offer;
     offer.align = std::ranges::any_of(units, [](const AlignUnit& u) { return u.movable; });
     offer.space = canSpaceEvenly(units);
     const bool several = units.size() > 1;
+    offer.choose = several && offer.align;
     if (offer.align) {
         if (several) {
             offer.targets.push_back(AlignTo::SELECTION);
         }
+        if (several && oneIsChosen) {
+            offer.targets.push_back(AlignTo::CHOSEN);
+        }
         offer.targets.push_back(AlignTo::PAGE);
     }
-    offer.target = several && !pageChosen ? AlignTo::SELECTION : AlignTo::PAGE;
+    offer.target = !several ? AlignTo::PAGE : wanted == AlignTo::CHOSEN && !oneIsChosen ? AlignTo::SELECTION : wanted;
     offer.notes = notesFor(units);
+    if (offer.choose) {
+        offer.notes.insert(offer.notes.begin(),
+                           offer.target == AlignTo::CHOSEN ?
+                                   _("The chosen object stays where it is. Click another selected object to choose it "
+                                     "instead.") :
+                                   _("Click a selected object to line the others up with it."));
+    }
     return offer;
 }
 

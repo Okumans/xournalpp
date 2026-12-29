@@ -1,6 +1,6 @@
 #include "Alignment.h"
 
-#include <algorithm>      // for count_if, iter_swap, max, min_element, sort
+#include <algorithm>      // for count_if, find_if, iter_swap, max, min_element, sort, stable_sort
 #include <cmath>          // for hypot, abs
 #include <numeric>        // for iota
 #include <unordered_map>  // for unordered_map
@@ -181,6 +181,21 @@ std::vector<AlignUnit> unitsOf(std::span<Element* const> selected, double handwr
         }
     }
     return result;
+}
+
+std::vector<size_t> readingOrder(std::span<const AlignUnit> units) {
+    const auto middle = [&](size_t i) { return units[i].bounds.y + units[i].bounds.height / 2; };
+    const auto left = [&](size_t i) { return units[i].bounds.x; };
+    std::vector<size_t> order(units.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::ranges::stable_sort(order, {}, middle);
+    for (auto row = order.begin(); row != order.end();) {
+        const double lower = units[*row].bounds.y + units[*row].bounds.height;
+        const auto next = std::find_if(row + 1, order.end(), [&](size_t i) { return middle(i) >= lower; });
+        std::stable_sort(row, next, [&](size_t a, size_t b) { return left(a) < left(b); });
+        row = next;
+    }
+    return order;
 }
 
 std::optional<Rectangle<double>> boundsOf(std::span<const AlignUnit> units) {

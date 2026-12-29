@@ -23,6 +23,7 @@ using AlignCommand = std::variant<AlignEdge, SpaceAxis, AlignTo>;
 struct AlignOffer {
     bool align = false;
     bool space = false;
+    bool choose = false;  ///< whether one of the objects can be chosen for the others to line up with
     /// What there is to line up with. Empty if nothing can be aligned
     std::vector<AlignTo> targets;
     AlignTo target = AlignTo::SELECTION;
@@ -32,7 +33,10 @@ struct AlignOffer {
     bool allows(const AlignCommand& command) const;
 };
 
-/// @param pageChosen the user wants to align to the page. A single object is aligned to it in any case
-AlignOffer offerFor(std::span<const AlignUnit> units, bool pageChosen);
+/**
+ * @param wanted what the user wants to align to. A single object is aligned to the page in any case
+ * @param oneIsChosen one of the units is the chosen object. Without one, CHOSEN cannot be had
+ */
+AlignOffer offerFor(std::span<const AlignUnit> units, AlignTo wanted, bool oneIsChosen);
 
 }  // namespace xoj::align

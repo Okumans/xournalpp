@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include <limits>    // for numeric_limits
 #include <optional>  // for optional
 
+#include "control/tools/CursorSelectionType.h"  // for CursorSelectionType
 #include "gui/inputdevices/InputEvents.h"  // for InputEvent
 #include "util/Point.h"
 #include "util/raii/AliveFlag.h"
@@ -55,6 +57,8 @@ protected:
         xoj::util::Point<double> onPage;    ///< where a drag is taken up again, with the copy
         Click click = nullptr;              ///< nullptr: a click is a drag which goes nowhere
         bool dragsCopy = false;             ///< a copy is taken along once it is a drag, and not before
+        guint32 start = 0;
+        guint32 clickTime = std::numeric_limits<guint32>::max();  ///< in ms; a longer press is a drag, however short
 
         /// Whether it is still a click if the pointer is there now
         bool isClickAt(const InputEvent& event) const;
@@ -127,11 +131,15 @@ public:
 
 protected:
     /// What this press on the inside of the selection is to do, by the buttons and keys which are held
-    SelectionPress pressOnSelection(const InputEvent& event, const PositionInputData& pos) const;
+    SelectionPress pressOnSelection(const InputEvent& event, const PositionInputData& pos,
+                                    CursorSelectionType type) const;
     /// Ctrl+click: follows a link, also the one of an object that is selected
     void followLinkInSelection(EditSelection& selection, const InputEvent& release);
     /// Shift+click: adds what is under the pointer and not selected
     void addToSelection(EditSelection& selection, const InputEvent& release);
+
+    /// A click with nothing held: the object there is the one which the others are lined up with, or no longer
+    void chooseInSelection(EditSelection& selection, const InputEvent& release);
 
     /// The running sequence has just been ended by the removal of its page view
     virtual void onSequenceAbandoned() {}

@@ -673,19 +673,21 @@ TEST_F(StyleBarTest, AlignPanelAsksForWhatIsOffered) {
     using xoj::align::SpaceAxis;
     setState(rectangles());
     EXPECT_FALSE(groupVisible("align"));
-    setState(withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
+    setState(
+            withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::CHOSEN, AlignTo::PAGE}}));
     EXPECT_TRUE(groupVisible("align"));
     for (GtkWidget* group: {bar->groupWidget(StyleGroup::Align), bar->menuGroupWidget(StyleGroup::Align)}) {
         const AlignPanel panel(group);
-        ASSERT_EQ(panel.all.size(), 11U);
-        EXPECT_EQ(panel.usable(), "+++++++++++");
+        ASSERT_EQ(panel.all.size(), 12U);
+        EXPECT_EQ(panel.usable(), "++++++++++++");
         EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[9])));
-        const std::vector<xoj::align::AlignCommand> commands{
-                AlignEdge::LEFT,   AlignEdge::CENTER, AlignEdge::RIGHT,  AlignEdge::TOP,  AlignEdge::MIDDLE,
-                AlignEdge::BOTTOM, AlignEdge::BOTH,   SpaceAxis::ACROSS, SpaceAxis::DOWN, AlignTo::PAGE};
+        const std::vector<xoj::align::AlignCommand> commands{AlignEdge::LEFT, AlignEdge::CENTER, AlignEdge::RIGHT,
+                                                             AlignEdge::TOP,  AlignEdge::MIDDLE, AlignEdge::BOTTOM,
+                                                             AlignEdge::BOTH, SpaceAxis::ACROSS, SpaceAxis::DOWN,
+                                                             AlignTo::CHOSEN, AlignTo::PAGE};
         for (size_t i = 0; i < commands.size(); ++i) {
             source.lastEdit = {};
-            GtkWidget* b = panel.all[i < 9 ? i : 10];
+            GtkWidget* b = panel.all[i < 9 ? i : i + 1];
             if (GTK_IS_TOGGLE_BUTTON(b)) {
                 gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(b), true);
             } else {
@@ -708,7 +710,7 @@ TEST_F(StyleBarTest, AlignPanelSaysWhatCannotBeUsed) {
 
     // Two objects
     setState(withAlign({.align = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
-    EXPECT_EQ(panel.usable(), "+++++++--++");
+    EXPECT_EQ(panel.usable(), "+++++++--+-+");
     EXPECT_EQ(tooltip(7), "Space Evenly Across (Alt+Shift+H)\nNeeds three objects");
     EXPECT_FALSE(gtk_widget_get_visible(notes));
     // One
@@ -716,16 +718,16 @@ TEST_F(StyleBarTest, AlignPanelSaysWhatCannotBeUsed) {
                         .targets = {AlignTo::PAGE},
                         .target = AlignTo::PAGE,
                         .notes = {"One object is aligned to the page.", "3 strokes count as 1 object."}}));
-    EXPECT_EQ(panel.usable(), "+++++++---+");
-    EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[10])));
+    EXPECT_EQ(panel.usable(), "+++++++----+");
+    EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[11])));
     EXPECT_TRUE(gtk_widget_get_visible(notes));
     EXPECT_EQ(labelText(notes), "One object is aligned to the page.\n3 strokes count as 1 object.");
     // None: the button is there, and says why
     setState(withAlign({.notes = {"Attached arrows follow their shapes."}}));
     EXPECT_TRUE(groupVisible("align"));
-    EXPECT_EQ(panel.usable(), "-----------");
+    EXPECT_EQ(panel.usable(), "------------");
     EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[9])));
-    EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[10])));
+    EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[11])));
     // Three again
     setState(withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
     EXPECT_EQ(tooltip(7), "Space Evenly Across (Alt+Shift+H)");

@@ -7,6 +7,7 @@
  */
 
 #include <memory>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -94,6 +95,21 @@ protected:
         const auto result = static_cast<AlignTo>(g_variant_get_uint64(state));
         g_variant_unref(state);
         return result;
+    }
+
+    /// A click on the selection, as the devices make it (see SelectionPressGtkTest)
+    void click(double x, double y) {
+        control->getAlignController().clickAt(x, y);
+        pump();
+    }
+    void next() {
+        ASSERT_TRUE(enabled(Action::ALIGN_TO_NEXT));
+        gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.align-to-next", nullptr);
+        pump();
+    }
+    std::optional<xoj::util::Rectangle<double>> pinned() const {
+        const EditSelection* sel = xournal->getSelection();
+        return sel ? sel->getPinned() : std::nullopt;
     }
 
     size_t selectionSize() const {
@@ -362,6 +378,227 @@ TEST_F(AlignSelectionGtk, theStyleBarIsToldWhatTheActionsAreAndSeesTheSameObject
     EXPECT_EQ(saved(), before);
     control->getActionDatabase()->setBlocked(false);
     bar.setStateListener({});
+}
+
+TEST_F(AlignSelectionGtk, theOthersLineUpWithTheChosenObject) {
+    Shape* a = box(100, 100);
+    Shape* b = box(300, 200, 80);
+    Shape* c = box(200, 330);
+    selectAll();
+    undoStack().clearContents();
+    EXPECT_FALSE(enabled(Action::ALIGN_TO_CHOSEN));
+    EXPECT_FALSE(pinned());
+
+    click(340, 215);  // inside b, which is hollow
+    EXPECT_EQ(target(), AlignTo::CHOSEN);
+    EXPECT_TRUE(enabled(Action::ALIGN_TO_CHOSEN));
+    EXPECT_FALSE(undoStack().canUndo());
+    ASSERT_TRUE(pinned());
+    EXPECT_EQ(pinned()->x, b->getSelectionBounds().x);
+
+    align(AlignEdge::RIGHT);
+    EXPECT_NEAR(b->getSnappedBounds().x, 300, 1e-9) << "it stays";
+    EXPECT_NEAR(a->getSnappedBounds().x, 340, 1e-9);
+    EXPECT_NEAR(c->getSnappedBounds().x, 340, 1e-9);
+    EXPECT_EQ(target(), AlignTo::CHOSEN);
+    ASSERT_TRUE(pinned()) << "on the selection which was made anew";
+    const std::string after = saved();
+    UndoRedoController::undo(control.get());
+    pump();
+    EXPECT_FALSE(undoStack().canUndo()) << "one step";
+    EXPECT_EQ(target(), AlignTo::CHOSEN);
+    EXPECT_TRUE(pinned());
+    UndoRedoController::redo(control.get());
+    pump();
+    EXPECT_EQ(saved(), after);
+    EXPECT_EQ(target(), AlignTo::CHOSEN);
+
+    click(340, 215);
+    EXPECT_EQ(target(), AlignTo::SELECTION);
+    EXPECT_FALSE(enabled(Action::ALIGN_TO_CHOSEN));
+    EXPECT_FALSE(pinned());
+}
+
+TEST_F(AlignSelectionGtk, withoutAChosenObjectTheTargetIsWhatItWasBefore) {
+    box(100, 100);
+    box(300, 200);
+    selectAll();
+    alignTo(AlignTo::PAGE);
+    click(120, 115);
+    EXPECT_EQ(target(), AlignTo::CHOSEN);
+    click(320, 215);  // another one
+    EXPECT_EQ(target(), AlignTo::CHOSEN);
+    EXPECT_NEAR(pinned()->x, 299, 1e-9);
+    click(320, 215);
+    EXPECT_EQ(target(), AlignTo::PAGE);
+
+    // The target can be another one while an object is chosen, and come back to it
+    click(120, 115);
+    alignTo(AlignTo::SELECTION);
+    EXPECT_FALSE(pinned()) << "it would not stay now";
+    EXPECT_TRUE(enabled(Action::ALIGN_TO_CHOSEN));
+    alignTo(AlignTo::CHOSEN);
+    EXPECT_NEAR(pinned()->x, 99, 1e-9);
+    alignTo(AlignTo::PAGE);
+    click(120, 115);
+    EXPECT_EQ(target(), AlignTo::CHOSEN) << "a click chooses what is not the target";
+}
+
+TEST_F(AlignSelectionGtk, theChoiceEndsWithTheSelectionOrWhenOneObjectIsLeft) {
+    Shape* a = box(100, 100);
+    box(300, 200);
+    Shape* c = box(100, 300);
+    selectAll();
+    click(120, 115);
+    ASSERT_TRUE(pinned());
+
+    const auto select = [&](std::vector<Shape*> shapes) {
+        InsertionOrderRef order;
+        for (Shape* s: shapes) {
+            order.emplace_back(s);
+        }
+        xournal->setSelection(
+                SelectionFactory::createFromElementsOnActiveLayer(control.get(), page, view, order).release());
+        pump();
+    };
+    select({a, c});
+    EXPECT_TRUE(pinned()) << "it is still selected, with another one";
+    select({a});
+    EXPECT_FALSE(pinned());
+    EXPECT_FALSE(enabled(Action::ALIGN_TO_NEXT));
+    select({a, c});
+    EXPECT_FALSE(pinned()) << "it was forgotten";
+
+    click(120, 115);
+    ASSERT_TRUE(pinned());
+    control->clearSelection();
+    pump();
+    selectAll();
+    EXPECT_FALSE(pinned());
+    EXPECT_EQ(target(), AlignTo::SELECTION);
+}
+
+TEST_F(AlignSelectionGtk, theStatusLineSaysThatAClickAligns) {
+    const auto hint = [&] { return std::string(gtk_label_get_text(GTK_LABEL(window->get("statusHint")))); };
+    box(100, 100);
+    selectAll();
+    EXPECT_EQ(hint(), "Del delete · arrows nudge");
+    box(300, 200);
+    selectAll();
+    EXPECT_EQ(hint(), "Del delete · arrows nudge · click again: align to it");
+    control->clearSelection();
+    pump();
+    EXPECT_EQ(hint(), "Ctrl+K commands · ? shortcuts");
+}
+
+TEST_F(AlignSelectionGtk, aWordIsChosenAsAWhole) {
+    Stroke* one = addStroke(100);
+    Stroke* two = addStroke(108);
+    Shape* b = box(300, 300);
+    selectAll();
+    click(100, 108);
+    ASSERT_TRUE(pinned());
+    EXPECT_NEAR(pinned()->y, 98, 1e-9) << "both strokes are in the frame";
+    EXPECT_NEAR(pinned()->y + pinned()->height, 110, 1e-9);
+    align(AlignEdge::TOP);
+    EXPECT_DOUBLE_EQ(one->getSnappedBounds().y, 100);
+    EXPECT_DOUBLE_EQ(two->getSnappedBounds().y, 108);
+    EXPECT_NEAR(b->getSnappedBounds().y, 100, 1e-9);
+    click(100, 100);  // the other stroke of the word
+    EXPECT_FALSE(pinned());
+}
+
+TEST_F(AlignSelectionGtk, attachedArrowsAreClickedThroughAndMarksOnPdfTextCanBeChosen) {
+    Shape* a = box(100, 100);
+    Shape* b = box(300, 100, 100, 100);
+    a->setBindingId(11);
+    ShapeStyle style;
+    style.width = 2;
+    auto made = Shape::makeLinear(ShapeKind::Arrow, {P{140, 115}, P{350, 150}}, Color(0U), style);
+    made->setBinding(ShapeEnd::Start, {11});
+    Shape* arrow = add(std::move(made));
+    auto mark = std::make_unique<Stroke>();
+    mark->setToolType(StrokeTool::HIGHLIGHTER);
+    mark->setStrokeCapStyle(StrokeCapStyle::BUTT);
+    mark->setWidth(10);
+    mark->addPoint(Point(200, 250));
+    mark->addPoint(Point(280, 250));
+    Stroke* m = add(std::move(mark));
+    selectAll();
+
+    const auto& points = arrow->getPoints();
+    const auto onArrow = [&](double f) {
+        return P{points[0].x + f * (points[1].x - points[0].x), points[0].y + f * (points[1].y - points[0].y)};
+    };
+    click(onArrow(0.4).x, onArrow(0.4).y);  // between the boxes
+    EXPECT_FALSE(pinned());
+    click(onArrow(0.95).x, onArrow(0.95).y);  // over the inside of b
+    ASSERT_TRUE(pinned());
+    EXPECT_NEAR(pinned()->x, b->getSelectionBounds().x, 1e-9);
+
+    click(240, 250);
+    EXPECT_NEAR(pinned()->x, m->getSelectionBounds().x, 1e-9);
+    align(AlignEdge::BOTTOM);
+    EXPECT_NEAR(a->getSnappedBounds().y + 30, m->getSnappedBounds().y + m->getSnappedBounds().height, 1e-9);
+}
+
+TEST_F(AlignSelectionGtk, altNGoesThroughTheObjectsInReadingOrderAndThenToNone) {
+    box(300, 200);
+    box(300, 100);
+    box(100, 105);
+    selectAll();
+    undoStack().clearContents();
+    char** accels = gtk_application_get_accels_for_action(app, "win.align-to-next");
+    EXPECT_STREQ(accels[0], "<Alt>n");
+    g_strfreev(accels);
+    EXPECT_TRUE(xoj::keys::textFieldKeepsAccelerator(app, GDK_KEY_n, GDK_ALT_MASK));
+    for (int round = 0; round < 2; ++round) {
+        for (const auto& [x, y]: {P{100, 105}, P{300, 100}, P{300, 200}}) {
+            next();
+            ASSERT_TRUE(pinned());
+            EXPECT_NEAR(pinned()->x, x - 1, 1e-9);
+            EXPECT_NEAR(pinned()->y, y - 1, 1e-9);
+            EXPECT_EQ(target(), AlignTo::CHOSEN);
+        }
+        next();
+        EXPECT_FALSE(pinned());
+        EXPECT_EQ(target(), AlignTo::SELECTION);
+    }
+    EXPECT_FALSE(undoStack().canUndo());
+    control->clearSelection();
+    pump();
+    EXPECT_FALSE(enabled(Action::ALIGN_TO_NEXT));
+}
+
+/// The mark goes with its object while the selection is dragged, resized and turned, and is right after the release
+TEST_F(AlignSelectionGtk, theFrameFollowsTheObject) {
+    Shape* a = box(100, 100, 60, 40);
+    box(300, 250);
+    selectAll();
+    click(120, 115);
+    const auto expectAround = [&](const char* when) {
+        const auto& b = a->getSelectionBounds();
+        ASSERT_TRUE(pinned()) << when;
+        EXPECT_NEAR(pinned()->x, b.x, 1e-6) << when;
+        EXPECT_NEAR(pinned()->y, b.y, 1e-6) << when;
+        EXPECT_NEAR(pinned()->width, b.width, 1e-6) << when;
+        EXPECT_NEAR(pinned()->height, b.height, 1e-6) << when;
+    };
+    EditSelection* sel = xournal->getSelection();
+    const auto before = sel->getPaintBoundsInView();
+    sel->mouseDown(CURSOR_SELECTION_MOVE, 120, 115);
+    sel->mouseMove(160, 145, true, false);
+    // The bounds have the handles too, which look different meanwhile
+    EXPECT_NEAR(sel->getPaintBoundsInView().minX, before.minX + 40, 3) << "during the drag";
+    sel->mouseUp();
+    expectAround("moved");
+    const auto r = sel->getRect();
+    sel->mouseDown(CURSOR_SELECTION_ROTATE, r.x + r.width / 2, r.y - 20);
+    sel->mouseMove(r.x + r.width + 50, r.y + 20, true, false);
+    sel->mouseUp();
+    EXPECT_NE(sel->getRotation(), 0);
+    expectAround("turned");
+    EXPECT_EQ(target(), AlignTo::CHOSEN);
 }
 
 TEST_F(AlignSelectionGtk, theKeysStayWithTextFields) {

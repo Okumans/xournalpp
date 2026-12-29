@@ -47,7 +47,7 @@ protected:
     }
     /// "b" has a link
     void start() {
-        open(TOOL_SMART_SELECT, 1.0);
+        open(TOOL_SMART_SELECT, 1.0, false);
         again();
     }
     void again() {
