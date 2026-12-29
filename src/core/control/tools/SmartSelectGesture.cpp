@@ -61,7 +61,12 @@ bool SmartSelectGesture::onMotionNotifyEvent(const PositionInputData& pos, doubl
 }
 
 void SmartSelectGesture::onButtonReleaseEvent(const PositionInputData&, double) {
-    this->view.getXournal()->clearSelection();
+    if (this->shift && !this->alt) {
+        // As in Select Rectangle: adds what is there, or selects it if nothing is selected; on nothing all stays
+        xoj::select::selectAt(this->view, this->startX, this->startY, true, false);
+    } else {
+        this->view.getXournal()->clearSelection();
+    }
     this->control->getWindow()->getPdfToolbox()->dropSelection();
 }
 

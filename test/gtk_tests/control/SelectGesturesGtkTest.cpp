@@ -268,4 +268,65 @@ TEST_F(SelectGesturesGtk, theOutlineSaysWhereItIs) {
     }
 }
 
+/// Smart Select: with Shift, a click adds to the selection what is under the pointer, also inside the frame
+TEST_F(SelectGesturesGtk, shiftClickInsideTheFrameAddsWhatIsNotSelected) {
+    open(TOOL_SMART_SELECT, 1.0);
+    reset();
+    const Stroke* between = addStroke(250);
+    named[between] = "d";
+    control->getUndoRedoHandler()->clearContents();
+    const P onB{150, 200}, onC{150, 300}, onD{150, 250};
+
+    click(onB);
+    state = GDK_SHIFT_MASK;
+    click(onC);
+    ASSERT_EQ(selected(), "bc2");
+    EXPECT_LE(xournal->getSelection()->getSnappedBounds().y, 200);
+    EXPECT_GE(xournal->getSelection()->getSnappedBounds().y + xournal->getSelection()->getSnappedBounds().height, 300);
+
+    // On a selected object nothing changes, even when the pointer is not quite still
+    press(onC);
+    move({onC.x + 2, onC.y});
+    release({onC.x + 2, onC.y});
+    click(onC);
+    EXPECT_EQ(selected(), "bc2");
+
+    // Between the selected ones there is d: the frame does not take the click away from it
+    press(onD);
+    move({onD.x + 3, onD.y + 1});
+    release({onD.x + 3, onD.y + 1});
+    EXPECT_EQ(selected(), "bcd2");
+    EXPECT_DOUBLE_EQ(between->getPoint(0).x, 60) << "the wobble of the click has moved something";
+
+    // In the frame but on nothing: all stays
+    click({150, 275});
+    EXPECT_EQ(selected(), "bcd2");
+}
+
+/// A drag with Shift on the selection still moves it
+TEST_F(SelectGesturesGtk, shiftDragOnTheSelectionMovesIt) {
+    open(TOOL_SMART_SELECT, 1.0);
+    reset();
+    click({150, 200});
+    state = GDK_SHIFT_MASK;
+    press({150, 200});
+    move({150, 260});
+    release({150, 260});
+    EXPECT_EQ(selected(), "b2");
+    EXPECT_EQ(control->getUndoRedoHandler()->undoDescription(), "Undo: Move");
+}
+
+/// A selected object on top of another one: Shift+click on it does not pick what is hidden below
+TEST_F(SelectGesturesGtk, shiftClickOnASelectedObjectDoesNotReachThroughIt) {
+    open(TOOL_SMART_SELECT, 1.0);
+    reset();
+    named[addStroke(400)] = "below";
+    named[addStroke(400)] = "above";
+    click({150, 400});
+    ASSERT_EQ(selected(), "above2");
+    state = GDK_SHIFT_MASK;
+    click({150, 400});
+    EXPECT_EQ(selected(), "above2");
+}
+
 }  // namespace

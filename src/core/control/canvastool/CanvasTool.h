@@ -129,6 +129,9 @@ public:
     virtual bool pansView() const { return false; }
     /// Asked at the press and while the pointer moves. By default the tools which add to a selection with Shift do so.
     virtual SelectionAtPress selectionAtPress(const HeldKeys& keys) const;
+    /// A press with Shift in the frame of a selection stays with the selection; a click there (no drag) adds the
+    /// element under it which is not selected. Outside the frame the tool's gesture does that itself.
+    virtual bool shiftClickInSelectionAdds() const { return false; }
     virtual LinkClicks linkClicks() const {
         return toolSpec.isPdfSelection ? LinkClicks::ALWAYS : LinkClicks::WITH_CTRL;
     }

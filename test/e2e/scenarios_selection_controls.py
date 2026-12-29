@@ -184,3 +184,33 @@ def controls_tour(t: T) -> None:
     t.settle()
     t.save()
     t.check(len(t.doc().strokes) == 0, "the tour ends by deleting the selection", f"strokes left={len(t.doc().strokes)}")
+
+
+def square(x: float, y: float, color: str, side: float = 60) -> StrokeSpec:
+    pts = [(x, y), (x + side, y), (x + side, y + side), (x, y + side), (x, y)]
+    return {"pts": pts, "color": color, "width": 2.0}
+
+
+@scenario("selection.smart_shift_click", "selection")
+def smart_shift_click(t: T) -> None:
+    """Smart Select: Shift+click adds an object, also one inside the selection frame; elsewhere nothing changes."""
+    colors = ("#000000ff", "#ff0000ff", "#0000ffff")
+    t.start(strokes=[square(150, 150, colors[0]), square(300, 150, colors[1]), square(450, 150, colors[2])])
+    t.tool("select")
+    t.find_page()
+    t.click(*t.pt(150, 180))        # the left edge of the first square
+    t.mod_down("shift")
+    t.click(*t.pt(510, 180))        # the right edge of the third one
+    t.settle(timeout=2, quiet=0.15)
+    t.click(*t.pt(300, 180))        # the second one, which lies inside the frame now
+    t.click(*t.pt(420, 300))        # empty paper
+    t.click(*t.pt(150, 180))        # a selected one
+    t.mod_up("shift")
+    t.settle(timeout=2, quiet=0.15)
+    t.snap("all-three")
+    t.key("Down", ["shift"])        # nudge: what is selected moves
+    t.settle(timeout=2, quiet=0.15)
+    t.save()
+    tops = [s.bbox[1] for s in t.doc().strokes]
+    t.check(len(tops) == 3 and all(y > 155 for y in tops), "all three squares are selected and move", f"tops={tops}")
+    t.check(max(tops) - min(tops) < 0.5, "they move together", f"tops={tops}")
