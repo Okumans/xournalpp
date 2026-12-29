@@ -397,6 +397,24 @@ TEST_F(LuaDialogTest, itGoesWithItsPluginAndNothingIsCalled) {
     EXPECT_EQ(p.output(), Strings{});
 }
 
+TEST_F(LuaDialogTest, aPluginUnloadedBeforeItHearsOfTheCancelHearsNothing) {
+    TestPlugin& p = ask(TELLS);
+    gtk_window_close(DialogDriver().window());  // Without waiting, unlike close()
+    EXPECT_TRUE(p.unload());
+    pump();  // Lets go of a function of a script which is gone
+    EXPECT_FALSE(openFormDialog());
+    EXPECT_EQ(p.output(), Strings{});
+}
+
+TEST_F(LuaDialogTest, aPluginUnloadedBeforeItHearsOfTheAnswerHearsNothing) {
+    TestPlugin& p = ask(TELLS);
+    g_signal_emit_by_name(DialogDriver().okButton(), "clicked");
+    EXPECT_TRUE(p.unload());
+    pump();
+    EXPECT_FALSE(openFormDialog());
+    EXPECT_EQ(p.output(), Strings{});
+}
+
 GtkWindow* chooser() {
     GtkWindow* found = nullptr;
     GListModel* windows = gtk_window_get_toplevels();

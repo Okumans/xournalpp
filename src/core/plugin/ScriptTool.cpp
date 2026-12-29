@@ -145,7 +145,7 @@ bool ToolScript::draw(const std::shared_ptr<const LuaFunction>& run, int gesture
         if (isPress) {
             lua_newtable(L);
             lua_pushvalue(L, -1);
-            tables[gesture] = std::make_shared<const LuaFunction>(plugin.getLuaState(), L);
+            tables[gesture] = std::make_shared<const LuaFunction>(plugin, L);
         } else if (const auto table = tables.find(gesture); table != tables.end()) {
             table->second->push(L);
         } else {

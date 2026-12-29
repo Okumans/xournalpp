@@ -139,7 +139,7 @@ static int applib_eventsOn(lua_State* L) {
     int id = 0;
     {
         lua_pushvalue(L, 2);
-        auto run = std::make_shared<LuaFunction>(plugin->getLuaState(), L);  // takes it off the stack
+        auto run = std::make_shared<LuaFunction>(*plugin, L);  // takes it off the stack
         id = plugin->addEventHandler(static_cast<xoj::events::Event>(event), std::move(run));
     }
     lua_pushinteger(L, id);

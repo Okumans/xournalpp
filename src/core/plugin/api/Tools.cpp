@@ -64,7 +64,7 @@ std::shared_ptr<const LuaFunction> takeFunction(Plugin* plugin, lua_State* L, in
         return nullptr;
     }
     lua_pushvalue(L, index);
-    return std::make_shared<const LuaFunction>(plugin->getLuaState(), L);
+    return std::make_shared<const LuaFunction>(*plugin, L);
 }
 
 std::string orEmpty(const char* text) { return text ? text : ""; }

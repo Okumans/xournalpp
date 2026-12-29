@@ -124,7 +124,7 @@ static int applib_commandsAdd(lua_State* L) {
             imageMissing = spec.icon.empty();
         }
         if (!imageMissing) {
-            auto run = std::make_shared<LuaFunction>(plugin->getLuaState(), L);  // takes it off the stack
+            auto run = std::make_shared<LuaFunction>(*plugin, L);  // takes it off the stack
             const std::string fullId = plugin->addCommand(std::move(spec), std::move(run));
             lua_pushlstring(L, fullId.data(), fullId.size());
         }

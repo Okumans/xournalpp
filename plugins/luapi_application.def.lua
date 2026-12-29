@@ -1462,16 +1462,17 @@ function xoj.commands.run(id) end
 ---  - kind: see below. id: letters, digits, "-", "_" and ".". label: what the user reads. These three are needed
 ---  - description: one or two sentences more
 ---  - default: the value it begins with
----  - check: function(value, values), called when the user leaves the field and with "OK". A text which it returns refuses
----    the value and is shown below the field, nil accepts it. `values` has all fields by id. It can only read, and may
----    run for 50 milliseconds
+---  - check: function(value, values), called when the user leaves the field and with "OK". A text which it returns
+--- refuses the value and is shown below the field, nil accepts it. `values` has all fields by id. It cannot change the
+--- document or open a dialog, and may run for 50 milliseconds
 --- 
 --- The kinds, with their own entries and their value:
 ---  - "switch": true or false. default: false
 ---  - "text": a text of one line. default: "". required: it must not be empty
 ---  - "number": min, max, step (default: 1). A whole number if `step` is one, else rounded to the decimals of `step`.
 ---    It needs a default
----  - "choice": choices, a list of texts or of {id = string, label = string}. The value is the id. default: the first one
+---  - "choice": choices, a list of texts or of {id = string, label = string}. The value is the id. default: the first
+--- one
 ---  - "color": 0xRRGGBB. It needs a default
 ---  - "font": {name = "Sans Bold", size = 12}. It needs a default
 ---  - "file": the full path, or false if none is chosen. default: false. mode: "open" (default), "save" or "folder".

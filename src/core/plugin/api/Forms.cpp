@@ -105,7 +105,7 @@ json::Object readOptions(lua_State* L, int index, std::shared_ptr<const LuaFunct
     }
     lua_pushliteral(L, "check");
     if (lua_rawget(L, top + 1) == LUA_TFUNCTION) {
-        check = std::make_shared<const LuaFunction>(Plugin::getPluginFromLua(L)->getLuaState(), L);
+        check = std::make_shared<const LuaFunction>(*Plugin::getPluginFromLua(L), L);
     } else if (lua_isnil(L, -1)) {
         lua_pop(L, 1);
     } else {
@@ -223,8 +223,8 @@ std::vector<FormField> xoj::plugin::api::readFields(lua_State* L, int index, con
  *  - description: one or two sentences more
  *  - default: the value it begins with
  *  - check: function(value, values), called when the user leaves the field and with "OK". A text which it returns
- * refuses the value and is shown below the field, nil accepts it. `values` has all fields by id. It can only read, and
- * may run for 50 milliseconds
+ * refuses the value and is shown below the field, nil accepts it. `values` has all fields by id. It cannot change the
+ * document or open a dialog, and may run for 50 milliseconds
  *
  * The kinds, with their own entries and their value:
  *  - "switch": true or false. default: false
@@ -310,7 +310,7 @@ static int applib_dialog(lua_State* L) {
 
     const auto take = [&](int index) {
         lua_pushvalue(L, index);
-        return std::make_shared<const LuaFunction>(plugin->getLuaState(), L);
+        return std::make_shared<const LuaFunction>(*plugin, L);
     };
     auto document = std::make_shared<DialogDocument>();
     document->contentId = control->getDocument()->getContentId();
