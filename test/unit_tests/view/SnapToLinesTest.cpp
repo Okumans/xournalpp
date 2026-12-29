@@ -59,7 +59,9 @@ struct Painting {
     bool inkAt(double x, double y) const { return at(static_cast<int>(x * ZOOM), static_cast<int>(y * ZOOM)); }
 
     /// The middles, in points, of the rows which are ink over more than `share` of the width
-    std::vector<double> rows(double share) const { return runs(h, w, share, [&](int i, int j) { return at(j, i); }); }
+    std::vector<double> rows(double share) const {
+        return runs(h, w, share, [&](int i, int j) { return at(j, i); });
+    }
     std::vector<double> columns(double share) const {
         return runs(w, h, share, [&](int i, int j) { return at(i, j); });
     }
@@ -238,12 +240,8 @@ TEST(SnapToLines, snapsToPaintedLines) {
 }
 
 std::vector<Paper> dotPapers() {
-    return {{"dotted"},
-            {"dotted", "r1=20,lw=4"},
-            {"dotted", "r1=13.7", 330, 270},
-            {"isodotted"},
-            {"isodotted", "r1=25,lw=3"},
-            {"isodotted", "r1=19.5", 370, 290}};
+    return {{"dotted"},    {"dotted", "r1=20,lw=4"},    {"dotted", "r1=13.7", 330, 270},
+            {"isodotted"}, {"isodotted", "r1=25,lw=3"}, {"isodotted", "r1=19.5", 370, 290}};
 }
 
 TEST(SnapToLines, snapsToPaintedDots) {
