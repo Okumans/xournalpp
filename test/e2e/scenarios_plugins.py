@@ -6,6 +6,8 @@ from pathlib import Path
 
 from e2elib import T, StrokeSpec, frame_diff, region, scenario
 from scenarios_canvas_accent import app_settings
+from scenarios_shape_style import pick_swatch, relocate, row_visible, separators
+from scenarios_shape_style import press as press_in_row
 
 REPORT = """
 local file = [==[{report}]==]
@@ -377,4 +379,61 @@ def drawing_tools(t: T) -> None:
     t.settle(timeout=3, quiet=0.4)
     t.save()
     t.check(len(t.doc().images) == 0, "one undo takes the stamp")
+    t.check(t.alive(), "application alive")
+
+
+@scenario("plugins.tool_style_bar", "plugins")
+def tool_style_bar(t: T) -> None:
+    """The style bar has the color and the width of a plugin's tool, if it has them, also in a narrow window. What is
+    chosen there is what its script gets."""
+    note = ("stroke", "width")
+    t.start(plugins=["DrawingTools"], settings=app_settings(themeVariant="forceLight"))
+
+    t.click(*DRAWING_TOOL_BUTTONS["stamp"])
+    t.park_pointer()
+    t.check(not row_visible(t), "the stamp has neither a color nor a width: no bar")
+    t.click(*DRAWING_TOOL_BUTTONS["ruler"])
+    t.park_pointer()
+    t.check(row_visible(t), "the ruler has a bar")
+    t.check(separators(t.frame()) == [], "with its color alone", str(separators(t.frame())))
+    t.snap("ruler")
+
+    t.click(*DRAWING_TOOL_BUTTONS["note"])
+    t.park_pointer()
+    t.check(row_visible(t), "the note has a bar")
+    t.snap("note")
+    pick_swatch(t, note, "stroke", "red")
+    press_in_row(t, note, "width_very_thick")
+    relocate(t)
+    t.draw([(120, 200), (300, 260)], step=5)
+    t.settle(timeout=3, quiet=0.4)
+    t.save()
+    arrows = [s for s in t.doc().shapes if s.kind == "arrow"]
+    t.check([(s.color[:7].lower(), s.width) for s in arrows] == [("#ff0000", 5.0)], "the arrow is red and 5 points wide",
+            str([(s.color, s.width) for s in arrows]))
+    t.snap("note drawn")
+
+    t.set_output_size(480)
+    relocate(t)
+    t.park_pointer()
+    t.check(row_visible(t), "480 px: the bar is there")
+    t.snap("note 480")
+    press_in_row(t, note, "width_fine")
+    pick_swatch(t, note, "stroke", "blue")
+    relocate(t)
+    t.draw([(60, 400), (200, 460)], step=5)
+    t.settle(timeout=3, quiet=0.4)
+    t.save()
+    arrows = [s for s in t.doc().shapes if s.kind == "arrow"]
+    t.check(len(arrows) == 2 and arrows[1].color[:7].lower() == "#3333cc" and arrows[1].width == 1.0,
+            "480 px: both can be chosen", str([(s.color, s.width) for s in arrows]))
+
+    # The buttons of the plugin do not fit into a narrow window: choose the ruler in a wide one
+    t.set_output_size(1280)
+    t.settle(timeout=3, quiet=0.4)
+    t.click(*DRAWING_TOOL_BUTTONS["ruler"])
+    t.set_output_size(480)
+    t.park_pointer()
+    t.check(row_visible(t) and separators(t.frame()) == [], "480 px: the ruler has its color")
+    t.snap("ruler 480")
     t.check(t.alive(), "application alive")
