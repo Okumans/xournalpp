@@ -9,6 +9,7 @@
 
 #include "control/Control.h"                 // for Control
 #include "control/edit/WindowWork.h"         // for WindowWork
+#include "control/pages/PageController.h"    // for PageController
 #include "control/tools/EditSelection.h"     // for EditSelection, SelectionFactory
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/XournalView.h"                 // for XournalView
@@ -30,6 +31,20 @@ void PluginDocumentWindow::settle() {
 PageId PluginDocumentWindow::getCurrentPage() const {
     const PageRef page = control.getWindow() ? control.getCurrentPage() : nullptr;
     return page ? page->getId() : PageId::NONE;
+}
+
+std::vector<PageId> PluginDocumentWindow::getSelectedPages() const {
+    std::vector<PageId> ids;
+    if (!control.getWindow()) {
+        return ids;
+    }
+    const std::vector<size_t> numbers = control.getPageController().selectedPages();
+    const Document& doc = *control.getDocument();
+    const std::shared_lock lock(doc);
+    for (const size_t number: numbers) {
+        ids.push_back(doc.getPage(number)->getId());
+    }
+    return ids;
 }
 
 std::vector<ElementId> PluginDocumentWindow::getSelection() const {

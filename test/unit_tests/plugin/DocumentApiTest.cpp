@@ -79,6 +79,7 @@ struct Work: WorkInProgress {
 struct FakeWindow: DocumentWindow {
     void settle() override { ++settled; }
     PageId getCurrentPage() const override { return current; }
+    std::vector<PageId> getSelectedPages() const override { return {current}; }
     std::vector<ElementId> getSelection() const override { return selection; }
     Selected select(PageId page, LayerId layer, const std::vector<ElementId>& elements) override {
         if (answer == Selected::DONE) {
@@ -405,7 +406,8 @@ TEST_F(DocumentApiTest, noPropertyHasTheNameOfAField) {
 
 TEST_F(DocumentApiTest, withoutAWindowSomeFunctionsSayWhy) {
     window.current = PageId::NONE;
-    for (const char* code: {"xoj.document.currentPage()", "xoj.document.selection()", "xoj.document.select{}"}) {
+    for (const char* code: {"xoj.document.currentPage()", "xoj.document.selectedPages()", "xoj.document.selection()",
+                            "xoj.document.select{}"}) {
         expectError(code, "needs the application window");
     }
     ScriptDocument::setFor(script->L, nullptr);
