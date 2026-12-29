@@ -10,6 +10,7 @@
 #include "control/PageBackgroundChangeController.h"  // for PageBackgroundChangeController
 #include "control/ScrollHandler.h"                   // for ScrollHandler
 #include "control/ShapeToolKind.h"                   // for ShapeToolKind
+#include "control/ToolHandler.h"                     // for ToolHandler
 #include "control/actions/ActionDatabase.h"          // for ActionDatabase
 #include "control/settings/Settings.h"               // for Settings
 #include "gui/GladeGui.h"                            // for GladeGui
@@ -602,6 +603,7 @@ void ToolMenuHandler::initToolItems() {
 
     // One size button with a popover of the five sizes, swapped for a font control while the Text tool is active
     emplaceItem<SizeOrFontItem>("SIZE_OR_FONT", *control->getActionDatabase(),
+                                control->getToolHandler()->getToolRegistry(),
                                 std::make_unique<FontButton>("SELECT_FONT", *control->getActionDatabase()));
 
     emplaceItem<SeparatorItem>("SEPARATOR");

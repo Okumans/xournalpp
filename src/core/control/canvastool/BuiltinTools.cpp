@@ -22,6 +22,7 @@
 #include "control/tools/TextGesture.h"
 #include "control/tools/VerticalToolHandler.h"
 #include "gui/PageView.h"
+#include "util/i18n.h"
 
 namespace xoj::canvastool {
 
@@ -73,6 +74,12 @@ public:
         return kind == StrokeTool::PEN ? &xoj::stylebar::penStyle() : &xoj::stylebar::highlighterStyle();
     }
     ToolCursor cursor(const CursorState&) const override { return drawnCursorOf(kind); }
+    /// A drawing mode is what the user knows it by: "Spline", not "Pen"
+    const char* currentName(const ToolHandler& tools) const override {
+        const DrawingType mode = tools.getDrawingType();
+        return mode >= DRAWING_TYPE_LINE ? _(xoj::tool::getDrawingTypeSpec(mode).displayName) :
+                                           BuiltinTool::currentName(tools);
+    }
     std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
         switch (c.control.getToolHandler()->getDrawingType()) {
             case DRAWING_TYPE_SPLINE:
@@ -259,6 +266,9 @@ public:
 class ShapeTool: public BuiltinTool {
 public:
     ShapeTool(): BuiltinTool(TOOL_SHAPE) {}
+    const char* currentName(const ToolHandler& tools) const override {
+        return _(getShapeToolKindSpec(tools.getShapeKind()).label);
+    }
     OpacityFeature fillOpacity() const override { return OPACITY_FILL_SHAPE; }
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::shapeStyle(); }
     /// Alt draws from the centre

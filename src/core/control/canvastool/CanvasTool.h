@@ -119,6 +119,8 @@ public:
     virtual ToolCursor cursor(const CursorState&) const { return CRSR_TCROSS; }
     /// What the style row offers for it; nullptr: it has no style row
     virtual const xoj::stylebar::ToolStyle* style() const { return nullptr; }
+    /// What the status line calls it, translated, as it is set now
+    virtual const char* currentName(const ToolHandler& tools) const;
     /// What it draws stays on the page it started on
     virtual bool staysOnPage(DrawingType) const { return toolSpec.singlePage; }
     /// Its gesture gets the positions outside that page unclamped

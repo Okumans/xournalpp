@@ -6,7 +6,8 @@
 
 #include <cmath>  // for abs
 
-#include "control/ToolHandler.h"               // for ToolHandler
+#include "control/ToolHandler.h"
+#include "control/canvastool/CanvasTool.h"     // for ToolHandler
 #include "control/settings/SettingsEnums.h"    // for Button, BUTTON_MOUSE_M...
 #include "gui/XournalView.h"                   // for XournalView
 #include "gui/XournalppCursor.h"               // for XournalppCursor
@@ -208,9 +209,9 @@ auto MouseInputHandler::changeTool(InputEvent const& event) -> bool {
     }
 
     if (toolChanged) {
-        ToolType toolType = toolHandler->getToolType();
-        if (toolType == TOOL_TEXT) {
-            toolHandler->selectTool(toolType);
+        // What a button writes stays after its release: its tool is the chosen one from now on
+        if (const auto& tool = toolHandler->activeCanvasTool(); tool.formatsNewText()) {
+            toolHandler->selectTool(std::string_view(tool.id()));
         }
         toolHandler->fireToolChanged();
     }
