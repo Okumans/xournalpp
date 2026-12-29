@@ -57,9 +57,8 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
                          self->controller.reload(self->id);
                      }),
                      this);
-    g_signal_connect(builder->get("btSettings"), "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
-                         static_cast<PluginDialogEntry*>(d)->showSettings();
-                     }),
+    g_signal_connect(builder->get("btSettings"), "clicked",
+                     G_CALLBACK(+[](GtkButton*, gpointer d) { static_cast<PluginDialogEntry*>(d)->showSettings(); }),
                      this);
 }
 

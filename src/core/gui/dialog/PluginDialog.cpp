@@ -48,9 +48,7 @@ PluginDialog::PluginDialog(Control* control, PluginController& plugins): control
     }
 }
 
-void PluginDialog::showSettings(const std::string& id) {
-    control->showPluginSettings(id, window.get(), toastOverlay);
-}
+void PluginDialog::showSettings(const std::string& id) { control->showPluginSettings(id, window.get(), toastOverlay); }
 
 void PluginDialog::refresh() {
     const CommandRegistry& commands = control->getCommands();

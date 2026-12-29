@@ -36,19 +36,18 @@
 #include <gtksourceview/gtksource.h>  // for GTK_SOURCE_IS_STYLE_SCHEME_CHOOSER
 #endif
 
-#include "util/raii/CStringWrapper.h"               // for OwnedCString
-#include "util/raii/CairoWrappers.h"                // for CairoSurfaceSPtr
-#include "util/safe_casts.h"                        // for round_cast
-#include "util/utf8_view.h"                         // for utf8
+#include "gui/Toast.h"                 // for showLongToast
+#include "util/raii/CStringWrapper.h"  // for OwnedCString
+#include "util/raii/CairoWrappers.h"   // for CairoSurfaceSPtr
+#include "util/safe_casts.h"           // for round_cast
+#include "util/utf8_view.h"            // for utf8
 
-#include "gui/Toast.h"                              // for showLongToast
-
-#include "ButtonConfigGui.h"       // for ButtonConfigGui
-#include "DeviceTestingArea.h"     // for DeviceTestingArea
-#include "LanguageConfigGui.h"     // for LanguageConfigGui
-#include "LatexSettingsPanel.h"    // for LatexSettingsPanel
-#include "XojOpenDlg.h"            // for showSelectFolderDialog
-#include "filesystem.h"            // for is_directory
+#include "ButtonConfigGui.h"     // for ButtonConfigGui
+#include "DeviceTestingArea.h"   // for DeviceTestingArea
+#include "LanguageConfigGui.h"   // for LanguageConfigGui
+#include "LatexSettingsPanel.h"  // for LatexSettingsPanel
+#include "XojOpenDlg.h"          // for showSelectFolderDialog
+#include "filesystem.h"          // for is_directory
 
 class GladeSearchpath;
 

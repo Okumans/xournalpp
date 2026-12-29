@@ -1716,8 +1716,8 @@ function xoj.settings.add(opts) end
 --- 
 --- @param name string
 --- @return any the value. For a field of xoj.settings.add always one of its kind: what is stored, put into its range, or
---- the default. For another name nil if there is none. If the stored text is broken, nil and what is wrong with it; it stays
---- as it is until the plugin sets or removes the setting.
+--- the default. For another name nil if there is none. If the stored text is broken, nil and what is wrong with it; it
+--- stays as it is until the plugin sets or removes the setting.
 --- 
 --- Example: local width = xoj.settings.get("width") or 100
 function xoj.settings.get(name) end

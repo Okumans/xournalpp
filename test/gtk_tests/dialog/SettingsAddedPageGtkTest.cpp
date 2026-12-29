@@ -40,8 +40,8 @@ protected:
     void SetUp() override {
         setUp();
         control->getSettings()->setAutosaveEnabled(false);
-        dialog = std::make_unique<SettingsDialog>(&paths, control->getSettings(), control.get(), std::vector<fs::path>{},
-                                                  [this] { applied = true; });
+        dialog = std::make_unique<SettingsDialog>(&paths, control->getSettings(), control.get(),
+                                                  std::vector<fs::path>{}, [this] { applied = true; });
         gtk_window_present(dialog->getWindow());
         pump();
         page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());

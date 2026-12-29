@@ -11,17 +11,17 @@
 
 #pragma once
 
-#include <cstddef>      // for size_t
-#include <functional>   // for function
-#include <memory>       // for unique_ptr
-#include <optional>     // for optional
-#include <string>       // for string, allocator
-#include <vector>       // for vector
+#include <cstddef>     // for size_t
+#include <functional>  // for function
+#include <memory>      // for unique_ptr
+#include <optional>    // for optional
+#include <string>      // for string, allocator
+#include <vector>      // for vector
 
-#include <gio/gio.h>                // for GApplication
-#include <glib.h>                   // for guint
 #include <adwaita.h>  // for AdwToastOverlay
-#include <gtk/gtk.h>                // for GtkLabel
+#include <gio/gio.h>  // for GApplication
+#include <glib.h>     // for guint
+#include <gtk/gtk.h>  // for GtkLabel
 
 #include "control/OutputSource.h"                   // for OutputSource
 #include "control/jobs/ProgressListener.h"          // for ProgressListener

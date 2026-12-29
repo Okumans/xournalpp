@@ -15,7 +15,6 @@
 
 #include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
-
 #include "config-test.h"
 
 #ifdef ENABLE_PLUGINS
@@ -58,9 +57,12 @@ TEST_F(FormsDocumentation, everyExampleLoads) {
     for (const std::string& example: all) {
         // A plugin brings its pictures along
         TestPlugin& p = load("for _, name in ipairs{ 'stamp.png', 'note.png' } do\n"
-                             "  local from = assert(io.open([==[" + stamp + "]==], 'rb'))\n"
-                             "  local to = assert(io.open(resultFile:gsub('[^/]*$', name), 'wb'))\n"
-                             "  to:write(from:read('a')); to:close(); from:close()\nend\n" + example,
+                             "  local from = assert(io.open([==[" +
+                                     stamp +
+                                     "]==], 'rb'))\n"
+                                     "  local to = assert(io.open(resultFile:gsub('[^/]*$', name), 'wb'))\n"
+                                     "  to:write(from:read('a')); to:close(); from:close()\nend\n" +
+                                     example,
                              "api=2\npermissions=files\n");
         EXPECT_TRUE(p.valid()) << p.loadProblem() << "\n" << example;
         plugins.clear();
@@ -68,8 +70,8 @@ TEST_F(FormsDocumentation, everyExampleLoads) {
 }
 
 TEST_F(FormsDocumentation, theStampIsTheOneWhichIsShipped) {
-    EXPECT_NE(textOf(PROJECT / "docs" / "plugins" / "forms.md").find(
-                      textOf(PROJECT / "plugins" / "DrawingTools" / "stamp.lua")),
+    EXPECT_NE(textOf(PROJECT / "docs" / "plugins" / "forms.md")
+                      .find(textOf(PROJECT / "plugins" / "DrawingTools" / "stamp.lua")),
               std::string::npos);
 }
 

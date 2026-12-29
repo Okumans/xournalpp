@@ -28,8 +28,8 @@ class PluginController;
 struct PluginFieldGroup;
 
 /**
- * There is a page only while a plugin which is on has settings. It follows the plugins while the window is open: a group
- * which stays is not touched, so the user can go on in it.
+ * There is a page only while a plugin which is on has settings. It follows the plugins while the window is open: a
+ * group which stays is not touched, so the user can go on in it.
  */
 class SettingsDialogPluginTab final {
 public:

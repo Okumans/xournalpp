@@ -14,6 +14,7 @@
 #include "control/Control.h"
 #include "control/settings/Settings.h"
 #include "gui/MainWindow.h"
+#include "gui/Toast.h"
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "plugin/PluginSettings.h"
@@ -75,7 +76,7 @@ TEST_F(LuaSettingsTest, aFieldHasItsDefault) {
 
 TEST_F(LuaSettingsTest, whatDoesNotFitIsReadAsWhatFitsAndStays) {
     const std::vector<std::pair<const char*, const char*>> texts{
-            {"switch", "3"},     {"text", "false"},  {"whole", "400"},  {"half", "2.44"},
+            {"switch", "3"},      {"text", "false"},  {"whole", "400"}, {"half", "2.44"},
             {"choice", "\"mm\""}, {"color", "\"x\""}, {"font", "{bro"}, {"file", "\"/gone/away.png\""}};
     for (const auto& [name, text]: texts) {
         stored().set(name, text);
@@ -503,6 +504,36 @@ TEST_F(LuaSettingsPageTest, theManagerHasAButtonForThem) {
     EXPECT_TRUE(xoj::test::waitFor([&]() { return !toastText(GTK_WIDGET(manager.getWindow())).empty(); }));
     EXPECT_EQ(toastText(GTK_WIDGET(manager.getWindow())), "\"Name\" of calltest was not changed: Not with 48");
     EXPECT_EQ(toastText(GTK_WIDGET(window->getToastOverlay())), "");
+}
+
+TEST_F(LuaSettingsPageTest, aLongSentenceFitsOnItsToast) {
+    startWith("");
+    const std::string sentence =
+            "\"Name on the stamp\" of Agenda was not changed: Diesen Namen gibt es nicht mehr. Bitte "
+            "geben Sie einen anderen Namen ein, oder legen Sie zuerst einen neuen Stempel an.";
+    GtkWidget* narrow = gtk_window_new();
+    gtk_window_set_transient_for(GTK_WINDOW(narrow), gtkWindow());
+    GtkWidget* overlay = adw_toast_overlay_new();
+    gtk_widget_set_halign(overlay, GTK_ALIGN_START);
+    gtk_window_set_child(GTK_WINDOW(narrow), overlay);
+    for (const int width: {300, 340, 380, 420, 480, 560, 640, 1200}) {
+        gtk_widget_set_size_request(overlay, width, 400);
+        gtk_window_present(GTK_WINDOW(narrow));
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_width(overlay) == width; }));
+        AdwToast* toast = xoj::gui::showLongToast(ADW_TOAST_OVERLAY(overlay), sentence, 0);
+        GtkWidget* label = adw_toast_get_custom_title(toast);
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_height(label) > 0; }));
+        int needed = 0;
+        gtk_widget_measure(label, GTK_ORIENTATION_VERTICAL, gtk_widget_get_width(label), &needed, nullptr, nullptr,
+                           nullptr);
+        // What is measured has the margins, the height has not
+        const int margins = gtk_widget_get_margin_top(label) + gtk_widget_get_margin_bottom(label);
+        EXPECT_GE(gtk_widget_get_height(label) + margins, needed) << width;
+        adw_toast_dismiss(toast);
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return toastText(overlay).empty(); }));
+    }
+    gtk_window_destroy(GTK_WINDOW(narrow));
+    pump();
 }
 
 }  // namespace

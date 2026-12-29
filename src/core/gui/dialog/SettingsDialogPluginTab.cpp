@@ -6,16 +6,16 @@
 #include <utility>    // for move
 #include <vector>     // for vector
 
-#include "control/Control.h"              // for Control
-#include "control/events/AppEvents.h"     // for AppEvents
-#include "control/events/ChangeSet.h"     // for ChangeSet
-#include "gui/form/Field.h"               // for Field
-#include "gui/form/Form.h"                // for Form, setGroupTexts
-#include "plugin/Plugin.h"                // for Plugin, PluginFieldGroup
-#include "plugin/PluginController.h"      // for PluginController
-#include "plugin/PluginSettings.h"        // for PluginSettings
-#include "util/Json.h"                    // for parse, write
-#include "util/i18n.h"                    // for _, _F, FS
+#include "control/Control.h"           // for Control
+#include "control/events/AppEvents.h"  // for AppEvents
+#include "control/events/ChangeSet.h"  // for ChangeSet
+#include "gui/form/Field.h"            // for Field
+#include "gui/form/Form.h"             // for Form, setGroupTexts
+#include "plugin/Plugin.h"             // for Plugin, PluginFieldGroup
+#include "plugin/PluginController.h"   // for PluginController
+#include "plugin/PluginSettings.h"     // for PluginSettings
+#include "util/Json.h"                 // for parse, write
+#include "util/i18n.h"                 // for _, _F, FS
 
 namespace json = xoj::json;
 using xoj::form::Form;
@@ -82,22 +82,22 @@ SettingsDialogPluginTab::SettingsDialogPluginTab(Control& control, AdwPreference
             }
         }
     });
-    stored = control.getEvents().subscribe(
-            xoj::events::Event::SETTINGS,
-            {[this](const xoj::events::ChangeSet& set) {
-                 for (Entry& entry: entries) {
-                     const auto names = set.settings.find(entry.plugin);
-                     const auto group = entry.group.lock();
-                     if (names == set.settings.end() || !group) {
-                         continue;
-                     }
-                     const json::Object values = storedValues(*this->control.getSettings(), entry.plugin, *group);
-                     for (const std::string& name: names->second.names) {
-                         entry.form->showStored(name, xoj::form::find(values, name));
-                     }
-                 }
-             },
-             {}});
+    stored = control.getEvents().subscribe(xoj::events::Event::SETTINGS,
+                                           {[this](const xoj::events::ChangeSet& set) {
+                                                for (Entry& entry: entries) {
+                                                    const auto names = set.settings.find(entry.plugin);
+                                                    const auto group = entry.group.lock();
+                                                    if (names == set.settings.end() || !group) {
+                                                        continue;
+                                                    }
+                                                    const json::Object values = storedValues(
+                                                            *this->control.getSettings(), entry.plugin, *group);
+                                                    for (const std::string& name: names->second.names) {
+                                                        entry.form->showStored(name, xoj::form::find(values, name));
+                                                    }
+                                                }
+                                            },
+                                            {}});
 }
 
 SettingsDialogPluginTab::~SettingsDialogPluginTab() {
@@ -184,7 +184,8 @@ void SettingsDialogPluginTab::showPlugin(const std::string& id) {
     framesToWait = 2;
     if (tickCallback == 0) {
         tickCallback = gtk_widget_add_tick_callback(
-                page.get(), +[](GtkWidget*, GdkFrameClock*, gpointer d) -> gboolean {
+                page.get(),
+                +[](GtkWidget*, GdkFrameClock*, gpointer d) -> gboolean {
                     auto* self = static_cast<SettingsDialogPluginTab*>(d);
                     if (--self->framesToWait > 0) {
                         return G_SOURCE_CONTINUE;
@@ -209,8 +210,7 @@ void SettingsDialogPluginTab::goToPluginToShow() {
     GtkWidget* scrolled = gtk_widget_get_ancestor(group, GTK_TYPE_SCROLLED_WINDOW);
     graphene_rect_t bounds;
     if (scrolled && gtk_widget_compute_bounds(group, gtk_widget_get_parent(group), &bounds)) {
-        gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scrolled)),
-                                 bounds.origin.y);
+        gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scrolled)), bounds.origin.y);
     }
 }
 
