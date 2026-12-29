@@ -78,8 +78,8 @@ public:
 
     /// The content of the page changed
     void noteEdited(const PageRef& page);
-    /// A stored setting of the plugin with this id changed
-    void noteSetting(const std::string& plugin, const std::string& name);
+    /// A stored setting of the plugin with this id changed. @param from the plugin if it did that, empty: the user
+    void noteSetting(const std::string& plugin, const std::string& name, const std::string& from);
     /// Everything but the edit of a page and a setting, see noteEdited() and noteSetting()
     void note(Event event);
 

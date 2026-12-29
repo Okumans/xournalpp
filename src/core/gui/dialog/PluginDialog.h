@@ -40,7 +40,10 @@ public:
 private:
     void refresh();
 
+    void showSettings(const std::string& id);
+
     Control* control;
+    AdwToastOverlay* toastOverlay;
     PluginController& controller;
     std::vector<std::unique_ptr<PluginDialogEntry>> entries;
     xoj::util::Registration listening;

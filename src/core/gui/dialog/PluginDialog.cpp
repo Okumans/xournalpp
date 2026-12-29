@@ -24,6 +24,7 @@ PluginDialog::PluginDialog(Control* control, PluginController& plugins): control
     Builder builder(control->getGladeSearchPath(), UI_FILE);
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
 
+    toastOverlay = ADW_TOAST_OVERLAY(builder.get("toastOverlay"));
     auto* group = ADW_PREFERENCES_GROUP(builder.get("pluginGroup"));
 
     // Alphabetical, so that a plugin is easy to find regardless of the order the folders were scanned in
@@ -32,7 +33,8 @@ PluginDialog::PluginDialog(Control* control, PluginController& plugins): control
         return g_utf8_collate(controller.find(a)->getName().c_str(), controller.find(b)->getName().c_str()) < 0;
     });
     for (const std::string& id: ids) {
-        entries.push_back(std::make_unique<PluginDialogEntry>(controller, id, control->getGladeSearchPath(), group));
+        entries.push_back(std::make_unique<PluginDialogEntry>(controller, id, control->getGladeSearchPath(), group,
+                                                              [this, id]() { showSettings(id); }));
     }
     refresh();
     listening = controller.listen([this](const std::string&) { refresh(); });
@@ -44,6 +46,10 @@ PluginDialog::PluginDialog(Control* control, PluginController& plugins): control
     if (!entries.empty()) {
         entries.front()->focus();
     }
+}
+
+void PluginDialog::showSettings(const std::string& id) {
+    control->showPluginSettings(id, window.get(), toastOverlay);
 }
 
 void PluginDialog::refresh() {

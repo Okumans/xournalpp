@@ -217,6 +217,8 @@ int luaopen_xoj(lua_State* L) {
                      "Subscription:", xoj::plugin::api::subscriptionMethods);
     addHandleMethods(L, xoj::plugin::api::TIMER_METATABLE, "Timer:", xoj::plugin::api::timerMethods);
     addHandleMethods(L, xoj::plugin::api::TOOL_METATABLE, "Tool:", xoj::plugin::api::toolMethods);
+    addHandleMethods(L, xoj::plugin::api::SETTINGS_GROUP_METATABLE,
+                     "SettingsGroup:", xoj::plugin::api::settingsGroupMethods);
     addHandleMethods(L, xoj::plugin::api::PROCESS_METATABLE, "Process:", xoj::plugin::api::processMethods);
     return 1;
 }

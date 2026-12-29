@@ -1173,6 +1173,9 @@ xoj.document.MIXED = nil
 xoj.document.data = nil
 
 ---A subscription to an event, see xoj.events.on
+---@class SettingsGroup
+local SettingsGroup = {}
+
 ---@class Subscription
 local Subscription = {}
 
@@ -1399,6 +1402,11 @@ function Page:remove() end
 --- Example: process:cancel()
 function Process:cancel() end
 
+--- Takes the settings off the page. The stored values stay. Does nothing if that was done before.
+--- 
+--- Example: group:remove()
+function SettingsGroup:remove() end
+
 --- Ends the subscription. Calling it again does nothing.
 --- 
 --- Example: sub:remove()
@@ -1598,7 +1606,8 @@ function xoj.document.selection() end
 ---  - "currentPageChanged": `page`: the number of the current page
 ---  - "toolChanged": another tool was chosen (not another color or size), see app.getToolInfo()
 ---  - "saved": the document was saved
----  - "settingsChanged": settings of this plugin were set or removed, see xoj.settings. `names`: a list of their names,
+---  - "settingsChanged": settings of this plugin were set or removed, see xoj.settings, or changed by the user in the
+---    preferences: then `origin` is "". `names`: a list of their names,
 ---    sorted. Setting a value which a setting has already is no change.
 --- 
 --- Every table has `origin`: the id of the plugin whose changes these are, or "" for the user or for several. A function
@@ -1683,10 +1692,31 @@ function xoj.plugin.reload() end
 ---                                  onDone = function(result) print(result.code, result.stdout) end }
 function xoj.process.run(opts) end
 
+--- Shows settings of this plugin to the user: on the page "Plugins" of the preferences, under a heading for each group.
+--- What the user changes there is stored when the preferences are closed. The script reads it with xoj.settings.get(id),
+--- which gives the default as long as nothing else was chosen, and hears of it by the event "settingsChanged".
+--- 
+--- Call it while the plugin is loaded, before the first xoj.settings.get(). A plugin may add 16 groups.
+--- 
+--- @param opts {fields:table[], title:string, description:string}
+---  - fields: 1 to 50, as in xoj.dialog. The id of a field is the name of the setting. `check` is asked when the user
+---    leaves the field and when the preferences are closed: a refused value is not stored
+---  - title: a heading, shown behind the name of the plugin
+---  - description: a text below the heading
+--- @return SettingsGroup
+--- 
+--- Example:
+--- xoj.settings.add{ title = "Stamp",
+---                   fields = { { kind = "number", id = "stampWidth", label = "Width", min = 10, max = 400,
+---                                default = 48 } } }
+--- local width = xoj.settings.get("stampWidth")
+function xoj.settings.add(opts) end
+
 --- Reads a setting of this plugin, see xoj.settings.set. Each call gives a new table.
 --- 
 --- @param name string
---- @return any the value, or nil if there is none. If the stored text is broken, nil and what is wrong with it; it stays
+--- @return any the value. For a field of xoj.settings.add always one of its kind: what is stored, put into its range, or
+--- the default. For another name nil if there is none. If the stored text is broken, nil and what is wrong with it; it stays
 --- as it is until the plugin sets or removes the setting.
 --- 
 --- Example: local width = xoj.settings.get("width") or 100
@@ -1699,7 +1729,7 @@ function xoj.settings.get(name) end
 --- Example: for _, name in ipairs(xoj.settings.names()) do print(name) end
 function xoj.settings.names() end
 
---- Forgets a setting.
+--- Forgets a setting. A field of xoj.settings.add has its default then.
 --- 
 --- @param name string
 --- @return boolean whether there was one
@@ -1715,6 +1745,8 @@ function xoj.settings.remove(name) end
 --- are not kept, and an empty table is read back as an empty table. Not stored: nil (see xoj.settings.remove),
 --- functions, userdata, tables which contain themselves, NaN and infinity. A value may take up to 64 KB, as JSON text,
 --- and all settings of a plugin 1 MB; larger data belongs into a file, see app.getFolder().
+--- 
+--- For a field of xoj.settings.add, a value which the field cannot have is an error. Its `check` is not asked.
 --- 
 --- @param name string 1 to 128 bytes of valid text
 --- @param value any

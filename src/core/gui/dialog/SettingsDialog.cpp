@@ -41,6 +41,8 @@
 #include "util/safe_casts.h"                        // for round_cast
 #include "util/utf8_view.h"                         // for utf8
 
+#include "gui/Toast.h"                              // for showLongToast
+
 #include "ButtonConfigGui.h"       // for ButtonConfigGui
 #include "DeviceTestingArea.h"     // for DeviceTestingArea
 #include "LanguageConfigGui.h"     // for LanguageConfigGui
@@ -55,6 +57,7 @@ using std::vector;
 
 constexpr auto UI_FILE = "settings.ui";
 constexpr auto UI_DIALOG_NAME = "settingsDialog";
+constexpr unsigned REFUSAL_SECONDS = 8;
 
 namespace {
 inline bool isActive(GtkWidget* w) {
@@ -296,6 +299,12 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
 
     // Settings are applied when the window is closed (Escape, close button, Ctrl+W), if anything has been changed
     trackChanges(GTK_WIDGET(window.get()));
+#ifdef ENABLE_PLUGINS
+    // It knows its changes itself: they are no reason to save the others
+    if (control->getPluginController()) {
+        pluginTab = std::make_unique<SettingsDialogPluginTab>(*control, ADW_PREFERENCES_WINDOW(window.get()));
+    }
+#endif
     g_signal_connect(window.get(), "close-request", G_CALLBACK(+[](GtkWindow*, gpointer d) -> gboolean {
                          static_cast<SettingsDialog*>(d)->applyOnClose();
                          return false;  // Let the other handlers close and delete the window
@@ -386,7 +395,26 @@ void SettingsDialog::trackChanges(GtkWidget* widget) {
     }
 }
 
+void SettingsDialog::showPlugin(const std::string& id) {
+#ifdef ENABLE_PLUGINS
+    if (pluginTab) {
+        // GTK moves the focus on some time after the focused setting has gone out of sight with its page
+        gtk_window_set_focus(window.get(), nullptr);
+        pluginTab->showPlugin(id);
+    }
+#endif
+}
+
 void SettingsDialog::applyOnClose(bool runCallback) {
+#ifdef ENABLE_PLUGINS
+    if (pluginTab) {
+        pluginTab->store([&](const std::string& refusal) {
+            if (runCallback) {  // Else the other window may be going too
+                xoj::gui::showLongToast(toastOverlay.get(), refusal, REFUSAL_SECONDS);
+            }
+        });
+    }
+#endif
     // A number typed in a spin row is only taken into account once it is committed
     for (GtkWidget* row: spinRows) {
         adw_spin_row_update(ADW_SPIN_ROW(row));

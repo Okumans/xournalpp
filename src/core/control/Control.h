@@ -20,6 +20,7 @@
 
 #include <gio/gio.h>                // for GApplication
 #include <glib.h>                   // for guint
+#include <adwaita.h>  // for AdwToastOverlay
 #include <gtk/gtk.h>                // for GtkLabel
 
 #include "control/OutputSource.h"                   // for OutputSource
@@ -148,6 +149,8 @@ public:
 
     // Menu edit
     void showSettings();
+    /// The settings of this plugin, over the window `parent`. What was refused is told in `overlay`
+    void showPluginSettings(const std::string& plugin, GtkWindow* parent, AdwToastOverlay* overlay);
 
 private:
     void onSettingsChanged(SettingsGroup changed);

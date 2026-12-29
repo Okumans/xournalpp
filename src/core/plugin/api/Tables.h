@@ -130,6 +130,9 @@ void openDocumentHandles(lua_State* L);
 void openDocumentFields(lua_State* L);
 /// The module xoj.settings
 extern const ApiReg settingsFunctions[];
+/// What can be called on a group of settings, and the name of its metatable
+extern const ApiReg settingsGroupMethods[];
+constexpr const char* SETTINGS_GROUP_METATABLE = "xoj.SettingsGroup";
 /**
  * Pushes the table which a function subscribed to this event gets.
  * @param plugin the id of the plugin which subscribed

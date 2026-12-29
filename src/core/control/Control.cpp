@@ -1072,12 +1072,18 @@ void Control::undoRedoPageChanged(PageRef page) {
     }
 }
 
-void Control::showSettings() {
+void Control::showSettings() { showPluginSettings("", getGtkWindow(), win->getToastOverlay()); }
+
+void Control::showPluginSettings(const std::string& plugin, GtkWindow* parent, AdwToastOverlay* overlay) {
     // What the dialog changes reaches the parts of the application through Settings::onChange()
     auto dlg = xoj::popup::PopupWindowWrapper<SettingsDialog>(
             this->gladeSearchPath, settings, this,
             std::vector<fs::path>{Util::getBuiltInPaletteDirectoryPath(), Util::getCustomPaletteDirectoryPath()});
-    dlg.show(GTK_WINDOW(this->win->getWindow()));
+    dlg.getPopup()->setToastOverlay(overlay);
+    if (!plugin.empty()) {
+        dlg.getPopup()->showPlugin(plugin);
+    }
+    dlg.show(parent);
 }
 
 void Control::onSettingsChanged(SettingsGroup changed) {

@@ -10,7 +10,7 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
               "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
               "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
-              "settingsFunctions": "xoj.settings.", "imageFunctions": "xoj.", "formsFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
+              "settingsFunctions": "xoj.settings.", "settingsGroupMethods": "SettingsGroup:", "imageFunctions": "xoj.", "formsFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
               "toolMethods": "Tool:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
               "layerMethods": "Layer:", "elementMethods": "Element:"}
 
@@ -379,6 +379,8 @@ if __name__ == "__main__":
         print("---@type any", file=f_out)
         print("xoj.document.data = nil\n", file=f_out)
         print("---A subscription to an event, see xoj.events.on", file=f_out)
+        print("---@class SettingsGroup", file=f_out)
+        print("local SettingsGroup = {}\n", file=f_out)
         print("---@class Subscription", file=f_out)
         print("local Subscription = {}\n", file=f_out)
         print("xoj.events = {}\n", file=f_out)

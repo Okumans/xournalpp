@@ -18,12 +18,15 @@
 #include "control/Control.h"            // for Control
 #include "control/events/AppEvents.h"   // for AppEvents
 #include "control/settings/Settings.h"  // for Settings
+#include "gui/form/Field.h"             // for Field
 #include "plugin/LuaJson.h"             // for toJson, pushJson
 #include "plugin/Plugin.h"              // for Plugin
 #include "plugin/PluginSettings.h"      // for PluginSettings
 #include "util/Json.h"                  // for Value, parse
 
 #include "Common.h"
+#include "Forms.h"
+#include "Options.h"
 #include "Tables.h"
 
 namespace {
@@ -48,16 +51,80 @@ const char* checkName(lua_State* L) {
 
 void noteChange(lua_State* L, const char* name) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
-    plugin->getControl()->getEvents().noteSetting(plugin->getId(), name);
+    plugin->getControl()->getEvents().noteSetting(plugin->getId(), name, plugin->getId());
 }
 
+constexpr const char* GROUP_KEY = "group";
+
 }  // namespace
+
+/**
+ * Shows settings of this plugin to the user: on the page "Plugins" of the preferences, under a heading for each group.
+ * What the user changes there is stored when the preferences are closed. The script reads it with xoj.settings.get(id),
+ * which gives the default as long as nothing else was chosen, and hears of it by the event "settingsChanged".
+ *
+ * Call it while the plugin is loaded, before the first xoj.settings.get(). A plugin may add 16 groups.
+ *
+ * @param opts {fields:table[], title:string, description:string}
+ *  - fields: 1 to 50, as in xoj.dialog. The id of a field is the name of the setting. `check` is asked when the user
+ *    leaves the field and when the preferences are closed: a refused value is not stored
+ *  - title: a heading, shown behind the name of the plugin
+ *  - description: a text below the heading
+ * @return SettingsGroup
+ *
+ * Example:
+ * xoj.settings.add{ title = "Stamp",
+ *                   fields = { { kind = "number", id = "stampWidth", label = "Width", min = 10, max = 400,
+ *                                default = 48 } } }
+ * local width = xoj.settings.get("stampWidth")
+ */
+static int applib_settingsAdd(lua_State* L) {
+    static constexpr std::array KNOWN = {"fields", "title", "description"};
+    lua_settop(L, 1);
+    luaL_checktype(L, 1, LUA_TTABLE);
+    // A Lua error skips destructors: everything is checked before there are objects
+    xoj::plugin::api::checkKnownFields(L, KNOWN.data(), KNOWN.size(), "A group of settings");
+    const char* title = xoj::plugin::api::stringField(L, "title");
+    const char* description = xoj::plugin::api::stringField(L, "description");
+    lua_getfield(L, 1, "fields");
+
+    PluginFieldGroup group;
+    group.title = title ? title : "";
+    group.description = description ? description : "";
+    group.fields = xoj::plugin::api::readFields(L, -1, "xoj.settings.add");
+    if (group.fields.empty()) {
+        throw xoj::plugin::ScriptError("xoj.settings.add: \"fields\" needs at least one field");
+    }
+    if (const std::string problem = Plugin::getPluginFromLua(L)->addFields(group); !problem.empty()) {
+        throw xoj::plugin::ScriptError("xoj.settings.add: " + problem);
+    }
+    lua_createtable(L, 0, 1);
+    lua_pushinteger(L, group.number);
+    lua_setfield(L, -2, GROUP_KEY);
+    luaL_setmetatable(L, xoj::plugin::api::SETTINGS_GROUP_METATABLE);
+    return 1;
+}
+
+/**
+ * Takes the settings off the page. The stored values stay. Does nothing if that was done before.
+ *
+ * Example: group:remove()
+ */
+static int applib_settingsGroupRemove(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    if (lua_getfield(L, 1, GROUP_KEY) != LUA_TNUMBER) {
+        return luaL_error(L, "This is not a group of settings: call its function with a colon, as in group:remove()");
+    }
+    Plugin::getPluginFromLua(L)->removeFields(static_cast<int>(lua_tointeger(L, -1)));
+    return 0;
+}
 
 /**
  * Reads a setting of this plugin, see xoj.settings.set. Each call gives a new table.
  *
  * @param name string
- * @return any the value, or nil if there is none. If the stored text is broken, nil and what is wrong with it; it stays
+ * @return any the value. For a field of xoj.settings.add always one of its kind: what is stored, put into its range, or
+ * the default. For another name nil if there is none. If the stored text is broken, nil and what is wrong with it; it stays
  * as it is until the plugin sets or removes the setting.
  *
  * Example: local width = xoj.settings.get("width") or 100
@@ -69,6 +136,11 @@ static int applib_settingsGet(lua_State* L) {
     luaL_checkstack(L, xoj::plugin::JSON_STACK, "too deeply nested");
 
     const std::optional<std::string> text = settingsOf(L).get(name);
+    if (const xoj::form::Field* field = Plugin::getPluginFromLua(L)->findField(name)) {
+        const auto value = text ? json::parse(*text) : std::nullopt;
+        xoj::plugin::pushJson(L, field->effective(value ? &*value : nullptr));
+        return 1;
+    }
     if (!text) {
         lua_pushnil(L);
         return 1;
@@ -96,6 +168,8 @@ static int applib_settingsGet(lua_State* L) {
  * functions, userdata, tables which contain themselves, NaN and infinity. A value may take up to 64 KB, as JSON text,
  * and all settings of a plugin 1 MB; larger data belongs into a file, see app.getFolder().
  *
+ * For a field of xoj.settings.add, a value which the field cannot have is an error. Its `check` is not asked.
+ *
  * @param name string 1 to 128 bytes of valid text
  * @param value any
  *
@@ -109,7 +183,19 @@ static int applib_settingsSet(lua_State* L) {
     bool failed = false;
     {  // lua_error() skips destructors
         std::string problem;
-        if (const auto text = xoj::plugin::toJson(L, 2, PluginSettings::MAX_VALUE_BYTES, problem)) {
+        std::optional<std::string> text;
+        if (const xoj::form::Field* field = Plugin::getPluginFromLua(L)->findField(name)) {
+            const auto given = xoj::plugin::toJsonValue(L, 2, PluginSettings::MAX_VALUE_BYTES, problem);
+            const auto value = given ? field->accept(*given) : std::nullopt;
+            if (!value) {
+                throw xoj::plugin::ScriptError("the setting \"" + std::string(name) + "\" must be " +
+                                               field->describeValues());
+            }
+            text = json::write(*value);
+        } else {
+            text = xoj::plugin::toJson(L, 2, PluginSettings::MAX_VALUE_BYTES, problem);
+        }
+        if (text) {
             switch (settingsOf(L).set(name, *text)) {
                 case PluginSettings::Result::CHANGED:
                     changed = true;
@@ -141,7 +227,7 @@ static int applib_settingsSet(lua_State* L) {
 }
 
 /**
- * Forgets a setting.
+ * Forgets a setting. A field of xoj.settings.add has its default then.
  *
  * @param name string
  * @return boolean whether there was one
@@ -176,10 +262,15 @@ static int applib_settingsNames(lua_State* L) {
     return 1;
 }
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::settingsFunctions[] = {{"get", applib_settingsGet},
+const xoj::plugin::api::ApiReg xoj::plugin::api::settingsFunctions[] = {{"add", applib_settingsAdd, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_DRAWING},
+{"get", applib_settingsGet},
                                                                         {"set", applib_settingsSet},
                                                                         {"remove", applib_settingsRemove},
                                                                         {"names", applib_settingsNames},
                                                                         {nullptr, nullptr}};
+
+const xoj::plugin::api::ApiReg xoj::plugin::api::settingsGroupMethods[] = {
+        {"remove", applib_settingsGroupRemove, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_DRAWING},
+        {nullptr, nullptr}};
 
 #endif

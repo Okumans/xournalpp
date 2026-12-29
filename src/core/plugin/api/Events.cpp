@@ -45,12 +45,12 @@ bool xoj::plugin::api::pushChange(lua_State* L, Control* control, xoj::events::E
             return false;
         }
         lua_newtable(L);
-        // Only the plugin itself changes its settings
-        lua_pushlstring(L, plugin.data(), plugin.size());
+        const std::string& origin = own->second.origin;
+        lua_pushlstring(L, origin.data(), origin.size());
         lua_setfield(L, -2, "origin");
         lua_newtable(L);
         lua_Integer n = 0;
-        for (const std::string& name: own->second) {
+        for (const std::string& name: own->second.names) {
             lua_pushlstring(L, name.data(), name.size());
             lua_rawseti(L, -2, ++n);
         }
@@ -103,7 +103,8 @@ bool xoj::plugin::api::pushChange(lua_State* L, Control* control, xoj::events::E
  *  - "currentPageChanged": `page`: the number of the current page
  *  - "toolChanged": another tool was chosen (not another color or size), see app.getToolInfo()
  *  - "saved": the document was saved
- *  - "settingsChanged": settings of this plugin were set or removed, see xoj.settings. `names`: a list of their names,
+ *  - "settingsChanged": settings of this plugin were set or removed, see xoj.settings, or changed by the user in the
+ *    preferences: then `origin` is "". `names`: a list of their names,
  *    sorted. Setting a value which a setting has already is no change.
  *
  * Every table has `origin`: the id of the plugin whose changes these are, or "" for the user or for several. A function

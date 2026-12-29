@@ -85,6 +85,9 @@ public:
 
     /// `changed` is called when a plugin was switched on or off, until the result is destroyed
     [[nodiscard]] xoj::util::Registration listen(std::function<void(const std::string& id)> changed);
+    /// `leaving` is called before settings of a plugin go, while its functions can still be called
+    [[nodiscard]] xoj::util::Registration listenToLeavingFields(
+            std::function<void(const PluginFieldGroup& group)> leaving);
 
 private:
     struct Slot {
@@ -110,6 +113,8 @@ private:
 
     void requestFromScript(Plugin& plugin, PluginRequest request) override;
     void scriptReturned(Plugin& plugin) override;
+    void fieldsLeave(Plugin& plugin, const PluginFieldGroup& group) override;
+    void fieldsChanged(Plugin& plugin) override;
 
     Slot* slotOf(const std::string& id);
     const Slot* slotOf(const std::string& id) const;
@@ -127,6 +132,7 @@ private:
     std::vector<Slot> slots;                       ///< Sorted by name and path, never changed after the start
     std::vector<std::unique_ptr<Plugin>> retired;  ///< Switched off, but their windows are still there
     std::vector<std::function<void(const std::string&)>*> listeners;
+    std::vector<std::function<void(const PluginFieldGroup&)>*> leavingListeners;
     std::unique_ptr<xoj::plugin::PluginChoices> choices;
 #endif
 private:
