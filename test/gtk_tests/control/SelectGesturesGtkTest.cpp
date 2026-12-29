@@ -33,6 +33,7 @@
 #include "control/settings/CanvasColors.h"
 #include "gui/inputdevices/InputContext.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "gui/scroll/ScrollHandling.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/DocumentWrite.h"
 #include "undo/UndoRedoHandler.h"
@@ -330,3 +331,37 @@ TEST_F(SelectGesturesGtk, shiftClickOnASelectedObjectDoesNotReachThroughIt) {
 }
 
 }  // namespace
+
+/// A pen which rests sends events with the same place and another pressure. If the object is out of view, the page must
+/// not scroll to it and take it along: that is for a drag
+TEST_F(SelectGesturesGtk, aRestingPenDoesNotPanAndMove) {
+    open(TOOL_SMART_SELECT, 1.0);  // Scrolls to the second page
+    reset();
+    deviceClass = INPUT_DEVICE_PEN;
+    GtkAdjustment* scroll = xournal->getScrollHandling()->getVertical();
+    const double before = gtk_adjustment_get_value(scroll);
+    // Longer than the interval of the timer which pans
+    auto rest = [] {
+        bool over = false;
+        g_timeout_add_once(100, [](gpointer d) { *static_cast<bool*>(d) = true; }, &over);
+        while (!over) {
+            g_main_context_iteration(nullptr, true);
+        }
+    };
+
+    press(B);
+    ASSERT_EQ(selected(), "b2");
+    ASSERT_LT(view->getPixelPosition().y + B.y + 20, before) << "the object is above what is visible";
+    move(B);
+    rest();
+    EXPECT_EQ(gtk_adjustment_get_value(scroll), before);
+    release(B);
+    EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+
+    press(B);
+    move({B.x + 20, B.y});
+    rest();
+    EXPECT_LT(gtk_adjustment_get_value(scroll), before) << "a drag pans";
+    release({B.x + 20, B.y});
+    EXPECT_EQ(control->getUndoRedoHandler()->undoDescription(), "Undo: Move");
+}

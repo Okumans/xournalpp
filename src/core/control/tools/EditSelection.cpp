@@ -654,7 +654,11 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
         // move
         if (!this->edgePanInhibitNext) {
             moveSelection(p.x - cx, p.y - cy, false, false);
-            this->setEdgePan(true);
+            // Not yet if nothing has moved: a pen which rests sends events too, with another pressure, and a click on
+            // an object which is partly out of view would take it along
+            if (!this->dragStart || this->view != this->dragStart->view || this->getFrame() != this->dragStart->frame) {
+                this->setEdgePan(true);
+            }
         } else {
             this->edgePanInhibitNext = false;
         }
