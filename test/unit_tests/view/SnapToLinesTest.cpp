@@ -371,8 +371,8 @@ TEST(SnapToLines, besideTheLinesTheOtherDirectionSnapsAlone) {
         Paper paper;
         double y;  ///< with no line across within half a spacing
     };
-    for (const Place& place: {Place{{"ruled"}, 40}, Place{{"ruled"}, 215}, Place{{"lined"}, 40},
-                              Place{{"lined"}, 215}, Place{{"staves"}, 40}, Place{{"staves"}, 121}}) {
+    for (const Place& place: {Place{{"ruled"}, 40}, Place{{"ruled"}, 215}, Place{{"lined"}, 40}, Place{{"lined"}, 215},
+                              Place{{"staves"}, 40}, Place{{"staves"}, 121}}) {
         SCOPED_TRACE(describe(place.paper) + " at " + std::to_string(place.y));
         Fixture f(place.paper);
         const Point got = f.snap->snapToGrid(Point(43, place.y), false);
