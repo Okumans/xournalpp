@@ -41,6 +41,15 @@ Line nearestLine(const xoj::view::SnapLines& lines, double v, double gridSize, d
     return {v - std::remainder(v, gridSize), gridSize};
 }
 
+/// Whether the paper has lines in this direction, not only the grid of the settings with a single line on it
+bool hasLines(const xoj::view::SnapLines& lines) { return lines.spacing && !lines.at.empty(); }
+
+/// Above, below or between the lines of the paper: none within half their spacing
+bool isBesideLines(const xoj::view::SnapLines& lines, double v) {
+    return hasLines(lines) &&
+           std::abs(lines.at[static_cast<size_t>(nearestIndex(lines.at, v))] - v) > *lines.spacing / 2.0;
+}
+
 /// The nearest corner of a lattice of triangles (SnapGrid::staggered): beside the nearest lines, or one line further
 Point nearestCorner(const xoj::view::SnapGrid& grid, const Point& pos) {
     const auto column = nearestIndex(grid.x.at, pos.x);
@@ -107,6 +116,18 @@ Point SnapToGridInputHandler::snapToGrid(Point const& pos, bool alt) const {
     const double tolerance = settings->getSnapGridTolerance();
     const Line x = nearestLine(lines.x, pos.x, size, tolerance);
     const Line y = nearestLine(lines.y, pos.y, size, tolerance);
+
+    // Where the lines of one direction are far, the direction without lines still has the grid of the settings
+    auto alone = [tolerance](const Line& line, double v) {
+        return std::abs(line.at - v) < tolerance * line.spacing / 2.0 ? line.at : v;
+    };
+    if (!hasLines(lines.x) && isBesideLines(lines.y, pos.y)) {
+        return Point(alone(x, pos.x), pos.y, pos.z);
+    }
+    if (!hasLines(lines.y) && isBesideLines(lines.x, pos.x)) {
+        return Point(pos.x, alone(y, pos.y), pos.z);
+    }
+
     Point nearest(x.at, y.at, pos.z);
     if (lines.staggered && !lines.x.at.empty() && !lines.y.at.empty()) {
         nearest = nearestCorner(lines, pos);

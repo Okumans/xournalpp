@@ -230,7 +230,9 @@ TEST(SnapToLines, snapsToPaintedLines) {
                 if (got.x == x && got.y == y) {
                     continue;
                 }
-                if (!isNear(rows, got.y) || (!isNear(columns, got.x) && (squared || !onSettingsGrid(got.x)))) {
+                // Above the first and below the last line only one direction snaps: the other stays where it was
+                if ((got.y != y && !isNear(rows, got.y)) ||
+                    (got.x != x && !isNear(columns, got.x) && (squared || !onSettingsGrid(got.x)))) {
                     ADD_FAILURE() << "(" << x << ", " << y << ") went to (" << got.x << ", " << got.y << ")";
                     ++wrong;
                 }
@@ -330,6 +332,32 @@ TEST(SnapToLines, snapsToTheLinesAndSpacesOfStaves) {
             }
         }
     }
+}
+
+/// Above, below and between the lines of a paper, the direction without lines keeps the grid of the settings, and a
+/// move (snapToGrid) says the same as a resize (snapHorizontally and snapVertically)
+TEST(SnapToLines, besideTheLinesTheOtherDirectionSnapsAlone) {
+    struct Place {
+        Paper paper;
+        double y;  ///< with no line across within half a spacing
+    };
+    for (const Place& place: {Place{{"ruled"}, 40}, Place{{"ruled"}, 215}, Place{{"lined"}, 40},
+                              Place{{"lined"}, 215}, Place{{"staves"}, 40}, Place{{"staves"}, 121}}) {
+        SCOPED_TRACE(describe(place.paper) + " at " + std::to_string(place.y));
+        Fixture f(place.paper);
+        const Point got = f.snap->snapToGrid(Point(43, place.y), false);
+        EXPECT_EQ(got.y, place.y);
+        EXPECT_EQ(got.x, f.snap->snapHorizontally(43, false));
+        for (double x = 0.3; x < place.paper.width; x += 1.3) {
+            const Point moved = f.snap->snapToGrid(Point(x, place.y), false);
+            EXPECT_EQ(moved.x, f.snap->snapHorizontally(x, false)) << x;
+            EXPECT_EQ(moved.y, f.snap->snapVertically(place.y, false)) << x;
+        }
+    }
+    Fixture lined({"lined"});
+    EXPECT_EQ(lined.snap->snapToGrid(Point(71, 40), false).x, 72) << "the margin line in the header";
+    Fixture ruled({"ruled"});
+    EXPECT_DOUBLE_EQ(ruled.snap->snapToGrid(Point(43, 40), false).x, 3 * GRID);
 }
 
 /// Paper without lines, and a paper whose lines do not fit on the page, leave the grid of the settings
