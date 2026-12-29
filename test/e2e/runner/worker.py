@@ -44,6 +44,9 @@ class SessionLike(Protocol):
 
 def load_scenarios(here: Path) -> list[Scenario]:
     """Import every scenario module (they register themselves); returns e2elib.SCENARIOS (name, group, fn)."""
+    if unlisted := {p.stem for p in here.glob("scenarios_*.py")} - set(SCENARIO_MODULES):
+        # A file which nobody imports would never run, and nobody would notice
+        raise RuntimeError(f"not in SCENARIO_MODULES: {', '.join(sorted(unlisted))}")
     if str(here) not in sys.path:
         sys.path.insert(0, str(here))
     lib: Any = importlib.import_module("e2elib")
