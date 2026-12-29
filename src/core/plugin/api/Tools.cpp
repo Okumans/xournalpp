@@ -20,7 +20,6 @@
 
 #include "control/Control.h"                   // for Control
 #include "control/toolstyle/ToolController.h"  // for ToolController
-#include "gui/form/Field.h"                    // for Field
 #include "plugin/DocumentValues.h"             // for readColor
 #include "plugin/Plugin.h"                     // for Plugin
 #include "plugin/ScriptTool.h"                 // for ToolDefinition
@@ -46,8 +45,6 @@ constexpr const char* FIELDS[] = {"id",      "label",       "press",         "mo
                                   "toolbar", "description", "deviceButtons", "options"};
 
 constexpr size_t MAX_OPTIONS = 8;
-constexpr const char* NOT_IN_BAR =
-        "the style bar has the kinds \"switch\", \"number\", \"choice\" and \"color\", but not this one yet";
 
 struct CursorName {
     const char* name;
@@ -100,21 +97,14 @@ Options readOptions(const Plugin& plugin, lua_State* L, int index) {
         std::string id;
         if (lua_type(L, -1) == LUA_TSTRING) {
             id = lua_tostring(L, -1);
-            const auto* field = plugin.findField(id);
-            if (!field) {
+            if (!plugin.findField(id)) {
                 throw fail(id, "there is no field with this id. Add it with xoj.settings.add first");
-            }
-            if (!field->fitsInBar()) {
-                throw fail(id, NOT_IN_BAR);
             }
         } else {
             xoj::form::FormField made = xoj::plugin::api::readField(L, -1, which);
             id = made.field->getId();
             if (plugin.findField(id)) {
                 throw fail(id, "there is a setting with this id already. To use it, write only its id");
-            }
-            if (!made.field->fitsInBar()) {
-                throw fail(id, NOT_IN_BAR);
             }
             options.own.push_back(std::move(made));
         }
@@ -179,8 +169,7 @@ std::string idOfHandle(lua_State* L) {
  *    which starts with the third one and is chosen in the style bar
  *  - options: up to 8, which the style bar offers behind the color and the width while the tool is chosen. Each is the
  *    id of a field of xoj.settings.add, or a table as in its `fields`, which is then no setting in the preferences. In
- *    both cases read it with xoj.settings.get(id): a change is stored at once. The kinds "switch", "number", "choice"
- *    and "color" can be there
+ *    both cases read it with xoj.settings.get(id): a change is stored at once
  *  - accelerator, canvasKey: as of xoj.commands.add
  *  - toolbar: whether there is a button at the end of the toolbar (default: true)
  *  - deviceButtons: whether the preferences offer the tool for a button of the pen or the mouse (default: true)

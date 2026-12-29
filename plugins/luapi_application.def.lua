@@ -1832,8 +1832,7 @@ function xoj.toast(text) end
 ---    which starts with the third one and is chosen in the style bar
 ---  - options: up to 8, which the style bar offers behind the color and the width while the tool is chosen. Each is the
 ---    id of a field of xoj.settings.add, or a table as in its `fields`, which is then no setting in the preferences. In
----    both cases read it with xoj.settings.get(id): a change is stored at once. The kinds "switch", "number", "choice"
----    and "color" can be there
+---    both cases read it with xoj.settings.get(id): a change is stored at once
 ---  - accelerator, canvasKey: as of xoj.commands.add
 ---  - toolbar: whether there is a button at the end of the toolbar (default: true)
 ---  - deviceButtons: whether the preferences offer the tool for a button of the pen or the mouse (default: true)

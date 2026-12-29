@@ -183,7 +183,6 @@ public:
         return range.max ? text + " of at most " + print(*range.max) : text;
     }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<NumberRow>(*this, range); }
-    bool fitsInBar() const override { return true; }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<NumberInBar>(host, *this, range);
     }

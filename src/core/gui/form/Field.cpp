@@ -88,8 +88,6 @@ json::Value Field::effective(const json::Value* stored) const {
     return defaultValue;
 }
 
-std::unique_ptr<BarControl> Field::makeBarControl(BarHost&) const { return nullptr; }
-
 std::span<const FieldKind> fieldKinds() {
     static const std::array KINDS = {SWITCH_FIELD, TEXT_FIELD, NUMBER_FIELD, CHOICE_FIELD,
                                      COLOR_FIELD,  FONT_FIELD, FILE_FIELD};
