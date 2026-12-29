@@ -63,8 +63,8 @@ inline int applib_guarded(lua_State* L) {
         }
         if (Plugin::getPluginFromLua(L)->isReadOnly()) {
             return luaL_error(L,
-                              "%s cannot be called while a tool draws its preview or is cancelled: the document is "
-                              "changed in release",
+                              "%s cannot be called from press, move and cancel of a tool, for which the document is "
+                              "changed in release, or from check of a field: they only read",
                               lua_tostring(L, lua_upvalueindex(3)));
         }
     }

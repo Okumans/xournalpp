@@ -210,6 +210,7 @@ int luaopen_xoj(lua_State* L) {
 
     addFunctions(L, "xoj.", xoj::plugin::api::timerFunctions);
     addFunctions(L, "xoj.", xoj::plugin::api::toastFunctions);
+    addFunctions(L, "xoj.", xoj::plugin::api::formsFunctions);
 
     addHandleMethods(L, xoj::plugin::api::COMMAND_METATABLE, "Command:", xoj::plugin::api::commandMethods);
     addHandleMethods(L, xoj::plugin::api::SUBSCRIPTION_METATABLE,

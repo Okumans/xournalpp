@@ -32,6 +32,7 @@
 #include <adwaita.h>  // for AdwToast
 #include <gtk/gtk.h>  // for GtkWindow
 
+#include "util/Json.h"              // for Object
 #include "util/Registration.h"      // for Registration
 #include "util/raii/AliveFlag.h"    // for AliveFlag
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
@@ -61,8 +62,9 @@ struct ToolDefinition;
 struct CommandSpec;
 struct CommandPlace;
 
-/// What a callback of a plugin gets: nothing, a mode or button, a file path, or whether a switch is on
-using PluginArgument = std::variant<std::monostate, ptrdiff_t, std::string, bool>;
+/// What a callback of a plugin gets: nothing, a mode or button, a file path, whether a switch is on, or the values of a
+/// form
+using PluginArgument = std::variant<std::monostate, ptrdiff_t, std::string, bool, xoj::json::Object>;
 
 /// A function of a script, kept until this is destroyed. Must not outlive the Lua state
 class LuaFunction final {
@@ -90,6 +92,7 @@ enum class PluginCall {
     CALLBACK_ANSWER,  ///< The answer of a dialog opened by a callback nobody clicked for
     SETUP,            ///< While the application starts: initUi()
     GESTURE,          ///< A function of a tool of the plugin: the user has pressed on the page
+    CHECK,            ///< The `check` of a field
 };
 
 /// A call with arguments of its own, whose result is read

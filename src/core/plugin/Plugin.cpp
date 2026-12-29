@@ -39,6 +39,7 @@ extern "C" {
 
 #include "api/Tables.h"  // for pushChange
 
+#include "LuaJson.h"               // for pushJson
 #include "PluginDocumentWindow.h"  // for PluginDocumentWindow
 #include "ScriptDocument.h"        // for ScriptDocument
 #include "ScriptTool.h"            // for ToolScript, makeScriptTool
@@ -769,6 +770,10 @@ bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument, b
         ++nargs;
     } else if (const auto* on = std::get_if<bool>(&argument)) {
         lua_pushboolean(L, *on);
+        ++nargs;
+    } else if (const auto* values = std::get_if<xoj::json::Object>(&argument)) {
+        luaL_checkstack(L, xoj::plugin::JSON_STACK, nullptr);
+        xoj::plugin::pushJson(L, {*values});
         ++nargs;
     }
     return runProtected(nargs, true, userAsked);

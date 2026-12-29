@@ -42,8 +42,8 @@ struct ApiReg {
     Permission permission = Permission::NONE;
     /// Whether it can be called while a function given to xoj.document.edit() runs. Not what changes the document in
     /// another way, runs commands or opens and writes files
-    /// Such a function is not called either while a tool draws its preview or is cancelled. NOT_DRAWING: it is only
-    /// refused then
+    /// Such a function is not called either while a tool draws its preview or is cancelled, or a field is checked.
+    /// NOT_DRAWING: it is only refused then
     enum class InEdit { NO, YES, NOT_DRAWING } inEdit = InEdit::YES;
 };
 constexpr auto NOT_IN_EDIT = ApiReg::InEdit::NO;
@@ -82,6 +82,8 @@ extern const ApiReg processMethods[];
 constexpr const char* PROCESS_METATABLE = "xoj.Process";
 /// The function xoj.toast
 extern const ApiReg toastFunctions[];
+/// The function xoj.dialog
+extern const ApiReg formsFunctions[];
 /// Pushes the handle of the timer
 void pushTimer(lua_State* L, int id);
 /// Pushes the table which onDone of a process gets
