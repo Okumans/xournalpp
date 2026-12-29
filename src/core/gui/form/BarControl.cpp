@@ -159,7 +159,7 @@ void BarEntry::showMessage(const std::string& text) {
     gtk_widget_add_css_class(entry, "error");
     gtk_accessible_update_state(accessible, GTK_ACCESSIBLE_STATE_INVALID, GTK_ACCESSIBLE_INVALID_TRUE, -1);
     gtk_accessible_update_relation(accessible, GTK_ACCESSIBLE_RELATION_DESCRIBED_BY, message, nullptr, -1);
-    gtk_accessible_announce(accessible, text.c_str(), GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+    xoj::util::gtk::announce(entry, text.c_str());
 }
 
 }  // namespace xoj::form
