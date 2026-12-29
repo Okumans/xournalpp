@@ -32,11 +32,7 @@ public:
     /// Says why something was not kept, where the control has no room for it. The control shows the old value again
     virtual void tell(const std::string& refusal) = 0;
     /// Both. The control may be gone afterwards, unless it is called from a handler of on()
-    void choose(const json::Value& value, const PickedFile* picked = nullptr) {
-        if (const std::string refusal = store(value, picked); !refusal.empty()) {
-            tell(refusal);
-        }
-    }
+    virtual void choose(const json::Value& value, const PickedFile* picked = nullptr) = 0;
 
     /// Runs `fn` at the signal, which returns nothing, unless the bar is showing values
     virtual void on(gpointer object, const char* signal, std::function<void()> fn) = 0;

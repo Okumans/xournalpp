@@ -928,6 +928,13 @@ public:
         bar.refresh();
         option->tell(refusal);
     }
+    void choose(const xoj::json::Value& value, const xoj::form::PickedFile* picked) override {
+        // The check may take the tool away, and with it this object
+        const auto held = owner.lock();
+        if (const std::string refusal = store(value, picked); !refusal.empty()) {
+            tell(refusal);
+        }
+    }
     void on(gpointer object, const char* signal, std::function<void()> fn) override {
         if (const auto controls = owner.lock()) {
             controls->on(object, signal, std::move(fn));

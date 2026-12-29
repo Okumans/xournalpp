@@ -320,6 +320,40 @@ TEST_F(LuaToolOptions, aCheckMayTakeItsToolAway) {
     EXPECT_EQ(stored("own"), "true") << "it was accepted";
 }
 
+/// The window for any color, or nullptr
+GtkWindow* colorWindow() {
+    GtkWindow* found = nullptr;
+    GListModel* windows = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(windows); ++i) {
+        auto* w = static_cast<GtkWindow*>(g_list_model_get_item(windows, i));
+        if (g_strcmp0(G_OBJECT_TYPE_NAME(w), "GtkColorChooserDialog") == 0 && gtk_widget_get_visible(GTK_WIDGET(w))) {
+            found = w;
+        }
+        g_object_unref(w);
+    }
+    return found;
+}
+
+TEST_F(LuaToolOptions, aCheckTakesItsToolAwayWhenAWindowAnswers) {
+    // It refuses the value as well: there is nobody left to tell it
+    startWith(toolWith("{ kind = 'color', id = 'own', label = 'Own', default = 0x123456, "
+                       "check = function() tool:remove() return 'No' end }"));
+    GtkWidget* label = findWidget(GTK_WIDGET(open("own")), [](GtkWidget* w) {
+        return GTK_IS_LABEL(w) && std::string("Custom Color…") == gtk_label_get_text(GTK_LABEL(w));
+    });
+    ASSERT_TRUE(label);
+    g_signal_emit_by_name(gtk_widget_get_ancestor(label, GTK_TYPE_BUTTON), "clicked");
+    ASSERT_TRUE(waitFor([]() { return colorWindow() != nullptr; }));
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    const GdkRGBA red{1, 0, 0, 1};
+    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(colorWindow()), &red);
+    gtk_dialog_response(GTK_DIALOG(colorWindow()), GTK_RESPONSE_OK);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    EXPECT_TRUE(waitFor([&]() { return options().empty(); }));
+    EXPECT_FALSE(colorWindow());
+    EXPECT_EQ(stored("own"), "");
+}
+
 TEST_F(LuaToolOptions, theScriptTakesThemAwayWhenOneChanges) {
     // The tool and its bar stay
     startWith(R"LUA(
