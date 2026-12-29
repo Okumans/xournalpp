@@ -1484,7 +1484,8 @@ function xoj.commands.run(id) end
 ---  - "color": 0xRRGGBB. It needs a default
 ---  - "font": {name = "Sans Bold", size = 12}. It needs a default
 ---  - "file": the full path, or false if none is chosen. default: false. mode: "open" (default), "save" or "folder".
----    filter: a list such as {"*.png", "*.jpg"}. required: one must be chosen
+---    filter: a list such as {"*.png", "*.jpg"}. required: one must be chosen. xoj.image can read a file which the user
+---    chose with "open", without the permission "files"; after a restart only if it was chosen in the preferences
 --- 
 --- @param opts {title:string, fields:table[], run:function, values:table, description:string, ok:string,
 --- cancel:function}
@@ -1626,9 +1627,9 @@ function xoj.document.selection() end
 --- end)
 function xoj.events.on(event, run) end
 
---- Reads a picture, a PNG or JPEG file in the folder of the plugin (with the permission "files": anywhere). Load it
---- once, at the top of the script, and use it in every preview and new element. Its fields `width` and `height` are its
---- pixels.
+--- Reads a picture, a PNG or JPEG file: one in the folder of the plugin, one which the user chose in a field of the kind
+--- "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
+--- script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
 --- 
 --- @param name string the file, such as "stamp.png"
 --- @return Image

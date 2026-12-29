@@ -40,12 +40,16 @@ fs::path findPicture(const Plugin& plugin, const std::string& name) {
     if (plugin.hasPermission(xoj::plugin::Permission::FILES)) {
         return given.is_absolute() ? given : plugin.getPath() / given;
     }
+    if (const auto picked = plugin.findPickedPicture(name)) {
+        return *picked;
+    }
     xoj::plugin::PathCheck check = xoj::plugin::PathCheck::MISSING;
     auto inside = xoj::plugin::resolveInsidePluginFolder(plugin.getPath(), given, &check, true);
     if (check == xoj::plugin::PathCheck::OUTSIDE) {
         throw ScriptError("\"" + name +
                           "\" is outside of the plugin's folder: that needs the permission \"files\" (add "
-                          "permissions=files under [plugin] in plugin.ini)");
+                          "permissions=files under [plugin] in plugin.ini), or a "
+                          "field of the kind \"file\" in which the user chooses the picture");
     }
     return inside.value_or(fs::path());
 }
@@ -71,9 +75,9 @@ std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::st
 }  // namespace
 
 /**
- * Reads a picture, a PNG or JPEG file in the folder of the plugin (with the permission "files": anywhere). Load it
- * once, at the top of the script, and use it in every preview and new element. Its fields `width` and `height` are its
- * pixels.
+ * Reads a picture, a PNG or JPEG file: one in the folder of the plugin, one which the user chose in a field of the kind
+ * "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
+ * script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
  *
  * @param name string the file, such as "stamp.png"
  * @return Image

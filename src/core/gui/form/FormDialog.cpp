@@ -101,10 +101,10 @@ void FormDialog::accept() {
         return;
     }
     // Called from a signal of a widget in the window: gone after this
-    aliveFlag.post([this, values = form.getValues()]() {
+    aliveFlag.post([this, values = form.getValues(), picked = form.getPicked()]() {
         const auto done = std::exchange(answered, {});
         gtk_window_destroy(window);  // Deletes this
-        done(values);
+        done(values, picked);
     });
 }
 

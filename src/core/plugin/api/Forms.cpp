@@ -236,7 +236,8 @@ std::vector<FormField> xoj::plugin::api::readFields(lua_State* L, int index, con
  *  - "color": 0xRRGGBB. It needs a default
  *  - "font": {name = "Sans Bold", size = 12}. It needs a default
  *  - "file": the full path, or false if none is chosen. default: false. mode: "open" (default), "save" or "folder".
- *    filter: a list such as {"*.png", "*.jpg"}. required: one must be chosen
+ *    filter: a list such as {"*.png", "*.jpg"}. required: one must be chosen. xoj.image can read a file which the user
+ *    chose with "open", without the permission "files"; after a restart only if it was chosen in the preferences
  *
  * @param opts {title:string, fields:table[], run:function, values:table, description:string, ok:string,
  * cancel:function}
@@ -325,8 +326,12 @@ static int applib_dialog(lua_State* L) {
         });
     }
     question.cancelled = cancelled;
-    question.answered = plugin->bind([plugin, isReplaced, cancelled, fn = take(run)](json::Object answer) {
+    question.answered = plugin->bind([plugin, isReplaced, cancelled, fn = take(run)](
+                                             json::Object answer, std::vector<xoj::form::PickedFile> picked) {
         if (!isReplaced()) {
+            for (xoj::form::PickedFile& file: picked) {
+                plugin->allowPicture(std::move(file));
+            }
             plugin->call(fn, std::move(answer), PluginCall::ANSWER);
         } else if (cancelled) {
             cancelled();

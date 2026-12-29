@@ -14,6 +14,8 @@
 #include <string_view>  // for string_view
 #include <vector>       // for vector
 
+#include "filesystem.h"  // for path
+
 class Settings;
 
 namespace xoj::plugin {
@@ -46,10 +48,21 @@ public:
     enum class Result { CHANGED, UNCHANGED, TOO_LARGE, BAD_PLUGIN_ID };
     Result set(const std::string& name, const std::string& value);
 
+    /**
+     * Notes that the user picked the file which this setting has as its value. A script cannot do that. The note goes
+     * when the setting changes.
+     * @param real the file without links
+     */
+    void notePicked(const std::string& name, const fs::path& real);
+    /// What was noted, if the value of the setting is still this path
+    std::optional<fs::path> getPicked(const std::string& name, const std::string& path) const;
+
     /// @return whether there was one
     bool remove(const std::string& name);
 
 private:
+    void forgetPicked(const std::string& name);
+
     Settings& settings;
     std::string plugin;
 };

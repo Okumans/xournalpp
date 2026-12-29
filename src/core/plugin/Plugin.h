@@ -288,6 +288,14 @@ public:
     /// The field for this setting, or nullptr
     const xoj::form::Field* findField(std::string_view name) const;
 
+    /// The user picked this file for the plugin in a dialog: until it is unloaded
+    void allowPicture(xoj::form::PickedFile file);
+    /**
+     * The file behind `path` if xoj.image may read it because the user picked it, in a dialog or for a setting, and it
+     * is still the same one. No other way to read or write gets to know of it
+     */
+    std::optional<fs::path> findPickedPicture(const std::string& path) const;
+
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
      * @param onDone may be empty
@@ -434,6 +442,7 @@ private:
     int lastProcess = 0;
     std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
     int lastFieldGroup = 0;
+    std::vector<xoj::form::PickedFile> pickedInDialogs;
     xoj::util::GObjectSPtr<AdwToast> toast;  ///< The last one of this plugin
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;

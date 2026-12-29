@@ -46,17 +46,29 @@ This is the stamp of the plugin `DrawingTools`:
 
 ```lua
 local xoj = require("xoj")
-local picture = xoj.image("stamp.png")
 
 xoj.settings.add{
   title = "Stamp",
   fields = {
+    { kind = "file", id = "stampPicture", label = "Picture", filter = { "*.png", "*.jpg", "*.jpeg" },
+      default = "stamp.png" },
     { kind = "number", id = "stampWidth", label = "Width", description = "In points. The height follows the picture",
       min = 10, max = 400, default = 48 },
     { kind = "switch", id = "stampCentered", label = "Center on the pointer",
       description = "Otherwise the pointer is the top left corner", default = true },
   },
 }
+
+local picture
+
+local function loadPicture()
+  local ok, result = pcall(xoj.image, xoj.settings.get("stampPicture"))
+  if not ok then xoj.toast("The picture of the stamp cannot be read") end
+  picture = ok and result or xoj.image("stamp.png")
+end
+
+loadPicture()
+xoj.events.on("settingsChanged", loadPicture)
 
 -- One table for the preview and for the new element
 local function box(e)
@@ -80,6 +92,56 @@ xoj.tools.add{
   end,
 }
 ```
+
+A group with a font, a color, a choice and a file, for a tool which writes notes:
+
+```lua
+local xoj = require("xoj")
+
+xoj.settings.add{
+  title = "Sticky note",
+  description = "Used for new notes",
+  fields = {
+    { kind = "font", id = "noteFont", label = "Font", default = { name = "Sans", size = 12 } },
+    { kind = "color", id = "notePaper", label = "Paper", default = 0xf9f06b },
+    { kind = "choice", id = "noteSize", label = "Size", default = "medium",
+      choices = { { id = "small", label = "Small" }, { id = "medium", label = "Medium" }, { id = "large", label = "Large" } } },
+    { kind = "file", id = "notePicture", label = "Picture in the corner", filter = { "*.png" } },
+  },
+}
+
+local WIDTHS = { small = 80, medium = 120, large = 180 }
+
+xoj.tools.add{
+  id = "note", label = "Sticky note", icon = "note.png",
+  press = function() end,
+  release = function(e)
+    local get = xoj.settings.get
+    local width = WIDTHS[get("noteSize")]
+    local picture = get("notePicture") and xoj.image(get("notePicture"))
+    xoj.document.edit("Add note", function()
+      e.layer:insert{ kind = "shape", shape = "rectangle", x = e.x, y = e.y, width = width, height = width / 2,
+                      fill = get("notePaper") }
+      e.layer:insert{ kind = "text", text = "Note", x = e.x + 6, y = e.y + 6, font = get("noteFont") }
+      if picture then
+        e.layer:insert{ kind = "image", image = picture, x = e.x + width - 20, y = e.y + 4, width = 16, height = 16 }
+      end
+    end)
+  end,
+}
+```
+
+## Pictures of the user
+
+`xoj.image` reads a file which the user chose in a field of the kind `"file"`, without the permission `files`:
+
+- only this file, and only as a picture. Everything else in its folder stays closed, and so does `io.open`
+- only for `mode = "open"`. The path of a field with `"save"` or `"folder"` is a text and no more
+- chosen in the preferences: as long as the setting is this path, also after a restart. `xoj.settings.set` with the same
+  path gives no right
+- chosen in a dialog: until the plugin is unloaded. If it is needed longer, make it a setting
+
+The file can be gone or broken when it is read: call `xoj.image` with `pcall`, as the stamp above does.
 
 ## Questions
 

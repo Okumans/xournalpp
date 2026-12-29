@@ -1,7 +1,7 @@
 """Forms of plugins: xoj.dialog and the settings with real keys, and how their rows look."""
 from __future__ import annotations
 
-from e2elib import AppSettings, Frame, T, count_color, frame_diff, region, scenario
+from e2elib import AppSettings, Frame, T, count_color, frame_diff, region, scenario, write_solid_png
 from scenarios_canvas_accent import app_settings
 from scenarios_dialogs_prefs import close_prefs, open_prefs
 from scenarios_plugins import DRAWING_TOOL_BUTTONS, add_plugin, reported
@@ -265,4 +265,37 @@ def stamp_settings(t: T) -> None:
     t.check([round(i.w) for i in images] == [48, 96], "the second stamp is wider", str([i.w for i in images]))
     middle = [round((i.left + i.right) / 2) for i in images]
     t.check(abs(middle[0] - 100) <= 1 and abs(middle[1] - 300) <= 1, "both are centered on the pointer", str(middle))
+    t.check(t.alive(), "application alive")
+
+
+@scenario("forms.stamp_picture", "plugins")
+def stamp_picture(t: T) -> None:
+    """The user picks a picture for the stamp of DrawingTools, which has no permission. It is there after a restart."""
+    mine = t.work / "mine.png"
+    write_solid_png(mine, 40, 20)
+    t.start(plugins=["DrawingTools"])
+
+    def place(x: float, y: float) -> None:
+        t.click(*DRAWING_TOOL_BUTTONS["stamp"])
+        t.settle(timeout=3, quiet=0.3)
+        t.click(*t.pt(x, y))
+        t.settle(timeout=3, quiet=0.4)
+        t.save()
+
+    before, _, _ = open_prefs(t)
+    find_setting(t, "Picture")
+    t.key("Return")
+    t.choose_file(mine, save=False)
+    t.snap("chosen")
+    close_prefs(t, before)
+    place(200, 150)
+    t.snap("placed")
+    t.combo("ctrl+q")
+    t.check(t.wait_exit(), "the app closes")
+    t.launch(t.doc_path, plugins=["DrawingTools"], keep_settings=True)
+    t.settle()
+    place(400, 150)
+    t.snap("after a restart")
+    sizes = [(round(i.w), round(i.h)) for i in t.doc().images]
+    t.check(sizes == [(48, 24)] * 2, "both stamps are the picture of the user", str(sizes))
     t.check(t.alive(), "application alive")

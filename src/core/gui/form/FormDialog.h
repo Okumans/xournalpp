@@ -34,7 +34,7 @@ public:
         std::vector<FormField> fields;
         json::Object values;  ///< See Form
         /// Called once the window is closed
-        std::function<void(json::Object)> answered;
+        std::function<void(json::Object, std::vector<PickedFile>)> answered;
         /// The user closed it, or cancel() was called. Neither of the two is called if the window is destroyed
         std::function<void()> cancelled;
     };
@@ -68,7 +68,7 @@ private:
     GtkWidget* scrolled;
     int firstHeight = 0;  ///< Of the window, before there were messages
     Form form;
-    std::function<void(json::Object)> answered;
+    std::function<void(json::Object, std::vector<PickedFile>)> answered;
     std::function<void()> cancelled;
     std::shared_ptr<void> companion;
     xoj::util::AliveFlag aliveFlag;
