@@ -20,6 +20,7 @@
 
 #include "AbstractInputHandler.h"  // for AbstractInputHandler
 
+class EditSelection;
 class InputContext;
 class PositionInputData;
 class XojPageView;
@@ -45,17 +46,20 @@ protected:
      */
     InputEvent lastEvent{};
 
-    /// Where Ctrl was held at a press on the selection: without a drag, the release follows a link there
-    std::optional<xoj::util::Point<double>> selectionCtrlPress;
-    /// A press with Shift on the selection, of a tool whose Shift+click there adds (CanvasTool)
-    std::optional<xoj::util::Point<double>> selectionShiftPress;
+    /// A press which has taken hold of the selection: what it does if it is a click, and what if it is a drag
+    struct SelectionPress {
+        /// Ends the drag which the press has started, in its own way
+        using Click = void (PenInputHandler::*)(EditSelection& selection, const InputEvent& release);
 
-    /// A press on the selection which takes a copy along once it is dragged, and not before
-    struct CopyPress {
         xoj::util::Point<double> absolute;  ///< to tell a drag from a click
-        xoj::util::Point<double> onPage;    ///< where the drag is taken up again, with the copy
+        xoj::util::Point<double> onPage;    ///< where a drag is taken up again, with the copy
+        Click click = nullptr;              ///< nullptr: a click is a drag which goes nowhere
+        bool dragsCopy = false;             ///< a copy is taken along once it is a drag, and not before
+
+        /// Whether it is still a click if the pointer is there now
+        bool isClickAt(const InputEvent& event) const;
     };
-    std::optional<CopyPress> selectionCopyPress;
+    std::optional<SelectionPress> selectionPress;
 
     PressureMode pressureMode{PressureMode::NO_PRESSURE};
 
@@ -122,6 +126,13 @@ public:
     bool hasLeaveScrollTimerForTest() const { return static_cast<bool>(leaveScrollTimer); }
 
 protected:
+    /// What this press on the inside of the selection is to do, by the buttons and keys which are held
+    SelectionPress pressOnSelection(const InputEvent& event, const PositionInputData& pos) const;
+    /// Ctrl+click: follows a link, also the one of an object that is selected
+    void followLinkInSelection(EditSelection& selection, const InputEvent& release);
+    /// Shift+click: adds what is under the pointer and not selected
+    void addToSelection(EditSelection& selection, const InputEvent& release);
+
     /// The running sequence has just been ended by the removal of its page view
     virtual void onSequenceAbandoned() {}
 
