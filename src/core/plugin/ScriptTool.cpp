@@ -453,11 +453,19 @@ public:
         shown.accelerator = def.accelerator;
         shown.canvasKey = def.canvasKey;
         shown.toolbarButton = def.toolbar;
+        if (!def.deviceButtons) {
+            shown.buttonPlace = std::nullopt;
+        }
+        hasStyle = def.color || def.widths;
         themed = def.cursor;
     }
 
     xoj::canvastool::ToolPresentation presentation() const override { return shown; }
     xoj::canvastool::ToolCursor cursor(const xoj::canvastool::CursorState&) const override { return themed; }
+
+    const xoj::stylebar::ToolStyle* style() const override {
+        return hasStyle ? &xoj::stylebar::colorAndWidthStyle() : nullptr;
+    }
 
     std::unique_ptr<InputHandler> createGesture(const xoj::canvastool::GestureContext& c) const override {
         return std::make_unique<ScriptGesture>(&c.control, c.page, script);
@@ -486,6 +494,7 @@ private:
     std::shared_ptr<const std::string> label;  ///< The spec points into it
     xoj::canvastool::ToolPresentation shown;
     AVAILABLECURSORS themed = CRSR_TCROSS;
+    bool hasStyle = false;  ///< A color or a width, for the style bar
 };
 
 }  // namespace

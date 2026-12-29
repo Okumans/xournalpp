@@ -29,6 +29,7 @@ const ToolStyle& penStyle();
 const ToolStyle& highlighterStyle();
 const ToolStyle& eraserStyle();
 const ToolStyle& textStyle();
-const ToolStyle& latexStyle();
+/// The color and the width, each if the tool has it (TOOL_CAP_COLOR, TOOL_CAP_SIZE), and nothing else
+const ToolStyle& colorAndWidthStyle();
 
 }  // namespace xoj::stylebar

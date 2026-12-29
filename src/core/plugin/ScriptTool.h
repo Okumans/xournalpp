@@ -45,6 +45,7 @@ struct ToolDefinition {
     std::string accelerator;
     std::string canvasKey;
     bool toolbar = true;
+    bool deviceButtons = true;  ///< The preferences offer it for a button of the pen or the mouse
     AVAILABLECURSORS cursor = CRSR_TCROSS;
     std::optional<Color> color;
     std::optional<std::array<double, 5>> widths;

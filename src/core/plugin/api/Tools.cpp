@@ -38,8 +38,9 @@ using xoj::plugin::api::stringField;
 
 namespace {
 
-constexpr const char* FIELDS[] = {"id",     "label", "press",  "move",        "release",   "cancel",  "icon",
-                                  "cursor", "color", "widths", "accelerator", "canvasKey", "toolbar", "description"};
+constexpr const char* FIELDS[] = {"id",          "label",     "press",   "move",        "release",
+                                  "cancel",      "icon",      "cursor",  "color",       "widths",
+                                  "accelerator", "canvasKey", "toolbar", "description", "deviceButtons"};
 
 struct CursorName {
     const char* name;
@@ -108,15 +109,18 @@ std::string idOfHandle(lua_State* L) {
  *
  * @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
  * description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,
- * toolbar:boolean}
+ * toolbar:boolean, deviceButtons:boolean}
  *   `id`, `label` and `press` are needed, the others are optional
  *  - id: letters, digits, "-", "_" and "."; other tools of the plugin have other ids
  *  - icon: the name of an icon, or an image in the folder of the plugin
  *  - cursor: "crosshair" (default), "arrow", "pointer", "text", "move" or "none"
  *  - color: if given, the tool has a color of its own, which starts with this one
- *  - widths: five widths in points, from very fine to very thick. If given, the tool has a width of its own
+ *    and is chosen in the style bar
+ *  - widths: five widths in points, from very fine to very thick. If given, the tool has a width of its own,
+ *    which starts with the third one and is chosen in the style bar
  *  - accelerator, canvasKey: as of xoj.commands.add
  *  - toolbar: whether there is a button at the end of the toolbar (default: true)
+ *  - deviceButtons: whether the preferences offer the tool for a button of the pen or the mouse (default: true)
  * @return Tool the tool. The field `id` is the id of the plugin, a dot and the given id
  *
  * Example:
@@ -146,6 +150,7 @@ static int applib_toolsAdd(lua_State* L) {
     const char* accelerator = keyField(L, "accelerator");
     const char* canvasKey = keyField(L, "canvasKey");
     const bool toolbar = booleanField(L, "toolbar", true);
+    const bool deviceButtons = booleanField(L, "deviceButtons", true);
     AVAILABLECURSORS cursor = CRSR_TCROSS;
     if (const char* name = stringField(L, "cursor")) {
         const auto found = std::find_if(std::begin(CURSORS), std::end(CURSORS),
@@ -191,6 +196,7 @@ static int applib_toolsAdd(lua_State* L) {
         def.accelerator = orEmpty(accelerator);
         def.canvasKey = orEmpty(canvasKey);
         def.toolbar = toolbar;
+        def.deviceButtons = deviceButtons;
         def.cursor = cursor;
         if (widthsType != LUA_TNIL) {
             def.widths = widths;

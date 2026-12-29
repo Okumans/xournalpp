@@ -300,7 +300,7 @@ public:
     std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
         return std::make_unique<LatexGesture>(&c.control, c.page);
     }
-    const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::latexStyle(); }
+    const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::colorAndWidthStyle(); }
 };
 
 class ShapeTool: public BuiltinTool {
