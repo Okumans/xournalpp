@@ -1,0 +1,72 @@
+#include <array>    // for array
+#include <cmath>    // for lround
+#include <cstdint>  // for int64_t
+#include <cstdio>   // for snprintf
+
+#include <adwaita.h>
+
+#include "Field.h"
+#include "FieldRow.h"
+
+namespace xoj::form {
+namespace {
+
+constexpr int64_t WHITE = 0xffffff;
+
+class ColorRow final: public FieldRow {
+public:
+    explicit ColorRow(const Field& field): FieldRow(adw_action_row_new()) {
+        describe(field);
+        GtkColorDialog* dialog = gtk_color_dialog_new();
+        gtk_color_dialog_set_title(dialog, field.getLabel().c_str());
+        gtk_color_dialog_set_with_alpha(dialog, false);
+        button = GTK_COLOR_DIALOG_BUTTON(gtk_color_dialog_button_new(dialog));
+        gtk_widget_set_valign(GTK_WIDGET(button), GTK_ALIGN_CENTER);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+        adw_action_row_set_activatable_widget(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+        setControl(GTK_WIDGET(button), field.getLabel());
+        changesWith(GTK_WIDGET(button), "notify::rgba");
+    }
+
+private:
+    void display(const json::Value& value) override {
+        const auto color = std::get<int64_t>(value.data);
+        const auto part = [color](int shift) { return static_cast<float>((color >> shift) & 0xff) / 255.f; };
+        const GdkRGBA rgba{part(16), part(8), part(0), 1.f};
+        gtk_color_dialog_button_set_rgba(button, &rgba);
+        name(color);
+    }
+    json::Value read() const override {
+        const GdkRGBA* rgba = gtk_color_dialog_button_get_rgba(button);
+        const auto part = [](float f) { return static_cast<int64_t>(std::lround(f * 255.f)); };
+        const int64_t color = part(rgba->red) << 16 | part(rgba->green) << 8 | part(rgba->blue);
+        name(color);
+        return {color};
+    }
+    /// The button shows the color and nothing else
+    void name(int64_t color) const {
+        std::array<char, 16> text{};
+        std::snprintf(text.data(), text.size(), "#%06x", static_cast<unsigned>(color));
+        gtk_widget_set_tooltip_text(GTK_WIDGET(button), text.data());
+        gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, text.data(), -1);
+    }
+
+    GtkColorDialogButton* button;
+};
+
+class ColorField final: public Field {
+public:
+    std::optional<json::Value> accept(const json::Value& value) const override {
+        const auto* color = std::get_if<int64_t>(&value.data);
+        return color && *color >= 0 && *color <= WHITE ? std::optional(value) : std::nullopt;
+    }
+    std::string describeValues() const override { return "a color from 0x000000 to 0xffffff"; }
+    std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ColorRow>(*this); }
+};
+
+}  // namespace
+
+const FieldKind COLOR_FIELD = {
+        "color", [](FieldOptions&) -> std::unique_ptr<Field> { return std::make_unique<ColorField>(); }, nullptr};
+
+}  // namespace xoj::form
