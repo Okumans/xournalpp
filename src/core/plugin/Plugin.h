@@ -27,11 +27,13 @@
 #ifdef ENABLE_PLUGINS
 
 #include <string>   // for string
+#include <string_view>  // for string_view
 #include <utility>  // for move
 
 #include <adwaita.h>  // for AdwToast
 #include <gtk/gtk.h>  // for GtkWindow
 
+#include "gui/form/Form.h"          // for FormField
 #include "util/Json.h"              // for Object
 #include "util/Registration.h"      // for Registration
 #include "util/raii/AliveFlag.h"    // for AliveFlag
@@ -116,12 +118,24 @@ struct ScriptCall {
 /// What a script can ask for itself. It is done once the call has returned
 enum class PluginRequest { RELOAD, SWITCH_OFF };
 
+/// Settings of a plugin which the user finds in the preferences
+struct PluginFieldGroup {
+    int number = 0;     ///< For Plugin::removeFields()
+    std::string title;  ///< May be empty
+    std::string description;
+    std::vector<xoj::form::FormField> fields;  ///< Their ids are the names of the settings
+};
+
 /// Who switches the plugin on and off
 class PluginHost {
 public:
     virtual void requestFromScript(Plugin& plugin, PluginRequest request) = 0;
     /// The last call into the script has returned
     virtual void scriptReturned(Plugin& plugin) = 0;
+    /// The group is about to go: its functions can still be called
+    virtual void fieldsLeave(Plugin& plugin, const PluginFieldGroup& group) = 0;
+    /// There is a group more or less
+    virtual void fieldsChanged(Plugin& plugin) = 0;
 
 protected:
     ~PluginHost() = default;
@@ -264,6 +278,15 @@ public:
     bool hasTool(const std::string& id) const;
     /// @return false if there is no such tool
     bool selectTool(const std::string& id);
+
+    static constexpr size_t MAX_FIELD_GROUPS = 16;
+    /// Gives the group its number. @return why it cannot be added, or an empty text
+    std::string addFields(PluginFieldGroup& group);
+    /// Does nothing for a group which is not there
+    void removeFields(int number);
+    const std::vector<std::shared_ptr<const PluginFieldGroup>>& getFieldGroups() const { return fieldGroups; }
+    /// The field for this setting, or nullptr
+    const xoj::form::Field* findField(std::string_view name) const;
 
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
@@ -409,6 +432,8 @@ private:
     };
     std::map<int, Process> processes;  ///< By their number
     int lastProcess = 0;
+    std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
+    int lastFieldGroup = 0;
     xoj::util::GObjectSPtr<AdwToast> toast;  ///< The last one of this plugin
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;

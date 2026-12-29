@@ -20,4 +20,7 @@ namespace xoj::gui {
  */
 AdwToast* showToast(AdwToastOverlay* overlay, const std::string& text, unsigned seconds);
 
+/// As showToast(), for what has to be read to its end: with as many lines as it needs
+AdwToast* showLongToast(AdwToastOverlay* overlay, const std::string& text, unsigned seconds);
+
 }  // namespace xoj::gui

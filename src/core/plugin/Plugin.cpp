@@ -25,6 +25,7 @@
 #include "gui/MainWindow.h"                        // for MainWindow
 #include "gui/Toast.h"                             // for showToast
 #include "gui/XournalView.h"                       // for XournalView
+#include "gui/form/Field.h"                        // for Field
 #include "util/StringUtils.h"                      // for StringUtils
 #include "util/i18n.h"                             // for _
 #include "util/raii/CStringWrapper.h"              // for OwnedCString
@@ -166,6 +167,7 @@ void Plugin::withdraw() {
     // Answers of dialogs which come later are dropped
     aliveFlag.invalidate();
     // They hold functions of the script
+    fieldGroups.clear();
     eventHandlers.clear();
     commands.clear();
     // None of their functions is called any more, also not the one which ends a gesture
@@ -196,6 +198,11 @@ void Plugin::closeLua() {
 bool Plugin::unload() {
     if (clock.isRunning() || closing) {
         return false;
+    }
+    if (host) {
+        for (const auto& group: std::vector(fieldGroups)) {
+            host->fieldsLeave(*this, *group);
+        }
     }
     // It is going away: nothing to ask for any more
     host = nullptr;
@@ -644,6 +651,7 @@ void Plugin::loadScript() {
         g_warning("Could not run plugin Lua file: \"%s\"", char_cast(luafile.u8string().c_str()));
         this->valid = false;
         // What it added before it failed cannot be used
+        fieldGroups.clear();
         eventHandlers.clear();
         commands.clear();
         placeholders.clear();
@@ -928,6 +936,53 @@ void Plugin::deliverProcess(int id) {
         xoj::plugin::api::pushProcessResult(lua.get(), result);
         runCallback(1, true);
     }
+}
+
+std::string Plugin::addFields(PluginFieldGroup& group) {
+    if (closing) {
+        return "the plugin is being unloaded";
+    }
+    if (fieldGroups.size() >= MAX_FIELD_GROUPS) {
+        return "a plugin adds at most 16 groups of settings";
+    }
+    for (const auto& field: group.fields) {
+        if (findField(field.field->getId())) {
+            return "the setting \"" + field.field->getId() + "\" is in another group";
+        }
+    }
+    group.number = ++lastFieldGroup;
+    fieldGroups.push_back(std::make_shared<const PluginFieldGroup>(group));
+    if (host) {
+        host->fieldsChanged(*this);
+    }
+    return {};
+}
+
+void Plugin::removeFields(int number) {
+    const auto isIt = [number](const auto& group) { return group->number == number; };
+    const auto it = std::find_if(fieldGroups.begin(), fieldGroups.end(), isIt);
+    if (it == fieldGroups.end()) {
+        return;
+    }
+    const auto group = *it;
+    if (host) {
+        host->fieldsLeave(*this, *group);
+    }
+    std::erase(fieldGroups, group);
+    if (host) {
+        host->fieldsChanged(*this);
+    }
+}
+
+const xoj::form::Field* Plugin::findField(std::string_view name) const {
+    for (const auto& group: fieldGroups) {
+        for (const auto& field: group->fields) {
+            if (field.field->getId() == name) {
+                return field.field.get();
+            }
+        }
+    }
+    return nullptr;
 }
 
 void Plugin::showToast(std::string text) {

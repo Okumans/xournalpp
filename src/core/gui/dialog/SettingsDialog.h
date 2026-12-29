@@ -28,6 +28,7 @@
 #include "LanguageConfigGui.h"
 #include "LatexSettingsPanel.h"
 #include "SettingsDialogPaletteTab.h"
+#include "SettingsDialogPluginTab.h"
 #include "SettingsDialogThemePresets.h"
 #include "config-features.h"  // for ENABLE_AUDIO
 #include "filesystem.h"       // for path
@@ -45,6 +46,11 @@ public:
     ~SettingsDialog();
 
     inline GtkWindow* getWindow() const { return window.get(); }
+
+    /// Where the user reads about values which were not stored, once the window is closed
+    void setToastOverlay(AdwToastOverlay* overlay) { toastOverlay.reset(overlay, xoj::util::ref); }
+    /// Comes up with the settings of this plugin
+    void showPlugin(const std::string& id);
 
 private:
     void save();
@@ -126,6 +132,10 @@ private:
     LatexSettingsPanel latexPanel;
     SettingsDialogPaletteTab paletteTab;
     SettingsDialogThemePresets themePresets;
+#ifdef ENABLE_PLUGINS
+    std::unique_ptr<SettingsDialogPluginTab> pluginTab;
+#endif
+    xoj::util::GObjectSPtr<AdwToastOverlay> toastOverlay;
 
     std::function<void()> callback;
 

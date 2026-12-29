@@ -63,10 +63,16 @@ void AppEvents::noteEdited(const PageRef& page) {
     }
 }
 
-void AppEvents::noteSetting(const std::string& plugin, const std::string& name) {
+void AppEvents::noteSetting(const std::string& plugin, const std::string& name, const std::string& from) {
     std::lock_guard lock(mutex);
     if (!closed && hasSubscribers()) {
-        pending.set.settings[plugin].insert(name);
+        const auto [changes, isFirst] = pending.set.settings.try_emplace(plugin);
+        changes->second.names.insert(name);
+        if (isFirst) {
+            changes->second.origin = from;
+        } else if (changes->second.origin != from) {
+            changes->second.origin.clear();
+        }
         record(Event::SETTINGS, nullptr);
     }
 }

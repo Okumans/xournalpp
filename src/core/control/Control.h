@@ -11,16 +11,17 @@
 
 #pragma once
 
-#include <cstddef>      // for size_t
-#include <functional>   // for function
-#include <memory>       // for unique_ptr
-#include <optional>     // for optional
-#include <string>       // for string, allocator
-#include <vector>       // for vector
+#include <cstddef>     // for size_t
+#include <functional>  // for function
+#include <memory>      // for unique_ptr
+#include <optional>    // for optional
+#include <string>      // for string, allocator
+#include <vector>      // for vector
 
-#include <gio/gio.h>                // for GApplication
-#include <glib.h>                   // for guint
-#include <gtk/gtk.h>                // for GtkLabel
+#include <adwaita.h>  // for AdwToastOverlay
+#include <gio/gio.h>  // for GApplication
+#include <glib.h>     // for guint
+#include <gtk/gtk.h>  // for GtkLabel
 
 #include "control/OutputSource.h"                   // for OutputSource
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
@@ -148,6 +149,8 @@ public:
 
     // Menu edit
     void showSettings();
+    /// The settings of this plugin, over the window `parent`. What was refused is told in `overlay`
+    void showPluginSettings(const std::string& plugin, GtkWindow* parent, AdwToastOverlay* overlay);
 
 private:
     void onSettingsChanged(SettingsGroup changed);

@@ -487,6 +487,24 @@ xoj::util::Registration PluginController::listen(std::function<void(const std::s
     return xoj::util::Registration(aliveFlag.bind([this, owned]() { std::erase(listeners, owned.get()); }));
 }
 
+xoj::util::Registration PluginController::listenToLeavingFields(std::function<void(const PluginFieldGroup&)> leaving) {
+    auto owned = std::make_shared<std::function<void(const PluginFieldGroup&)>>(std::move(leaving));
+    leavingListeners.push_back(owned.get());
+    return xoj::util::Registration(aliveFlag.bind([this, owned]() { std::erase(leavingListeners, owned.get()); }));
+}
+
+void PluginController::fieldsLeave(Plugin&, const PluginFieldGroup& group) {
+    for (auto* listener: leavingListeners) {
+        (*listener)(group);
+    }
+}
+
+void PluginController::fieldsChanged(Plugin& plugin) {
+    if (const Slot* slot = slotOf(plugin)) {
+        notify(slot->identity.id);
+    }
+}
+
 void PluginController::notify(const std::string& id) {
     for (auto* listener: listeners) {
         (*listener)(id);

@@ -203,6 +203,19 @@ TEST_F(PluginSettingsTest, anotherPluginIsNotTold) {
     EXPECT_TRUE(watcher.output().empty());
 }
 
+TEST_F(PluginSettingsTest, eachIsToldItsOwnWhenTwoChangeThingsAtOnce) {
+    const std::string script = R"LUA(
+        xoj.events.on("settingsChanged", function(c) report('[' .. c.origin .. ']', table.concat(c.names, ";")) end)
+        function change() xoj.settings.set(name, 1) end)LUA";
+    auto& one = load("name = 'a'" + script, "id=one\n");
+    auto& two = load("name = 'b'" + script, "id=two\n");
+    one.call("change");
+    two.call("change");
+    pump();
+    EXPECT_EQ(one.output(), Strings{"[one] a"});
+    EXPECT_EQ(two.output(), Strings{"[two] b"});
+}
+
 TEST_F(PluginSettingsTest, aHandlerWhichSetsAgainIsStoppedAfterEightRounds) {
     auto& p = load(R"LUA(
         local n = 0

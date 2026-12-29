@@ -14,6 +14,7 @@
 #include "config-features.h"
 
 #ifdef ENABLE_PLUGINS
+#include <functional>  // for function
 #include <memory>  // for unique_ptr
 #include <string>  // for string
 #include <vector>  // for vector
@@ -41,7 +42,7 @@ class PluginDialogEntry {
 public:
     /// Adds a row for the plugin to the group
     PluginDialogEntry(PluginController& controller, std::string id, GladeSearchpath* gladeSearchPath,
-                      AdwPreferencesGroup* group);
+                      AdwPreferencesGroup* group, std::function<void()> showSettings);
     ~PluginDialogEntry();
 
 public:
@@ -64,6 +65,7 @@ private:
     AdwExpanderRow* row = nullptr;
     GtkSwitch* stateSwitch = nullptr;
     AdwSwitchRow* buttonsSwitch = nullptr;
+    std::function<void()> showSettings;
     bool showing = false;  ///< show() changes the switches, which is not the user
     xoj::util::AliveFlag aliveFlag;
 };

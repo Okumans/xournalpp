@@ -27,8 +27,11 @@ static void setRowValue(Builder& builder, const char* id, const std::string& val
 }
 
 PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string id, GladeSearchpath* gladeSearchPath,
-                                     AdwPreferencesGroup* group):
-        controller(controller), id(std::move(id)), builder(std::make_unique<Builder>(gladeSearchPath, UI_FILE)) {
+                                     AdwPreferencesGroup* group, std::function<void()> showSettings):
+        controller(controller),
+        id(std::move(id)),
+        builder(std::make_unique<Builder>(gladeSearchPath, UI_FILE)),
+        showSettings(std::move(showSettings)) {
     row = ADW_EXPANDER_ROW(builder->get(UI_WIDGET_NAME));
     adw_preferences_group_add(group, GTK_WIDGET(row));  // the group takes ownership
     stateSwitch = GTK_SWITCH(builder->get("swEnabled"));
@@ -53,6 +56,9 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
                          auto* self = static_cast<PluginDialogEntry*>(d);
                          self->controller.reload(self->id);
                      }),
+                     this);
+    g_signal_connect(builder->get("btSettings"), "clicked",
+                     G_CALLBACK(+[](GtkButton*, gpointer d) { static_cast<PluginDialogEntry*>(d)->showSettings(); }),
                      this);
 }
 
@@ -196,6 +202,7 @@ void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
     adw_expander_row_set_subtitle(row, subtitle.c_str());
     gtk_widget_set_visible(builder->get("imgFailed"), !problem.empty());
     gtk_widget_set_visible(builder->get("btReload"), on);
+    gtk_widget_set_visible(builder->get("btSettings"), on && !plugin->getFieldGroups().empty());
 
     std::string permWarning = permProblem;
     if (!unknownWarn.empty()) {

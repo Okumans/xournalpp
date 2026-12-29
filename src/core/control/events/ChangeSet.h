@@ -40,8 +40,11 @@ struct ChangeSet {
     bool currentPage = false;
     bool tool = false;
     bool saved = false;
-    /// The settings of plugins which changed: by the id of the plugin, the names
-    std::map<std::string, std::set<std::string>> settings;
+    struct SettingChanges {
+        std::set<std::string> names;
+        std::string origin;  ///< The plugin if it changed all of these; empty: the user, or both
+    };
+    std::map<std::string, SettingChanges> settings;  ///< Of plugins, by the id of the plugin
     /// The plugin whose edits these are; empty: the user, or several
     std::string origin;
 
