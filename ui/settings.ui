@@ -1452,7 +1452,7 @@ Illegal characters are replaced with "_"</property>
             <child>
               <object class="AdwSpinRow" id="spSnapGridSize">
                 <property name="title" translatable="yes">Grid size</property>
-                <property name="subtitle" translatable="yes">For pages without lines, such as plain, PDF and picture backgrounds, and across ruled paper. Paper with lines or dots snaps to those.</property>
+                <property name="subtitle" translatable="yes">Used where the paper has no lines or dots of its own</property>
                 <property name="adjustment">adjustmentSnapGridSize</property>
                 <property name="digits">2</property>
                 <property name="numeric">True</property>
