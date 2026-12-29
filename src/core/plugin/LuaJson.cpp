@@ -149,14 +149,22 @@ private:
 
 }  // namespace
 
-std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std::string& problem) {
+std::optional<json::Value> toJsonValue(lua_State* L, int index, size_t maxBytes, std::string& problem) {
     json::Value value;
     Converter converter(L, maxBytes);
     if (!converter.convert(index, value)) {
         problem = std::move(converter.problem);
         return std::nullopt;
     }
-    auto text = json::write(value);
+    return value;
+}
+
+std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std::string& problem) {
+    const auto value = toJsonValue(L, index, maxBytes, problem);
+    if (!value) {
+        return std::nullopt;
+    }
+    auto text = json::write(*value);
     if (!text) {
         problem = "it cannot be written";
     }

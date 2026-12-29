@@ -1452,6 +1452,50 @@ function xoj.commands.add(opts) end
 --- Example: xoj.commands.run("zoom-in")
 function xoj.commands.run(id) end
 
+--- Asks the user for values. The script does not wait: `run` gets them. The dialog closes when the user has answered,
+--- when another document is opened, and when the plugin is switched off (then nothing is called).
+--- 
+--- A dialog is opened after an action of the user: from a command, from `release` of a tool or from `run` of another
+--- dialog. From a timer, an event, a process or while the plugin is loaded it is an error; use xoj.toast there.
+--- 
+--- A field is a table with these entries:
+---  - kind: see below. id: letters, digits, "-", "_" and ".". label: what the user reads. These three are needed
+---  - description: one or two sentences more
+---  - default: the value it begins with
+---  - check: function(value, values), called when the user leaves the field and with "OK". A text which it returns
+--- refuses the value and is shown below the field, nil accepts it. `values` has all fields by id. It cannot change the
+--- document or open a dialog, and may run for 50 milliseconds
+--- 
+--- The kinds, with their own entries and their value:
+---  - "switch": true or false. default: false
+---  - "text": a text of one line. default: "". required: it must not be empty
+---  - "number": min, max, step (default: 1). A whole number if `step` is one, else rounded to the decimals of `step`.
+---    It needs a default
+---  - "choice": choices, a list of texts or of {id = string, label = string}. The value is the id. default: the first
+--- one
+---  - "color": 0xRRGGBB. It needs a default
+---  - "font": {name = "Sans Bold", size = 12}. It needs a default
+---  - "file": the full path, or false if none is chosen. default: false. mode: "open" (default), "save" or "folder".
+---    filter: a list such as {"*.png", "*.jpg"}. required: one must be chosen
+--- 
+--- @param opts {title:string, fields:table[], run:function, values:table, description:string, ok:string,
+--- cancel:function}
+---   `title` and `run` are needed, the others are optional
+---  - fields: at most 50. Without any it is a question with two buttons
+---  - run: function(values), called after "OK" with the value of each field by its id
+---  - values: a table by id which goes before the defaults, such as what was used last. What does not fit is passed over
+---  - description: a text above the fields
+---  - ok: the label of the button, which should say what it does, such as "Insert"
+---  - cancel: function(), called when the dialog was closed in another way
+--- @return boolean true, or nil and "busy" while another dialog is open
+--- 
+--- Example:
+--- xoj.dialog{ title = "Insert table", ok = "Insert",
+---             fields = { { kind = "number", id = "rows", label = "Rows", min = 1, max = 50, default = 3 },
+---                        { kind = "color", id = "color", label = "Lines", default = 0x000000 } },
+---             run = function(values) print(values.rows, values.color) end }
+function xoj.dialog(opts) end
+
 --- The page which the user is on.
 --- 
 --- @return Page

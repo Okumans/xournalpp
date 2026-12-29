@@ -32,6 +32,7 @@
 #include <adwaita.h>  // for AdwToast
 #include <gtk/gtk.h>  // for GtkWindow
 
+#include "util/Json.h"              // for Object
 #include "util/Registration.h"      // for Registration
 #include "util/raii/AliveFlag.h"    // for AliveFlag
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
@@ -61,14 +62,18 @@ struct ToolDefinition;
 struct CommandSpec;
 struct CommandPlace;
 
-/// What a callback of a plugin gets: nothing, a mode or button, a file path, or whether a switch is on
-using PluginArgument = std::variant<std::monostate, ptrdiff_t, std::string, bool>;
+/// What a callback of a plugin gets: nothing, a mode or button, a file path, whether a switch is on, or the values of a
+/// form
+using PluginArgument = std::variant<std::monostate, ptrdiff_t, std::string, bool, xoj::json::Object>;
 
-/// A function of a script, kept until this is destroyed. Must not outlive the Lua state
+/**
+ * A function of a script, kept until this is destroyed or the plugin is unloaded, whichever comes first: a callback
+ * which waits in the main loop holds it for longer than the plugin is there
+ */
 class LuaFunction final {
 public:
-    /// Takes the function from the top of the stack of `L`, which may be a coroutine of `main`
-    LuaFunction(lua_State* main, lua_State* L);
+    /// Takes the function from the top of the stack of `L`, which may be a coroutine of the plugin
+    LuaFunction(const Plugin& plugin, lua_State* L);
     ~LuaFunction();
     LuaFunction(const LuaFunction&) = delete;
     LuaFunction& operator=(const LuaFunction&) = delete;
@@ -76,7 +81,7 @@ public:
     void push(lua_State* L) const;
 
 private:
-    lua_State* main;
+    std::weak_ptr<lua_State> main;
     int reference;
 };
 
@@ -90,6 +95,7 @@ enum class PluginCall {
     CALLBACK_ANSWER,  ///< The answer of a dialog opened by a callback nobody clicked for
     SETUP,            ///< While the application starts: initUi()
     GESTURE,          ///< A function of a tool of the plugin: the user has pressed on the page
+    CHECK,            ///< The `check` of a field
 };
 
 /// A call with arguments of its own, whose result is read
@@ -119,10 +125,6 @@ public:
 
 protected:
     ~PluginHost() = default;
-};
-
-struct LuaDeleter {
-    void operator()(lua_State* ptr) const { lua_close(ptr); }
 };
 
 class Plugin final {
@@ -324,6 +326,8 @@ public:
 
     /// The state on which the script was started
     lua_State* getLuaState() const { return lua.get(); }
+    /// Expired as soon as it is being closed
+    std::weak_ptr<lua_State> getWeakLuaState() const { return lua; }
 
 private:
     /// Gives the tool to the application. @return why it cannot be, or nullptr
@@ -371,7 +375,7 @@ private:
     std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
     std::unique_ptr<xoj::plugin::ScriptDocument> document;
     ScriptClock clock;                                     ///< Before `lua`, which uses it until it is closed
-    std::unique_ptr<lua_State, LuaDeleter> lua{};          ///< Lua engine
+    std::shared_ptr<lua_State> lua;                        ///< Lua engine. Nobody else keeps it
     struct PostponedCall {
         PluginCallback callback;
         PluginArgument argument;

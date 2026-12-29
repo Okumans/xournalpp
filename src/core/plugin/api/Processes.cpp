@@ -146,7 +146,7 @@ static int applib_processRun(lua_State* L) {
         std::shared_ptr<const LuaFunction> done;
         if (onDoneType == LUA_TFUNCTION) {
             lua_pushvalue(L, onDone);
-            done = std::make_shared<LuaFunction>(plugin->getLuaState(), L);  // takes it off the stack
+            done = std::make_shared<LuaFunction>(*plugin, L);  // takes it off the stack
         }
         std::string error;
         id = plugin->startProcess(request, std::move(done), error);

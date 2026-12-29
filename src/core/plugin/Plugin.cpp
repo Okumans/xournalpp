@@ -39,6 +39,7 @@ extern "C" {
 
 #include "api/Tables.h"  // for pushChange
 
+#include "LuaJson.h"               // for pushJson
 #include "PluginDocumentWindow.h"  // for PluginDocumentWindow
 #include "ScriptDocument.h"        // for ScriptDocument
 #include "ScriptTool.h"            // for ToolScript, makeScriptTool
@@ -142,9 +143,14 @@ Plugin::Plugin(Control* control, std::string name, fs::path path):
     loadIni();
 }
 
-LuaFunction::LuaFunction(lua_State* main, lua_State* L): main(main), reference(luaL_ref(L, LUA_REGISTRYINDEX)) {}
+LuaFunction::LuaFunction(const Plugin& plugin, lua_State* L):
+        main(plugin.getWeakLuaState()), reference(luaL_ref(L, LUA_REGISTRYINDEX)) {}
 
-LuaFunction::~LuaFunction() { luaL_unref(main, LUA_REGISTRYINDEX, reference); }
+LuaFunction::~LuaFunction() {
+    if (const auto L = main.lock()) {
+        luaL_unref(L.get(), LUA_REGISTRYINDEX, reference);
+    }
+}
 
 void LuaFunction::push(lua_State* L) const { lua_rawgeti(L, LUA_REGISTRYINDEX, reference); }
 
@@ -595,7 +601,7 @@ void Plugin::loadScript() {
         return;
     }
     // Create Lua state variable
-    lua.reset(luaL_newstate());
+    lua.reset(luaL_newstate(), lua_close);
     clock.install(lua.get());
 
     // Register Plugin object before opening libraries: openRestrictedLibraries() uses it
@@ -769,6 +775,10 @@ bool Plugin::invoke(const PluginCallback& fnc, const PluginArgument& argument, b
         ++nargs;
     } else if (const auto* on = std::get_if<bool>(&argument)) {
         lua_pushboolean(L, *on);
+        ++nargs;
+    } else if (const auto* values = std::get_if<xoj::json::Object>(&argument)) {
+        luaL_checkstack(L, xoj::plugin::JSON_STACK, nullptr);
+        xoj::plugin::pushJson(L, {*values});
         ++nargs;
     }
     return runProtected(nargs, true, userAsked);

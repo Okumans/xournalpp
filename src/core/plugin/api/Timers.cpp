@@ -61,7 +61,7 @@ static int applib_timer(lua_State* L) {
     int id = 0;
     {
         lua_pushvalue(L, 2);
-        auto run = std::make_shared<LuaFunction>(plugin->getLuaState(), L);  // takes it off the stack
+        auto run = std::make_shared<LuaFunction>(*plugin, L);  // takes it off the stack
         id = plugin->addTimer(static_cast<unsigned>(ms), std::move(run));
     }
     xoj::plugin::api::pushTimer(L, id);

@@ -25,13 +25,15 @@ extern "C" {
 namespace xoj::plugin {
 
 /**
- * The value at `index` as JSON: the same data always give the same text. Raises no Lua error and runs no code of the
+ * The value at `index` as JSON. Raises no Lua error and runs no code of the
  * script: tables are read without their metatables. What is on the stack afterwards is left to the caller.
  *
  * Possible are texts of valid UTF-8, finite numbers, true, false, and tables of these, which are lists (keys 1 to n) or
  * have texts as keys. An empty table is an object.
  * @param problem what is wrong, if there is no result
  */
+std::optional<xoj::json::Value> toJsonValue(lua_State* L, int index, size_t maxBytes, std::string& problem);
+/// The same as text: the same data always give the same one
 std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std::string& problem);
 
 /// Room on the stack which pushJson() needs
