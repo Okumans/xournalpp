@@ -1809,15 +1809,18 @@ function xoj.toast(text) end
 --- 
 --- @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
 --- description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,
---- toolbar:boolean}
+--- toolbar:boolean, deviceButtons:boolean}
 ---   `id`, `label` and `press` are needed, the others are optional
 ---  - id: letters, digits, "-", "_" and "."; other tools of the plugin have other ids
 ---  - icon: the name of an icon, or an image in the folder of the plugin
 ---  - cursor: "crosshair" (default), "arrow", "pointer", "text", "move" or "none"
 ---  - color: if given, the tool has a color of its own, which starts with this one
----  - widths: five widths in points, from very fine to very thick. If given, the tool has a width of its own
+---    and is chosen in the style bar
+---  - widths: five widths in points, from very fine to very thick. If given, the tool has a width of its own,
+---    which starts with the third one and is chosen in the style bar
 ---  - accelerator, canvasKey: as of xoj.commands.add
 ---  - toolbar: whether there is a button at the end of the toolbar (default: true)
+---  - deviceButtons: whether the preferences offer the tool for a button of the pen or the mouse (default: true)
 --- @return Tool the tool. The field `id` is the id of the plugin, a dot and the given id
 --- 
 --- Example:

@@ -323,21 +323,33 @@ public:
     }
 };
 
-class LatexStyleOptions final: public ToolStyle {
+class ColorAndWidthOptions final: public ToolStyle {
 public:
     void state(StyleBarState& s, const StyleContext&, const Tool& tool) const override {
-        s.showStroke = true;
-        s.colorOnlyLabel = true;
-        s.color = tool.getColor();
-        s.color->alpha = 0xff;
+        if (tool.hasCapability(TOOL_CAP_COLOR)) {
+            s.showStroke = true;
+            s.colorOnlyLabel = true;
+            s.color = tool.getColor();
+            s.color->alpha = 0xff;
+        }
+        if (tool.hasCapability(TOOL_CAP_SIZE)) {
+            s.showWidth = true;
+            s.widthTable = thicknessTableOf(tool);
+            s.toolSize = tool.getSize();
+            s.width = tool.getThickness(tool.getSize());
+        }
     }
 
     void apply(const StyleEdit& edit, const StyleContext& context, Tool& tool) const override {
-        if (edit.color) {
+        if (edit.color && tool.hasCapability(TOOL_CAP_COLOR)) {
             Color color = *edit.color;
             color.alpha = 0xff;
             tool.setColor(color);
             context.style.toolColorChanged();
+        }
+        if (auto size = resolveToolSize(edit, tool); size && tool.hasCapability(TOOL_CAP_SIZE)) {
+            tool.setSize(*size);
+            context.style.toolSizeChanged();
         }
     }
 };
@@ -369,8 +381,8 @@ const ToolStyle& textStyle() {
     return style;
 }
 
-const ToolStyle& latexStyle() {
-    static const LatexStyleOptions style;
+const ToolStyle& colorAndWidthStyle() {
+    static const ColorAndWidthOptions style;
     return style;
 }
 
