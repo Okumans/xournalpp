@@ -16,6 +16,7 @@
 #include <utility>       // for move
 #include <vector>        // for vector
 
+#include "align/AlignController.h"                 // for AlignController
 #include "control/AudioController.h"               // for Audi...
 #include "control/ClipboardController.h"           // for ClipboardController
 #include "control/CompassController.h"             // for Comp...
@@ -152,6 +153,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
             xoj::events::AppEvents::Host{[this] { return this->isBlocked(); },
                                          [this](std::function<void()> fn) { this->runWhenUnblocked(std::move(fn)); },
                                          [this] { return this->win && this->win->getXournal()->hasActiveInput(); }});
+    this->alignController = std::make_unique<xoj::align::AlignController>(*this);
     this->doc = new Document(this);
     this->doc->setShared();
     this->undoRedo = new UndoRedoHandler(*this->doc, this);
@@ -310,6 +312,7 @@ Control::~Control() {
     this->patternSubscription.reset();
     this->toolHandler->close();  // The plugins' tools go away below; the window is gone or going
     this->events->close();
+    this->alignController.reset();
     this->styleDialogs.reset();  // Closes them: they must not answer any more
     this->styleController->cancelRecolor();
     cancelPrintSession();
@@ -1060,6 +1063,9 @@ void Control::undoRedoChanged() {
         windowTitle->update();
     }
     styleBarController->notifyChanged();
+    if (alignController) {
+        alignController->selectionChanged();  // a change of size can part strokes, or join them
+    }
 }
 
 void Control::undoRedoPageChanged(PageRef page) {
@@ -1430,6 +1436,9 @@ void Control::setClipboardHandlerSelection(EditSelection* selection) {
     }
     if (this->actionDB) {
         this->actionDB->enableAction(Action::EDIT_LINK, selection != nullptr);
+    }
+    if (this->alignController) {
+        this->alignController->selectionChanged();
     }
 }
 

@@ -282,6 +282,16 @@ auto Stroke::editPoints() -> std::vector<Point>& {
 
 auto Stroke::getPointCount() const -> size_t { return readPoints().size(); }
 
+auto Stroke::alignRole() const -> AlignRole {
+    // As PdfFloatingToolbox makes its highlights: two points without pressure, with flat ends
+    const auto& pts = readPoints();
+    if (this->toolType == StrokeTool::HIGHLIGHTER && this->capStyle == StrokeCapStyle::BUTT && pts.size() == 2 &&
+        pts.front().z == Point::NO_PRESSURE && pts.back().z == Point::NO_PRESSURE) {
+        return {AlignRole::Kind::STAYS};
+    }
+    return {AlignRole::Kind::JOINS, static_cast<int>(StrokeTool::Value(this->toolType))};
+}
+
 auto Stroke::getPointVector() const -> std::vector<Point> const& { return readPoints(); }
 
 void Stroke::deletePointsFrom(size_t index) {

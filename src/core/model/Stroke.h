@@ -147,6 +147,8 @@ public:
 
     void setToolType(StrokeTool type);
     StrokeTool getToolType() const;
+    /// Handwriting joins its neighbours; a highlight made from PDF text stays on its words
+    AlignRole alignRole() const override;
 
     const LineStyle& getLineStyle() const;
     void setLineStyle(const LineStyle& style);

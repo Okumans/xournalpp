@@ -94,6 +94,9 @@ class ToolHandler;
 class ToolMenuHandler;
 class ToolUi;
 class ClipboardController;
+namespace xoj::align {
+class AlignController;
+}
 class ClipboardUi;
 class WindowTitle;
 class WorkRecovery;
@@ -353,6 +356,7 @@ public:
     /// For everything which changes the document at once. A gesture uses an EditRecorder
     xoj::edit::DocumentEditor& getDocumentEditor() const { return *documentEditor; }
     xoj::events::AppEvents& getEvents() const { return *events; }
+    xoj::align::AlignController& getAlignController() const { return *alignController; }
     /// The texts which are added while the program runs and which a toolbar can show
     PlaceholderRegistry& getPlaceholders() const { return *placeholders; }
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
@@ -492,6 +496,7 @@ private:
     std::unique_ptr<ToolUi> toolUi;
     std::unique_ptr<ClipboardUi> clipboardUi;
     std::unique_ptr<ClipboardController> clipboard;
+    std::unique_ptr<xoj::align::AlignController> alignController;
     std::unique_ptr<StyleController> styleController;
     std::unique_ptr<ToolController> toolController;
     std::unique_ptr<StyleDialogs> styleDialogs;

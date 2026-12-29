@@ -133,6 +133,15 @@ struct EnumRange<EditSelection::OrderChange> {
     static constexpr guint64 first = 0, last = static_cast<guint64>(EditSelection::OrderChange::SendToBack);
 };
 
+template <>
+struct EnumRange<xoj::align::AlignEdge> {
+    static constexpr guint64 first = 0, last = static_cast<guint64>(xoj::align::AlignEdge::BOTH);
+};
+template <>
+struct EnumRange<xoj::align::AlignTo> {
+    static constexpr guint64 first = 0, last = static_cast<guint64>(xoj::align::AlignTo::PAGE);
+};
+
 template <class T, class U = void>
 struct HasEnumRange: std::false_type {};
 template <class T>

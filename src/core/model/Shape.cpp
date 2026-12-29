@@ -572,6 +572,12 @@ void Shape::readSerialized(ObjectInputStream& in) {
     invalidate();
 }
 
+auto Shape::alignRole() const -> AlignRole {
+    const bool attached =
+            !isClosed() && (getBinding(ShapeEnd::Start).target != 0 || getBinding(ShapeEnd::End).target != 0);
+    return {attached ? AlignRole::Kind::FOLLOWS : AlignRole::Kind::MOVES};
+}
+
 void Shape::calcSize() const {
     double minX = std::numeric_limits<double>::max(), minY = minX;
     double maxX = std::numeric_limits<double>::lowest(), maxY = maxX;
