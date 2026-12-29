@@ -8,11 +8,9 @@
 
 #pragma once
 
-#include <array>       // for array
 #include <cstddef>     // for size_t
-#include <cstdint>     // for uint32_t
 #include <functional>  // for function
-#include <memory>      // for unique_ptr
+#include <memory>      // for shared_ptr, unique_ptr
 #include <optional>    // for optional
 #include <string>      // for string
 #include <vector>      // for vector
@@ -63,35 +61,52 @@ public:
     /// The "⋯" button at the end of the row
     GtkWidget* moreButton() const;
 
-    /// Signal handler data held by the bar (stays constant while popovers open and close)
-    size_t handlerCount() const { return handlers.size(); }
+    /// The signal handlers of the bar which are there (stays constant while popovers open and close)
+    size_t handlerCount() const { return *handlers; }
 
 private:
-    /**
-     * Where an instance of a group's controls goes. Every group is built twice, by the same function and bound to the
-     * same state: in the row and in the "⋯" menu. Both instances live as long as the bar (the row owns them), so the
-     * syncers, popovers, sliders and swatch grids they register stay valid.
-     */
+    friend struct StyleBarTestPeer;
+
+    /// Where an instance of a group's controls goes
     enum class Placement { Row, Menu };
-    GtkWidget* buildGroup(StyleGroup group, Placement placement);
+    /// One instance of the controls of a group, and all that works for it (see the .cpp)
+    struct Controls;
+    /**
+     * Every group is built twice, by the same function and bound to the same state: in the row and in the "⋯" menu.
+     * What an instance registers while it is built (syncers, popovers, sliders, handlers) ends with it.
+     */
+    struct Group {
+        StyleGroup kind;
+        std::shared_ptr<Controls> row;
+        std::shared_ptr<Controls> menu;
+        /// The line in the menu: the title and the controls
+        GtkWidget* menuEntry = nullptr;
+    };
+    /// Adds a group behind those which are there
+    void addGroup(StyleGroup kind);
+    /// Takes a group out, with its open popovers. A value which was not committed is dropped
+    void removeGroup(StyleGroup kind);
+    const Group* findGroup(StyleGroup kind) const;
+    std::shared_ptr<Controls> buildGroup(StyleGroup group, Placement placement);
+    GtkWidget* buildMenuEntry(StyleGroup group, GtkWidget* controls);
+    /// Those of all groups and those of the bar itself
+    std::vector<std::shared_ptr<Controls>> allControls() const;
     /// A dim caption before a control; the menu shows the group's title instead
     void addCaption(GtkWidget* box, const char* text);
     /// The keyboard focus of the window is on a widget of the row or of one of its popovers
     bool focusIsInRow() const;
-    GtkWidget* buildMenu();
-    void updateMenuRows(uint32_t overflow);
+    /// The menu has the groups which apply but do not fit in the row
+    void updateMenuRows();
 
     /// A GtkRange that commits once per gesture (see Slider in the .cpp)
     struct Slider;
     /// A popover's palette swatches, built eagerly and rebuilt when the palette changes
     struct SwatchGrid;
-    /// Data of a signal handler: the handlers only run while the bar exists
-    struct Handler;
     /// Stacked opacity control: header row ("Opacity" + tabular percentage) over a clean full-width slider
     struct OpacitySection {
         GtkWidget* root = nullptr;
         GtkWidget* valueLabel = nullptr;
-        Slider* slider = nullptr;
+        std::shared_ptr<Slider> slider;
     };
 
     GtkWidget* buildStroke();
@@ -129,7 +144,8 @@ private:
 
     /// A menu button whose popover is `content`; the popover is tracked so refresh() can close it
     GtkWidget* newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut = nullptr);
-    Slider* newSlider(double max, double step, std::function<void(double)> live, std::function<void(double)> commit);
+    std::shared_ptr<Slider> newSlider(double max, double step, std::function<void(double)> live,
+                                      std::function<void(double)> commit);
     OpacitySection buildOpacitySection(const char* tooltip, std::function<void(double)> live,
                                        std::function<void(double)> commit);
     /// A colour to pick and its (translated) name
@@ -138,18 +154,17 @@ private:
         std::string name;
     };
     /// `colors` is asked whenever the grid is rebuilt
-    SwatchGrid* newSwatchGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
-                              std::function<void(Color)> picked, std::function<std::vector<Swatch>()> colors,
-                              int columns);
+    std::shared_ptr<SwatchGrid> newSwatchGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
+                                              std::function<void(Color)> picked,
+                                              std::function<std::vector<Swatch>()> colors, int columns);
     /// The grid of the user's palette
-    SwatchGrid* newPaletteGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
-                               std::function<void(Color)> picked);
+    std::shared_ptr<SwatchGrid> newPaletteGrid(std::function<std::optional<Color>(const StyleBarState&)> current,
+                                               std::function<void(Color)> picked);
     /// An icon and a text; `icon` may be any widget
     GtkWidget* newActionButton(const char* name, GtkWidget* icon, const char* text, const char* tooltip);
 
     void onClicked(GtkWidget* button, std::function<void()> fn);
     void onToggled(GtkWidget* toggle, std::function<void(bool)> fn);
-    void onToggledOn(GtkWidget* toggle, std::function<void()> fn);
     void scheduleFocusCanvas();
     void apply(const StyleEdit& edit);
     /**
@@ -170,22 +185,20 @@ private:
 
     /// An XojStyleRowBox
     xoj::util::GObjectSPtr<GtkWidget> row;
-    std::array<GtkWidget*, STYLE_GROUP_COUNT> groups{};
-    std::array<GtkWidget*, STYLE_GROUP_COUNT> menuRows{};
+    std::vector<Group> groups;
     GtkWidget* more = nullptr;
     GtkPopover* morePopover = nullptr;
-    /// The placement of the group being built (buildGroup)
-    Placement building = Placement::Row;
+    GtkBox* menuList = nullptr;
+    /// The titles in the menu take one column
+    xoj::util::GObjectSPtr<GtkSizeGroup> menuTitles;
+    /// What belongs to no group: the menu itself
+    std::shared_ptr<Controls> own;
+    /// The instance which is being built: what the functions above register is a part of it
+    std::shared_ptr<Controls> building;
+    std::shared_ptr<size_t> handlers = std::make_shared<size_t>(0);
 
     std::function<void()> focusCanvas;
     gulong childRevealedHandlerId = 0;
-
-    /// Updates the controls of every instance to a state
-    std::vector<std::function<void(const StyleBarState&)>> syncers;
-    std::vector<GtkPopover*> popovers;
-    std::vector<std::unique_ptr<Slider>> sliders;
-    std::vector<std::unique_ptr<SwatchGrid>> swatchGrids;
-    std::vector<std::unique_ptr<Handler>> handlers;
 
     StyleBarState last;
     bool syncing = false;

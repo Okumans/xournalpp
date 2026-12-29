@@ -1,6 +1,6 @@
 #include "StyleRowBox.h"
 
-#include <algorithm>  // for max
+#include <algorithm>  // for find, find_if, max
 #include <cmath>      // for abs, lround
 #include <cstddef>    // for size_t
 #include <utility>    // for move
@@ -21,8 +21,8 @@ struct RowData {
     std::vector<Slot> slots;
     GtkWidget* moreSeparator = nullptr;
     GtkWidget* more = nullptr;
-    std::function<void(uint32_t)> overflowChanged;
-    uint32_t overflow = 0;
+    std::function<void()> overflowChanged;
+    std::vector<GtkWidget*> overflow;
     bool animActive = false;
     double animFromWidth = 0.0;
     double animProgress = 0.0;
@@ -170,7 +170,7 @@ static void xoj_style_row_box_size_allocate(GtkWidget* widget, int width, int he
         x += w;
     };
 
-    uint32_t overflow = 0;
+    std::vector<GtkWidget*> overflow;
     size_t k = 0;  // index into `visible`
     for (size_t i = 0; i < d->slots.size(); ++i) {
         const Slot& s = d->slots[i];
@@ -188,7 +188,7 @@ static void xoj_style_row_box_size_allocate(GtkWidget* widget, int width, int he
         } else {
             gtk_widget_set_child_visible(s.group, false);
             if (isVisible) {
-                overflow |= 1u << i;
+                overflow.push_back(s.group);
             }
         }
         if (isVisible) {
@@ -210,9 +210,9 @@ static void xoj_style_row_box_size_allocate(GtkWidget* widget, int width, int he
     }
 
     if (overflow != d->overflow) {
-        d->overflow = overflow;
+        d->overflow = std::move(overflow);
         if (d->overflowChanged) {
-            d->overflowChanged(overflow);
+            d->overflowChanged();
         }
     }
 }
@@ -231,6 +231,7 @@ static void xoj_style_row_box_dispose(GObject* object) {
     }
     if (d) {
         d->slots.clear();
+        d->overflow.clear();
         d->more = nullptr;
         d->moreSeparator = nullptr;
         d->overflowChanged = nullptr;
@@ -276,6 +277,25 @@ void xoj_style_row_box_append_group(XojStyleRowBox* self, GtkWidget* group) {
     gtk_widget_queue_resize(GTK_WIDGET(self));
 }
 
+void xoj_style_row_box_remove_group(XojStyleRowBox* self, GtkWidget* group) {
+    g_return_if_fail(XOJ_IS_STYLE_ROW_BOX(self));
+    RowData* d = self->d;
+    const auto slot =
+            std::find_if(d->slots.begin(), d->slots.end(), [group](const Slot& s) { return s.group == group; });
+    g_return_if_fail(slot != d->slots.end());
+    GtkWidget* separator = slot->separator;
+    // Before the widgets go: that may lead back here
+    d->slots.erase(slot);
+    if (const auto it = std::find(d->overflow.begin(), d->overflow.end(), group); it != d->overflow.end()) {
+        d->overflow.erase(it);
+    }
+    if (separator) {
+        gtk_widget_unparent(separator);
+    }
+    gtk_widget_unparent(group);
+    gtk_widget_queue_resize(GTK_WIDGET(self));
+}
+
 void xoj_style_row_box_set_more(XojStyleRowBox* self, GtkWidget* more) {
     g_return_if_fail(XOJ_IS_STYLE_ROW_BOX(self));
     g_return_if_fail(self->d->more == nullptr);
@@ -287,13 +307,14 @@ void xoj_style_row_box_set_more(XojStyleRowBox* self, GtkWidget* more) {
     gtk_widget_queue_resize(GTK_WIDGET(self));
 }
 
-void xoj_style_row_box_set_overflow_callback(XojStyleRowBox* self, std::function<void(uint32_t)> callback) {
+void xoj_style_row_box_set_overflow_callback(XojStyleRowBox* self, std::function<void()> callback) {
     g_return_if_fail(XOJ_IS_STYLE_ROW_BOX(self));
     self->d->overflowChanged = std::move(callback);
 }
 
-uint32_t xoj_style_row_box_get_overflow(XojStyleRowBox* self) {
-    g_return_val_if_fail(XOJ_IS_STYLE_ROW_BOX(self), 0);
+const std::vector<GtkWidget*>& xoj_style_row_box_get_overflow(XojStyleRowBox* self) {
+    static const std::vector<GtkWidget*> none;
+    g_return_val_if_fail(XOJ_IS_STYLE_ROW_BOX(self), none);
     return self->d->overflow;
 }
 
