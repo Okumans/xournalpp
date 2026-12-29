@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include "../CanvasPicture.h"
@@ -19,10 +20,12 @@
 #include "../WholePageView.h"
 #include "../control/ToolFixture.h"
 #include "control/ToolHandler.h"
+#include "control/jobs/XournalScheduler.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Link.h"
 #include "model/Text.h"
 #include "util/Matrix.h"
+#include "util/Util.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/Repaintable.h"
 
@@ -55,6 +58,21 @@ protected:
         const gint64 end = g_get_monotonic_time() + milliseconds * 1000;
         while (g_get_monotonic_time() < end) {
             g_main_context_iteration(nullptr, false);
+        }
+    }
+
+    /// Waits until the page is painted in the background and the canvas has got it
+    void waitForPage() {
+        auto* scheduler = control->getScheduler();
+        while (scheduler->existsSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT)) {
+            g_main_context_iteration(nullptr, false);
+        }
+        scheduler->finishTask();
+        // The job has asked the window thread to paint the result: this comes after it in the same queue
+        bool painted = false;
+        Util::execInUiThread([&painted]() { painted = true; });
+        while (!painted) {
+            g_main_context_iteration(nullptr, true);
         }
     }
 
@@ -114,11 +132,20 @@ protected:
     /// The tolerance is for each colour channel, see differingPixels()
     void run(const std::vector<Step>& steps, const char* viewClass, int tolerance = 2) {
         GtkWidget* canvas = xournal->getWidget();
+        waitForPage();
         canvasPicture(canvas);
+        const auto paintings = [this] { return control->getScheduler()->getRenderJobsEnqueuedCount(); };
         int i = 0;
         for (const Step& step: steps) {
             SCOPED_TRACE("step " + std::to_string(i++));
+            const auto before = paintings();
             step();
+            // The page itself is painted anew, for example without the elements which the view draws in their place:
+            // that must not happen between the two pictures. Else there is no wait, since a frame which is painted
+            // meanwhile can hide what this looks for.
+            if (paintings() != before) {
+                waitForPage();
+            }
             const Picture pieces = canvasPicture(canvas);
             auto whole = std::make_unique<WholePageView>(view);
             auto* wholePtr = whole.get();
@@ -202,15 +229,9 @@ TEST_P(OverlayBoundsGtkTest, verticalSpace) {
         page->getSelectedLayer()->addElement(write, std::move(over));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     choose(TOOL_VERTICAL_SPACE);
-    auto steps = drag({{100, 110}, {100, 150}, {100, 60}});
-    // The page is painted without the elements which move
-    steps[0] = [this, press = steps[0]] {
-        press();
-        runFor(300);
-    };
-    run(steps, "VerticalToolView");
+    run(drag({{100, 110}, {100, 150}, {100, 60}}), "VerticalToolView");
 }
 
 TEST_P(OverlayBoundsGtkTest, theLaserPointer) {
@@ -246,7 +267,7 @@ TEST_P(OverlayBoundsGtkTest, smallAndTurnedTextBeingWritten) {
         page->getSelectedLayer()->addElement(write, std::move(text));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     choose(TOOL_TEXT);
     view->startText(105, 127);
     ASSERT_NE(view->getTextEditor()->getTextElement()->getTransformation().yx, 0) << "a new text";
@@ -266,7 +287,7 @@ TEST_P(OverlayBoundsGtkTest, searchResults) {
         page->getSelectedLayer()->addElement(write, std::move(text));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     size_t n = 0;
     XojPdfRectangle first{};
     run({[&] { ASSERT_TRUE(view->searchTextOnPage("needle", 1, &n, &first)); },
@@ -288,7 +309,7 @@ TEST_P(OverlayBoundsGtkTest, aHoveredLink) {
         page->getSelectedLayer()->addElement(write, std::move(link));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     choose(TOOL_LINK);
     run({[this] { move(90, 105, GdkModifierType(0)); }}, "LinkHighlightView");
     move(250, 250, GdkModifierType(0));  // the pointer leaves it

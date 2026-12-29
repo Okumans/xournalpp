@@ -1,6 +1,7 @@
 #include "BuiltinTools.h"
 
-#include <string>  // for string
+#include <string>   // for string
+#include <utility>  // for pair
 
 #include "control/Control.h"
 #include "control/ToolHandler.h"
@@ -22,10 +23,36 @@
 #include "control/tools/TextGesture.h"
 #include "control/tools/VerticalToolHandler.h"
 #include "gui/PageView.h"
+#include "util/i18n.h"
 
 namespace xoj::canvastool {
 
 namespace {
+
+/// The tools a button can be set to, in the order of its preferences, with their icons
+constexpr std::pair<ToolType, const char*> ON_BUTTONS[] = {
+        {TOOL_PEN, "tool-pencil"},
+        {TOOL_ERASER, "tool-eraser"},
+        {TOOL_HIGHLIGHTER, "tool-highlighter"},
+        {TOOL_TEXT, "tool-text"},
+        {TOOL_LATEX, "tool-math-tex"},
+        {TOOL_LINK, "tool-link"},
+        {TOOL_SHAPE, "draw-rect"},
+        {TOOL_IMAGE, "tool-image"},
+        {TOOL_LASER_POINTER_PEN, "laser-pointer"},
+        {TOOL_LASER_POINTER_HIGHLIGHTER, "laser-pointer"},
+        {TOOL_VERTICAL_SPACE, "vertical-space"},
+        {TOOL_SELECT_REGION, "select-lasso"},
+        {TOOL_SELECT_RECT, "select-rect"},
+        {TOOL_SELECT_MULTILAYER_REGION, "select-multilayer-lasso"},
+        {TOOL_SELECT_MULTILAYER_RECT, "select-multilayer-rect"},
+        {TOOL_SELECT_OBJECT, "object-select"},
+        {TOOL_PLAY_OBJECT, "object-play"},
+        {TOOL_HAND, "hand"},
+        {TOOL_SELECT_PDF_TEXT_LINEAR, "select-pdf-text-ht"},
+        {TOOL_SELECT_PDF_TEXT_RECT, "select-pdf-text-area"},
+        {TOOL_SMART_SELECT, "combo-selection"},
+};
 
 /// A tool of the application, which takes its fixed answers from the ToolSpec of its type
 class BuiltinTool: public CanvasTool {
@@ -34,6 +61,17 @@ public:
             CanvasTool(xoj::tool::builtinToolId(type), xoj::tool::getToolSpec(type)), pointer(pointer) {}
 
     ToolCursor cursor(const CursorState&) const override { return pointer; }
+    ToolPresentation presentation() const override {
+        ToolPresentation shown;
+        shown.buttonPlace = std::nullopt;
+        for (size_t i = 0; i < std::size(ON_BUTTONS); ++i) {
+            if (ON_BUTTONS[i].first == spec().type) {
+                shown.icon = ON_BUTTONS[i].second;
+                shown.buttonPlace = static_cast<int>(i);
+            }
+        }
+        return shown;
+    }
 
 private:
     AVAILABLECURSORS pointer;
@@ -73,6 +111,12 @@ public:
         return kind == StrokeTool::PEN ? &xoj::stylebar::penStyle() : &xoj::stylebar::highlighterStyle();
     }
     ToolCursor cursor(const CursorState&) const override { return drawnCursorOf(kind); }
+    /// A drawing mode is what the user knows it by: "Spline", not "Pen"
+    const char* currentName(const ToolHandler& tools) const override {
+        const DrawingType mode = tools.getDrawingType();
+        return mode >= DRAWING_TYPE_LINE ? _(xoj::tool::getDrawingTypeSpec(mode).displayName) :
+                                           BuiltinTool::currentName(tools);
+    }
     std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
         switch (c.control.getToolHandler()->getDrawingType()) {
             case DRAWING_TYPE_SPLINE:
@@ -181,6 +225,7 @@ public:
     OpacityFeature fillOpacity() const override { return OPACITY_SELECT_PDF_TEXT_MARKER; }
     /// Shift can mean a move, a box or text: that is known only when the pointer has moved
     SelectionAtPress selectionAtPress(const HeldKeys&) const override { return SelectionAtPress::STAYS; }
+    bool shiftClickInSelectionAdds() const override { return true; }
     LinkClicks linkClicks() const override { return LinkClicks::BESIDE_ELEMENTS; }
     bool editsText() const override { return true; }
     bool showsSelectionBar() const override { return true; }
@@ -224,6 +269,8 @@ public:
     ToolCursor cursor(const CursorState& state) const override { return state.overLink ? CRSR_ALIAS : CRSR_HAND2; }
     LinkClicks linkClicks() const override { return LinkClicks::NEVER; }
     HoverFeedback hoverFeedback(const ToolHandler&) const override { return HoverFeedback::LINK_ELEMENT; }
+    /// The popover of a link, with its button to edit it, closes when another tool is chosen
+    bool staysAfterButton() const override { return true; }
     std::unique_ptr<InputHandler> createGesture(const GestureContext& c) const override {
         return std::make_unique<LinkGesture>(&c.control, c.page, c.view);
     }
@@ -259,6 +306,9 @@ public:
 class ShapeTool: public BuiltinTool {
 public:
     ShapeTool(): BuiltinTool(TOOL_SHAPE) {}
+    const char* currentName(const ToolHandler& tools) const override {
+        return _(getShapeToolKindSpec(tools.getShapeKind()).label);
+    }
     OpacityFeature fillOpacity() const override { return OPACITY_FILL_SHAPE; }
     const xoj::stylebar::ToolStyle* style() const override { return &xoj::stylebar::shapeStyle(); }
     /// Alt draws from the centre

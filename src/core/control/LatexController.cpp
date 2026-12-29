@@ -556,7 +556,7 @@ void LatexController::insertTexImage() {
     view->getXournal()->setSelection(selection.release());
 }
 
-void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double y) {
+void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double y, std::optional<Color> color) {
     auto self = std::make_unique<LatexController>(ctrl);
     auto depStatus = self->findTexDependencies();
     if (!depStatus.success) {
@@ -565,7 +565,7 @@ void LatexController::insertLatex(PageRef page, Control* ctrl, double x, double 
     }
 
     self->page = page;
-    self->renderColor = ctrl->getToolHandler()->getTool(TOOL_LATEX).getColor();
+    self->renderColor = color.value_or(ctrl->getToolHandler()->getTool(TOOL_LATEX).getColor());
     self->renderColor.alpha = 0xff;
 
     // Is there already a teximage at the click location? If yes, find the most recent one.

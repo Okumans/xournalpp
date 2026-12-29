@@ -18,6 +18,10 @@
 #include "control/actions/ActionRef.h"
 #include "gui/toolbarMenubar/AbstractToolItem.h"
 
+namespace xoj::canvastool {
+class CanvasToolRegistry;
+}
+
 class ActionDatabase;
 
 namespace xoj::font {
@@ -32,7 +36,8 @@ void setTextEditing(bool editing);
 class SizeOrFontItem: public AbstractToolItem {
 public:
     /// font: the font button shown with the Text tool.
-    SizeOrFontItem(std::string id, ActionDatabase& db, std::unique_ptr<AbstractToolItem> font);
+    SizeOrFontItem(std::string id, ActionDatabase& db, const xoj::canvastool::CanvasToolRegistry& tools,
+                   std::unique_ptr<AbstractToolItem> font);
     ~SizeOrFontItem() override;
 
     std::string getToolDisplayName() const override;
@@ -40,6 +45,7 @@ public:
     xoj::util::WidgetSPtr createItem(bool horizontal) override;
 
 private:
+    const xoj::canvastool::CanvasToolRegistry& tools;  ///< Says which tool writes text
     std::unique_ptr<AbstractToolItem> font;
     ActionRef selectTool;
     ActionRef fontAction;

@@ -50,13 +50,15 @@ public:
      */
     void finishTask();
 
+    /// Whether a job of the source waits in this queue. One which is running does not count
+    bool existsSource(void* source, JobType type, JobPriority priority);
+
 private:
     /**
      * Remove source, e.g. if a page is removed they don't need to repaint
      */
     void removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask = true);
 
-    bool existsSource(void* source, JobType type, JobPriority priority);
     void removeQueuedPreloadPage(XojPageView* view);
 
 private:

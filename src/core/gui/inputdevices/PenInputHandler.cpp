@@ -11,14 +11,15 @@
 #include <glib.h>     // for gdouble, gint, g_message
 #include <gtk/gtk.h>  // for gtk_adjustment_get_value
 
-#include "control/Control.h"                    // for Control
-#include "control/LinkFollower.h"               // for LinkFollower
-#include "control/ToolEnums.h"                  // for TOOL_HAND
-#include "control/ToolHandler.h"                // for ToolHandler
+#include "control/Control.h"       // for Control
+#include "control/LinkFollower.h"  // for LinkFollower
+#include "control/ToolEnums.h"     // for TOOL_HAND
+#include "control/ToolHandler.h"   // for ToolHandler
 #include "control/canvastool/CanvasTool.h"
 #include "control/settings/Settings.h"          // for Settings
 #include "control/tools/CursorSelectionType.h"  // for CursorSelectionType
 #include "control/tools/EditSelection.h"        // for EditSelection
+#include "control/tools/SelectOnPage.h"         // for addTopmostAt
 #include "control/zoom/ZoomControl.h"           // for ZoomControl
 #include "gui/Layout.h"                         // for Layout
 #include "gui/MainWindow.h"
@@ -215,6 +216,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     GtkXournal* xournal = this->inputContext->getXournal();
 
+    this->selectionShiftPress.reset();
     const SelectionAtPress fate = toolHandler->activeCanvasTool().selectionAtPress(heldKeys(event));
     bool changeSelection = xournal->selection && fate != SelectionAtPress::PASSED_OVER;
     // When tap single selection is enabled
@@ -242,6 +244,10 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
             this->selectionCtrlPress.reset();
             if (selType == CURSOR_SELECTION_MOVE && selectionPos.isControlDown()) {
                 this->selectionCtrlPress = event.absolute;
+            }
+            if (selType == CURSOR_SELECTION_MOVE && selectionPos.isShiftDown() && !selectionPos.isControlDown() &&
+                !selectionPos.isAltDown() && toolHandler->activeCanvasTool().shiftClickInSelectionAdds()) {
+                this->selectionShiftPress = event.absolute;
             }
             xournal->selection->mouseDown(selType, selectionPos.x, selectionPos.y);
             return true;
@@ -632,6 +638,16 @@ auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
         return false;
     }
     this->lastActionEndTimeStamp = event.timestamp;
+
+    if (const auto press = std::exchange(this->selectionShiftPress, std::nullopt);
+        selection && press && press->distance(event.absolute) < CLICK_DISTANCE) {
+        const double zoom = xournal->view->getZoom();
+        const PositionInputData pos = getInputDataRelativeToCurrentPage(selection->getView(), event);
+        // The pointer may have moved the selection a little: adding cancels that drag
+        if (xoj::select::addTopmostAt(*selection->getView(), pos.x / zoom, pos.y / zoom)) {
+            selection = nullptr;  // replaced by the larger one
+        }
+    }
 
     if (selection) {
         selection->mouseUp({(event.state & GDK_SHIFT_MASK) != 0, (event.state & GDK_ALT_MASK) != 0,

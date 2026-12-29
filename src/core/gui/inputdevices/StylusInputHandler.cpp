@@ -9,6 +9,7 @@
 #include <glib.h>  // for g_message
 
 #include "control/ToolHandler.h"                 // for ToolHandler
+#include "control/canvastool/CanvasTool.h"       // for CanvasTool
 #include "control/settings/Settings.h"           // for Settings
 #include "control/settings/SettingsEnums.h"      // for Button, BUTTON_ERASER
 #include "gui/PageView.h"                        // for XojPageView
@@ -231,9 +232,9 @@ auto StylusInputHandler::changeTool(InputEvent const& event) -> bool {
         toolChanged = toolHandler->pointActiveToolToToolbarTool();
 
     if (toolChanged) {
-        ToolType toolType = toolHandler->getToolType();
-        if (toolType == TOOL_TEXT)
-            toolHandler->selectTool(toolType);
+        if (const auto& tool = toolHandler->activeCanvasTool(); tool.staysAfterButton()) {
+            toolHandler->selectTool(std::string_view(tool.id()));
+        }
         toolHandler->fireToolChanged();
     }
 

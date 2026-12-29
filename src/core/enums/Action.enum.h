@@ -46,6 +46,9 @@ enum class Action : size_t {
 
     // Menu edit
     ARRANGE_SELECTION_ORDER,
+    ALIGN_SELECTION,
+    ALIGN_TO,
+    SPACE_SELECTION,
     UNDO,
     REDO,
     CUT,
