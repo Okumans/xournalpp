@@ -15,7 +15,7 @@
 #include "plugin/PluginController.h"   // for PluginController
 #include "plugin/PluginSettings.h"     // for PluginSettings
 #include "util/Json.h"                 // for parse, write
-#include "util/i18n.h"                 // for _, _F, FS
+#include "util/i18n.h"                 // for _
 
 namespace json = xoj::json;
 using xoj::form::Form;
@@ -116,7 +116,9 @@ void SettingsDialogPluginTab::update() {
     for (const std::string& id: plugins.getIds()) {
         const Plugin* plugin = plugins.find(id);
         for (const auto& group: plugin->getFieldGroups()) {
-            wanted.push_back({plugin, id, group});
+            if (group->inPreferences) {
+                wanted.push_back({plugin, id, group});
+            }
         }
     }
     std::stable_sort(wanted.begin(), wanted.end(), [](const Wanted& a, const Wanted& b) {
@@ -221,34 +223,17 @@ void SettingsDialogPluginTab::store(const std::function<void(const std::string&)
 }
 
 void SettingsDialogPluginTab::storeEntry(Entry& entry, const std::function<void(const std::string&)>& tell) {
-    PluginSettings settings(*control.getSettings(), entry.plugin);
+    const Plugin* plugin = plugins.find(entry.plugin);
+    if (!plugin) {
+        return;
+    }
     for (const Form::Change& change: entry.form->takeChanges()) {
-        const std::string& id = change.field.getId();
-        std::string refusal = change.refusal;
-        if (refusal.empty()) {
-            const auto text = settings.get(id);
-            const auto old = text ? json::parse(*text) : std::nullopt;
-            // Also if the value is the old one: a path from the script becomes one of the user
-            const bool picked = change.picked.has_value();
-            if (!picked && xoj::form::isSame(change.value, change.field.effective(old ? &*old : nullptr))) {
-                continue;  // Changed and changed back
-            }
-            // A default which changes later applies to who did not choose otherwise
-            const bool isDefault = !picked && xoj::form::isSame(change.value, change.field.getDefault());
-            const auto result = isDefault ? (settings.remove(id) ? PluginSettings::Result::CHANGED :
-                                                                   PluginSettings::Result::UNCHANGED) :
-                                            settings.set(id, json::write(change.value).value_or(""));
-            if (result == PluginSettings::Result::CHANGED) {
-                control.getEvents().noteSetting(entry.plugin, id, "");
-            } else if (result != PluginSettings::Result::UNCHANGED) {
-                refusal = _("It is too large to be stored");
-            }
-            if (picked && refusal.empty()) {
-                settings.notePicked(id, change.picked->real);
-            }
-        }
+        const std::string refusal =
+                !change.refusal.empty() ?
+                        change.refusal :
+                        plugin->storeFieldValue(change.field, change.value, change.picked ? &*change.picked : nullptr);
         if (!refusal.empty() && tell) {
-            tell(FS(_F("\"{1}\" of {2} was not changed: {3}") % change.field.getLabel() % entry.pluginName % refusal));
+            tell(plugin->describeRefusal(change.field, refusal));
         }
     }
 }

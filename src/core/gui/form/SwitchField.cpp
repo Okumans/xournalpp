@@ -1,5 +1,8 @@
 #include <adwaita.h>
 
+#include "util/GtkUtil.h"  // for setAccessibleLabel
+
+#include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
 
@@ -20,6 +23,28 @@ private:
     json::Value read() const override { return {adw_switch_row_get_active(ADW_SWITCH_ROW(getWidget())) != 0}; }
 };
 
+/// A button with the name of the field, tinted while it is on
+class SwitchInBar final: public BarControl {
+public:
+    SwitchInBar(BarHost& host, const Field& field): BarControl(host) {
+        button = GTK_TOGGLE_BUTTON(gtk_toggle_button_new());
+        gtk_button_set_child(GTK_BUTTON(button), gtk_label_new(field.getShortLabel().c_str()));
+        gtk_widget_set_tooltip_text(GTK_WIDGET(button), tooltipOf(field).c_str());
+        xoj::util::gtk::setAccessibleLabel(GTK_WIDGET(button), field.getLabel().c_str());
+        gtk_widget_set_focus_on_click(GTK_WIDGET(button), false);
+        widget = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_add_css_class(widget, "style-bar-segmented");
+        gtk_widget_add_css_class(widget, "style-bar-text-toggles");
+        gtk_box_append(GTK_BOX(widget), GTK_WIDGET(button));
+        host.on(button, "toggled", [this]() { this->host.choose({gtk_toggle_button_get_active(button) != 0}); });
+    }
+    bool needsName() const override { return false; }
+    void show(const json::Value& value) override { gtk_toggle_button_set_active(button, std::get<bool>(value.data)); }
+
+private:
+    GtkToggleButton* button;
+};
+
 class SwitchField final: public Field {
 public:
     std::optional<json::Value> accept(const json::Value& value) const override {
@@ -27,6 +52,10 @@ public:
     }
     std::string describeValues() const override { return "true or false"; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<SwitchRow>(*this); }
+    bool fitsInBar() const override { return true; }
+    std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
+        return std::make_unique<SwitchInBar>(host, *this);
+    }
 };
 
 }  // namespace

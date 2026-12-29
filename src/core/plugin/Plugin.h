@@ -11,8 +11,9 @@
 
 #pragma once
 
-#include <cstddef>   // for size_t
-#include <deque>     // for deque
+#include <algorithm>  // for any_of, find_if
+#include <cstddef>    // for size_t
+#include <deque>      // for deque
 #include <functional>
 #include <map>       // for map
 #include <memory>    // for unique_ptr, shared_ptr
@@ -26,9 +27,9 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <string>   // for string
+#include <string>       // for string
 #include <string_view>  // for string_view
-#include <utility>  // for move
+#include <utility>      // for move
 
 #include <adwaita.h>  // for AdwToast
 #include <gtk/gtk.h>  // for GtkWindow
@@ -124,6 +125,14 @@ struct PluginFieldGroup {
     std::string title;  ///< May be empty
     std::string description;
     std::vector<xoj::form::FormField> fields;  ///< Their ids are the names of the settings
+    bool inPreferences = true;                 ///< Otherwise they are options of a tool and nothing else
+
+    /// The field of this id, or nullptr
+    const xoj::form::FormField* find(std::string_view id) const {
+        const auto it =
+                std::find_if(fields.begin(), fields.end(), [id](const auto& f) { return f.field->getId() == id; });
+        return it == fields.end() ? nullptr : &*it;
+    }
 };
 
 /// Who switches the plugin on and off
@@ -271,8 +280,8 @@ public:
 
     /// How many tools a plugin may have at once
     static constexpr size_t MAX_TOOLS = 16;
-    /// @return why the tool cannot be added, or nullptr
-    const char* addTool(xoj::plugin::ToolDefinition definition);
+    /// @param ownOptions those which are no settings yet. @return why the tool cannot be added, or an empty text
+    std::string addTool(xoj::plugin::ToolDefinition definition, std::vector<xoj::form::FormField> ownOptions);
     /// Does nothing for a tool which is not there
     void removeTool(const std::string& id);
     bool hasTool(const std::string& id) const;
@@ -285,8 +294,29 @@ public:
     /// Does nothing for a group which is not there
     void removeFields(int number);
     const std::vector<std::shared_ptr<const PluginFieldGroup>>& getFieldGroups() const { return fieldGroups; }
+    /// Whether the user finds settings of it in the preferences
+    bool hasPreferences() const {
+        return std::any_of(fieldGroups.begin(), fieldGroups.end(), [](const auto& g) { return g->inPreferences; });
+    }
     /// The field for this setting, or nullptr
     const xoj::form::Field* findField(std::string_view name) const;
+    /// The group it is in, or nullptr
+    std::shared_ptr<const PluginFieldGroup> findGroupOf(std::string_view name) const;
+
+    /// What xoj.settings.get() gives for it
+    xoj::json::Value getFieldValue(const xoj::form::Field& field) const;
+    /// Why the user cannot choose this value, or an empty text. Asks `check` of the script
+    std::string findRefusal(const PluginFieldGroup& group, const xoj::form::Field& field,
+                            const xoj::json::Value& value) const;
+    /**
+     * Keeps what the user chose. The default is not stored: another one later applies to who did not choose otherwise.
+     * @param picked if the user picked a file for it now: only then xoj.image may read it
+     * @return why it cannot be stored, or an empty text
+     */
+    std::string storeFieldValue(const xoj::form::Field& field, const xoj::json::Value& value,
+                                const xoj::form::PickedFile* picked) const;
+    /// The sentence for the user
+    std::string describeRefusal(const xoj::form::Field& field, const std::string& refusal) const;
 
     /// The user picked this file for the plugin in a dialog: until it is unloaded
     void allowPicture(xoj::form::PickedFile file);
@@ -401,22 +431,22 @@ private:
     void reportError(const std::string& message);
 
     xoj::util::AliveFlag aliveFlag;
-    Control* control;                                      ///< The main controller
+    Control* control;  ///< The main controller
     /// What xoj.document works with. Before `lua`, which uses it until it is closed
     std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
     std::unique_ptr<xoj::plugin::ScriptDocument> document;
-    ScriptClock clock;                                     ///< Before `lua`, which uses it until it is closed
-    std::shared_ptr<lua_State> lua;                        ///< Lua engine. Nobody else keeps it
+    ScriptClock clock;               ///< Before `lua`, which uses it until it is closed
+    std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
     struct PostponedCall {
         PluginCallback callback;
         PluginArgument argument;
         bool userAsked = false;
     };
-    std::deque<PostponedCall> postponed;                              ///< Answers which wait for the block to end
-    std::set<std::string> reportedErrors;                             ///< Each is shown once per action of the user
-    std::map<std::string, xoj::util::Registration> commands;          ///< By their id
-    size_t uiEntries = 0;                                             ///< See registerUi()
-    std::map<std::string, xoj::util::Registration> placeholders;      ///< By their id in a layout
+    std::deque<PostponedCall> postponed;                          ///< Answers which wait for the block to end
+    std::set<std::string> reportedErrors;                         ///< Each is shown once per action of the user
+    std::map<std::string, xoj::util::Registration> commands;      ///< By their id
+    size_t uiEntries = 0;                                         ///< See registerUi()
+    std::map<std::string, xoj::util::Registration> placeholders;  ///< By their id in a layout
     struct EventHandler {
         std::shared_ptr<const LuaFunction> run;
         xoj::util::Registration subscription;
@@ -467,13 +497,13 @@ private:
     std::map<std::string, PendingTool> replacements;
     xoj::util::GSourceURef toolSweep;
 
-    std::string name;             ///< Plugin name
-    std::string description;      ///< Description of the plugin
-    std::string author;           ///< Author of the plugin
-    std::string version;          ///< Plugin version
-    std::string mainfile;         ///< Main plugin script
-    std::string loadProblem;      ///< Why the plugin cannot be loaded
-    fs::path path;                ///< Plugin root path
+    std::string name;         ///< Plugin name
+    std::string description;  ///< Description of the plugin
+    std::string author;       ///< Author of the plugin
+    std::string version;      ///< Plugin version
+    std::string mainfile;     ///< Main plugin script
+    std::string loadProblem;  ///< Why the plugin cannot be loaded
+    fs::path path;            ///< Plugin root path
     xoj::plugin::PermissionSet permissions = xoj::plugin::PermissionSet::unlisted();
     bool enabled = false;         ///< The plugin is enabled
     bool defaultEnabled = false;  ///< The plugin is default enabled

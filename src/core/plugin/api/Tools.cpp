@@ -16,15 +16,18 @@
 #include <memory>     // for make_shared
 #include <string>     // for string
 #include <utility>    // for move
+#include <vector>     // for vector
 
 #include "control/Control.h"                   // for Control
 #include "control/toolstyle/ToolController.h"  // for ToolController
+#include "gui/form/Field.h"                    // for Field
 #include "plugin/DocumentValues.h"             // for readColor
 #include "plugin/Plugin.h"                     // for Plugin
 #include "plugin/ScriptTool.h"                 // for ToolDefinition
 #include "util/StringUtils.h"                  // for StringUtils
 
 #include "Common.h"
+#include "Forms.h"  // for readField, lengthOfList
 #include "Options.h"
 #include "Tables.h"
 
@@ -38,9 +41,13 @@ using xoj::plugin::api::stringField;
 
 namespace {
 
-constexpr const char* FIELDS[] = {"id",          "label",     "press",   "move",        "release",
-                                  "cancel",      "icon",      "cursor",  "color",       "widths",
-                                  "accelerator", "canvasKey", "toolbar", "description", "deviceButtons"};
+constexpr const char* FIELDS[] = {"id",      "label",       "press",         "move",   "release",     "cancel",
+                                  "icon",    "cursor",      "color",         "widths", "accelerator", "canvasKey",
+                                  "toolbar", "description", "deviceButtons", "options"};
+
+constexpr size_t MAX_OPTIONS = 8;
+constexpr const char* NOT_IN_BAR =
+        "the style bar has the kinds \"switch\", \"number\", \"choice\" and \"color\", but not this one yet";
 
 struct CursorName {
     const char* name;
@@ -66,6 +73,58 @@ std::shared_ptr<const LuaFunction> takeFunction(Plugin* plugin, lua_State* L, in
     }
     lua_pushvalue(L, index);
     return std::make_shared<const LuaFunction>(*plugin, L);
+}
+
+struct Options {
+    std::vector<std::string> names;
+    std::vector<xoj::form::FormField> own;  ///< Those which are not in the preferences
+};
+
+/// The list at `index`: ids of settings, and fields which only this tool has. @throw ScriptError
+Options readOptions(const Plugin& plugin, lua_State* L, int index) {
+    const std::string where = "xoj.tools.add: ";
+    const auto count = xoj::plugin::api::lengthOfList(L, index);
+    if (!count || *count == 0) {
+        throw ScriptError(where + "\"options\" must be a list of ids of settings and of tables");
+    }
+    if (*count > MAX_OPTIONS) {
+        throw ScriptError(where + "a tool has at most " + std::to_string(MAX_OPTIONS) + " options");
+    }
+    Options options;
+    for (size_t n = 1; n <= *count; ++n) {
+        const std::string which = where + "option " + std::to_string(n);
+        const auto fail = [&](const std::string& id, const char* problem) {
+            return ScriptError(which + " (\"" + id + "\"): " + problem);
+        };
+        lua_rawgeti(L, index, static_cast<lua_Integer>(n));
+        std::string id;
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            id = lua_tostring(L, -1);
+            const auto* field = plugin.findField(id);
+            if (!field) {
+                throw fail(id, "there is no field with this id. Add it with xoj.settings.add first");
+            }
+            if (!field->fitsInBar()) {
+                throw fail(id, NOT_IN_BAR);
+            }
+        } else {
+            xoj::form::FormField made = xoj::plugin::api::readField(L, -1, which);
+            id = made.field->getId();
+            if (plugin.findField(id)) {
+                throw fail(id, "there is a setting with this id already. To use it, write only its id");
+            }
+            if (!made.field->fitsInBar()) {
+                throw fail(id, NOT_IN_BAR);
+            }
+            options.own.push_back(std::move(made));
+        }
+        if (std::find(options.names.begin(), options.names.end(), id) != options.names.end()) {
+            throw fail(id, "it is there twice");
+        }
+        options.names.push_back(std::move(id));
+        lua_pop(L, 1);
+    }
+    return options;
 }
 
 std::string orEmpty(const char* text) { return text ? text : ""; }
@@ -109,7 +168,7 @@ std::string idOfHandle(lua_State* L) {
  *
  * @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
  * description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,
- * toolbar:boolean, deviceButtons:boolean}
+ * toolbar:boolean, deviceButtons:boolean, options:(string|table)[]}
  *   `id`, `label` and `press` are needed, the others are optional
  *  - id: letters, digits, "-", "_" and "."; other tools of the plugin have other ids
  *  - icon: the name of an icon, or an image in the folder of the plugin
@@ -118,6 +177,10 @@ std::string idOfHandle(lua_State* L) {
  *    and is chosen in the style bar
  *  - widths: five widths in points, from very fine to very thick. If given, the tool has a width of its own,
  *    which starts with the third one and is chosen in the style bar
+ *  - options: up to 8, which the style bar offers behind the color and the width while the tool is chosen. Each is the
+ *    id of a field of xoj.settings.add, or a table as in its `fields`, which is then no setting in the preferences. In
+ *    both cases read it with xoj.settings.get(id): a change is stored at once. The kinds "switch", "number", "choice"
+ *    and "color" can be there
  *  - accelerator, canvasKey: as of xoj.commands.add
  *  - toolbar: whether there is a button at the end of the toolbar (default: true)
  *  - deviceButtons: whether the preferences offer the tool for a button of the pen or the mouse (default: true)
@@ -185,6 +248,7 @@ static int applib_toolsAdd(lua_State* L) {
     functionField(L, "move", false);
     functionField(L, "release", false);
     functionField(L, "cancel", false);
+    const bool hasOptions = lua_getfield(L, 1, "options") != LUA_TNIL;
 
     std::string problem;
     {
@@ -211,12 +275,14 @@ static int applib_toolsAdd(lua_State* L) {
             }
         }
         if (problem.empty()) {
+            Options options = hasOptions ? readOptions(*plugin, L, press + 4) : Options();
+            def.options = std::move(options.names);
             def.press = takeFunction(plugin, L, press);
             def.move = takeFunction(plugin, L, press + 1);
             def.release = takeFunction(plugin, L, press + 2);
             def.cancel = takeFunction(plugin, L, press + 3);
             const std::string fullId = def.id;
-            if (const char* refused = plugin->addTool(std::move(def))) {
+            if (const std::string refused = plugin->addTool(std::move(def), std::move(options.own)); !refused.empty()) {
                 problem = "The tool \"" + fullId + "\" cannot be added: " + refused;
             } else {
                 lua_createtable(L, 0, 1);

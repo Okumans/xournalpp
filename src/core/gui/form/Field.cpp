@@ -5,6 +5,8 @@
 #include <cmath>      // for abs, trunc
 #include <utility>    // for move
 
+#include "BarControl.h"
+
 
 namespace xoj::form {
 
@@ -86,6 +88,8 @@ json::Value Field::effective(const json::Value* stored) const {
     return defaultValue;
 }
 
+std::unique_ptr<BarControl> Field::makeBarControl(BarHost&) const { return nullptr; }
+
 std::span<const FieldKind> fieldKinds() {
     static const std::array KINDS = {SWITCH_FIELD, TEXT_FIELD, NUMBER_FIELD, CHOICE_FIELD,
                                      COLOR_FIELD,  FONT_FIELD, FILE_FIELD};
@@ -118,6 +122,7 @@ std::shared_ptr<const Field> readField(json::Object given) {
     if (label.empty()) {
         throw FormError("it needs a \"label\"");
     }
+    std::string shortLabel = options.takeText("shortLabel");
     std::string description = options.takeText("description");
     const auto wanted = options.take("default");
 
@@ -127,6 +132,7 @@ std::shared_ptr<const Field> readField(json::Object given) {
     }
     field->id = std::move(id);
     field->label = std::move(label);
+    field->shortLabel = std::move(shortLabel);
     field->description = std::move(description);
     if (wanted) {
         auto value = field->accept(*wanted);

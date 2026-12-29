@@ -44,7 +44,10 @@ using namespace xoj::stylebar;
 namespace xoj::stylebar {
 struct StyleBarTestPeer {
     static void add(StyleBar& bar, StyleGroup group) { bar.addGroup(group); }
-    static void remove(StyleBar& bar, StyleGroup group) { bar.removeGroup(group); }
+    static void remove(StyleBar& bar, StyleGroup group) {
+        bar.removeGroup(group);
+        bar.removeEnded();  // As the next refresh
+    }
 };
 }  // namespace xoj::stylebar
 
@@ -1051,6 +1054,7 @@ TEST_F(StyleBarTest, AGroupTakesEverythingOfItAway) {
         StyleBarTestPeer::remove(*bar, group);
         EXPECT_EQ(bar->groupWidget(group), nullptr);
         EXPECT_EQ(bar->menuGroupWidget(group), nullptr);
+        pump(10);
         EXPECT_LT(bar->handlerCount(), handlers);
         EXPECT_LT(liveWidgets(), widgets);
         setState(arrows());

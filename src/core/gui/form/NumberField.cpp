@@ -3,6 +3,11 @@
 
 #include <adwaita.h>
 
+#include "util/GtkUtil.h"              // for setAccessibleLabel
+#include "util/i18n.h"                 // for _, _F, FS
+#include "util/raii/CStringWrapper.h"  // for OwnedCString
+
+#include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
 
@@ -61,6 +66,94 @@ private:
     int digits;
 };
 
+/// "-", the number and "+". It is typed in the popover, which has a slider too if there are two bounds
+class NumberInBar final: public BarControl {
+public:
+    NumberInBar(BarHost& host, const Field& field, const Range& range):
+            BarControl(host),
+            field(field),
+            range(range),
+            entry(host, field, [this](const std::string& text) { return read(text); }) {
+        widget = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+        gtk_widget_add_css_class(widget, "style-bar-segmented");
+        less = newStep("list-remove-symbolic", FS(_F("Decrease {1}") % field.getLabel()), -1);
+        GtkWidget* content = newMenuContent(field);
+        gtk_box_append(GTK_BOX(content), entry.getWidget());
+        if (range.min && range.max) {
+            slider = host.newSlider(
+                    *range.min, *range.max, range.step,
+                    [this](double number) {
+                        entry.reset();  // The slider was moved after the typing
+                        gtk_label_set_text(GTK_LABEL(label), textOf(number).c_str());
+                    },
+                    [this](double number) { this->host.choose(valueOf(number)); });
+            xoj::util::gtk::setAccessibleLabel(slider.widget, field.getLabel().c_str());
+            gtk_box_append(GTK_BOX(content), slider.widget);
+        }
+        const auto menu = host.newMenu(content);
+        button = menu.button;
+        entry.closeWith(menu.popover);
+        label = gtk_label_new("");
+        gtk_widget_add_css_class(label, "numeric");
+        gtk_menu_button_set_child(GTK_MENU_BUTTON(button), label);
+        gtk_widget_set_tooltip_text(button, tooltipOf(field).c_str());
+        gtk_box_append(GTK_BOX(widget), less);
+        gtk_box_append(GTK_BOX(widget), button);
+        more = newStep("list-add-symbolic", FS(_F("Increase {1}") % field.getLabel()), 1);
+        gtk_box_append(GTK_BOX(widget), more);
+    }
+    void show(const json::Value& value) override {
+        shown = toNumber(value).value_or(0);
+        const std::string text = textOf(shown);
+        gtk_label_set_text(GTK_LABEL(label), text.c_str());
+        nameWithValue(button, field, text);
+        entry.show(text);
+        if (slider.show) {
+            slider.show(shown);
+        }
+        gtk_widget_set_sensitive(less, shown > range.lowest());
+        gtk_widget_set_sensitive(more, shown < range.highest());
+    }
+
+private:
+    GtkWidget* newStep(const char* icon, const std::string& name, int direction) {
+        GtkWidget* step = gtk_button_new_from_icon_name(icon);
+        gtk_widget_set_focus_on_click(step, false);
+        gtk_widget_set_tooltip_text(step, name.c_str());
+        xoj::util::gtk::setAccessibleLabel(step, name.c_str());
+        host.on(step, "clicked", [this, direction]() { host.choose(valueOf(shown + direction * range.step)); });
+        return step;
+    }
+    json::Value valueOf(double number) const {
+        return numberValue(roundTo(std::clamp(number, range.lowest(), range.highest()), range.digits));
+    }
+    /// As the user writes numbers
+    std::string textOf(double number) const {
+        const auto text = xoj::util::OwnedCString::assumeOwnership(g_strdup_printf("%.*f", range.digits, number));
+        return text.get();
+    }
+    BarEntry::Reading read(const std::string& text) const {
+        char* end = nullptr;
+        const double number = g_strtod(text.c_str(), &end);
+        const bool isAll =
+                end != text.c_str() && std::string_view(end).find_first_not_of(' ') == std::string_view::npos;
+        if (!isAll || !std::isfinite(number)) {
+            return {std::nullopt, _("Enter a number")};
+        }
+        return {valueOf(number), {}};
+    }
+
+    const Field& field;
+    Range range;
+    BarEntry entry;
+    BarHost::Slider slider{};
+    GtkWidget* less;
+    GtkWidget* more;
+    GtkWidget* button;
+    GtkWidget* label;
+    double shown = 0;
+};
+
 class NumberField final: public Field {
 public:
     explicit NumberField(const Range& range): range(range) {}
@@ -90,6 +183,10 @@ public:
         return range.max ? text + " of at most " + print(*range.max) : text;
     }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<NumberRow>(*this, range); }
+    bool fitsInBar() const override { return true; }
+    std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
+        return std::make_unique<NumberInBar>(host, *this, range);
+    }
 
 private:
     Range range;

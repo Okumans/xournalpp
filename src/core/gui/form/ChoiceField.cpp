@@ -4,6 +4,7 @@
 
 #include <adwaita.h>
 
+#include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
 
@@ -47,6 +48,76 @@ private:
     Choices choices;
 };
 
+class ChoiceInBar final: public BarControl {
+public:
+    ChoiceInBar(BarHost& host, const Field& field, const Choices& choices):
+            BarControl(host), field(field), choices(choices) {
+        GtkWidget* content = newMenuContent(field);
+        list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        GtkWidget* scrolled = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scrolled), true);
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scrolled), LIST_HEIGHT);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), list);
+        gtk_box_append(GTK_BOX(content), scrolled);
+        const auto menu = host.newMenu(content);
+        widget = menu.button;
+        popover = menu.popover;
+        label = newCutLabel();
+        gtk_menu_button_set_child(GTK_MENU_BUTTON(widget), label);
+        gtk_widget_set_tooltip_text(widget, tooltipOf(field).c_str());
+        host.on(popover, "show", [this]() { fill(); });
+    }
+    void show(const json::Value& value) override {
+        chosen = indexOf(choices, value);
+        const std::string& text = choices[chosen].label;
+        gtk_label_set_text(GTK_LABEL(label), text.c_str());
+        nameWithValue(widget, field, text);
+        mark();
+    }
+
+private:
+    static constexpr int LIST_HEIGHT = 320;
+
+    /// There may be a thousand of them
+    void fill() {
+        if (!buttons.empty()) {
+            return;
+        }
+        for (const Choice& choice: choices) {
+            GtkWidget* button = gtk_button_new_with_label(choice.label.c_str());
+            gtk_label_set_xalign(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(button))), 0);
+            gtk_widget_add_css_class(button, "flat");
+            gtk_widget_add_css_class(button, "style-bar-item");
+            gtk_widget_set_focus_on_click(button, false);
+            gtk_box_append(GTK_BOX(list), button);
+            host.on(button, "clicked", [this, id = choice.id]() {
+                gtk_popover_popdown(popover);
+                host.choose({id});
+            });
+            buttons.push_back(button);
+        }
+        mark();
+    }
+    void mark() {
+        for (size_t n = 0; n < buttons.size(); ++n) {
+            if (n == chosen) {
+                gtk_widget_add_css_class(buttons[n], "selected");
+            } else {
+                gtk_widget_remove_css_class(buttons[n], "selected");
+            }
+        }
+    }
+
+    const Field& field;
+    Choices choices;
+    GtkWidget* list;
+    GtkWidget* label;
+    GtkPopover* popover;
+    std::vector<GtkWidget*> buttons;  ///< Empty until the list is seen
+    size_t chosen = 0;
+};
+
 class ChoiceField final: public Field {
 public:
     explicit ChoiceField(Choices choices): choices(std::move(choices)) {}
@@ -63,6 +134,10 @@ public:
         return choices.size() > MOST_NAMED ? text + " and so on" : text;
     }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ChoiceRow>(*this, choices); }
+    bool fitsInBar() const override { return true; }
+    std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
+        return std::make_unique<ChoiceInBar>(host, *this, choices);
+    }
 
     json::Value first() const { return {choices.front().id}; }
 

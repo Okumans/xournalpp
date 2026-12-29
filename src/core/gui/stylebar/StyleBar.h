@@ -13,6 +13,8 @@
 #include <memory>      // for shared_ptr, unique_ptr
 #include <optional>    // for optional
 #include <string>      // for string
+#include <utility>     // for pair
+#include <variant>     // for variant
 #include <vector>      // for vector
 
 #include <gtk/gtk.h>  // for GtkWidget, GtkRevealer, GtkBox
@@ -69,26 +71,37 @@ private:
 
     /// Where an instance of a group's controls goes
     enum class Placement { Row, Menu };
+    /// What a group is for: something the application knows, or an option of the tool
+    using Subject = std::variant<StyleGroup, std::shared_ptr<StyleOption>>;
     /// One instance of the controls of a group, and all that works for it (see the .cpp)
     struct Controls;
+    /// What the control of an option uses of the bar
+    class OptionHost;
     /**
      * Every group is built twice, by the same function and bound to the same state: in the row and in the "⋯" menu.
      * What an instance registers while it is built (syncers, popovers, sliders, handlers) ends with it.
      */
     struct Group {
-        StyleGroup kind;
+        Subject subject;
         std::shared_ptr<Controls> row;
         std::shared_ptr<Controls> menu;
         /// The line in the menu: the title and the controls
         GtkWidget* menuEntry = nullptr;
     };
     /// Adds a group behind those which are there
-    void addGroup(StyleGroup kind);
+    void addGroup(Subject subject);
     /// Takes a group out, with its open popovers. A value which was not committed is dropped
-    void removeGroup(StyleGroup kind);
-    const Group* findGroup(StyleGroup kind) const;
-    std::shared_ptr<Controls> buildGroup(StyleGroup group, Placement placement);
-    GtkWidget* buildMenuEntry(StyleGroup group, GtkWidget* controls);
+    void removeGroup(const Subject& subject);
+    const Group* findGroup(const Subject& subject) const;
+    std::shared_ptr<Controls> buildGroup(const Subject& subject, Placement placement);
+    GtkWidget* buildContent(StyleGroup group);
+    GtkWidget* buildOption(const std::shared_ptr<StyleOption>& option);
+    GtkWidget* buildMenuEntry(const Subject& subject, GtkWidget* controls);
+    /// Makes the groups of the options which are new, and ends those which are gone
+    void updateOptions(const std::vector<std::shared_ptr<StyleOption>>& wanted);
+    /// Hides the widgets of groups which ended, and takes them away from the main loop: one of them may be in the
+    /// middle of its signal, if the change came from there
+    void removeEnded();
     /// Those of all groups and those of the bar itself
     std::vector<std::shared_ptr<Controls>> allControls() const;
     /// A dim caption before a control; the menu shows the group's title instead
@@ -144,7 +157,7 @@ private:
 
     /// A menu button whose popover is `content`; the popover is tracked so refresh() can close it
     GtkWidget* newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut = nullptr);
-    std::shared_ptr<Slider> newSlider(double max, double step, std::function<void(double)> live,
+    std::shared_ptr<Slider> newSlider(double min, double max, double step, std::function<void(double)> live,
                                       std::function<void(double)> commit);
     OpacitySection buildOpacitySection(const char* tooltip, std::function<void(double)> live,
                                        std::function<void(double)> commit);
@@ -169,14 +182,14 @@ private:
     void apply(const StyleEdit& edit);
     /**
      * A menu button showing a colour (a dot, or "—" where elements differ). Its popover holds the palette swatches
-     * and a "Custom Color…" entry; a pick applies `edit(color)`. Shared by the Stroke and TextColor groups.
+     * and a "Custom Color…" entry. Shared by the Stroke and TextColor groups and the options.
      */
     GtkWidget* newColorButton(const char* tooltip, std::function<std::optional<Color>(const StyleBarState&)> current,
-                              std::function<StyleEdit(Color)> edit);
-    /// `withAlpha`: the dialog offers the opacity too. Otherwise the colour passed to `edit` is opaque.
-    void chooseCustomColor(GtkWidget* parent, std::optional<Color> initial, std::function<StyleEdit(Color)> edit,
-                           bool withAlpha = false);
-    void chooseFontFamily(GtkWidget* parent, std::optional<std::string> initialFamily);
+                              std::function<void(Color)> picked);
+    /// The window closes with `owner`. `withAlpha`: it offers the opacity too. Otherwise the colour is opaque.
+    void chooseCustomColor(const std::weak_ptr<Controls>& owner, std::optional<Color> initial,
+                           std::function<void(Color)> picked, bool withAlpha = false);
+    void chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optional<std::string> initialFamily);
 
     GtkRevealer* revealer;
     GtkBox* slot;
@@ -186,6 +199,8 @@ private:
     /// An XojStyleRowBox
     xoj::util::GObjectSPtr<GtkWidget> row;
     std::vector<Group> groups;
+    /// Row and menu: they slide out with the bar
+    std::vector<std::pair<GtkWidget*, GtkWidget*>> ended;
     GtkWidget* more = nullptr;
     GtkPopover* morePopover = nullptr;
     GtkBox* menuList = nullptr;
@@ -207,8 +222,6 @@ private:
     /// Fill opacity (0-255) for a shape fill turned on from None; follows the fill-opacity slider
     int fillAlpha = 128;
 
-    xoj::util::GObjectSPtr<GCancellable> colorDialogCancellable;
-    xoj::util::GObjectSPtr<GCancellable> fontDialogCancellable;
     xoj::util::AliveFlag alive;
 };
 

@@ -17,9 +17,19 @@
 
 #include "util/Json.h"  // for Value, Object
 
+#include "filesystem.h"  // for path
+
 namespace xoj::form {
 
+class BarControl;
+class BarHost;
 class FieldRow;
+
+/// A file which the user chose for reading in the window for it
+struct PickedFile {
+    std::string path;  ///< The value of the field
+    fs::path real;     ///< What it was when it was chosen, without links
+};
 
 /// The description of a form is wrong. The text is for its author, not for the user
 class FormError: public std::runtime_error {
@@ -64,6 +74,8 @@ public:
 
     const std::string& getId() const { return id; }
     const std::string& getLabel() const { return label; }
+    /// For places with little room
+    const std::string& getShortLabel() const { return shortLabel.empty() ? label : shortLabel; }
     const std::string& getDescription() const { return description; }
     const json::Value& getDefault() const { return defaultValue; }
 
@@ -82,6 +94,10 @@ public:
     virtual bool isFileToRead() const { return false; }
 
     virtual std::unique_ptr<FieldRow> makeRow() const = 0;
+    /// Whether this kind has a control for a bar already
+    virtual bool fitsInBar() const { return false; }
+    /// Only if it fits. The host lives longer
+    virtual std::unique_ptr<BarControl> makeBarControl(BarHost& host) const;
 
 protected:
     Field() = default;
@@ -90,6 +106,7 @@ private:
     friend std::shared_ptr<const Field> readField(json::Object options);
     std::string id;
     std::string label;
+    std::string shortLabel;
     std::string description;
     json::Value defaultValue;
 };

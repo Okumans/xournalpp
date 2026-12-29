@@ -209,6 +209,8 @@ TEST_F(LuaToolOptions, aSettingOfThePreferencesIsOneToo) {
     EXPECT_EQ(options(), (Lines{"c", "own"}));
     const Plugin* plugin = plugins().find("calltest");
     ASSERT_EQ(plugin->getFieldGroups().size(), 2U);
+    EXPECT_TRUE(plugin->getFieldGroups()[0]->inPreferences);
+    EXPECT_FALSE(plugin->getFieldGroups()[1]->inPreferences);
 
     GtkPopover* p = open("c");
     g_object_ref(p);
