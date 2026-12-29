@@ -6,8 +6,9 @@
 
 #include "config-features.h"
 
-// Elsewhere the names come from the exported symbols, which the test program does not have
-#if defined(ENABLE_CPPTRACE) && defined(_WIN32)
+// Not on Linux: the names come from the exported symbols there, which the test program does not have. Not on Windows
+// for ARM: cpptrace finds no calls there, so the trace is empty.
+#if defined(ENABLE_CPPTRACE) && defined(_WIN32) && defined(__x86_64__)
 
 #include <sstream>
 
