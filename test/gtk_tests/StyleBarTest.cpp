@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>  // for find
 #include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr, make_unique
@@ -848,6 +849,106 @@ TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
     EXPECT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::DrawingMode)));
     allocateRow(row, 1100);
     EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::DrawingMode)));
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+// At every width: the first groups are in the row, the others in the menu, both in the order of the state
+TEST_F(StyleBarTest, GroupsMoveIntoTheMenuOneByOneFromTheLast) {
+    const auto barX = [this](GtkWidget* w) {
+        graphene_rect_t r;
+        EXPECT_TRUE(gtk_widget_compute_bounds(w, findByName(GTK_WIDGET(slot), "styleBarRow"), &r));
+        return r.origin.x;
+    };
+    for (const GtkTextDirection direction: {GTK_TEXT_DIR_LTR, GTK_TEXT_DIR_RTL}) {
+        for (const StyleBarState& st:
+             {rectangles(), arrows(), labelled(), penTool(), eraserTool(), textEditorState()}) {
+            setState(st);
+            GtkWidget* row = findByName(GTK_WIDGET(slot), "styleBarRow");
+            gtk_widget_set_direction(row, direction);
+            size_t before = st.groups.size();
+            std::vector<size_t> counts;
+            for (int width = 1400; width >= 60; width -= 10) {
+                SCOPED_TRACE("group " + std::to_string(static_cast<int>(st.groups[0])) + ", width " +
+                             std::to_string(width));
+                allocateRow(row, width);
+                size_t fitting = 0;
+                while (fitting < st.groups.size() && inRow(bar->groupWidget(st.groups[fitting]))) {
+                    ++fitting;
+                }
+                ASSERT_LE(fitting, before);
+                if (fitting != before) {
+                    counts.push_back(fitting);
+                }
+                before = fitting;
+                ASSERT_EQ(inRow(bar->moreButton()), fitting < st.groups.size());
+                for (size_t i = 0; i < STYLE_GROUP_COUNT; ++i) {
+                    const auto group = static_cast<StyleGroup>(i);
+                    const auto at = std::find(st.groups.begin(), st.groups.end(), group);
+                    const bool applies = at != st.groups.end();
+                    const bool fits = applies && static_cast<size_t>(at - st.groups.begin()) < fitting;
+                    ASSERT_EQ(inRow(bar->groupWidget(group)), fits) << i;
+                    ASSERT_EQ(gtk_widget_get_visible(bar->menuGroupWidget(group)), applies && !fits) << i;
+                }
+                for (size_t i = 1; i < fitting; ++i) {
+                    const float left = barX(bar->groupWidget(st.groups[i - 1]));
+                    const float right = barX(bar->groupWidget(st.groups[i]));
+                    ASSERT_EQ(left < right, direction == GTK_TEXT_DIR_LTR);
+                }
+            }
+            // The first step may take two groups, because "..." needs room itself
+            for (size_t i = 1; i < counts.size(); ++i) {
+                EXPECT_EQ(counts[i], counts[i - 1] - 1);
+            }
+            EXPECT_EQ(before, 0U) << "at 60 pixels only the menu is left";
+            std::vector<GtkWidget*> entries;
+            collectWithClass(findFirst(bar->moreButton(), GTK_TYPE_POPOVER), "style-bar-menu-entry", entries);
+            std::vector<GtkWidget*> expected;
+            for (size_t i = 0; i < STYLE_GROUP_COUNT; ++i) {
+                expected.push_back(bar->menuGroupWidget(static_cast<StyleGroup>(i)));
+            }
+            EXPECT_EQ(entries, expected);
+        }
+    }
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(StyleBarTest, ChangingTheTargetLeavesNoHandlersAndWidgetsBehind) {
+    const auto widgets = [](auto&& self, GtkWidget* root) -> size_t {
+        size_t n = 1;
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            n += self(self, c);
+        }
+        return n;
+    };
+    const auto openAndClose = [this](StyleGroup group) {
+        auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(group), GTK_TYPE_MENU_BUTTON));
+        ASSERT_NE(button, nullptr);
+        gtk_menu_button_popup(button);
+        pump(0);
+    };
+    size_t key = 100;
+    const auto round = [&] {
+        for (StyleBarState st: {rectangles(), arrows(), labelled(), penTool(), highlighterTool(), textEditorState()}) {
+            st.targetKey = ++key;
+            source.st = st;
+            bar->refresh();
+            pump(0);
+            openAndClose(st.showStroke ? StyleGroup::Stroke : StyleGroup::TextColor);  // the next target closes it
+        }
+        source.st = StyleBarState{};
+        bar->refresh();
+        pump(0);
+    };
+    round();
+    const size_t handlersBefore = bar->handlerCount();
+    const size_t widgetsBefore = widgets(widgets, GTK_WIDGET(slot));
+    EXPECT_GT(handlersBefore, 0U);
+    EXPECT_GT(widgetsBefore, 500U) << "the popovers count as well";
+    for (int i = 0; i < 10; ++i) {
+        round();
+    }
+    EXPECT_EQ(bar->handlerCount(), handlersBefore);
+    EXPECT_EQ(widgets(widgets, GTK_WIDGET(slot)), widgetsBefore);
     EXPECT_EQ(source.applyCount, 0);
 }
 
