@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include "../../common/Handwriting.h"
+#include "control/align/AlignOffer.h"
 #include "control/align/Alignment.h"
 #include "model/Image.h"
 #include "model/Link.h"
@@ -323,16 +324,66 @@ TEST(Alignment, madeUpHandwritingStaysInOnePieceAndSketchesStayApart) {
     EXPECT_EQ(unitsOf(sketches.all).size(), 2U);
 }
 
+TEST(AlignOffer, saysWhatCanBeUsedAndWhy) {
+    using Notes = std::vector<std::string>;
+    using Targets = std::vector<AlignTo>;
+    const std::vector<AlignUnit> three{unit(0, 0, 10, 10), unit(50, 0, 10, 10), unit(90, 0, 10, 10)};
+
+    const auto several = offerFor(three, false);
+    EXPECT_TRUE(several.allows(AlignEdge::BOTH));
+    EXPECT_TRUE(several.allows(SpaceAxis::DOWN));
+    EXPECT_EQ(several.targets, (Targets{AlignTo::SELECTION, AlignTo::PAGE}));
+    EXPECT_EQ(several.target, AlignTo::SELECTION);
+    EXPECT_EQ(several.notes, Notes{});
+    EXPECT_EQ(offerFor(three, true).target, AlignTo::PAGE);
+
+    const auto two = offerFor(std::span(three).first(2), false);
+    EXPECT_TRUE(two.allows(AlignEdge::LEFT));
+    EXPECT_FALSE(two.allows(SpaceAxis::ACROSS));
+
+    const auto one = offerFor(std::span(three).first(1), false);
+    EXPECT_TRUE(one.allows(AlignEdge::LEFT));
+    EXPECT_FALSE(one.allows(AlignTo::SELECTION));
+    EXPECT_TRUE(one.allows(AlignTo::PAGE));
+    EXPECT_EQ(one.target, AlignTo::PAGE);
+    EXPECT_EQ(one.notes, Notes{"One object is aligned to the page."});
+
+    const auto onlyArrows = offerFor({}, false);
+    EXPECT_FALSE(onlyArrows.allows(AlignEdge::LEFT));
+    EXPECT_FALSE(onlyArrows.allows(AlignTo::PAGE));
+    EXPECT_EQ(onlyArrows.notes, Notes{"Attached arrows follow their shapes."});
+
+    const auto onlyMark = offerFor(std::vector{unit(0, 0, 10, 10, false)}, false);
+    EXPECT_FALSE(onlyMark.allows(AlignEdge::LEFT));
+    EXPECT_FALSE(onlyMark.allows(AlignTo::SELECTION));
+    EXPECT_EQ(onlyMark.notes, Notes{"Marks on PDF text stay on their words."});
+}
+
+TEST(AlignOffer, saysHowManyObjectsTheStrokesAre) {
+    using Notes = std::vector<std::string>;
+    Elements e;
+    e.stroke(0, 0, 10, 10);
+    e.stroke(12, 0, 20, 10);
+    e.stroke(22, 0, 30, 10);
+    EXPECT_EQ(offerFor(unitsOf(e.all), false).notes,
+              (Notes{"One object is aligned to the page.", "3 strokes count as 1 object."}));
+    e.stroke(200, 0, 210, 10);  // by itself: nothing to say about it
+    EXPECT_EQ(offerFor(unitsOf(e.all), false).notes, Notes{"3 strokes count as 1 object."});
+    e.stroke(212, 0, 220, 10);
+    EXPECT_EQ(offerFor(unitsOf(e.all), false).notes, Notes{"5 strokes count as 2 objects."});
+}
+
 TEST(Alignment, theSweepFindsTheSameSetsAsComparingAll) {
     std::mt19937 random(5);
     const auto in = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(random); };
     for (int run = 0; run < 40; ++run) {
         Elements e;
         const double width = run % 2 ? 1000 : 100;
+        const double size = run % 4 < 2 ? 30 : 4;  // the small ones make sets which lie beside each other
         for (int i = 0; i < 150; ++i) {
             const double x = in(0, width);
             const double y = in(0, 1100 - width);
-            e.stroke(x, y, x + in(0, 30), y + in(0, 30));
+            e.stroke(x, y, x + in(0, size), y + in(0, size), i % 7 ? StrokeTool::PEN : StrokeTool::HIGHLIGHTER);
         }
         std::vector<size_t> root(e.all.size());
         std::iota(root.begin(), root.end(), size_t{0});
@@ -347,7 +398,7 @@ TEST(Alignment, theSweepFindsTheSameSetsAsComparingAll) {
                 const auto &a = e.all[i]->getSnappedBounds(), &b = e.all[j]->getSnappedBounds();
                 const double dx = std::max({0.0, a.x - b.x - b.width, b.x - a.x - a.width});
                 const double dy = std::max({0.0, a.y - b.y - b.height, b.y - a.y - a.height});
-                if (std::hypot(dx, dy) < HANDWRITING_GAP && find(i) != find(j)) {
+                if (std::hypot(dx, dy) < HANDWRITING_GAP && (i % 7 == 0) == (j % 7 == 0) && find(i) != find(j)) {
                     root[find(i)] = find(j);
                 }
             }

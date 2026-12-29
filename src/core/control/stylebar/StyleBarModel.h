@@ -20,6 +20,7 @@
 
 #include "control/Tool.h"         // for Tool
 #include "control/ToolEnums.h"    // for ToolSize, EraserType
+#include "control/align/AlignOffer.h"  // for AlignCommand, AlignOffer
 #include "model/Font.h"           // for XojFont
 #include "model/HighlightPresets.h"  // for defaultTextColor
 #include "model/LineStyle.h"      // for LineStyle
@@ -72,6 +73,7 @@ enum class StyleGroup {
     TextAlign,
     Opacity,
     Link,
+    Align,
     Order
 };
 
@@ -149,6 +151,8 @@ struct StyleEdit {
     std::optional<bool> textJustify;
 
     std::optional<OrderChange> order;
+    /// Lines the selection up, or says what to line it up with. Comes alone: it makes the selection anew
+    std::optional<xoj::align::AlignCommand> align;
 };
 
 /// The part of an edit the bar may apply to a selection. While a shape label is being edited the label fields are
@@ -206,6 +210,8 @@ struct StyleBarState {
     bool showTextJustify = false;
     bool canLink = false;
     bool canOrder = false;
+    /// A selection: what of Align can be used. The group is there also when nothing can: its popover says why
+    std::optional<xoj::align::AlignOffer> align;
     /// Shape kinds
     bool allClosed = false;
     /// All Rectangle or Diamond

@@ -17,7 +17,8 @@
 #include "model/Ids.h"          // for ElementId
 #include "util/Registration.h"  // for Registration
 
-#include "Alignment.h"  // for AlignEdge, AlignTo, SpaceAxis
+#include "AlignOffer.h"  // for AlignOffer
+#include "Alignment.h"   // for AlignEdge, AlignTo, AlignUnit, SpaceAxis
 
 class Control;
 
@@ -33,14 +34,16 @@ public:
     void spaceEvenly(SpaceAxis axis);
     /// "The page" holds until the selection ends; a single object is aligned to the page in any case
     void setTarget(AlignTo target);
-    /// Enables the actions and sets their state for the selection there is now
+    /// To be called when the selection, or the size or place of its elements, has changed, and before the style bar is
+    /// told. Looks at the elements once; the actions and offer() tell the result
     void selectionChanged();
+    /// What can be done with the selection
+    const AlignOffer& offer() const { return currentOffer; }
 
 private:
     struct Situation {
         std::vector<AlignUnit> units;
-        AlignTo target;
-        bool movable;
+        bool pageChosen;
     };
     /// What there is to align, nothing without a selection
     std::optional<Situation> situation() const;
@@ -51,6 +54,7 @@ private:
     Control& control;
     /// The elements of the selection for which the page was chosen
     std::unordered_set<ElementId> pageChosenFor;
+    AlignOffer currentOffer;
     xoj::util::Registration selectionEvents;
 };
 

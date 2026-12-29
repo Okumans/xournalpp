@@ -15,7 +15,9 @@
 #include <gtk/gtk.h>
 
 #include "control/UndoRedoController.h"
+#include "control/actions/ActionDatabase.h"
 #include "control/align/AlignController.h"
+#include "control/stylebar/StyleBarController.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/TextFieldKeys.h"
 #include "model/Shape.h"
@@ -316,6 +318,50 @@ TEST_F(AlignSelectionGtk, equalSpacesTakeThreeObjectsWhichCanMove) {
     control->clearSelection();
     pump();
     EXPECT_FALSE(enabled(Action::SPACE_SELECTION));
+}
+
+TEST_F(AlignSelectionGtk, theStyleBarIsToldWhatTheActionsAreAndSeesTheSameObjectsThroughout) {
+    auto& bar = *control->getStyleBarController();
+    const auto offer = [&]() { return bar.state().align.value_or(xoj::align::AlignOffer{}); };
+    EXPECT_FALSE(bar.state().align.has_value()) << "nothing is selected";
+    box(20, 100);
+    Shape* b = box(80, 200);
+    Shape* c = box(300, 150, 60);
+    selectAll();
+    EXPECT_TRUE(offer().align);
+    EXPECT_TRUE(offer().space);
+    EXPECT_EQ(offer().target, AlignTo::SELECTION);
+
+    // As the bar does it. A popover closes when the target is another one
+    std::vector<xoj::stylebar::StyleBarState> seen;
+    const size_t key = bar.state().targetKey;
+    bar.setStateListener([&]() { seen.push_back(bar.state()); });
+    bar.apply({.align = SpaceAxis::ACROSS});
+    pump();
+    EXPECT_NEAR(b->getSnappedBounds().x, 160, 1e-9);
+    bar.apply({.align = AlignTo::PAGE});
+    pump();
+    ASSERT_FALSE(seen.empty());
+    EXPECT_EQ(seen.back().align->target, AlignTo::PAGE);
+    EXPECT_EQ(target(), AlignTo::PAGE);
+    align(AlignEdge::RIGHT);  // as a key does it
+    EXPECT_NEAR(c->getSnappedBounds().x, page->getWidth() - 60, 1e-9);
+    for (const auto& st: seen) {
+        EXPECT_EQ(st.kind, xoj::stylebar::ContextKind::Selection);
+        EXPECT_EQ(st.targetKey, key);
+    }
+
+    // The menu tells the bar too, and nothing goes past an action which is off
+    seen.clear();
+    alignTo(AlignTo::SELECTION);
+    ASSERT_FALSE(seen.empty());
+    EXPECT_EQ(seen.back().align->target, AlignTo::SELECTION);
+    const std::string before = saved();
+    control->getActionDatabase()->setBlocked(true);
+    bar.apply({.align = AlignEdge::LEFT});
+    EXPECT_EQ(saved(), before);
+    control->getActionDatabase()->setBlocked(false);
+    bar.setStateListener({});
 }
 
 TEST_F(AlignSelectionGtk, theKeysStayWithTextFields) {

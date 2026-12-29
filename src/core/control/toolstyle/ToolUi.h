@@ -13,6 +13,7 @@
 
 #include <gio/gio.h>  // for GCancellable
 
+#include "control/align/AlignOffer.h"  // for AlignCommand, AlignOffer
 #include "enums/Action.enum.h"      // for Action
 #include "model/PageRef.h"          // for PageRef
 #include "util/Color.h"             // for Color
@@ -75,6 +76,10 @@ public:
     virtual void resetShapeRecognizers() = 0;
     /// One undo step
     virtual void reorderSelection(xoj::stylebar::OrderChange change) = 0;
+    /// What can be aligned of the selection. Cheap: it is known since the selection changed
+    virtual xoj::align::AlignOffer alignOffer() const = 0;
+    /// One undo step at most. Nothing happens if the command cannot be used now
+    virtual void align(const xoj::align::AlignCommand& command) = 0;
     /// The elements of the selection have grown: its frame goes around them again
     virtual void reselect() = 0;
     /// Gives these elements, which have to be made anew for it (formulas), this color. Unless cancelled

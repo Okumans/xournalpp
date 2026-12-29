@@ -111,6 +111,9 @@ private:
     GtkWidget* buildTextAlign();
     GtkWidget* buildOpacity();
     GtkWidget* buildLink();
+    GtkWidget* buildAlign();
+    /// The buttons for lining up and spacing, and the choice of what to line up with
+    GtkWidget* newAlignPanel();
     GtkWidget* buildOrder();
 
     /// A segmented group of toggle buttons; `isOn` tells which one shows the current value (none: the values differ)
@@ -119,6 +122,8 @@ private:
         const char* tooltip;
         std::function<bool(const StyleBarState&)> isOn;
         std::function<StyleEdit(const StyleBarState&)> edit;
+        /// Without it always
+        std::function<bool(const StyleBarState&)> isUsable = {};
     };
     GtkWidget* buildToggles(std::vector<ToggleSpec> specs);
 

@@ -1,6 +1,5 @@
 #include "AlignController.h"
 
-#include <algorithm>     // for any_of
 #include <memory>        // for make_unique
 #include <shared_mutex>  // for shared_lock
 #include <utility>       // for move
@@ -9,6 +8,7 @@
 #include "control/RememberedSelection.h"     // for RememberedSelection
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "control/events/AppEvents.h"        // for AppEvents
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/tools/EditSelection.h"     // for EditSelection
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/XournalView.h"                 // for XournalView
@@ -78,9 +78,7 @@ auto AlignController::situation() const -> std::optional<Situation> {
         elements = elementsOf(*selection);
         s.units = unitsOf(elements);
     }
-    const bool page = s.units.size() < 2 || pageChosenFor == idsOf(elements);
-    s.target = page ? AlignTo::PAGE : AlignTo::SELECTION;
-    s.movable = std::any_of(s.units.begin(), s.units.end(), [](const AlignUnit& u) { return u.movable; });
+    s.pageChosen = !pageChosenFor.empty() && pageChosenFor == idsOf(elements);
     return s;
 }
 
@@ -90,12 +88,12 @@ void AlignController::selectionChanged() {
         return;
     }
     const auto s = situation();
-    const bool usable = s && s->movable;
-    actions->enableAction(Action::ALIGN_SELECTION, usable);
-    actions->enableAction(Action::ALIGN_TO, usable);
-    actions->enableAction(Action::SPACE_SELECTION, s && canSpaceEvenly(s->units));
+    currentOffer = s ? offerFor(s->units, s->pageChosen) : AlignOffer{};
+    actions->enableAction(Action::ALIGN_SELECTION, currentOffer.align);
+    actions->enableAction(Action::ALIGN_TO, currentOffer.align);
+    actions->enableAction(Action::SPACE_SELECTION, currentOffer.space);
     if (s) {
-        actions->setActionState(Action::ALIGN_TO, s->target);
+        actions->setActionState(Action::ALIGN_TO, currentOffer.target);
     }
 }
 
@@ -104,17 +102,17 @@ void AlignController::setTarget(AlignTo target) {
         pageChosenFor = target == AlignTo::PAGE ? idsOf(elementsOf(*selection)) : decltype(pageChosenFor){};
     }
     selectionChanged();
+    control.getStyleBarController()->notifyChanged();
 }
 
 void AlignController::align(AlignEdge edge) {
     const EditSelection* selection = selectionOf(control);
-    const auto s = situation();
-    if (!selection || !s) {
+    if (!selection) {
         return;
     }
     const PageRef page = selection->getSourcePage();
     move(
-            [edge, page, toPage = s->target == AlignTo::PAGE](const std::vector<AlignUnit>& units) {
+            [edge, page, toPage = currentOffer.target == AlignTo::PAGE](const std::vector<AlignUnit>& units) {
                 const auto target = toPage ? Rectangle<double>(0, 0, page->getWidth(), page->getHeight()) :
                                              boundsOf(units).value_or(Rectangle<double>{});
                 return xoj::align::align(units, edge, target);
@@ -140,6 +138,8 @@ void AlignController::move(const MovesOf& movesOf, std::string description) {
         std::shared_lock lock(*control.getDocument());
         elements = elementsOf(*selection);
     }
+    // The style bar sees the same objects before and after: it does not go and come back
+    const auto hold = control.getStyleBarController()->holdNotifications();
     const RememberedSelection remembered(control);
     // The elements are the page's again, with all that the selection had still to give them
     control.clearSelectionEndText(true);

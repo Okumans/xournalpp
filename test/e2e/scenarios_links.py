@@ -178,7 +178,8 @@ def style_bar_button(t: T) -> None:
         t.check(False, "the style bar has a Link group", str(seps))
         return
     t.snap("bar")
-    t.click((seps[-2] + seps[-1]) // 2, 73)
+    i = STROKE_SELECTED.index("link")
+    t.click((seps[i - 1] + seps[i]) // 2, 73)
     opened = t.wait_for(lambda: frame_diff(before, t.frame()) > 3000, 5)
     t.settle(timeout=2, quiet=0.3)
     t.snap("popover")

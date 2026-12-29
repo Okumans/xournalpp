@@ -4,6 +4,7 @@
 #include <cmath>          // for hypot, abs
 #include <numeric>        // for iota
 #include <unordered_map>  // for unordered_map
+#include <utility>        // for move
 
 #include "model/AlignRole.h"  // for AlignRole
 #include "model/Element.h"    // for Element
@@ -40,28 +41,39 @@ bool isTallerSpread(const std::vector<Rectangle<double>>& boxes, double gap) {
 
 /**
  * The sets of boxes which are linked by gaps below a distance. A sweep along the direction in which the boxes are
- * spread out most: a box is compared only with those which reach as far as it begins, and with each of them once.
+ * spread out most. It keeps the sets which reach as far as the next box begins, and joins them with it. A set is asked
+ * for one box which is near, not for all of them: that keeps it quick when many boxes lie on top of each other.
  */
 class Joiner {
 public:
     Joiner(const std::vector<Rectangle<double>>& boxes, const std::vector<int>& groups, double gap):
-            parent(boxes.size()) {
+            boxes(boxes), gap(gap), down(isTallerSpread(boxes, gap)), parent(boxes.size()) {
         std::iota(parent.begin(), parent.end(), size_t{0});
-        const bool down = isTallerSpread(boxes, gap);
-        const auto begin = [&](size_t i) { return down ? boxes[i].y : boxes[i].x; };
-        const auto end = [&](size_t i) { return begin(i) + (down ? boxes[i].height : boxes[i].width); };
-
         std::vector<size_t> inOrder = parent;
         std::sort(inOrder.begin(), inOrder.end(), [&](size_t a, size_t b) { return begin(a) < begin(b); });
-        std::vector<size_t> near;
+        std::vector<OpenSet> open;
         for (size_t i: inOrder) {
-            std::erase_if(near, [&](size_t j) { return end(j) + gap <= begin(i); });
-            for (size_t j: near) {
-                if (groups[i] == groups[j] && gapBetween(boxes[i], boxes[j]) < gap) {
-                    parent[find(i)] = find(j);
+            const auto& box = boxes[i];
+            const double low = down ? box.x : box.y;
+            const double high = low + (down ? box.width : box.height);
+            OpenSet joined{groups[i], end(i), low, high, {i}};
+            size_t kept = 0;
+            for (OpenSet& set: open) {
+                if (set.end + gap <= begin(i)) {
+                    continue;
+                }
+                if (set.group == groups[i] && set.low - gap < high && low - gap < set.high && isNear(set, i)) {
+                    parent[find(set.boxes.front())] = i;
+                    joined.take(set);
+                } else {
+                    if (&open[kept] != &set) {
+                        open[kept] = std::move(set);
+                    }
+                    ++kept;
                 }
             }
-            near.push_back(i);
+            open.erase(open.begin() + static_cast<std::ptrdiff_t>(kept), open.end());
+            open.push_back(std::move(joined));
         }
     }
 
@@ -73,6 +85,45 @@ public:
     }
 
 private:
+    /// Boxes which are joined, some of which may be near one which is still to come
+    struct OpenSet {
+        int group;
+        double end;        ///< the furthest along the sweep
+        double low, high;  ///< across it
+        std::vector<size_t> boxes;
+
+        void take(OpenSet& other) {
+            end = std::max(end, other.end);
+            low = std::min(low, other.low);
+            high = std::max(high, other.high);
+            if (boxes.size() < other.boxes.size()) {
+                boxes.swap(other.boxes);
+            }
+            boxes.insert(boxes.end(), other.boxes.begin(), other.boxes.end());
+        }
+    };
+
+    double begin(size_t i) const { return down ? boxes[i].y : boxes[i].x; }
+    double end(size_t i) const { return begin(i) + (down ? boxes[i].height : boxes[i].width); }
+
+    /// Drops the boxes it meets which end before all that is still to come
+    bool isNear(OpenSet& set, size_t i) const {
+        for (size_t k = set.boxes.size(); k-- > 0;) {
+            const size_t j = set.boxes[k];
+            if (gapBetween(boxes[i], boxes[j]) < gap) {
+                return true;
+            }
+            if (end(j) + gap <= begin(i)) {
+                set.boxes[k] = set.boxes.back();
+                set.boxes.pop_back();
+            }
+        }
+        return false;
+    }
+
+    const std::vector<Rectangle<double>>& boxes;
+    const double gap;
+    const bool down;
     std::vector<size_t> parent;
 };
 

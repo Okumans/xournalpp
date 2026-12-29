@@ -29,7 +29,7 @@ OFFSETS: dict[str, int] = {
     "text_size_dec": 52, "text_size": 100, "text_size_inc": 150,
     "align_left": 20, "align_center": 47, "align_right": 74,
     "text_color": 28, "text_color_linear": 28,
-    "opacity": 93, "front": 20, "back": 101,
+    "opacity": 93, "align": 30, "front": 20, "back": 101,
 }
 CONTROL_GROUP: dict[str, str] = {
     "stroke": "stroke", "fill": "fill",
@@ -44,20 +44,20 @@ CONTROL_GROUP: dict[str, str] = {
     "text_size_dec": "font", "text_size": "font", "text_size_inc": "font",
     "align_left": "textAlign", "align_center": "textAlign", "align_right": "textAlign",
     "text_color": "textColor", "text_color_linear": "textColor",
-    "opacity": "opacity", "front": "order", "back": "order",
+    "opacity": "opacity", "align": "align", "front": "order", "back": "order",
 }
 
 # The visible groups per context
-CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "link", "order")
-LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity", "link", "order")
+CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity", "link", "align", "order")
+LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity", "link", "align", "order")
 CLOSED_LABELLED = ("stroke", "fill", "width", "lineStyle", "corners", "font", "textColor", "textAlign", "opacity",
-                   "link", "order")
-LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "font", "textColor", "opacity", "link", "order")
-MIXED = ("stroke", "width", "lineStyle", "link", "order")
+                   "link", "align", "order")
+LINEAR_LABELLED = ("stroke", "width", "lineStyle", "path", "heads", "font", "textColor", "opacity", "link", "align", "order")
+MIXED = ("stroke", "width", "lineStyle", "link", "align", "order")
 PEN_TOOL = ("stroke", "fill", "width", "lineStyle", "drawingMode")
 HIGHLIGHTER_TOOL = ("stroke", "fill", "width", "drawingMode")
 ERASER_TOOL = ("eraserMode", "width")
-STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "link", "order")
+STROKE_SELECTED = ("stroke", "fill", "width", "lineStyle", "link", "align", "order")
 TOOL_CLOSED = ("stroke", "fill", "width", "lineStyle", "corners", "opacity")
 TOOL_LINEAR = ("stroke", "width", "lineStyle", "path", "heads", "opacity")
 TOOL_PLAIN_LINE = ("stroke", "width", "lineStyle", "path", "opacity")
@@ -640,17 +640,17 @@ def marker_y(t: T) -> float | None:
 @scenario("shapestyle.overflow_narrow", "shapestyle")
 def overflow_narrow(t: T) -> None:
     """In a narrow window the row keeps its first groups and moves the rest into "⋯", whose controls still edit the
-    shape. (At 760 px every group of a rectangle fits: the row is about 720 px wide.)"""
+    shape. (At 1024 px every group of a rectangle fits: the row is about 945 px wide.)"""
     t.start(width=500, height=360)
-    t.set_output_size(880)
+    t.set_output_size(1024)
     relocate(t)
     draw_shape(t, "r", [(120, 100), (320, 220)])
     start = only_shape(t, saved(t))                          # where the rectangle is (saving ends a selection)
     select_object(t, 220, 100)
     t.check(row_visible(t), "the rectangle is selected and the row is shown")
     seps = separators(t.frame())
-    t.snap("row-880")
-    t.check(len(seps) == len(CLOSED) - 1, "at 880 px every group of a rectangle fits", str(seps))
+    t.snap("row-1024")
+    t.check(len(seps) == len(CLOSED) - 1, "at 1024 px every group of a rectangle fits", str(seps))
     t.set_output_size(640)
     relocate(t)
     seps = separators(t.frame())

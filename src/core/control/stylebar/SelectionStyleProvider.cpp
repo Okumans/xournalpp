@@ -358,6 +358,8 @@ StyleBarState SelectionStyleProvider::state() const {
     auto s = makeSelectionState(elements, widthTablesOf(context.tools), isLabelEditorOpen(context.ui),
                                 targetKeyOf(selection));
     s.lastTextHighlight = context.tools.getTextHighlightColor();
+    s.align = context.ui.alignOffer();
+    finalizeGroups(s);
     return s;
 }
 
@@ -367,6 +369,10 @@ void SelectionStyleProvider::apply(const StyleEdit& edit) {
         return;
     }
 
+    if (edit.align) {
+        context.ui.align(*edit.align);
+        return;  // the selection is another one now
+    }
     if (edit.order) {
         context.ui.reorderSelection(*edit.order);
     }
