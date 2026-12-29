@@ -385,7 +385,7 @@ TEST_F(SidebarReorderGtkTest, layerDroppedToTopMiddleAndBottom) {
 
 TEST_F(SidebarReorderGtkTest, backgroundRowCannotBeDraggedAndKeepsTheActiveLayer) {
     makeLayers("ABC");
-    layers()->switchToLay(2);
+    layers()->switchToLay(layers()->getCurrentPage(), 2);
     GtkWidget* background = shown("layerBackgroundRow");
     EXPECT_FALSE(findController(background, GTK_TYPE_DRAG_SOURCE));
     EXPECT_FALSE(findController(background, GTK_TYPE_DROP_TARGET, [](GtkEventController* c) {

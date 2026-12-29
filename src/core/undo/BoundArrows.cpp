@@ -11,7 +11,8 @@
 
 namespace xoj::undo {
 
-auto rerouteBoundArrows(const DocumentWrite& write, const std::vector<PageRef>& pages) -> MovedArrows {
+auto rerouteBoundArrows(const DocumentWrite& write, const std::vector<PageRef>& pages, xoj::shape::OldPoints* old)
+        -> MovedArrows {
     MovedArrows moved;
     for (const PageRef& page: pages) {
         if (!page || write.getDocument().indexOf(page) == npos) {
@@ -19,7 +20,7 @@ auto rerouteBoundArrows(const DocumentWrite& write, const std::vector<PageRef>& 
         }
         Range changed;
         for (Layer* layer: page->getLayers()) {
-            changed = changed.unite(xoj::shape::rerouteBindings(*layer));
+            changed = changed.unite(xoj::shape::rerouteBindings(*layer, old));
         }
         if (changed.isValid()) {
             moved.emplace_back(page, changed);

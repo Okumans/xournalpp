@@ -123,7 +123,10 @@ Layer* XojPage::removeLayer(const DocumentWrite& write, Layer* l) {
 
 void XojPage::setSelectedLayerId(const DocumentWrite& write, Layer::Index id) {
     check(write);
-    this->currentLayer = id;
+    xoj_assert(id <= this->layer.size());
+    // Without assertions, a number which does not exist must not be stored either: getSelectedLayer() would read past
+    // the end
+    this->currentLayer = std::min<Layer::Index>(id, this->layer.size());
 }
 
 auto XojPage::getLayers() const -> const std::vector<Layer*>& { return this->layer; }

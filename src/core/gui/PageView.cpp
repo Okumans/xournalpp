@@ -682,7 +682,7 @@ bool XojPageView::activateTopmostAt(const PositionInputData& pos, double x, doub
     if (foundLayer != 0 && this->page->getSelectedLayerId() != foundLayer) {
         // Edit where the element lives (a text box is looked up on the active layer). Switching ends the selection,
         // which leaves the elements where they are: `found` stays valid.
-        this->xournal->getControl()->getLayerController()->switchToLay(foundLayer);
+        this->xournal->getControl()->getLayerController()->switchToLay(this->page, foundLayer);
     }
     return xoj::interaction::interactionFor(*found).activate(*found,
                                                              xoj::interaction::ActivateContext{*this, pos, x, y});

@@ -668,3 +668,80 @@ def gallery_light_dark_narrow(t: T) -> None:
 
         t.kill_app()
         t.set_output_size(1280)
+
+
+@scenario("stylebar.undo_with_popover_open", "stylebar")
+def undo_with_popover_open(t: T) -> None:
+    """Undo and redo work while a popover of the style bar is open, and the popover stays."""
+    t.start()
+    t.tool("pen")
+    t.draw([(200, 140), (360, 140)], step=5)
+    t.draw([(200, 240), (360, 240)], step=5)
+    relocate(t)
+    open_popover(t, PEN_TOOL, "fill")
+    open_band = region(t.frame(), 0, 104, 1280, 116).copy()
+    t.combo("ctrl+z")
+    t.combo("ctrl+z")
+    t.combo("ctrl+y")
+    t.combo("ctrl+z")
+    t.combo("ctrl+shift+z")
+    t.settle(timeout=2, quiet=0.25)
+    t.snap("after-undo-redo")
+    t.check(frame_diff(open_band, region(t.frame(), 0, 104, 1280, 116)) < 300, "the popover is still open")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    n = len(saved(t).strokes)
+    t.check(n == 1, "undo and both kinds of redo went through", f"strokes={n}")
+
+
+@scenario("stylebar.undo_of_a_selected_shape_with_popover_open", "stylebar")
+def undo_of_a_selected_shape_with_popover_open(t: T) -> None:
+    """What was picked in the popover for the selected shape is undone and redone there, one step per key."""
+    t.start()
+    draw_shape(t, "r", RECT_PTS)
+    select_object(t, 400, 200)
+
+    def inside() -> Frame:
+        x, y = t.pt(480, 285)                   # not under the popover
+        return region(t.frame(), x - 8, y - 8, x + 8, y + 8).copy()
+
+    def same(a: Frame, b: Frame) -> bool:
+        return frame_diff(a, b) < 20
+
+    empty = inside()
+    bx, _ = open_popover(t, CLOSED, "fill")
+    band = region(t.frame(), bx - 60, 104, bx + 60, 116).copy()
+
+    def pick(color: str) -> Frame:
+        i = COLORS.index(color)
+        t.click(bx + SWATCH_DX0["fill"] + SWATCH_DX * (i % SWATCH_COLS),
+                SWATCH_Y0["fill"] + SWATCH_DY * (i // SWATCH_COLS))
+        t.settle(timeout=2, quiet=0.25)
+        return inside()
+
+    blue = pick("blue")
+    red = pick("red")
+    t.check(not same(empty, blue) and not same(blue, red), "both colours are seen")
+    for key, expected, what in (("ctrl+z", blue, "undo: blue"), ("ctrl+z", empty, "undo: no fill"),
+                                ("ctrl+y", blue, "redo: blue"), ("ctrl+y", red, "redo: red"),
+                                ("ctrl+z", blue, "undo: blue again")):
+        t.combo(key)
+        t.settle(timeout=2, quiet=0.25)
+        t.check(same(inside(), expected), what)
+        t.check(frame_diff(band, region(t.frame(), bx - 60, 104, bx + 60, 116)) < 100, "the popover is still open")
+    t.snap("undone")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    t.check(len(separators(t.frame())) == len(CLOSED) - 1, "Escape closes the popover, the shape stays selected")
+
+    # Undo takes the shape itself away: the popover has nothing to show any more
+    open_popover(t, CLOSED, "fill")
+    t.combo("ctrl+z")
+    t.combo("ctrl+z")
+    t.settle(timeout=2, quiet=0.25)
+    t.snap("gone")
+    t.check(t.alive() and frame_diff(band, region(t.frame(), bx - 60, 104, bx + 60, 116)) > 100,
+            "the popover closes with the shape")
+    t.combo("ctrl+y")                           # the keys are the window's again
+    d = saved(t)
+    t.check(len(d.shapes) == 1, "redo brings the shape back", str(len(d.shapes)))

@@ -14,6 +14,7 @@
 
 #include <optional>       // for optional
 #include <unordered_map>  // for unordered_map
+#include <utility>        // for pair
 #include <vector>         // for vector
 
 #include "util/Point.h"  // for Point
@@ -112,11 +113,15 @@ private:
  */
 bool reroute(Shape& linear, const BindingTargets& targets);
 
+/// Where shapes were before reroute() moved them
+using OldPoints = std::vector<std::pair<Shape*, std::vector<xoj::util::Point<double>>>>;
+
 /// reroute() for every linear shape on the layer; returns the union of the changed shapes' old and new extents. The
 /// caller holds the document lock.
-Range rerouteBindings(Layer& layer, const BindingTargets& targets);
+/// @param old if given, what has moved is noted here with the points it had
+Range rerouteBindings(Layer& layer, const BindingTargets& targets, OldPoints* old = nullptr);
 /// The same with the elements of the layer itself as targets
-Range rerouteBindings(Layer& layer);
+Range rerouteBindings(Layer& layer, OldPoints* old = nullptr);
 
 /// Clears every binding of `shapes` whose target is not in `targets` (dormant), e.g. before copying
 void dropDormant(const std::vector<Shape*>& shapes, const BindingTargets& targets);

@@ -662,7 +662,9 @@ auto EditSelectionContents::release(const SelectionFrame& now, CursorSelectionTy
         this->sourceView = targetView;
     }
     if (edit) {
-        step = combineUndoActions(edit->finish(_("Move")), std::move(step));
+        // The move first: a group is taken back from its end, and the recorder keeps the points of the arrows which
+        // have followed as they are after the move
+        step = combineUndoActions(std::move(step), edit->finish(_("Move")));
     }
     // (The first one names the group: Move, Scale or Rotation)
     return combineUndoActions(std::move(step), std::move(unbound));

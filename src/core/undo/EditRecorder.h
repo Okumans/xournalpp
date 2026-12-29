@@ -165,6 +165,7 @@ private:
     class ElementsOperation;
     class LayerOperation;
     class UseLayerOperation;
+    class ArrowsOperation;
     class PagesOperation;
     class MovePagesOperation;
     class PaperOperation;

@@ -162,6 +162,27 @@ TEST_F(AlignSelectionGtk, undoAndRedoDoNotTakeTheSelectionFromTheStyleBar) {
     styleBar->setStateListener({});
 }
 
+/// By the commands, as the keys and the buttons do it
+TEST_F(AlignSelectionGtk, theUndoAndRedoCommandsKeepTheSelectionAndTheChosenObject) {
+    box(100, 100);
+    box(200, 150);
+    selectAll();
+    gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.align-to-next", nullptr);
+    pump();
+    ASSERT_TRUE(window->getXournal()->getSelection()->getPinned());
+    align(AlignEdge::LEFT);
+
+    for (const char* command: {"win.undo", "win.redo", "win.undo", "win.redo"}) {
+        SCOPED_TRACE(command);
+        ASSERT_TRUE(gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), command, nullptr));
+        pump();
+        const EditSelection* selection = window->getXournal()->getSelection();
+        ASSERT_TRUE(selection);
+        EXPECT_EQ(selection->getElementsView().size(), 2U);
+        EXPECT_TRUE(selection->getPinned());
+    }
+}
+
 TEST_F(AlignSelectionGtk, oneStepWhichUndoAndRedoTakeBackByteForByte) {
     Shape* a = box(100.3, 100);
     Shape* b = box(220.7, 170.2);

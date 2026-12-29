@@ -258,7 +258,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     control->getLayerController()->addNewLayer(false);
     Layer* layer2 = page0->getSelectedLayer();
     ASSERT_NE(layer2, layer1);
-    control->getLayerController()->switchToLay(1, false, false);
+    control->getLayerController()->switchToLay(control->getLayerController()->getCurrentPage(), 1, false, false);
     ASSERT_EQ(page0->getSelectedLayer(), layer1);
     xv->pageInserted(1, page1);
     pump(20);
@@ -279,7 +279,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     EXPECT_TRUE(pv0->hiddenElements()->hides(existingPtr));
 
     // Switch active layer to layer2 while editing, then finalize text editing.
-    control->getLayerController()->switchToLay(2, false, false);
+    control->getLayerController()->switchToLay(control->getLayerController()->getCurrentPage(), 2, false, false);
     ASSERT_EQ(page0->getSelectedLayer(), layer2);
     pv0->endText();
     EXPECT_EQ(pv0->getTextEditor(), nullptr);
@@ -292,7 +292,7 @@ TEST_F(PhaseC3InputToolsTest, TextEditorOriginatingLayerFinalizeAndSelectToolAft
     EXPECT_EQ(pv0->hiddenElements(), nullptr);
 
     // Open TextEditor on page0, then insert a new page at index 0 so page0 is no longer currentPageNo (0).
-    control->getLayerController()->switchToLay(1, false, false);
+    control->getLayerController()->switchToLay(control->getLayerController()->getCurrentPage(), 1, false, false);
     pv0->onButtonPressEvent(pos);
     pv0->onButtonReleaseEvent(pos);
     ASSERT_NE(pv0->getTextEditor(), nullptr);

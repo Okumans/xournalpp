@@ -457,6 +457,37 @@ struct BoundArrow {
     Shape* arrow = nullptr;
 };
 
+/// R10-1: the end of an arrow whose shape is on another layer waits where it is, and jumps when the shape comes back
+TEST(EditRecorderTest, anArrowEndWhichWakesUpGoesBackWithUndo) {
+    using Identity = EditRecorder::Identity;
+    Fixture f(2);
+    BoundArrow b(f);
+    Layer& other = *b.page->getLayers()[1];
+    EditRecorder edit(f.doc);
+    const auto place = [](const Element* e) { return InsertionOrderRef{InsertionPositionRef(e, 0)}; };
+    edit.move(b.page, b.layer, b.page, other, place(b.box));
+    auto away = edit.finish("away");
+    auto moved = b.movedBox();
+    Element* box = moved.get();
+    edit.replace(b.page, other, b.box, std::move(moved), Identity::SAME);
+    auto elsewhere = edit.finish("elsewhere");
+    const auto dormant = b.arrow->getPoints();
+
+    edit.move(b.page, other, b.page, b.layer, place(box));
+    auto back = edit.finish("back");
+    const auto woken = b.arrow->getPoints();
+    ASSERT_NE(woken, dormant) << "the end jumps to the shape";
+
+    back->undo(f.doc, nullptr);
+    EXPECT_EQ(b.arrow->getPoints(), dormant);
+    back->redo(f.doc, nullptr);
+    EXPECT_EQ(b.arrow->getPoints(), woken);
+    back->undo(f.doc, nullptr);
+    elsewhere->undo(f.doc, nullptr);
+    away->undo(f.doc, nullptr);
+    EXPECT_TRUE(b.follows());
+}
+
 TEST(EditRecorderTest, boundArrowsFollowUnderTheLockOfTheChange) {
     using Identity = EditRecorder::Identity;
     Fixture f(1);

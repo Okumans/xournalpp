@@ -43,7 +43,8 @@ public:
     void fireRebuildLayerMenu();
 
 protected:
-    void fireLayerVisibilityChanged();
+    /// The visibility of layers of this page has changed
+    void fireLayerVisibilityChanged(const PageRef& page);
     void fireSelectedLayerChanged();
 
     void updateActions();
@@ -72,7 +73,15 @@ public:
     /// Moves layer oldLayerId (1-based, >= 1) so it sits at 1-based layer position newLayerId (1..layerCount).
     void moveLayerTo(Layer::Index oldLayerId, Layer::Index newLayerId);
     void mergeCurrentLayerDown();
-    void switchToLay(Layer::Index layerId, bool hideShow = false, bool clearSelection = true);
+    /**
+     * Makes a layer of this page the one in use. The caller names the page: it need not be the current one (what is
+     * selected may lie on another, and scrolling changes the current one at any time).
+     *
+     * @param layerId at most the number of layers of the page, 0 for the background
+     * @param hideShow hide the layers above it and show the others
+     * @param clearSelection end the selection and the text being edited first
+     */
+    void switchToLay(const PageRef& page, Layer::Index layerId, bool hideShow = false, bool clearSelection = true);
     void setLayerVisible(Layer::Index layerId, bool visible);
 
     PageRef getCurrentPage() const;

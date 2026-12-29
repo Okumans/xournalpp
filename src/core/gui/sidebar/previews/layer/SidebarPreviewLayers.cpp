@@ -352,7 +352,7 @@ void SidebarPreviewLayers::updateSelectedLayer() {
 
 void SidebarPreviewLayers::layerSelected(Layer::Index layerId) {
     if (layerId != 0) {
-        lc->switchToLay(layerId);
+        lc->switchToLay(lc->getCurrentPage(), layerId);
         updateSelectedLayer();
     }
 }

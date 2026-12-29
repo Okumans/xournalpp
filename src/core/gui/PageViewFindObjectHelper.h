@@ -91,7 +91,7 @@ public:
             matchLayer = layers[picked.layer].layerId;
         }
         if (multiLayer) {
-            ctrl->getLayerController()->switchToLay(matchLayer);  // Locks the document itself
+            ctrl->getLayerController()->switchToLay(view->getPage(), matchLayer);  // Locks the document itself
         }
         return true;
     }

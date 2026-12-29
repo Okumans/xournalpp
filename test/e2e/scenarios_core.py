@@ -763,3 +763,48 @@ def new_document(t: T) -> None:
     sub = img[130:640, 300:1100].astype(int)
     stroke = int(((sub[..., 2] > 150) & (sub[..., 0] < 100) & (sub[..., 1] < 100)).sum())
     t.check(stroke < 30, "the previous stroke is gone from the new empty document", f"stroke-coloured px={stroke}")
+
+
+def press_drag_scroll_release(t: T, start: tuple[float, float], end: tuple[float, float], notches: int) -> None:
+    """Drag from start to end (page points of the first page), turn the wheel while the button is held, release."""
+    x0, y0 = t.pt(*start)
+    x1, y1 = t.pt(*end)
+    t.move(x0, y0)
+    time.sleep(0.05)
+    t.down()
+    for i in range(1, 11):
+        t.move(x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10)
+        time.sleep(0.01)
+    for _ in range(notches):
+        t.scroll(dy=1)
+        time.sleep(0.05)
+    t.settle(timeout=2, quiet=0.2)
+    t.up()
+    t.park_pointer()
+    t.settle(timeout=2, quiet=0.25)
+
+
+@scenario("layers.select_after_scrolling_on", "pages")
+def select_after_scrolling_on(t: T) -> None:
+    """The wheel turns while a selection rectangle is drawn, so that another page, with fewer layers, is the current one
+    at the release: the selection and its layer stay with the page the rectangle is on."""
+    t.start(pages=2)
+    t.command("add a layer above")
+    t.command("add a layer above")
+    t.settle()
+    t.drag([t.pt(300, 250), t.pt(400, 250)])      # on the third layer of page 1
+    t.select_tool("rect")
+    press_drag_scroll_release(t, (250, 200), (450, 300), 8)
+    t.snap("selected")
+    t.check(t.alive(), "still running after the release")
+    t.key("Delete")
+    t.settle()
+    t.check(t.alive(), "and after Delete")
+    t.tool("pen")
+    t.drag([(600, 500), (700, 500)])              # on page 2, which has one layer
+    t.settle()
+    t.check(t.alive(), "drawing on the other page does not crash")
+    t.save()
+    d = t.doc()
+    counts = [[len(layer["strokes"]) for layer in page["layers"]] for page in d.pages]
+    t.check(counts == [[0, 0, 0], [1]], "the stroke on page 1 was deleted and page 2 got one", f"{counts}")

@@ -977,7 +977,7 @@ Done hideLayer(Editor& ed, Random& r) {
 
 Done switchLayer(Editor& ed, Random& r) {
     const auto id = static_cast<Layer::Index>(r.index(ed.page()->getLayerCount() + 1));
-    ed.control->getLayerController()->switchToLay(id);
+    ed.control->getLayerController()->switchToLay(ed.control->getLayerController()->getCurrentPage(), id);
     ed.pump();
     return std::to_string(id);
 }

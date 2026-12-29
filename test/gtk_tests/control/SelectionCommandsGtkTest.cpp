@@ -120,7 +120,7 @@ protected:
         view = xournal->getViewFor(1);
         control->getLayerController()->addNewLayer(false);
         control->getLayerController()->addNewLayer(false);
-        control->getLayerController()->switchToLay(2);
+        control->getLayerController()->switchToLay(control->getLayerController()->getCurrentPage(), 2);
         edit([&](const DocumentWrite& write) {
             const auto& layers = page->getLayers();
             for (const char c: {'a', 'b'}) {
@@ -406,7 +406,7 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
             {"new layer above", doing([=] { layers->addNewLayer(false); })},
             {"new layer below", doing([=] { layers->addNewLayer(true); })},
             {"rename the layer", doing([=] { layers->renameLayer(2, "other"); })},
-            {"go to another layer", doing([=] { layers->switchToLay(3); })},
+            {"go to another layer", doing([=] { layers->switchToLay(layers->getCurrentPage(), 3); })},
             // Pages
             {"duplicate the page", doing([=, this] {
                  control->getPageController().duplicatePages(control->getPageController().selectedPages());

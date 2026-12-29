@@ -383,15 +383,15 @@ static Shape* asBound(Element& e) {
     return bound && !s.isClosed() ? &s : nullptr;
 }
 
-Range rerouteBindings(Layer& layer) {
+Range rerouteBindings(Layer& layer, OldPoints* old) {
     // Most layers have none: do not collect the targets for them
     const auto& elements = layer.getElements();
     return std::any_of(elements.begin(), elements.end(), [](const ElementPtr& e) { return asBound(*e); }) ?
-                   rerouteBindings(layer, LayerBindingTargets(layer)) :
+                   rerouteBindings(layer, LayerBindingTargets(layer), old) :
                    Range();
 }
 
-Range rerouteBindings(Layer& layer, const BindingTargets& targets) {
+Range rerouteBindings(Layer& layer, const BindingTargets& targets, OldPoints* old) {
     Range changed;
     for (const ElementPtr& e: layer.getElements()) {
         Shape* s = asBound(*e);
@@ -399,8 +399,12 @@ Range rerouteBindings(Layer& layer, const BindingTargets& targets) {
             continue;
         }
         const Range before(s->getBoundingBox());
+        auto points = old ? s->getPoints() : std::vector<P>();
         if (reroute(*s, targets)) {
             changed = changed.unite(before).unite(Range(s->getBoundingBox()));
+            if (old) {
+                old->emplace_back(s, std::move(points));
+            }
         }
     }
     return changed;

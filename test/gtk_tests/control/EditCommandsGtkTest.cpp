@@ -121,7 +121,7 @@ protected:
         view = xournal->getViewFor(0);
         layers()->addNewLayer(false);
         layers()->addNewLayer(false);
-        layers()->switchToLay(2);
+        layers()->switchToLay(layers()->getCurrentPage(), 2);
         names.clear();
         edit([&](const DocumentWrite& write) {
             const auto& l = page->getLayers();
@@ -539,7 +539,7 @@ auto EditCommandsGtk::commands() -> std::vector<Command> {
              "Undo: Insert layer | - - - | 2 3 2 | ab, , cdTRWLFe, gh | "},
             {"new layer on top",
              [this] {
-                 layers()->switchToLay(3);
+                 layers()->switchToLay(layers()->getCurrentPage(), 3);
                  layers()->addNewLayer(false);
              },
              "Undo: Insert layer | - - - | 4 3 4 | ab, cdTRWLFe, gh,  | "},

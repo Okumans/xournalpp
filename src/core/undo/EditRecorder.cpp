@@ -14,6 +14,7 @@
 #include "control/pages/PageController.h"  // for PageController
 #include "model/Document.h"                // for Document, PagePlace
 #include "model/DocumentHandler.h"         // for DocumentHandler
+#include "model/Shape.h"                   // for Shape
 #include "model/XojPage.h"                 // for XojPage
 #include "util/Assert.h"                   // for xoj_assert
 #include "util/Range.h"                    // for Range
@@ -221,6 +222,40 @@ private:
     PageRef page;
     Layer::Index from;
     Layer::Index to;
+};
+
+/**
+ * Bound arrows have followed. Undo could mostly find their places from their elements again, but not that of an end
+ * which had none before: the element was on another layer, and the end waited where it was. So their points are kept.
+ */
+class EditRecorder::ArrowsOperation: public Operation {
+public:
+    ArrowsOperation(PageRef page, xoj::shape::OldPoints points): page(std::move(page)), points(std::move(points)) {}
+
+    void redo(const DocumentWrite&) override { swap(); }
+    void undo(const DocumentWrite&) override { swap(); }
+    /// Only for undo and redo: of the first time, the one who made the change tells (movedArrows)
+    void tell() const override {
+        if (Range range = this->changed; range.isValid()) {
+            this->page->fireRangeChanged(range);
+        }
+    }
+    auto getPages() const -> std::vector<PageRef> override { return {this->page}; }
+
+private:
+    void swap() {
+        this->changed = Range();
+        for (auto& [arrow, others]: this->points) {
+            this->changed = this->changed.unite(Range(arrow->getBoundingBox()));
+            auto now = arrow->getPoints();
+            arrow->setPoints(std::exchange(others, std::move(now)));
+            this->changed = this->changed.unite(Range(arrow->getBoundingBox()));
+        }
+    }
+
+    PageRef page;
+    xoj::shape::OldPoints points;  ///< those which the arrows do not have now
+    Range changed;
 };
 
 /// Pages come into the document or leave it
@@ -540,14 +575,23 @@ void EditRecorder::letArrowsFollow(const DocumentWrite& write) {
     if (this->arrowPages.empty()) {
         return;
     }
-    auto moved = xoj::undo::rerouteBoundArrows(write, std::exchange(this->arrowPages, {}));
-    std::move(moved.begin(), moved.end(), std::back_inserter(this->movedArrows));
+    for (const PageRef& page: std::exchange(this->arrowPages, {})) {
+        xoj::shape::OldPoints old;
+        auto moved = xoj::undo::rerouteBoundArrows(write, {page}, &old);
+        std::move(moved.begin(), moved.end(), std::back_inserter(this->movedArrows));
+        if (!old.empty()) {
+            this->log.operations.push_back(std::make_unique<ArrowsOperation>(page, std::move(old)));
+        }
+    }
 }
 
 void EditRecorder::apply(std::unique_ptr<Operation> operation) {
     noteArrows(*operation);
-    locked([&](const DocumentWrite& write) { operation->redo(write); });
-    this->log.operations.push_back(std::move(operation));
+    locked([&](const DocumentWrite& write) {
+        operation->redo(write);
+        // Before the arrows follow, which is noted after it
+        this->log.operations.push_back(std::move(operation));
+    });
 }
 
 Element* EditRecorder::insert(const PageRef& page, Layer& layer, ElementPtr element, Element::Index pos) {
