@@ -318,7 +318,7 @@ TEST_F(GestureInterruptionGtk, aClickAcrossLayersDoesNotWaitForItself) {
     activate(Action::LAYER_NEW_ABOVE_CURRENT);
     for (ToolType type: {TOOL_SELECT_MULTILAYER_RECT, TOOL_SELECT_MULTILAYER_REGION}) {
         SCOPED_TRACE(static_cast<int>(type));
-        control->getLayerController()->switchToLay(2);
+        control->getLayerController()->switchToLay(control->getLayerController()->getCurrentPage(), 2);
         choose(type);
         press(300, 200);
         release(300, 200);
@@ -339,7 +339,8 @@ TEST_F(GestureInterruptionGtk, commandsWhileAGestureHoldsElements) {
             {"new layer", [&] { activate(Action::LAYER_NEW_ABOVE_CURRENT); }},
             {"layer command from a widget", [&] { control->getLayerController()->addNewLayer(false); }},
             {"layer switch by key", [&] { activate(Action::LAYER_GOTO_PREVIOUS); }},
-            {"layer switch by a plugin", [&] { control->getLayerController()->switchToLay(0); }},
+            {"layer switch by a plugin",
+             [&] { control->getLayerController()->switchToLay(control->getLayerController()->getCurrentPage(), 0); }},
     };
     for (ToolType type: {TOOL_ERASER, TOOL_VERTICAL_SPACE}) {
         for (const auto& command: commands) {
@@ -358,7 +359,7 @@ TEST_F(GestureInterruptionGtk, commandsWhileAGestureHoldsElements) {
             release(300, 360);
             control->clearSelection();
             EXPECT_GE(layer->getElementsView().size(), 2U);
-            control->getLayerController()->switchToLay(1);
+            control->getLayerController()->switchToLay(control->getLayerController()->getCurrentPage(), 1);
         }
     }
 }

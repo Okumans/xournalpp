@@ -432,7 +432,7 @@ TEST_F(UndoExactGtkTest, moveSelectionToLayer) {
     layers().addNewLayer(false);
     addStroke(200);
     addStroke(220);
-    layers().switchToLay(1);
+    layers().switchToLay(layers().getCurrentPage(), 1);
     ASSERT_EQ(layer(), bottom);
     expectExactUndoRedo([&] {
         select({a, c});
@@ -791,7 +791,7 @@ TEST_F(UndoExactGtkTest, undoOfMergeLayerDownPutsALayerInTheMiddleBack) {
     addStroke(160);
     for (Layer::Index id: {2U, 3U, 4U}) {
         SCOPED_TRACE(id);
-        layers().switchToLay(id);
+        layers().switchToLay(layers().getCurrentPage(), id);
         expectExactUndoRedo([&] { layers().mergeCurrentLayerDown(); });
         undo();
         EXPECT_EQ(page->getSelectedLayerId(), id);
@@ -974,7 +974,7 @@ TEST_F(DataOfPluginsGtkTest, aCopyOfAPageHasThem) {
 }
 
 TEST_F(DataOfPluginsGtkTest, everyPieceOfAnErasedStrokeHasThem) {
-    layers().switchToLay(1);
+    layers().switchToLay(layers().getCurrentPage(), 1);
     addUpright(150)->setExtras(named("cut"));
     expectExactUndoRedo([&] { wipe(ERASER_TYPE_DEFAULT, {150}); });
     EXPECT_EQ(names(), "page[lower: stroke cut cut][upper: text]");

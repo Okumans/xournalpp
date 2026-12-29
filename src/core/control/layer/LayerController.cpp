@@ -98,15 +98,15 @@ void LayerController::fireRebuildLayerMenu() {
     updateActions();
 }
 
-void LayerController::fireLayerVisibilityChanged() {
+void LayerController::fireLayerVisibilityChanged(const PageRef& page) {
     // No undo step tells that the page looks different
-    control->getEvents().noteEdited(control->getCurrentPage());
+    control->getEvents().noteEdited(page);
 
     for (LayerCtrlListener* l: this->listener) {
         l->layerVisibilityChanged();
     }
 
-    if (const PageRef page = getCurrentPage()) {
+    if (page) {
         page->fireLayersLookChanged();
     }
 }
@@ -132,9 +132,9 @@ void LayerController::hideAllLayer() { showOrHideAllLayer(false); }
  * Show / Hide all layer on the current page
  */
 void LayerController::showOrHideAllLayer(bool show) {
+    const PageRef page = getCurrentPage();
     {
         const DocumentWrite write(*control->getDocument());
-        PageRef page = getCurrentPage();
         if (!page) {
             return;
         }
@@ -143,7 +143,7 @@ void LayerController::showOrHideAllLayer(bool show) {
         }
     }
 
-    fireLayerVisibilityChanged();
+    fireLayerVisibilityChanged(page);
 }
 
 auto LayerController::startCommand() -> PageRef {
@@ -247,45 +247,38 @@ auto LayerController::getCurrentPage() const -> PageRef { return control->getDoc
 auto LayerController::getCurrentPageId() const -> size_t { return selectedPage; }
 
 void LayerController::setLayerVisible(Layer::Index layerId, bool visible) {
+    const PageRef page = getCurrentPage();
     {
         const DocumentWrite write(*control->getDocument());
-        PageRef page = getCurrentPage();
         if (!page) {
             return;
         }
         page->setLayerVisible(write, layerId, visible);
     }
-    fireLayerVisibilityChanged();
+    fireLayerVisibilityChanged(page);
 }
 
-/**
- * Switch to a layer
- *
- * @param hideShow	Auto hide / show other layers,
- * 					as it was before the advance layer menu
- * @param clearSelection Clear / keep current selection before switching layers.
- */
-void LayerController::switchToLay(Layer::Index layerId, bool hideShow, bool clearSelection) {
+void LayerController::switchToLay(const PageRef& page, Layer::Index layerId, bool hideShow, bool clearSelection) {
     if (clearSelection) {
         control->clearSelectionEndText();
     }
 
-    PageRef p = getCurrentPage();
-    if (!p) {
+    if (!page) {
         return;
     }
     {
         const DocumentWrite write(*control->getDocument());
-        p->setSelectedLayerId(write, layerId);
+        page->setSelectedLayerId(write, layerId);
         if (hideShow) {
-            for (Layer::Index i = 1; i <= p->getLayerCount(); i++) {
-                p->setLayerVisible(write, i, i <= layerId);
+            for (Layer::Index i = 1; i <= page->getLayerCount(); i++) {
+                page->setLayerVisible(write, i, i <= layerId);
             }
         }
     }
+    // The menu and the sidebar show the current page, which hears of it from the page itself if it is another one
     fireSelectedLayerChanged();
     if (hideShow) {
-        fireLayerVisibilityChanged();
+        fireLayerVisibilityChanged(page);
     }
 }
 

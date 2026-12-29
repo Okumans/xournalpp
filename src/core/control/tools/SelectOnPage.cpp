@@ -62,7 +62,8 @@ void selectArea(XojPageView& view, Selector& area, double x, double y, bool add)
             xournal->setSelection(
                     SelectionFactory::addElementsFromActiveLayer(control, xournal->getSelection(), elements).release());
         } else {
-            control->getLayerController()->switchToLay(layer);  // An area on all layers may have found another one
+            control->getLayerController()->switchToLay(page,
+                                                       layer);  // An area on all layers may have found another one
             xournal->setSelection(
                     SelectionFactory::createFromElementsOnActiveLayer(control, page, &view, area.releaseElements())
                             .release());

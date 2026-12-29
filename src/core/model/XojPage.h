@@ -93,6 +93,7 @@ public:
 
     Layer::Index getLayerCount() const;
     Layer::Index getSelectedLayerId() const;
+    /// @param id at most getLayerCount(), 0 for the background. A number from outside has to be checked by the caller
     void setSelectedLayerId(const DocumentWrite& write, Layer::Index id);
     bool isLayerVisible(Layer::Index layerId) const;
 

@@ -420,7 +420,7 @@ static int applib_setCurrentLayer(lua_State* L) {
         update = lua_toboolean(L, 2);
     }
 
-    control->getLayerController()->switchToLay(as_unsigned(layerId), update);
+    control->getLayerController()->switchToLay(page, as_unsigned(layerId), update);
 
     return 0;
 }

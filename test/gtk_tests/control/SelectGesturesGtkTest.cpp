@@ -165,6 +165,34 @@ INSTANTIATE_TEST_SUITE_P(Tools, SelectGesturesTable,
                                     std::to_string(static_cast<int>(std::get<1>(info.param)));
                          });
 
+/// Scrolling may make another page current while the button is down. What is selected, and its layer, stay with the
+/// page the gesture is on; the other page has fewer layers, so its layer number must not change
+class SelectGesturesOtherPage: public SelectGesturesGtk, public ::testing::WithParamInterface<ToolType> {};
+
+TEST_P(SelectGesturesOtherPage, currentAtTheRelease) {
+    open(GetParam(), 1.0);
+    reset();
+    const PageRef other = control->getDocument()->getPage(1);
+    ASSERT_EQ(other->getLayerCount(), 1U);
+    ASSERT_EQ(page->getSelectedLayerId(), 2U);
+    const bool tap = GetParam() == TOOL_SELECT_MULTILAYER_RECT || GetParam() == TOOL_SELECT_MULTILAYER_REGION;
+    if (tap) {
+        press({150, 100});  // on "a", on the lower layer
+    } else {
+        dragAround(B1, B2);
+    }
+    control->firePageSelected(other);
+    release(tap ? P{150, 100} : last);
+    EXPECT_EQ(selected(), tap ? "a1" : "b2");
+    EXPECT_EQ(other->getSelectedLayerId(), 1U);
+    EXPECT_EQ(other->getSelectedLayer(), other->getLayers().front());
+}
+
+INSTANTIATE_TEST_SUITE_P(Tools, SelectGesturesOtherPage,
+                         ::testing::Values(TOOL_SELECT_RECT, TOOL_SELECT_REGION, TOOL_SELECT_MULTILAYER_RECT,
+                                           TOOL_SELECT_MULTILAYER_REGION),
+                         [](const auto& info) { return std::string(toolTypeToString(info.param)); });
+
 /// What a box or lasso looks like while it is drawn, and that nothing of it is left, however it ends
 class SelectGesturesPicture: public SelectGesturesGtk, public ::testing::WithParamInterface<double> {
 protected:

@@ -1393,7 +1393,7 @@ struct ActionProperties<Action::LAYER_GOTO_NEXT> {
         PageRef p = ctrl->getCurrentPage();
         auto layer = p->getSelectedLayerId();
         if (layer < p->getLayerCount()) {
-            ctrl->getLayerController()->switchToLay(layer + 1, true);
+            ctrl->getLayerController()->switchToLay(p, layer + 1, true);
         }
     }
 };
@@ -1403,7 +1403,7 @@ struct ActionProperties<Action::LAYER_GOTO_PREVIOUS> {
         PageRef p = ctrl->getCurrentPage();
         auto layer = p->getSelectedLayerId();
         if (layer > 0) {
-            ctrl->getLayerController()->switchToLay(layer - 1, true);
+            ctrl->getLayerController()->switchToLay(p, layer - 1, true);
         }
     }
 };
@@ -1411,7 +1411,7 @@ template <>
 struct ActionProperties<Action::LAYER_GOTO_TOP> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         PageRef p = ctrl->getCurrentPage();
-        ctrl->getLayerController()->switchToLay(p->getLayerCount(), true);
+        ctrl->getLayerController()->switchToLay(p, p->getLayerCount(), true);
     }
 };
 template <>
@@ -1424,7 +1424,8 @@ struct ActionProperties<Action::LAYER_ACTIVE> {
         Layer::Index current = ctrl->getLayerController()->getCurrentLayerId();
         Layer::Index n = getGVariantValue<Layer::Index>(p);
         if (n != current && n <= max) {
-            ctrl->getLayerController()->switchToLay(n);  // Will set the right state for this action
+            auto* layers = ctrl->getLayerController();
+            layers->switchToLay(layers->getCurrentPage(), n);  // Will set the right state for this action
         }
     }
 };
