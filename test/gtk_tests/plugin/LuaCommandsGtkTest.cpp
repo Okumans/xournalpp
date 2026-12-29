@@ -156,6 +156,10 @@ function initUi()
     try{ id = 'a', label = 'a', run = run, canvasKey = 'nonsense' }
     try{ id = 'a', label = 'a', run = run, icon = 'missing.svg' }
     try{ id = 'a', label = 'a', run = run, menuPath = {} }
+    try{ id = 'a', label = 'a', run = run, contextMenu = 'page' }
+    try{ id = 'a', label = 'a', run = run, contextMenu = { 'pages', 'canvas' } }
+    try{ id = 'a', label = 'a', run = run, contextMenu = { pages = true } }
+    try{ id = 'a', label = 'a', run = run, contextMenu = true }
     try{ id = 'a', label = 'a', run = run }
     try{ id = 'a', label = 'a', run = run }
     try('text')
@@ -175,6 +179,10 @@ end
                          "\"canvasKey\" is not a key: \"nonsense\"",
                          "no image \"missing.svg\"",
                          "\"menuPath\" must be a string",
+                         "\"contextMenu\" must be one of these names or a list of them: \"pages\", \"layers\"",
+                         "\"contextMenu\" must be one of these names",
+                         "\"contextMenu\" must be one of these names",
+                         "\"contextMenu\" must be one of these names",
                          "ok",
                          "a command with the id \"a\" already",
                          "table expected",

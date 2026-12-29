@@ -54,6 +54,8 @@ public:
     virtual void settle() = 0;
     /// NONE if there is no window yet
     virtual PageId getCurrentPage() const = 0;
+    /// The pages which are chosen in the sidebar, in their order, or else the current page
+    virtual std::vector<PageId> getSelectedPages() const = 0;
     virtual std::vector<ElementId> getSelection() const = 0;
 
     enum class Selected { DONE, BUSY, NOT_IN_USE };

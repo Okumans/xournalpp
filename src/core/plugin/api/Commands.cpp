@@ -10,9 +10,11 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <memory>   // for make_shared
-#include <string>   // for string
-#include <utility>  // for move
+#include <memory>       // for make_shared
+#include <string>       // for string
+#include <string_view>  // for string_view
+#include <type_traits>  // for is_trivially_destructible_v
+#include <utility>      // for move
 
 #include "control/Control.h"                   // for Control
 #include "control/actions/ActionDatabase.h"    // for ActionDatabase
@@ -49,6 +51,49 @@ const char* checkHandle(lua_State* L) {
     return id;
 }
 
+/// "contextMenu" is the name of a menu or a list of them. Leaves the stack as it is
+CommandMenus contextMenusField(lua_State* L) {
+    static_assert(std::is_trivially_destructible_v<CommandMenus>, "A Lua error skips destructors");
+    CommandMenus menus;
+    const int top = lua_gettop(L);
+    const auto addNamed = [&](int index) {
+        const char* text = lua_type(L, index) == LUA_TSTRING ? lua_tostring(L, index) : "";
+        for (size_t i = 0; i < COMMAND_MENU_NAMES.size(); ++i) {
+            if (std::string_view(text) == COMMAND_MENU_NAMES[i]) {
+                menus.add(static_cast<CommandMenu>(i));
+                return true;
+            }
+        }
+        return false;
+    };
+    const int type = lua_getfield(L, 1, "contextMenu");
+    bool valid = type == LUA_TNIL;
+    if (type == LUA_TTABLE) {
+        const auto count = static_cast<lua_Integer>(lua_rawlen(L, top + 1));
+        valid = count > 0;
+        for (lua_Integer i = 1; valid && i <= count; ++i) {
+            lua_rawgeti(L, top + 1, i);
+            valid = addNamed(-1);
+            lua_pop(L, 1);
+        }
+    } else if (!valid) {
+        valid = addNamed(-1);
+    }
+    if (!valid) {
+        luaL_Buffer names;
+        luaL_buffinit(L, &names);
+        for (const char* name: COMMAND_MENU_NAMES) {
+            luaL_addstring(&names, name == COMMAND_MENU_NAMES.front() ? "\"" : ", \"");
+            luaL_addstring(&names, name);
+            luaL_addstring(&names, "\"");
+        }
+        luaL_pushresult(&names);
+        luaL_error(L, "\"contextMenu\" must be one of these names or a list of them: %s", lua_tostring(L, -1));
+    }
+    lua_settop(L, top);
+    return menus;
+}
+
 CommandRegistry& registryOf(lua_State* L) { return Plugin::getPluginFromLua(L)->getControl()->getCommands(); }
 
 }  // namespace
@@ -57,7 +102,7 @@ CommandRegistry& registryOf(lua_State* L) { return Plugin::getPluginFromLua(L)->
  * Adds a command: it appears in the menu of the plugin and in the command palette. This can be called at any time.
  *
  * @param opts {id:string, label:string, run:function, description:string, icon:string, accelerator:string,
- * canvasKey:string, menuPath:string, toolbar:boolean, checked:boolean, enabled:boolean}
+ * canvasKey:string, menuPath:string, contextMenu:string|string[], toolbar:boolean, checked:boolean, enabled:boolean}
  *   `id`, `label` and `run` are needed, the others are optional
  *  - id: letters, digits, "-", "_" and "."; other commands of the plugin have other ids
  *  - run: the function which is called. If the command is a switch, it gets whether the switch is on now
@@ -67,6 +112,9 @@ CommandRegistry& registryOf(lua_State* L) { return Plugin::getPluginFromLua(L)->
  *  - accelerator: keys which work in the whole window, such as "<Control><Shift>F9"
  *  - canvasKey: a key which works while the canvas has the keyboard and no text is written, such as "j"
  *  - menuPath: submenus in the menu of the plugin, such as "Tools/Custom"
+ *  - contextMenu: "pages" or "layers", or both in a table: the command is also in the menu of a page or a layer in the
+ *    sidebar (right click, or the button "⋮"). There it is for xoj.document.selectedPages(), or for the layer in use of
+ *    the current page: a right click changes to that layer first.
  *  - toolbar: whether there is a button at the end of the toolbar (default: false). A layout in toolbar.ini can give it
  *    another place, with the name "Plugin::" and the id of the result.
  *  - checked: if it is given, the command is a switch, and this is its state
@@ -92,6 +140,7 @@ static int applib_commandsAdd(lua_State* L) {
     const char* accelerator = keyField(L, "accelerator");
     const char* canvasKey = keyField(L, "canvasKey");
     const char* menuPath = stringField(L, "menuPath");
+    const CommandMenus contextMenus = contextMenusField(L);
     const bool toolbar = booleanField(L, "toolbar", false);
     const bool checked = booleanField(L, "checked", false);
     const bool enabled = booleanField(L, "enabled", true);
@@ -114,6 +163,7 @@ static int applib_commandsAdd(lua_State* L) {
         spec.accelerator = orEmpty(accelerator);
         spec.canvasKey = orEmpty(canvasKey);
         spec.menuPath = orEmpty(menuPath);
+        spec.contextMenus = contextMenus;
         spec.toolbarName = toolbar ? id : "";
         spec.enabled = enabled;
         if (isSwitch) {
