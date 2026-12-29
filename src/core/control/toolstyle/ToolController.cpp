@@ -75,7 +75,7 @@ void ToolController::prepareToolChange(bool toSelectTool) {
 
     // keep text-selection when switching from text to seletion tool
     auto oldTool = toolHandler.getActiveTool();
-    if (oldTool && toSelectTool && oldTool->getToolType() == ToolType::TOOL_TEXT && ui.textEditor() &&
+    if (oldTool && toSelectTool && oldTool->getCanvasTool().formatsNewText() && ui.textEditor() &&
         ui.textEditor()->getLabelShape() == nullptr) {
         auto* editor = ui.textEditor();
         editor->commitImContext();
@@ -222,10 +222,10 @@ void ToolController::toolChanged() {
     ui.updateCursor();
 
     // A shape label editor ends with any tool change, even to the Text tool (see selectTool)
-    if (auto* editor = ui.textEditor(); type != TOOL_TEXT || (editor && editor->getLabelShape())) {
+    if (auto* editor = ui.textEditor(); !enableTextFormatting || (editor && editor->getLabelShape())) {
         ui.endTextAllPages();
     }
-    if (type != TOOL_LINK) {
+    if (toolHandler.activeCanvasTool().hoverFeedback(toolHandler) != xoj::canvastool::HoverFeedback::LINK_ELEMENT) {
         ui.endLinkAllPages();
     }
     if (toolHandler.getDrawingType() != DRAWING_TYPE_SPLINE) {

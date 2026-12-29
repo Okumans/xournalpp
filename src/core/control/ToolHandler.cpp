@@ -1031,6 +1031,10 @@ void ToolHandler::setSelectionEditTools(bool setColor, bool setSize, bool setFil
     }
 }
 
+auto ToolHandler::toolbarCanvasTool() const -> const xoj::canvastool::CanvasTool& {
+    return this->toolbarSelectedTool->getCanvasTool();
+}
+
 auto ToolHandler::activeCanvasTool() const -> const xoj::canvastool::CanvasTool& {
     return this->activeTool->getCanvasTool();
 }

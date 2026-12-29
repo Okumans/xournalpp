@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include "../CanvasPicture.h"
@@ -19,10 +20,12 @@
 #include "../WholePageView.h"
 #include "../control/ToolFixture.h"
 #include "control/ToolHandler.h"
+#include "control/jobs/XournalScheduler.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Link.h"
 #include "model/Text.h"
 #include "util/Matrix.h"
+#include "util/Util.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/Repaintable.h"
 
@@ -56,6 +59,29 @@ protected:
         while (g_get_monotonic_time() < end) {
             g_main_context_iteration(nullptr, false);
         }
+    }
+
+    /// Waits until the page is painted in the background: without the elements which a view draws in their place, or
+    /// with them again. Else that could happen between two pictures. Not after every step: a frame which is painted
+    /// before the first picture can hide what the test looks for
+    void waitForPage() {
+        auto* scheduler = control->getScheduler();
+        while (scheduler->existsSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT)) {
+            g_main_context_iteration(nullptr, false);
+        }
+        scheduler->finishTask();
+        // The job has asked the window thread to paint the result: this comes after it in the same queue
+        bool painted = false;
+        Util::execInUiThread([&painted]() { painted = true; });
+        while (!painted) {
+            g_main_context_iteration(nullptr, true);
+        }
+    }
+    Step andThePage(Step step) {
+        return [this, step = std::move(step)] {
+            step();
+            waitForPage();
+        };
     }
 
     /// A position given in page coordinates
@@ -202,14 +228,12 @@ TEST_P(OverlayBoundsGtkTest, verticalSpace) {
         page->getSelectedLayer()->addElement(write, std::move(over));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     choose(TOOL_VERTICAL_SPACE);
     auto steps = drag({{100, 110}, {100, 150}, {100, 60}});
-    // The page is painted without the elements which move
-    steps[0] = [this, press = steps[0]] {
-        press();
-        runFor(300);
-    };
+    // The page is painted without the elements which move, and with them after the release
+    steps.front() = andThePage(steps.front());
+    steps.back() = andThePage(steps.back());
     run(steps, "VerticalToolView");
 }
 
@@ -246,12 +270,12 @@ TEST_P(OverlayBoundsGtkTest, smallAndTurnedTextBeingWritten) {
         page->getSelectedLayer()->addElement(write, std::move(text));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     choose(TOOL_TEXT);
     view->startText(105, 127);
     ASSERT_NE(view->getTextEditor()->getTextElement()->getTransformation().yx, 0) << "a new text";
     view->endText();
-    run({[this] { view->startText(105, 127); },
+    run({andThePage([this] { view->startText(105, 127); }),
          [this] { TextEditorTestPeer::commitString(view->getTextEditor(), "x"); },
          [this] { TextEditorTestPeer::commitString(view->getTextEditor(), " and much longer"); },
          [this] { TextEditorTestPeer::backspace(view->getTextEditor()); }},
@@ -266,7 +290,7 @@ TEST_P(OverlayBoundsGtkTest, searchResults) {
         page->getSelectedLayer()->addElement(write, std::move(text));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     size_t n = 0;
     XojPdfRectangle first{};
     run({[&] { ASSERT_TRUE(view->searchTextOnPage("needle", 1, &n, &first)); },
@@ -288,7 +312,7 @@ TEST_P(OverlayBoundsGtkTest, aHoveredLink) {
         page->getSelectedLayer()->addElement(write, std::move(link));
     });
     page->firePageChanged();
-    runFor(200);
+    waitForPage();
     choose(TOOL_LINK);
     run({[this] { move(90, 105, GdkModifierType(0)); }}, "LinkHighlightView");
     move(250, 250, GdkModifierType(0));  // the pointer leaves it

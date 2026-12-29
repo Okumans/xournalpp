@@ -20,6 +20,7 @@
 #include "control/ToolHandler.h"  // for ToolHandler
 #include "control/UndoRedoController.h"
 #include "control/align/AlignController.h"  // for AlignController
+#include "control/canvastool/CanvasTool.h"
 #include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
 #include "control/layer/LayerController.h"
@@ -1016,7 +1017,7 @@ struct ActionProperties<Action::TEXT_BOLD> {
         const bool bold = g_variant_get_boolean(p);
         if (auto* te = ctrl->getTextEditor(); te) {
             te->setBold(bold);
-        } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
+        } else if (ctrl->getToolHandler()->toolbarCanvasTool().formatsNewText()) {
             // Idle Text tool: the formatting the next new text box starts with
             ctrl->getToolHandler()->setTextDefaultBold(bold);
             ctrl->getStyleController().syncTextDefaultActions();
@@ -1035,7 +1036,7 @@ struct ActionProperties<Action::TEXT_ITALIC> {
         const bool italic = g_variant_get_boolean(p);
         if (auto* te = ctrl->getTextEditor(); te) {
             te->setItalic(italic);
-        } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
+        } else if (ctrl->getToolHandler()->toolbarCanvasTool().formatsNewText()) {
             ctrl->getToolHandler()->setTextDefaultItalic(italic);
             ctrl->getStyleController().syncTextDefaultActions();
             ctrl->getStyleBarController()->notifyChanged();
@@ -1053,7 +1054,7 @@ struct TextAttributeActionProperties {
         if (auto* editor = ctrl->getTextEditor(); editor) {
             // The editor updates all toggle states, including the opposite script.
             editor->setAttribute(attribute, enabled);
-        } else if (ctrl->getToolHandler()->getToolbarToolType() == TOOL_TEXT) {
+        } else if (ctrl->getToolHandler()->toolbarCanvasTool().formatsNewText()) {
             // Idle Text tool: the formatting the next new text box starts with. Superscript and subscript exclude
             // each other: sync every toggle, including the opposite script.
             ctrl->getToolHandler()->setTextDefaultAttribute(attribute, enabled);
