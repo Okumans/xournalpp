@@ -136,3 +136,23 @@ void GraphBackgroundView::draw(cairo_t* cr) const {
 
     cairo_restore(cr);
 }
+
+auto GraphBackgroundView::snapGrid() const -> SnapGrid {
+    const double halfLineWidth = 0.5 * (boldLineInterval > 0 ? boldLineWidth : lineWidth);
+    const double clearance = std::max(margin, halfLineWidth);
+    const auto [firstX, lastX] = getIndexBounds(0.0, pageWidth, squareSize, clearance, pageWidth);
+    const auto [firstY, lastY] = getIndexBounds(0.0, pageHeight, squareSize, clearance, pageHeight);
+
+    // The lines of one direction are as long as the other direction is wide: none, if that is nothing
+    auto hasLength = [&](int first, int last, double length) {
+        return roundUpMargin ? first < last : margin <= 0.0 || margin < length - margin;
+    };
+    SnapGrid grid;
+    if (hasLength(firstY, lastY, pageHeight)) {
+        grid.x = SnapLines::every(squareSize, 0.0, firstX, lastX);
+    }
+    if (hasLength(firstX, lastX, pageWidth)) {
+        grid.y = SnapLines::every(squareSize, 0.0, firstY, lastY);
+    }
+    return grid;
+}

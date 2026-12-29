@@ -16,6 +16,7 @@
 #include "util/Color.h"  // for Color
 
 #include "OneColorBackgroundView.h"  // for OneColorBackgroundView
+#include "SnapGrid.h"                // for SnapGrid
 
 class BackgroundConfig;
 
@@ -26,6 +27,16 @@ public:
     virtual ~StavesBackgroundView() = default;
 
     virtual void draw(cairo_t* cr) const override;
+
+    /**
+     * The lines of the staves and the middles of the spaces between them, and the bars which close each stave. A note
+     * head is as high as a space: its upper edge lies on a line in a space, and in the middle of a space on a line.
+     */
+    SnapGrid snapGrid() const;
+
+private:
+    /// Of one stave to the next
+    double distanceOfStaves() const;
 
 protected:
     constexpr static Color DEFAULT_LINE_COLOR = Colors::black;

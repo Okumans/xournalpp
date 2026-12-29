@@ -36,3 +36,12 @@ void IsoDottedBackgroundView::paintGrid(cairo_t* cr, int cols, int rows, double 
         }
     }
 }
+
+auto IsoDottedBackgroundView::snapGrid() const -> SnapGrid {
+    SnapGrid grid = BaseIsometricBackgroundView::snapGrid();
+    // paintGrid() leaves the last row without dots if the number of rows is odd
+    if (grid.y.at.size() % 2 == 0 && !grid.y.at.empty()) {
+        grid.y.at.pop_back();
+    }
+    return grid;
+}

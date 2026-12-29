@@ -16,6 +16,7 @@
 #include "util/Color.h"  // for Color
 
 #include "OneColorBackgroundView.h"  // for OneColorBackgroundView
+#include "SnapGrid.h"                // for SnapGrid
 
 class BackgroundConfig;
 
@@ -26,6 +27,9 @@ public:
     virtual ~DottedBackgroundView() = default;
 
     virtual void draw(cairo_t* cr) const override;
+
+    /// The rows and columns of the dots
+    SnapGrid snapGrid() const;
 
 protected:
     double squareSize = 14.17;  // 5mm

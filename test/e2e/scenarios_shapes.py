@@ -62,6 +62,30 @@ def rectangle_saved(t: T) -> None:
     t.check(dark_pixels(t, 400, 250) == 0, "the inside stays unfilled")
 
 
+@scenario("shape.snaps_to_ruled_lines", "shapes")
+def snaps_to_ruled_lines(t: T) -> None:
+    """Ruled paper draws a line every 24 pt from 80 pt down, and the corners of a shape go onto those lines, not onto
+    the grid of the settings (every 14.17 pt)."""
+    path = t.fixture("ruled.xopp", width=800, height=480, bg="solid:#ffffffff:ruled")
+    t.page_w = 800
+    t.launch(path)
+    t.park_pointer()
+    t.settle()
+    t.find_page()
+    shape_tool(t, "rectangle")
+    t.draw([(103, 203), (303, 297)], step=5)
+    t.save()
+    d = t.doc()
+    t.check(len(d.shapes) == 1, "one shape saved", str([fmt(s) for s in d.shapes]))
+    if d.shapes:
+        x0, y0, x1, y1 = d.shapes[0].bbox
+        t.check(near(y0, 80 + 5 * 24, 0.5) and near(y1, 80 + 9 * 24, 0.5), "top and bottom lie on ruled lines",
+                fmt(d.shapes[0]))
+        t.check(near(x0, 7 * 14.17, 0.5) and near(x1, 21 * 14.17, 0.5),
+                "across, where the paper has no lines, the grid of the settings holds", fmt(d.shapes[0]))
+    t.snap("on-the-lines")
+
+
 @scenario("shape.rectangle_shift_square", "shapes")
 def rectangle_shift_square(t: T) -> None:
     d = shape_case(t, "rectangle", [(250, 150), (500, 250)], mods=("shift",))

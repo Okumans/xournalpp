@@ -627,7 +627,8 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
         // compute position where unsnapped corner would move
         Point p = Point(cx + dx, cy + dy);
 
-        // snap this corner
+        // snap this corner, to the lines of the page which shows the selection now
+        snappingHandler.setPageRef(this->view->getPage());
         p = snappingHandler.snapToGrid(p, alt);
 
         if (!shift) {
@@ -735,6 +736,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
 
             // in each case first scale without snapping consideration then snap
             // take care that wSnap and hSnap are not too small
+            snappingHandler.setPageRef(this->view->getPage());
             double snappedX =
                     snappingHandler.snapHorizontally(this->snappedBounds.x + this->snappedBounds.width * xMul, alt);
             double snappedY =

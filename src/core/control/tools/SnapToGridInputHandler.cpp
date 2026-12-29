@@ -1,10 +1,68 @@
 #include "SnapToGridInputHandler.h"
 
+#include <algorithm>  // for lower_bound
+#include <cmath>      // for abs, hypot, remainder
+#include <cstddef>    // for size_t
+#include <limits>     // for numeric_limits
+
 #include "control/settings/Settings.h"
 #include "model/BackgroundConfig.h"  // for BackgroundConfig
 #include "model/Snapping.h"
 #include "model/XojPage.h"                // for XojPage
 #include "view/background/PagePattern.h"  // for findPagePattern
+
+namespace {
+
+/// The index of the line which is nearest to v; there is at least one
+std::ptrdiff_t nearestIndex(const std::vector<double>& lines, double v) {
+    auto it = std::lower_bound(lines.begin(), lines.end(), v);
+    if (it == lines.end() || (it != lines.begin() && v - *(it - 1) < *it - v)) {
+        --it;
+    }
+    return it - lines.begin();
+}
+
+struct Line {
+    double at;
+    double spacing;  ///< of which the tolerance is a share
+};
+
+/// The line which the pen may snap to in one direction: of the paper, or of the grid of the settings
+Line nearestLine(const xoj::view::SnapLines& lines, double v, double gridSize, double tolerance) {
+    if (!lines.at.empty()) {
+        const double line = lines.at[static_cast<size_t>(nearestIndex(lines.at, v))];
+        if (lines.spacing) {
+            return {line, *lines.spacing};
+        }
+        if (std::abs(line - v) < tolerance * gridSize / 2.0) {
+            return {line, gridSize};  // A single line goes before the grid
+        }
+    }
+    return {v - std::remainder(v, gridSize), gridSize};
+}
+
+/// The nearest corner of a lattice of triangles (SnapGrid::staggered): beside the nearest lines, or one line further
+Point nearestCorner(const xoj::view::SnapGrid& grid, const Point& pos) {
+    const auto column = nearestIndex(grid.x.at, pos.x);
+    const auto row = nearestIndex(grid.y.at, pos.y);
+    Point res = pos;
+    double best = std::numeric_limits<double>::max();
+    for (auto i = column - 1; i <= column + 1; ++i) {
+        for (auto j = row - 1; j <= row + 1; ++j) {
+            if (i < 0 || j < 0 || i >= std::ssize(grid.x.at) || j >= std::ssize(grid.y.at) || (i + j) % 2 == 0) {
+                continue;
+            }
+            const Point corner(grid.x.at[static_cast<size_t>(i)], grid.y.at[static_cast<size_t>(j)], pos.z);
+            if (const double d = std::hypot(corner.x - pos.x, corner.y - pos.y); d < best) {
+                best = d;
+                res = corner;
+            }
+        }
+    }
+    return res;
+}
+
+}  // namespace
 
 SnapToGridInputHandler::SnapToGridInputHandler(const Settings* settings): settings(settings), currentPage(nullptr) {}
 
@@ -23,29 +81,39 @@ xoj::view::SnapGrid SnapToGridInputHandler::grid() const {
 }
 
 double SnapToGridInputHandler::snapVertically(double y, bool alt) const {
-    if (alt != settings->isSnapGrid()) {
-        return Snapping::snapVertically(y, settings->getSnapGridSize(), settings->getSnapGridTolerance(),
-                                        grid().yOffset);
+    if (alt == settings->isSnapGrid()) {
+        return y;
     }
-    return y;
+    const double tolerance = settings->getSnapGridTolerance();
+    const Line line = nearestLine(grid().y, y, settings->getSnapGridSize(), tolerance);
+    return std::abs(line.at - y) < tolerance * line.spacing / 2.0 ? line.at : y;
 }
 
 double SnapToGridInputHandler::snapHorizontally(double x, bool alt) const {
-    if (alt != settings->isSnapGrid()) {
-        return Snapping::snapHorizontally(x, settings->getSnapGridSize(), settings->getSnapGridTolerance(),
-                                          grid().xOffset);
+    if (alt == settings->isSnapGrid()) {
+        return x;
     }
-    return x;
+    const double tolerance = settings->getSnapGridTolerance();
+    const Line line = nearestLine(grid().x, x, settings->getSnapGridSize(), tolerance);
+    return std::abs(line.at - x) < tolerance * line.spacing / 2.0 ? line.at : x;
 }
 
 Point SnapToGridInputHandler::snapToGrid(Point const& pos, bool alt) const {
     if (alt == settings->isSnapGrid()) {
         return pos;
     }
-    const auto points = grid();
+    const auto lines = grid();
     const double size = settings->getSnapGridSize();
-    const auto [xStep, yStep] = points.step.value_or(std::pair{size, size});
-    return Snapping::snapToGrid(pos, xStep, yStep, settings->getSnapGridTolerance(), points.xOffset, points.yOffset);
+    const double tolerance = settings->getSnapGridTolerance();
+    const Line x = nearestLine(lines.x, pos.x, size, tolerance);
+    const Line y = nearestLine(lines.y, pos.y, size, tolerance);
+    Point nearest(x.at, y.at, pos.z);
+    if (lines.staggered && !lines.x.at.empty() && !lines.y.at.empty()) {
+        nearest = nearestCorner(lines, pos);
+    }
+    // Only snap if within tolerance threshold (fraction of the half-diagonal)
+    const double threshold = 0.5 * std::hypot(x.spacing, y.spacing) * tolerance;
+    return std::hypot(nearest.x - pos.x, nearest.y - pos.y) < threshold ? nearest : pos;
 }
 
 double SnapToGridInputHandler::snapAngle(double radian, bool alt) const {
