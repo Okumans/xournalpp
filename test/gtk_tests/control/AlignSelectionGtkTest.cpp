@@ -137,6 +137,31 @@ protected:
     UndoRedoHandler& undoStack() const { return *control->getUndoRedoHandler(); }
 };
 
+TEST_F(AlignSelectionGtk, undoAndRedoDoNotTakeTheSelectionFromTheStyleBar) {
+    box(100, 100);
+    box(200, 150);
+    selectAll();
+    align(AlignEdge::LEFT);
+
+    // What closes an open popover: another kind of target, or another selection
+    auto* styleBar = control->getStyleBarController();
+    const auto before = styleBar->state();
+    ASSERT_EQ(before.kind, xoj::stylebar::ContextKind::Selection);
+    int told = 0;
+    styleBar->setStateListener([&] {
+        ++told;
+        const auto now = styleBar->state();
+        EXPECT_EQ(now.kind, before.kind);
+        EXPECT_EQ(now.targetKey, before.targetKey);
+    });
+    UndoRedoController::undo(control.get());
+    EXPECT_GE(told, 1);
+    told = 0;
+    UndoRedoController::redo(control.get());
+    EXPECT_GE(told, 1);
+    styleBar->setStateListener({});
+}
+
 TEST_F(AlignSelectionGtk, oneStepWhichUndoAndRedoTakeBackByteForByte) {
     Shape* a = box(100.3, 100);
     Shape* b = box(220.7, 170.2);
