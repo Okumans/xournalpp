@@ -4,23 +4,23 @@
 #include <shared_mutex>  // for shared_lock
 #include <utility>       // for move
 
-#include "control/Control.h"                 // for Control
-#include "control/RememberedSelection.h"     // for RememberedSelection
-#include "control/actions/ActionDatabase.h"  // for ActionDatabase
-#include "control/events/AppEvents.h"        // for AppEvents
+#include "control/Control.h"                      // for Control
+#include "control/RememberedSelection.h"          // for RememberedSelection
+#include "control/actions/ActionDatabase.h"       // for ActionDatabase
+#include "control/events/AppEvents.h"             // for AppEvents
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
-#include "control/tools/EditSelection.h"     // for EditSelection
-#include "gui/MainWindow.h"                  // for MainWindow
-#include "gui/XournalView.h"                 // for XournalView
-#include "model/Document.h"                  // for Document
-#include "model/DocumentWrite.h"             // for DocumentWrite
-#include "model/Element.h"                   // for Element
-#include "model/Layer.h"                     // for Layer
-#include "model/XojPage.h"                   // for XojPage
-#include "undo/GeometryUndoAction.h"         // for GeometryUndoAction
-#include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
-#include "util/Range.h"                      // for Range
-#include "util/i18n.h"                       // for _
+#include "control/tools/EditSelection.h"          // for EditSelection
+#include "gui/MainWindow.h"                       // for MainWindow
+#include "gui/XournalView.h"                      // for XournalView
+#include "model/Document.h"                       // for Document
+#include "model/DocumentWrite.h"                  // for DocumentWrite
+#include "model/Element.h"                        // for Element
+#include "model/Layer.h"                          // for Layer
+#include "model/XojPage.h"                        // for XojPage
+#include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
+#include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
+#include "util/Range.h"                           // for Range
+#include "util/i18n.h"                            // for _
 
 using xoj::util::Rectangle;
 
