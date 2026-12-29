@@ -4,8 +4,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from e2elib import T, StrokeSpec, frame_diff, region, scenario
+from e2elib import AppSettings, Point, T, StrokeSpec, frame_diff, region, scenario
 from scenarios_canvas_accent import app_settings
+from scenarios_pdfops import BACKGROUND_ROW, LAYERS_TAB, layer_doc, row
 from scenarios_shape_style import pick_swatch, relocate, row_visible, separators
 from scenarios_shape_style import press as press_in_row
 
@@ -391,7 +392,8 @@ def tool_style_bar(t: T) -> None:
 
     t.click(*DRAWING_TOOL_BUTTONS["ruler"])
     t.park_pointer()
-    t.check(row_visible(t), "the ruler has a bar")
+    # The first click after the start: a busy computer may take longer than one look at the screen
+    t.check(t.wait_for(lambda: separators(t.frame()) == [] and row_visible(t)), "the ruler has a bar")
     t.check(separators(t.frame()) == [], "with its color alone", str(separators(t.frame())))
     t.snap("ruler")
 
@@ -436,6 +438,130 @@ def tool_style_bar(t: T) -> None:
     t.check(t.alive(), "application alive")
 
 
+# ------------------------------------------------------------------------------------ context menus of the sidebar ---
+# Where things are at 1280x720 with the sidebar open
+SIDEBAR_SHOWN: AppSettings = {"tools.current": "hand", "showSidebar": "true"}
+PAGES_TAB: Point = (20, 71)
+MORE_BUTTON: Point = (157, 673)
+
+PAGE_COMMANDS = """
+local more = 0
+local function add(id, label, menu, extra)
+  local spec = { id = id, label = label, contextMenu = menu, run = function(on)
+    local numbers = {}
+    for i, page in ipairs(xoj.document.selectedPages()) do numbers[i] = page.number end
+    report(id .. ' ' .. table.concat(numbers, ',') .. ' ' .. xoj.document.currentPage().layerInUse.name)
+  end }
+  for name, value in pairs(extra or {}) do spec[name] = value end
+  return xoj.commands.add(spec)
+end
+function initUi()
+  add('picture', 'Save Page as Picture…', 'pages')
+  add('mark', 'Mark as Reviewed', { 'pages', 'layers' }, { checked = false })
+  add('grey', 'Send to Printer Room', 'pages', { enabled = false })
+  xoj.commands.add{ id = 'more', label = 'More', accelerator = '<Control><Shift>F9', run = function()
+    for _, label in ipairs{ 'Add Page Number', 'Split Page', 'Count the Words' } do
+      more = more + 1
+      add('more' .. more, label, 'pages')
+    end
+  end }
+end
+"""
+
+
+def right_click(t: T, at: Point, label: str) -> None:
+    """Opens the menu there and takes a picture of it."""
+    t.click(*at, btn="right")
+    t.snap(label, t.settle(timeout=3, quiet=0.4))
+
+
+def chosen(t: T, at: Point) -> list[str]:
+    """Clicks on this entry of the open menu and returns what the plugins reported meanwhile."""
+    seen = len(reported(t))
+    t.click(*at)
+    t.settle(timeout=3, quiet=0.4)
+    return reported(t)[seen:]
+
+
+def context_menus(t: T, preset: str, variant: str) -> None:
+    """Commands of a plugin in the menus of the page list: of a right click and of the button at the end of the row."""
+    card: Point = (90, 160)
+    fourth_card: Point = (90, 500)
+    first_entry: Point = (120, 522)     # of the plugin, in the menu of a right click on the first card
+    grey_entry: Point = (120, 587)
+
+    add_plugin(t, "Page_tools", PAGE_COMMANDS)
+    t.start(pages=4, settings=SIDEBAR_SHOWN | app_settings(themePresetName=preset, themeVariant=variant))
+    t.settle()
+    t.click(*PAGES_TAB)
+    t.settle(quiet=0.5)
+
+    right_click(t, card, "few")
+    t.check(chosen(t, grey_entry) == [], "a grey entry does nothing")
+    t.key("Escape")
+    t.settle()
+    right_click(t, card, "again")
+    got = chosen(t, first_entry)
+    t.check(got == ["picture 1 "], "it works on the page of the right click", str(got))
+
+    t.mod_down("ctrl")
+    t.click(*fourth_card)
+    t.mod_up("ctrl")
+    t.settle()
+    right_click(t, card, "two pages chosen")
+    got = chosen(t, first_entry)
+    t.check([line.split()[1] for line in got] == ["1,4"], "or on the chosen pages", str(got))
+
+    t.click(*MORE_BUTTON)
+    t.snap("few, button", t.settle(quiet=0.5))
+    t.key("Up")                         # from the end: the last one which is not grey
+    t.key("Return")
+    t.settle(quiet=0.4)
+    t.check(reported(t)[-1].split()[:2] == ["mark", "1,4"], "the same with the button", str(reported(t)))
+
+    press(t, "ctrl+shift+F9")
+    right_click(t, card, "many")
+    t.check(chosen(t, first_entry) == [], "a submenu opens")
+    t.snap("many, submenu")
+    t.key("Escape")
+    t.key("Escape")
+    t.settle()
+    t.click(*MORE_BUTTON)
+    t.snap("many, button", t.settle(quiet=0.5))
+    t.check(t.alive(), "application alive")
+
+
+@scenario("plugins.context_menus_light", "plugins")
+def context_menus_light(t: T) -> None:
+    """Commands of a plugin in the menus of the page list, in the light theme."""
+    context_menus(t, "light", "forceLight")
+
+
+@scenario("plugins.context_menus_dark", "plugins")
+def context_menus_dark(t: T) -> None:
+    """Commands of a plugin in the menus of the page list, in the dark theme."""
+    context_menus(t, "dark", "forceDark")
+
+
+@scenario("plugins.context_menus_of_layers", "plugins")
+def context_menus_of_layers(t: T) -> None:
+    """The same in the layer list: a right click goes to the layer first. The background has no commands of plugins."""
+    add_plugin(t, "Page_tools", PAGE_COMMANDS)
+    t.launch(layer_doc(t, ["A", "B", "C"]), settings=SIDEBAR_SHOWN)
+    t.settle()
+    t.click(*LAYERS_TAB)
+    t.settle(quiet=0.5)
+    right_click(t, row(2), "layer")
+    got = chosen(t, (120, 485))
+    t.check(got == ["mark 1 A"], "it works on the layer of the right click", str(got))
+    right_click(t, BACKGROUND_ROW, "background")
+    t.key("Escape")
+    t.settle()
+    t.click(*MORE_BUTTON)
+    t.snap("layer, button", t.settle(quiet=0.5))
+    t.check(t.alive(), "application alive")
+
+
 # In the bar of the stamp, from the line between its two options
 STAMP_OPTIONS = {"less": -87, "width": -54, "more": -21, "centered": 50}
 
@@ -447,8 +573,9 @@ def tool_options(t: T) -> None:
     t.start(plugins=["DrawingTools"], settings=app_settings(themeVariant="forceLight"))
     t.click(*DRAWING_TOOL_BUTTONS["stamp"])
     t.park_pointer()
-    t.check(row_visible(t), "the stamp has a bar")
-    lines = separators(t.frame())
+    # The first click after the start: see tool_style_bar. The bar of the pen has more lines
+    t.check(t.wait_for(lambda: len(separators(t.frame())) == 1 and row_visible(t)), "the stamp has a bar")
+    lines = separators(t.settle())
     t.snap("stamp")
     t.check(len(lines) == 1, "with two options", str(lines))
 

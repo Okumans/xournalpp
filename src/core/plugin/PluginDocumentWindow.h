@@ -26,6 +26,7 @@ public:
 
     void settle() override;
     PageId getCurrentPage() const override;
+    std::vector<PageId> getSelectedPages() const override;
     std::vector<ElementId> getSelection() const override;
     Selected select(PageId page, LayerId layer, const std::vector<ElementId>& elements) override;
 

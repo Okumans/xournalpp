@@ -18,7 +18,7 @@
 #include "SidebarPreviewPageEntry.h"
 
 namespace {
-constexpr auto MENU_ID = "PreviewPagesContextMenu";
+constexpr SidebarPreviewBase::Menus MENUS{"PreviewPagesContextMenu", "btPagesMore", CommandMenu::PAGES};
 constexpr auto TOOLBAR_ID = "PreviewPagesToolbar";
 
 struct XoppPageDragPayload {
@@ -38,7 +38,7 @@ constexpr size_t MAX_COLUMNS = 7;
 }  // namespace
 
 SidebarPreviewPages::SidebarPreviewPages(Control* control):
-        SidebarPreviewBase(control, MENU_ID, TOOLBAR_ID), iconNameHelper(control->getSettings()) {
+        SidebarPreviewBase(control, MENUS, TOOLBAR_ID), iconNameHelper(control->getSettings()) {
     gtk_widget_add_css_class(this->mainBox.get(), "pages-sidebar");
 
     this->flowBox = GTK_FLOW_BOX(gtk_flow_box_new());
