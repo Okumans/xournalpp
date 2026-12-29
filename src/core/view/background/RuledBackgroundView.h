@@ -28,8 +28,8 @@ public:
 
     virtual void draw(cairo_t* cr) const override;
 
-    /// The grid of the settings, from the first line
-    static SnapGrid snapGrid(double, double, const BackgroundConfig&) { return {0.0, HEADER_SIZE}; }
+    /// The lines across the page. There are none down it
+    SnapGrid snapGrid() const;
 
 protected:
     double lineSpacing = 24.0;  // Between two horizontal lines

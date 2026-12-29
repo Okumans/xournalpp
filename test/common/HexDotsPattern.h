@@ -53,9 +53,11 @@ public:
         cairo_fill(cr);
     }
 
-    xoj::view::SnapGrid snapGrid(double, double, const BackgroundConfig& config) const override {
+    xoj::view::SnapGrid snapGrid(double width, double height, const BackgroundConfig& config) const override {
         const double s = side(config);
-        return {0.0, 0.0, std::pair{s / 2, std::sqrt(3.0) / 2.0 * s}};
+        const double row = std::sqrt(3.0) / 2.0 * s;
+        return {xoj::view::SnapLines::every(s / 2, 0.0, 0, static_cast<int>(width / (s / 2))),
+                xoj::view::SnapLines::every(row, 0.0, 0, static_cast<int>(height / row))};
     }
 };
 

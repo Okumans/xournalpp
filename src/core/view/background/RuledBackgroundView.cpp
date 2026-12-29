@@ -48,3 +48,9 @@ void RuledBackgroundView::draw(cairo_t* cr) const {
     cairo_stroke(cr);
     cairo_restore(cr);
 }
+
+auto RuledBackgroundView::snapGrid() const -> SnapGrid {
+    const auto [first, last] =
+            getIndexBounds(0.0, pageHeight, lineSpacing, 0.0, pageHeight - HEADER_SIZE - FOOTER_SIZE);
+    return {{}, SnapLines::every(lineSpacing, HEADER_SIZE, first, last)};
+}

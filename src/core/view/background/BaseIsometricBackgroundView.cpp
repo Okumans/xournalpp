@@ -35,15 +35,12 @@ auto BaseIsometricBackgroundView::layout(double pageWidth, double pageHeight, do
     return {xstep, ystep, cols, rows, (pageWidth - cols * xstep) / 2, (pageHeight - rows * ystep) / 2};
 }
 
-auto BaseIsometricBackgroundView::snapGrid(double pageWidth, double pageHeight, const BackgroundConfig& config)
-        -> SnapGrid {
-    double triangleSize = DEFAULT_TRIANGLE_SIZE;
-    loadSpacing(config, triangleSize);
+auto BaseIsometricBackgroundView::snapGrid() const -> SnapGrid {
     const Layout l = layout(pageWidth, pageHeight, triangleSize);
     if (l.cols < 0 || l.rows < 0) {
         return {};  // The triangles do not fit on the page: nothing is drawn
     }
-    return {l.xOffset, l.yOffset, std::pair{l.xstep, l.ystep}};
+    return {SnapLines::every(l.xstep, l.xOffset, 0, l.cols), SnapLines::every(l.ystep, l.yOffset, 0, l.rows), true};
 }
 
 void BaseIsometricBackgroundView::draw(cairo_t* cr) const {

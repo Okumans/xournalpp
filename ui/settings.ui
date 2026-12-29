@@ -1452,6 +1452,7 @@ Illegal characters are replaced with "_"</property>
             <child>
               <object class="AdwSpinRow" id="spSnapGridSize">
                 <property name="title" translatable="yes">Grid size</property>
+                <property name="subtitle" translatable="yes">Used where the paper has no lines or dots of its own</property>
                 <property name="adjustment">adjustmentSnapGridSize</property>
                 <property name="digits">2</property>
                 <property name="numeric">True</property>

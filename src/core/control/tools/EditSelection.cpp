@@ -628,7 +628,8 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
         // compute position where unsnapped corner would move
         Point p = Point(cx + dx, cy + dy);
 
-        // snap this corner
+        // snap this corner, to the lines of the page which shows the selection now
+        snappingHandler.setPageRef(this->view->getPage());
         p = snappingHandler.snapToGrid(p, alt);
 
         if (!shift) {
@@ -654,7 +655,11 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
         // move
         if (!this->edgePanInhibitNext) {
             moveSelection(p.x - cx, p.y - cy, false, false);
-            this->setEdgePan(true);
+            // Not yet if nothing has moved: a pen which rests sends events too, with another pressure, and a click on
+            // an object which is partly out of view would take it along
+            if (!this->dragStart || this->view != this->dragStart->view || this->getFrame() != this->dragStart->frame) {
+                this->setEdgePan(true);
+            }
         } else {
             this->edgePanInhibitNext = false;
         }
@@ -736,6 +741,7 @@ void EditSelection::mouseMove(double mouseX, double mouseY, bool alt, bool shift
 
             // in each case first scale without snapping consideration then snap
             // take care that wSnap and hSnap are not too small
+            snappingHandler.setPageRef(this->view->getPage());
             double snappedX =
                     snappingHandler.snapHorizontally(this->snappedBounds.x + this->snappedBounds.width * xMul, alt);
             double snappedY =

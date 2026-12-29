@@ -26,9 +26,7 @@ void StavesBackgroundView::draw(cairo_t* cr) const {
 
     const double staffHeight = lineWidth + 4 * LINES_SPACING;
 
-    // The `+ 4 * lineWidth` is here as a legacy and it does not make a lot of sense.
-    // Still, we must keep it so that we do not alter how staves are displayed in pre-existing documents
-    const double vOffsetBetweenStaves = STAVES_SPACING + staffHeight + 4 * lineWidth;
+    const double vOffsetBetweenStaves = distanceOfStaves();
 
     auto [indexMinY, indexMaxY] = getIndexBounds(minY - HEADER_SIZE - staffHeight, maxY + 0.5 * lineWidth - HEADER_SIZE,
                                                  vOffsetBetweenStaves, 0.0, pageHeight - HEADER_SIZE - FOOTER_SIZE);
@@ -52,4 +50,26 @@ void StavesBackgroundView::draw(cairo_t* cr) const {
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
     cairo_stroke(cr);
     cairo_restore(cr);
+}
+
+auto StavesBackgroundView::distanceOfStaves() const -> double {
+    // The `+ 4 * lineWidth` is here as a legacy and it does not make a lot of sense.
+    // Still, we must keep it so that we do not alter how staves are displayed in pre-existing documents
+    const double staffHeight = lineWidth + 4 * LINES_SPACING;
+    return STAVES_SPACING + staffHeight + 4 * lineWidth;
+}
+
+auto StavesBackgroundView::snapGrid() const -> SnapGrid {
+    const double distance = distanceOfStaves();
+    const auto [first, last] = getIndexBounds(0.0, pageHeight, distance, 0.0, pageHeight - HEADER_SIZE - FOOTER_SIZE);
+    if (last < first) {
+        return {};
+    }
+    constexpr double HALF = LINES_SPACING / 2;
+    SnapGrid grid{{{MARGIN, pageWidth - MARGIN}}, {{}, HALF}};
+    for (int i = first; i <= last; ++i) {
+        const auto stave = SnapLines::every(HALF, HEADER_SIZE + i * distance, 0, 8).at;
+        grid.y.at.insert(grid.y.at.end(), stave.begin(), stave.end());
+    }
+    return grid;
 }

@@ -28,7 +28,7 @@ void IsoDottedBackgroundView::paintGrid(cairo_t* cr, int cols, int rows, double 
 
         const auto evenCol = col % 2 == 0;
         const auto yoffset = evenCol ? ystep : 0.0;
-        const auto rowsInCol = evenCol ? rows - 2 : rows;
+        const auto rowsInCol = evenCol ? rows - 1 : rows;  // these start one row further down
 
         for (int row = 0; row <= rowsInCol; row += 2) {
             const auto y = yoffset + row * ystep;

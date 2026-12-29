@@ -31,29 +31,29 @@ protected:
     const Settings* settings;
     PageRef currentPage;
 
-    /// The points of the current page's paper
+    /// The lines of the current page's paper
     xoj::view::SnapGrid grid() const;
 
 public:
     /**
-     * @brief If a value is near enough to the y-coordinate of a grid point, it returns the nearest y-coordinate of the
-     * grid point. Otherwise the original value itself.
+     * @brief If a value is near enough to a line across the page, it returns the line's y-coordinate. Otherwise the
+     * original value itself. The lines are those of the paper; where the paper has none, those of the grid of the
+     * settings.
      * @param y the value
      * @param alt indicates whether snapping mode is altered (via the Alt key)
      */
     [[nodiscard]] double snapVertically(double y, bool alt) const;
 
     /**
-     * @brief If a value is near enough to the x-coordinate of a grid point, it returns the nearest x-coordinate of the
-     * grid point. Otherwise the original value itself.
+     * @brief The same for the lines down the page
      * @param x the value
      * @param alt indicates whether snapping mode is altered (via the Alt key)
      */
     [[nodiscard]] double snapHorizontally(double x, bool alt) const;
 
     /**
-     * @brief If a points distance to the nearest grid point is under a certain tolerance, it returns the nearest
-     * grid point. Otherwise the original Point itself.
+     * @brief If a points distance to the nearest point where such lines meet (or to the nearest dot or triangle
+     * corner of the paper) is under a certain tolerance, it returns that point. Otherwise the original Point itself.
      * @param pos the position
      * @param alt indicates whether snapping mode is altered (via the Alt key)
      */

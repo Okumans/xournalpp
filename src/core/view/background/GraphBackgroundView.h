@@ -16,6 +16,7 @@
 #include "util/Color.h"  // for Color
 
 #include "OneColorBackgroundView.h"  // for OneColorBackgroundView
+#include "SnapGrid.h"                // for SnapGrid
 
 class BackgroundConfig;
 
@@ -26,6 +27,9 @@ public:
     virtual ~GraphBackgroundView() = default;
 
     virtual void draw(cairo_t* cr) const override;
+
+    /// The lines of the squares which are inside of the margin
+    SnapGrid snapGrid() const;
 
 protected:
     bool roundUpMargin = false;

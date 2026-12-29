@@ -309,12 +309,14 @@ void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized,
         Point belowRight = Point(snappedBounds.x + snappedBounds.width, snappedBounds.y + snappedBounds.height);
         Point belowRightSnapped = snappingHandler.snapToGrid(belowRight, false);
 
-        double fx = (std::abs(snappedBounds.width) > std::numeric_limits<double>::epsilon()) ?
-                            (belowRightSnapped.x - topLeftSnapped.x) / snappedBounds.width :
-                            1;
-        double fy = (std::abs(snappedBounds.height) > std::numeric_limits<double>::epsilon()) ?
-                            (belowRightSnapped.y - topLeftSnapped.y) / snappedBounds.height :
-                            1;
+        // Both corners may snap to one line: then the shape keeps its size in this direction
+        auto factor = [](double snappedSize, double size) {
+            const bool none = std::abs(size) <= std::numeric_limits<double>::epsilon() ||
+                              std::abs(snappedSize) <= std::numeric_limits<double>::epsilon();
+            return none ? 1.0 : snappedSize / size;
+        };
+        const double fx = factor(belowRightSnapped.x - topLeftSnapped.x, snappedBounds.width);
+        const double fy = factor(belowRightSnapped.y - topLeftSnapped.y, snappedBounds.height);
         recognized->scale(topLeftSnapped.x, topLeftSnapped.y, fx, fy, 0, false);
     }
 

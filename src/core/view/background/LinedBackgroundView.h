@@ -17,6 +17,7 @@
 #include "util/Color.h"              // for Color
 
 #include "RuledBackgroundView.h"  // for RuledBackgroundView
+#include "SnapGrid.h"             // for SnapGrid
 
 namespace xoj::view {
 class LinedBackgroundView: public RuledBackgroundView {
@@ -25,6 +26,9 @@ public:
     virtual ~LinedBackgroundView() = default;
 
     virtual void draw(cairo_t* cr) const override;
+
+    /// The lines across the page and the margin line
+    SnapGrid snapGrid() const;
 
 protected:
     Color vLineColor;
