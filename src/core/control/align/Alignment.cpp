@@ -1,9 +1,10 @@
 #include "Alignment.h"
 
-#include <algorithm>      // for max, sort
+#include <algorithm>      // for count_if, iter_swap, max, min_element, sort
 #include <cmath>          // for hypot, abs
 #include <numeric>        // for iota
 #include <unordered_map>  // for unordered_map
+#include <utility>        // for move
 
 #include "model/AlignRole.h"  // for AlignRole
 #include "model/Element.h"    // for Element
@@ -40,28 +41,39 @@ bool isTallerSpread(const std::vector<Rectangle<double>>& boxes, double gap) {
 
 /**
  * The sets of boxes which are linked by gaps below a distance. A sweep along the direction in which the boxes are
- * spread out most: a box is compared only with those which reach as far as it begins, and with each of them once.
+ * spread out most. It keeps the sets which reach as far as the next box begins, and joins them with it. A set is asked
+ * for one box which is near, not for all of them: that keeps it quick when many boxes lie on top of each other.
  */
 class Joiner {
 public:
     Joiner(const std::vector<Rectangle<double>>& boxes, const std::vector<int>& groups, double gap):
-            parent(boxes.size()) {
+            boxes(boxes), gap(gap), down(isTallerSpread(boxes, gap)), parent(boxes.size()) {
         std::iota(parent.begin(), parent.end(), size_t{0});
-        const bool down = isTallerSpread(boxes, gap);
-        const auto begin = [&](size_t i) { return down ? boxes[i].y : boxes[i].x; };
-        const auto end = [&](size_t i) { return begin(i) + (down ? boxes[i].height : boxes[i].width); };
-
         std::vector<size_t> inOrder = parent;
         std::sort(inOrder.begin(), inOrder.end(), [&](size_t a, size_t b) { return begin(a) < begin(b); });
-        std::vector<size_t> near;
+        std::vector<OpenSet> open;
         for (size_t i: inOrder) {
-            std::erase_if(near, [&](size_t j) { return end(j) + gap <= begin(i); });
-            for (size_t j: near) {
-                if (groups[i] == groups[j] && gapBetween(boxes[i], boxes[j]) < gap) {
-                    parent[find(i)] = find(j);
+            const auto& box = boxes[i];
+            const double low = down ? box.x : box.y;
+            const double high = low + (down ? box.width : box.height);
+            OpenSet joined{groups[i], end(i), low, high, {i}};
+            size_t kept = 0;
+            for (OpenSet& set: open) {
+                if (set.end + gap <= begin(i)) {
+                    continue;
+                }
+                if (set.group == groups[i] && set.low - gap < high && low - gap < set.high && isNear(set, i)) {
+                    parent[find(set.boxes.front())] = i;
+                    joined.take(set);
+                } else {
+                    if (&open[kept] != &set) {
+                        open[kept] = std::move(set);
+                    }
+                    ++kept;
                 }
             }
-            near.push_back(i);
+            open.erase(open.begin() + static_cast<std::ptrdiff_t>(kept), open.end());
+            open.push_back(std::move(joined));
         }
     }
 
@@ -73,6 +85,45 @@ public:
     }
 
 private:
+    /// Boxes which are joined, some of which may be near one which is still to come
+    struct OpenSet {
+        int group;
+        double end;        ///< the furthest along the sweep
+        double low, high;  ///< across it
+        std::vector<size_t> boxes;
+
+        void take(OpenSet& other) {
+            end = std::max(end, other.end);
+            low = std::min(low, other.low);
+            high = std::max(high, other.high);
+            if (boxes.size() < other.boxes.size()) {
+                boxes.swap(other.boxes);
+            }
+            boxes.insert(boxes.end(), other.boxes.begin(), other.boxes.end());
+        }
+    };
+
+    double begin(size_t i) const { return down ? boxes[i].y : boxes[i].x; }
+    double end(size_t i) const { return begin(i) + (down ? boxes[i].height : boxes[i].width); }
+
+    /// Drops the boxes it meets which end before all that is still to come
+    bool isNear(OpenSet& set, size_t i) const {
+        for (size_t k = set.boxes.size(); k-- > 0;) {
+            const size_t j = set.boxes[k];
+            if (gapBetween(boxes[i], boxes[j]) < gap) {
+                return true;
+            }
+            if (end(j) + gap <= begin(i)) {
+                set.boxes[k] = set.boxes.back();
+                set.boxes.pop_back();
+            }
+        }
+        return false;
+    }
+
+    const std::vector<Rectangle<double>>& boxes;
+    const double gap;
+    const bool down;
     std::vector<size_t> parent;
 };
 
@@ -168,6 +219,50 @@ std::vector<Move> align(std::span<const AlignUnit> units, AlignEdge edge, const 
         if (dx != 0 || dy != 0) {
             moves.push_back({i, dx, dy});
         }
+    }
+    return moves;
+}
+
+bool canSpaceEvenly(std::span<const AlignUnit> units) {
+    return std::count_if(units.begin(), units.end(), [](const AlignUnit& u) { return u.movable; }) >= 3;
+}
+
+std::vector<Move> spaceEvenly(std::span<const AlignUnit> units, SpaceAxis axis) {
+    if (!canSpaceEvenly(units)) {
+        return {};
+    }
+    const bool across = axis == SpaceAxis::ACROSS;
+    const auto size = [&](size_t i) { return across ? units[i].bounds.width : units[i].bounds.height; };
+    const auto start = [&](size_t i) { return across ? units[i].bounds.x : units[i].bounds.y; };
+    const auto end = [&](size_t i) { return start(i) + size(i); };
+
+    std::vector<size_t> row;
+    for (size_t i = 0; i < units.size(); ++i) {
+        if (units[i].movable) {
+            row.push_back(i);
+        }
+    }
+    // The outermost are those at the edges of the selection, the others lie between them in the order of their centres
+    std::iter_swap(row.begin(), std::ranges::min_element(row, {}, start));
+    std::iter_swap(row.end() - 1,
+                   std::max_element(row.begin() + 1, row.end(), [&](size_t a, size_t b) { return end(a) < end(b); }));
+    std::stable_sort(row.begin() + 1, row.end() - 1,
+                     [&](size_t a, size_t b) { return start(a) + end(a) < start(b) + end(b); });
+
+    double gap = start(row.back()) - end(row.front());
+    for (size_t k = 1; k + 1 < row.size(); ++k) {
+        gap -= size(row[k]);
+    }
+    gap /= static_cast<double>(row.size() - 1);
+
+    std::vector<Move> moves;
+    double at = end(row.front()) + gap;
+    for (size_t k = 1; k + 1 < row.size(); ++k) {
+        const double d = at - start(row[k]);
+        if (std::abs(d) >= IN_PLACE) {
+            moves.push_back({row[k], across ? d : 0, across ? 0 : d});
+        }
+        at += size(row[k]) + gap;
     }
     return moves;
 }

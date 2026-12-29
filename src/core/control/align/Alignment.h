@@ -25,6 +25,9 @@ enum class AlignEdge { LEFT, CENTER, RIGHT, TOP, MIDDLE, BOTTOM, BOTH };
 /// What the units are lined up with; the order is that of the targets of win.align-to
 enum class AlignTo { SELECTION, PAGE };
 
+/// The order is that of the targets of win.space-selection
+enum class SpaceAxis { ACROSS, DOWN };
+
 /// Something which moves as a whole: an element, or strokes of one handwriting (later a group)
 struct AlignUnit {
     std::vector<Element*> elements;
@@ -53,5 +56,15 @@ std::optional<xoj::util::Rectangle<double>> boundsOf(std::span<const AlignUnit> 
  */
 std::vector<Move> align(std::span<const AlignUnit> units, AlignEdge edge, const xoj::util::Rectangle<double>& target,
                         std::optional<size_t> stays = std::nullopt);
+
+/// Whether there is anything between two outer units: it takes three which can move
+bool canSpaceEvenly(std::span<const AlignUnit> units);
+
+/**
+ * How the units have to move so that the gaps between their boxes are equal. The two outermost stay; with too little
+ * room between them all overlap by the same amount. Units which cannot move (marks on PDF text) belong to the page
+ * below: they do not count, so that the gaps between the others are equal wherever the marks are.
+ */
+std::vector<Move> spaceEvenly(std::span<const AlignUnit> units, SpaceAxis axis);
 
 }  // namespace xoj::align

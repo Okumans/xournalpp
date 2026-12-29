@@ -144,11 +144,37 @@ public:
 }  // namespace
 
 TEST(StyleBarModelTest, GroupCountAndOrder) {
-    EXPECT_EQ(STYLE_GROUP_COUNT, 16U);
+    EXPECT_EQ(STYLE_GROUP_COUNT, 17U);
     EXPECT_LE(STYLE_GROUP_COUNT, 32U);
     EXPECT_EQ(static_cast<size_t>(StyleGroup::Stroke), 0U);
     EXPECT_EQ(static_cast<size_t>(StyleGroup::DrawingMode), 5U);
-    EXPECT_EQ(static_cast<size_t>(StyleGroup::Order), 15U);
+    EXPECT_EQ(static_cast<size_t>(StyleGroup::Order), 16U);
+}
+
+TEST(StyleBarModelTest, AlignComesBeforeOrderAlsoWhenNothingCanBeAligned) {
+    StyleBarState s;
+    s.kind = ContextKind::Selection;
+    s.canLink = s.canOrder = true;
+    s.align = xoj::align::AlignOffer{};
+    EXPECT_EQ(visibleGroups(s), (std::vector<StyleGroup>{StyleGroup::Link, StyleGroup::Align, StyleGroup::Order}));
+}
+
+TEST(StyleBarControllerTest, HeldNotificationsAreSentOnceAtTheEnd) {
+    StyleBarController controller;
+    int told = 0;
+    controller.setStateListener([&]() { ++told; });
+    {
+        const auto outer = controller.holdNotifications();
+        controller.notifyChanged();
+        {
+            const auto inner = controller.holdNotifications();
+            controller.notifyChanged();
+        }
+        EXPECT_EQ(told, 0);
+    }
+    EXPECT_EQ(told, 1);
+    controller.notifyChanged();
+    EXPECT_EQ(told, 2);
 }
 
 TEST(StyleBarModelTest, VisibleGroupsHiddenAndFittingCount) {

@@ -141,6 +141,10 @@ template <>
 struct EnumRange<xoj::align::AlignTo> {
     static constexpr guint64 first = 0, last = static_cast<guint64>(xoj::align::AlignTo::PAGE);
 };
+template <>
+struct EnumRange<xoj::align::SpaceAxis> {
+    static constexpr guint64 first = 0, last = static_cast<guint64>(xoj::align::SpaceAxis::DOWN);
+};
 
 template <class T, class U = void>
 struct HasEnumRange: std::false_type {};

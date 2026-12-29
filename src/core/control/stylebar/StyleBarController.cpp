@@ -57,19 +57,24 @@ void StyleBarController::apply(const StyleEdit& edit) {
     if (!provider) {
         return;
     }
-    {
-        // Adding undo actions, rebuilding the selection and changing tool settings all notify: send one notification
-        // at the end
-        FlagScope hold(holdNotifications);
-        provider->apply(edit);
+    // Adding undo actions, rebuilding the selection and changing tool settings all notify: send one notification at
+    // the end
+    const Hold hold(*this);
+    provider->apply(edit);
+}
+
+StyleBarController::Hold::Hold(StyleBarController& controller): controller(controller) { ++controller.holds; }
+
+StyleBarController::Hold::~Hold() {
+    if (--controller.holds == 0) {
+        controller.notifyChanged();
     }
-    notifyChanged();
 }
 
 void StyleBarController::setStateListener(std::function<void()> cb) { listener = std::move(cb); }
 
 void StyleBarController::notifyChanged() {
-    if (holdNotifications || !listener) {
+    if (holds > 0 || !listener) {
         return;
     }
     if (inListener) {

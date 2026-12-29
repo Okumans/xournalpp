@@ -1062,10 +1062,10 @@ void Control::undoRedoChanged() {
         this->win->setRedoDescription(undoRedo->redoDescription());
         windowTitle->update();
     }
-    styleBarController->notifyChanged();
     if (alignController) {
         alignController->selectionChanged();  // a change of size can part strokes, or join them
     }
+    styleBarController->notifyChanged();
 }
 
 void Control::undoRedoPageChanged(PageRef page) {

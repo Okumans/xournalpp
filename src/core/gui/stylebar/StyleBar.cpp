@@ -42,7 +42,7 @@ constexpr int FONT_FAMILY_MAX_CHARS = 14;
 /// In StyleGroup order (the display order). The size is deduced: a group added to the enum fails the assertion.
 constexpr const char* GROUP_NAMES[] = {"stroke",    "fill",    "eraserMode", "width", "lineStyle", "drawingMode",
                                        "corners",   "path",    "heads",      "font",  "textStyle", "textColor",
-                                       "textAlign", "opacity", "link",       "order"};
+                                       "textAlign", "opacity", "link",       "align", "order"};
 static_assert(std::size(GROUP_NAMES) == STYLE_GROUP_COUNT, "GROUP_NAMES must name every StyleGroup, in order");
 /// The overflow masks hold one bit per group
 static_assert(STYLE_GROUP_COUNT <= 32, "the overflow and visibility masks are 32 bits");
@@ -77,11 +77,13 @@ const char* groupTitle(StyleGroup g) {
         case StyleGroup::TextColor:
             return _("Text color");
         case StyleGroup::TextAlign:
-            return _("Align");
+            return _("Align text");
         case StyleGroup::Opacity:
             return _("Opacity");
         case StyleGroup::Link:
             return _("Link");
+        case StyleGroup::Align:
+            return _("Align");
         case StyleGroup::Order:
             return _("Order");
     }
@@ -163,6 +165,11 @@ void setSelectedClass(GtkWidget* w, bool selected) {
     } else {
         gtk_widget_remove_css_class(w, "selected");
     }
+}
+
+/// While a text is edited or something is selected, the keys go on with it when a popover has closed
+bool keyboardBelongsToCanvas(ContextKind kind) {
+    return kind == ContextKind::TextEditor || kind == ContextKind::Selection;
 }
 
 }  // namespace
@@ -306,7 +313,7 @@ void StyleBar::onToggledOn(GtkWidget* toggle, std::function<void()> fn) {
 }
 
 void StyleBar::scheduleFocusCanvas() {
-    if (last.kind != ContextKind::TextEditor || !focusCanvas) {
+    if (!keyboardBelongsToCanvas(last.kind) || !focusCanvas) {
         return;
     }
     struct PendingFocus {
@@ -317,7 +324,7 @@ void StyleBar::scheduleFocusCanvas() {
             G_PRIORITY_DEFAULT_IDLE,
             +[](gpointer data) -> gboolean {
                 auto* pf = static_cast<PendingFocus*>(data);
-                if (pf->token && !pf->bar->destroying && pf->bar->last.kind == ContextKind::TextEditor &&
+                if (pf->token && !pf->bar->destroying && keyboardBelongsToCanvas(pf->bar->last.kind) &&
                     pf->bar->focusCanvas) {
                     for (GtkPopover* p: pf->bar->popovers) {
                         if (gtk_widget_get_visible(GTK_WIDGET(p))) {
@@ -349,8 +356,8 @@ GtkWidget* StyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkW
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(button), popover);
     popovers.push_back(GTK_POPOVER(popover));
 
-    // When a popover closes while editing text, restore canvas focus after GTK finishes popover teardown
-    // (GTK4 returns focus to the parent GtkMenuButton after emitting "closed").
+    // When a popover closes while editing text or with a selection, restore canvas focus after GTK finishes popover
+    // teardown (GTK4 returns focus to the parent GtkMenuButton after emitting "closed").
     auto& h = handlers.emplace_back(
             std::make_unique<Handler>(Handler{this, [this]() {
                                                   if (morePopover && gtk_widget_get_visible(GTK_WIDGET(morePopover))) {
@@ -747,6 +754,9 @@ GtkWidget* StyleBar::buildGroup(StyleGroup group, Placement placement) {
             break;
         case StyleGroup::Link:
             w = buildLink();
+            break;
+        case StyleGroup::Align:
+            w = buildAlign();
             break;
         case StyleGroup::Order:
             w = buildOrder();
@@ -1303,6 +1313,11 @@ GtkWidget* StyleBar::buildToggles(std::vector<ToggleSpec> specs) {
                     +[](gpointer data) { delete static_cast<RestoreToggle*>(data); });
         });
         buttons->emplace_back(GTK_TOGGLE_BUTTON(b), std::move(spec.isOn));
+        if (spec.isUsable) {
+            syncers.emplace_back([b, isUsable = std::move(spec.isUsable)](const StyleBarState& st) {
+                gtk_widget_set_sensitive(b, isUsable(st));
+            });
+        }
     }
     syncers.emplace_back([buttons](const StyleBarState& st) {
         GtkToggleButton* on = nullptr;
@@ -1874,6 +1889,118 @@ GtkWidget* StyleBar::buildLink() {
         gtk_widget_set_tooltip_text(button, tooltip);
         xoj::util::gtk::setAccessibleLabel(button, tooltip);
     });
+    gtk_box_append(GTK_BOX(group), button);
+    return group;
+}
+
+GtkWidget* StyleBar::newAlignPanel() {
+    using xoj::align::AlignCommand;
+    using xoj::align::AlignEdge;
+    using xoj::align::AlignTo;
+    using xoj::align::SpaceAxis;
+
+    const auto allows = [](const StyleBarState& st, const AlignCommand& command) {
+        return st.align && st.align->allows(command);
+    };
+    GtkGrid* grid = GTK_GRID(gtk_grid_new());
+    gtk_grid_set_row_spacing(grid, 8);
+    gtk_grid_set_column_spacing(grid, 12);
+    auto addRow = [grid, row = 0](const char* title, GtkWidget* controls) mutable {
+        GtkWidget* l = gtk_label_new(title);
+        gtk_widget_add_css_class(l, "dim-label");
+        gtk_label_set_xalign(GTK_LABEL(l), 0);
+        gtk_grid_attach(grid, l, 0, row, 1, 1);
+        gtk_widget_set_halign(controls, GTK_ALIGN_START);
+        gtk_grid_attach(grid, controls, 1, row, 1, 1);
+        ++row;
+    };
+
+    struct ButtonSpec {
+        AlignCommand command;
+        const char* icon;
+        const char* tooltip;
+        const char* needs = nullptr;  ///< Said while it cannot be used, if that is not clear from the notes
+    };
+    const auto newTray = [this, allows](std::vector<ButtonSpec> specs) {
+        GtkWidget* tray = hbox(2);
+        gtk_widget_add_css_class(tray, "style-bar-segmented");
+        for (const ButtonSpec& spec: specs) {
+            GtkWidget* b = gtk_button_new_from_icon_name(spec.icon);
+            gtk_widget_set_focus_on_click(b, false);
+            xoj::util::gtk::setAccessibleLabel(b, spec.tooltip);
+            onClicked(b, [this, command = spec.command]() { apply(StyleEdit{.align = command}); });
+            gtk_box_append(GTK_BOX(tray), b);
+            syncers.emplace_back([b, spec, allows](const StyleBarState& st) {
+                const bool usable = allows(st, spec.command);
+                gtk_widget_set_sensitive(b, usable);
+                const std::string tooltip =
+                        usable || !spec.needs ? spec.tooltip : std::string(spec.tooltip) + "\n" + spec.needs;
+                gtk_widget_set_tooltip_text(b, tooltip.c_str());
+            });
+        }
+        return tray;
+    };
+
+    GtkWidget* edges = hbox(8);
+    gtk_box_append(GTK_BOX(edges),
+                   newTray({{AlignEdge::LEFT, "xopp-align-left-symbolic", _("Align Left (Alt+A)")},
+                            {AlignEdge::CENTER, "xopp-align-center-symbolic", _("Align Center (Alt+H)")},
+                            {AlignEdge::RIGHT, "xopp-align-right-symbolic", _("Align Right (Alt+D)")}}));
+    gtk_box_append(GTK_BOX(edges),
+                   newTray({{AlignEdge::TOP, "xopp-align-top-symbolic", _("Align Top (Alt+W)")},
+                            {AlignEdge::MIDDLE, "xopp-align-middle-symbolic", _("Align Middle (Alt+V)")},
+                            {AlignEdge::BOTTOM, "xopp-align-bottom-symbolic", _("Align Bottom (Alt+S)")}}));
+    gtk_box_append(GTK_BOX(edges),
+                   newTray({{AlignEdge::BOTH, "xopp-align-both-symbolic", _("Center on Both Axes (Alt+B)")}}));
+    addRow(_("Align"), edges);
+
+    addRow(_("Space evenly"), newTray({{SpaceAxis::ACROSS, "xopp-space-across-symbolic",
+                                        _("Space Evenly Across (Alt+Shift+H)"), _("Needs three objects")},
+                                       {SpaceAxis::DOWN, "xopp-space-down-symbolic",
+                                        _("Space Evenly Down (Alt+Shift+V)"), _("Needs three objects")}}));
+
+    const auto target = [allows](AlignTo to, const char* label, const char* tooltip) {
+        return ToggleSpec{gtk_label_new(label), tooltip,
+                          [to, allows](const StyleBarState& st) { return allows(st, to) && st.align->target == to; },
+                          [to](const StyleBarState&) { return StyleEdit{.align = to}; },
+                          [to, allows](const StyleBarState& st) { return allows(st, to); }};
+    };
+    std::vector<ToggleSpec> targets;
+    targets.push_back(target(AlignTo::SELECTION, C_("align to", "Selection"), _("Align to Selection")));
+    targets.push_back(target(AlignTo::PAGE, C_("align to", "Page"), _("Align to Page")));
+    GtkWidget* targetTray = buildToggles(std::move(targets));
+    gtk_widget_add_css_class(targetTray, "style-bar-text-toggles");
+    addRow(_("Align to"), targetTray);
+
+    GtkWidget* notes = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_name(notes, "styleBarAlignNotes");
+    GtkWidget* sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_widget_add_css_class(sep, "style-bar-popover-sep");
+    gtk_box_append(GTK_BOX(notes), sep);
+    GtkWidget* text = caption("");
+    gtk_label_set_xalign(GTK_LABEL(text), 0);
+    gtk_label_set_wrap(GTK_LABEL(text), true);
+    gtk_label_set_max_width_chars(GTK_LABEL(text), 40);
+    gtk_box_append(GTK_BOX(notes), text);
+    syncers.emplace_back([notes, text](const StyleBarState& st) {
+        std::string lines;
+        for (const std::string& note: st.align ? st.align->notes : std::vector<std::string>{}) {
+            lines += (lines.empty() ? "" : "\n") + note;
+        }
+        gtk_label_set_text(GTK_LABEL(text), lines.c_str());
+        gtk_widget_set_visible(notes, !lines.empty());
+    });
+
+    GtkWidget* panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_box_append(GTK_BOX(panel), GTK_WIDGET(grid));
+    gtk_box_append(GTK_BOX(panel), notes);
+    return panel;
+}
+
+GtkWidget* StyleBar::buildAlign() {
+    GtkWidget* group = hbox(6);
+    GtkWidget* button = newMenuButton(newAlignPanel(), _("Align"));
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(button), gtk_image_new_from_icon_name("xopp-align-left-symbolic"));
     gtk_box_append(GTK_BOX(group), button);
     return group;
 }

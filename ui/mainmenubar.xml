@@ -206,6 +206,20 @@
        </section>
        <section>
          <item>
+           <attribute name="label" translatable="yes">Space Evenly Across</attribute>
+           <attribute name="action">win.space-selection</attribute>
+           <attribute name="target" type="t">0</attribute>
+           <attribute name="accel">&lt;Alt&gt;&lt;Shift&gt;h</attribute>
+         </item>
+         <item>
+           <attribute name="label" translatable="yes">Space Evenly Down</attribute>
+           <attribute name="action">win.space-selection</attribute>
+           <attribute name="target" type="t">1</attribute>
+           <attribute name="accel">&lt;Alt&gt;&lt;Shift&gt;v</attribute>
+         </item>
+       </section>
+       <section>
+         <item>
            <attribute name="label" translatable="yes">Align to Selection</attribute>
            <attribute name="action">win.align-to</attribute>
            <attribute name="target" type="t">0</attribute>

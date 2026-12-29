@@ -65,6 +65,9 @@ std::vector<StyleGroup> visibleGroups(const StyleBarState& s) {
     if (s.canLink) {
         groups.push_back(StyleGroup::Link);
     }
+    if (s.align) {
+        groups.push_back(StyleGroup::Align);
+    }
     if (s.canOrder) {
         groups.push_back(StyleGroup::Order);
     }

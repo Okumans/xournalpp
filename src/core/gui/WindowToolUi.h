@@ -38,6 +38,8 @@ public:
     void endSplineAllPages() override;
     void resetShapeRecognizers() override;
     void reorderSelection(xoj::stylebar::OrderChange change) override;
+    xoj::align::AlignOffer alignOffer() const override;
+    void align(const xoj::align::AlignCommand& command) override;
     void reselect() override;
     void recolorLater(const PageRef& page, std::vector<const Element*> elements, Color color,
                       xoj::util::GObjectSPtr<GCancellable> cancellable) override;

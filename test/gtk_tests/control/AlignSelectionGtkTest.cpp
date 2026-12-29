@@ -15,7 +15,9 @@
 #include <gtk/gtk.h>
 
 #include "control/UndoRedoController.h"
+#include "control/actions/ActionDatabase.h"
 #include "control/align/AlignController.h"
+#include "control/stylebar/StyleBarController.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/TextFieldKeys.h"
 #include "model/Shape.h"
@@ -31,6 +33,7 @@ namespace {
 using P = xoj::util::Point<double>;
 using xoj::align::AlignEdge;
 using xoj::align::AlignTo;
+using xoj::align::SpaceAxis;
 
 class AlignSelectionGtk: public ::testing::Test, public ToolFixture {
 protected:
@@ -71,6 +74,13 @@ protected:
         ASSERT_TRUE(enabled(Action::ALIGN_SELECTION));
         gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.align-selection", "t",
                                    static_cast<guint64>(edge));
+        pump();
+    }
+
+    void space(SpaceAxis axis) {
+        ASSERT_TRUE(enabled(Action::SPACE_SELECTION));
+        gtk_widget_activate_action(GTK_WIDGET(window->getWindow()), "win.space-selection", "t",
+                                   static_cast<guint64>(axis));
         pump();
     }
 
@@ -250,9 +260,117 @@ TEST_F(AlignSelectionGtk, theCommandsAreOffWhenThereIsNothingToAlign) {
     EXPECT_FALSE(enabled(Action::ALIGN_SELECTION));
 }
 
+TEST_F(AlignSelectionGtk, equalSpacesAreOneStepOfTheirOwn) {
+    Shape* a = box(20, 100);
+    Shape* b = box(80, 200);
+    Shape* c = box(300, 150, 60);
+    const std::string before = saved();
+    selectAll();
+    undoStack().clearContents();
+    alignTo(AlignTo::PAGE);  // it has no effect on the spaces
+
+    space(SpaceAxis::ACROSS);
+    EXPECT_NEAR(a->getSnappedBounds().x, 20, 1e-9);
+    EXPECT_NEAR(b->getSnappedBounds().x, 160, 1e-9);
+    EXPECT_NEAR(c->getSnappedBounds().x, 300, 1e-9);
+    EXPECT_NEAR(b->getSnappedBounds().y, 200, 1e-9);
+    EXPECT_EQ(undoStack().undoDescription(), "Undo: Space evenly");
+    EXPECT_EQ(selectionSize(), 3U);
+    const std::string after = saved();
+
+    space(SpaceAxis::ACROSS);  // equal already
+    EXPECT_EQ(saved(), after);
+    UndoRedoController::undo(control.get());
+    EXPECT_EQ(saved(), before);
+    EXPECT_FALSE(undoStack().canUndo()) << "one step";
+    UndoRedoController::redo(control.get());
+    EXPECT_EQ(saved(), after);
+
+    space(SpaceAxis::DOWN);
+    EXPECT_NEAR(c->getSnappedBounds().y, 150, 1e-9);
+    EXPECT_FALSE(undoStack().canRedo());
+}
+
+TEST_F(AlignSelectionGtk, equalSpacesTakeThreeObjectsWhichCanMove) {
+    box(20, 100);
+    box(80, 200);
+    selectAll();
+    EXPECT_TRUE(enabled(Action::ALIGN_SELECTION));
+    EXPECT_FALSE(enabled(Action::SPACE_SELECTION));
+
+    auto mark = std::make_unique<Stroke>();  // as the PDF text tool makes it
+    mark->setToolType(StrokeTool::HIGHLIGHTER);
+    mark->setStrokeCapStyle(StrokeCapStyle::BUTT);
+    mark->setWidth(10);
+    mark->addPoint(Point(200, 50));
+    mark->addPoint(Point(280, 50));
+    Stroke* m = add(std::move(mark));
+    control->clearSelection();
+    selectAll();
+    EXPECT_FALSE(enabled(Action::SPACE_SELECTION)) << "a mark on PDF text is no third object";
+
+    Shape* c = box(300, 330);
+    control->clearSelection();
+    selectAll();
+    space(SpaceAxis::DOWN);
+    EXPECT_DOUBLE_EQ(m->getSnappedBounds().y, 50) << "it stays";
+    EXPECT_NEAR(c->getSnappedBounds().y, 330, 1e-9);
+    control->clearSelection();
+    pump();
+    EXPECT_FALSE(enabled(Action::SPACE_SELECTION));
+}
+
+TEST_F(AlignSelectionGtk, theStyleBarIsToldWhatTheActionsAreAndSeesTheSameObjectsThroughout) {
+    auto& bar = *control->getStyleBarController();
+    const auto offer = [&]() { return bar.state().align.value_or(xoj::align::AlignOffer{}); };
+    EXPECT_FALSE(bar.state().align.has_value()) << "nothing is selected";
+    box(20, 100);
+    Shape* b = box(80, 200);
+    Shape* c = box(300, 150, 60);
+    selectAll();
+    EXPECT_TRUE(offer().align);
+    EXPECT_TRUE(offer().space);
+    EXPECT_EQ(offer().target, AlignTo::SELECTION);
+
+    // As the bar does it. A popover closes when the target is another one
+    std::vector<xoj::stylebar::StyleBarState> seen;
+    const size_t key = bar.state().targetKey;
+    bar.setStateListener([&]() { seen.push_back(bar.state()); });
+    bar.apply({.align = SpaceAxis::ACROSS});
+    pump();
+    EXPECT_NEAR(b->getSnappedBounds().x, 160, 1e-9);
+    bar.apply({.align = AlignTo::PAGE});
+    pump();
+    ASSERT_FALSE(seen.empty());
+    EXPECT_EQ(seen.back().align->target, AlignTo::PAGE);
+    EXPECT_EQ(target(), AlignTo::PAGE);
+    align(AlignEdge::RIGHT);  // as a key does it
+    EXPECT_NEAR(c->getSnappedBounds().x, page->getWidth() - 60, 1e-9);
+    for (const auto& st: seen) {
+        EXPECT_EQ(st.kind, xoj::stylebar::ContextKind::Selection);
+        EXPECT_EQ(st.targetKey, key);
+    }
+
+    // The menu tells the bar too, and nothing goes past an action which is off
+    seen.clear();
+    alignTo(AlignTo::SELECTION);
+    ASSERT_FALSE(seen.empty());
+    EXPECT_EQ(seen.back().align->target, AlignTo::SELECTION);
+    const std::string before = saved();
+    control->getActionDatabase()->setBlocked(true);
+    bar.apply({.align = AlignEdge::LEFT});
+    EXPECT_EQ(saved(), before);
+    control->getActionDatabase()->setBlocked(false);
+    bar.setStateListener({});
+}
+
 TEST_F(AlignSelectionGtk, theKeysStayWithTextFields) {
     for (guint key: {GDK_KEY_a, GDK_KEY_h, GDK_KEY_d, GDK_KEY_w, GDK_KEY_v, GDK_KEY_s, GDK_KEY_b}) {
         EXPECT_TRUE(xoj::keys::textFieldKeepsAccelerator(app, key, GDK_ALT_MASK)) << gdk_keyval_name(key);
+    }
+    for (guint key: {GDK_KEY_h, GDK_KEY_v}) {
+        const auto modifiers = static_cast<GdkModifierType>(GDK_ALT_MASK | GDK_SHIFT_MASK);
+        EXPECT_TRUE(xoj::keys::textFieldKeepsAccelerator(app, key, modifiers)) << gdk_keyval_name(key);
     }
     char** accels = gtk_application_get_accels_for_action(app, "win.align-selection(uint64 4)");
     EXPECT_STREQ(accels[0], "<Alt>v");

@@ -1,11 +1,13 @@
 #include "WindowToolUi.h"
 
 #include <utility>  // for move
+#include <variant>  // for visit
 
 #include "control/Control.h"                      // for Control
 #include "control/LatexController.h"              // for LatexController
 #include "control/UndoRedoController.h"           // for UndoRedoController
 #include "control/actions/ActionDatabase.h"       // for ActionDatabase
+#include "control/align/AlignController.h"        // for AlignController
 #include "control/settings/Settings.h"            // for Settings
 #include "control/stylebar/StyleBarController.h"  // for StyleBarController
 #include "control/tools/EditSelection.h"          // for SelectionFactory
@@ -106,6 +108,19 @@ void WindowToolUi::resetShapeRecognizers() {
 
 void WindowToolUi::reorderSelection(xoj::stylebar::OrderChange change) {
     control.reorderSelection(static_cast<EditSelection::OrderChange>(change));
+}
+
+auto WindowToolUi::alignOffer() const -> xoj::align::AlignOffer { return control.getAlignController().offer(); }
+
+void WindowToolUi::align(const xoj::align::AlignCommand& command) {
+    // Through the actions: they are off while a job blocks editing
+    struct Fire {
+        ActionDatabase& actions;
+        void operator()(xoj::align::AlignEdge edge) { actions.fireActivateAction(Action::ALIGN_SELECTION, edge); }
+        void operator()(xoj::align::SpaceAxis axis) { actions.fireActivateAction(Action::SPACE_SELECTION, axis); }
+        void operator()(xoj::align::AlignTo target) { actions.fireActivateAction(Action::ALIGN_TO, target); }
+    };
+    std::visit(Fire{*control.getActionDatabase()}, command);
 }
 
 void WindowToolUi::reselect() { UndoRedoController::reselect(&control); }

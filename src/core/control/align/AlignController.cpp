@@ -1,25 +1,26 @@
 #include "AlignController.h"
 
-#include <algorithm>     // for any_of
 #include <memory>        // for make_unique
 #include <shared_mutex>  // for shared_lock
+#include <utility>       // for move
 
-#include "control/Control.h"                 // for Control
-#include "control/RememberedSelection.h"     // for RememberedSelection
-#include "control/actions/ActionDatabase.h"  // for ActionDatabase
-#include "control/events/AppEvents.h"        // for AppEvents
-#include "control/tools/EditSelection.h"     // for EditSelection
-#include "gui/MainWindow.h"                  // for MainWindow
-#include "gui/XournalView.h"                 // for XournalView
-#include "model/Document.h"                  // for Document
-#include "model/DocumentWrite.h"             // for DocumentWrite
-#include "model/Element.h"                   // for Element
-#include "model/Layer.h"                     // for Layer
-#include "model/XojPage.h"                   // for XojPage
-#include "undo/GeometryUndoAction.h"         // for GeometryUndoAction
-#include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
-#include "util/Range.h"                      // for Range
-#include "util/i18n.h"                       // for _
+#include "control/Control.h"                      // for Control
+#include "control/RememberedSelection.h"          // for RememberedSelection
+#include "control/actions/ActionDatabase.h"       // for ActionDatabase
+#include "control/events/AppEvents.h"             // for AppEvents
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "control/tools/EditSelection.h"          // for EditSelection
+#include "gui/MainWindow.h"                       // for MainWindow
+#include "gui/XournalView.h"                      // for XournalView
+#include "model/Document.h"                       // for Document
+#include "model/DocumentWrite.h"                  // for DocumentWrite
+#include "model/Element.h"                        // for Element
+#include "model/Layer.h"                          // for Layer
+#include "model/XojPage.h"                        // for XojPage
+#include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
+#include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
+#include "util/Range.h"                           // for Range
+#include "util/i18n.h"                            // for _
 
 using xoj::util::Rectangle;
 
@@ -77,9 +78,7 @@ auto AlignController::situation() const -> std::optional<Situation> {
         elements = elementsOf(*selection);
         s.units = unitsOf(elements);
     }
-    const bool page = s.units.size() < 2 || pageChosenFor == idsOf(elements);
-    s.target = page ? AlignTo::PAGE : AlignTo::SELECTION;
-    s.movable = std::any_of(s.units.begin(), s.units.end(), [](const AlignUnit& u) { return u.movable; });
+    s.pageChosen = !pageChosenFor.empty() && pageChosenFor == idsOf(elements);
     return s;
 }
 
@@ -89,11 +88,12 @@ void AlignController::selectionChanged() {
         return;
     }
     const auto s = situation();
-    const bool usable = s && s->movable;
-    actions->enableAction(Action::ALIGN_SELECTION, usable);
-    actions->enableAction(Action::ALIGN_TO, usable);
+    currentOffer = s ? offerFor(s->units, s->pageChosen) : AlignOffer{};
+    actions->enableAction(Action::ALIGN_SELECTION, currentOffer.align);
+    actions->enableAction(Action::ALIGN_TO, currentOffer.align);
+    actions->enableAction(Action::SPACE_SELECTION, currentOffer.space);
     if (s) {
-        actions->setActionState(Action::ALIGN_TO, s->target);
+        actions->setActionState(Action::ALIGN_TO, currentOffer.target);
     }
 }
 
@@ -102,42 +102,58 @@ void AlignController::setTarget(AlignTo target) {
         pageChosenFor = target == AlignTo::PAGE ? idsOf(elementsOf(*selection)) : decltype(pageChosenFor){};
     }
     selectionChanged();
+    control.getStyleBarController()->notifyChanged();
 }
 
 void AlignController::align(AlignEdge edge) {
     const EditSelection* selection = selectionOf(control);
-    const auto s = situation();
-    if (!selection || !s) {
+    if (!selection) {
         return;
     }
     const PageRef page = selection->getSourcePage();
-    const auto targetOf = [&](const std::vector<AlignUnit>& units) {
-        return s->target == AlignTo::PAGE ? Rectangle<double>(0, 0, page->getWidth(), page->getHeight()) :
-                                            boundsOf(units).value_or(Rectangle<double>{});
-    };
-    if (xoj::align::align(s->units, edge, targetOf(s->units)).empty()) {
+    move(
+            [edge, page, toPage = currentOffer.target == AlignTo::PAGE](const std::vector<AlignUnit>& units) {
+                const auto target = toPage ? Rectangle<double>(0, 0, page->getWidth(), page->getHeight()) :
+                                             boundsOf(units).value_or(Rectangle<double>{});
+                return xoj::align::align(units, edge, target);
+            },
+            _("Align"));
+}
+
+void AlignController::spaceEvenly(SpaceAxis axis) {
+    move([axis](const std::vector<AlignUnit>& units) { return xoj::align::spaceEvenly(units, axis); },
+         _("Space evenly"));
+}
+
+void AlignController::move(const MovesOf& movesOf, std::string description) {
+    const EditSelection* selection = selectionOf(control);
+    const auto s = situation();
+    if (!selection || !s || movesOf(s->units).empty()) {
         return;  // in place already: no undo step, and the file is not changed
     }
+    const PageRef page = selection->getSourcePage();
 
     std::vector<Element*> elements;
     {
         std::shared_lock lock(*control.getDocument());
         elements = elementsOf(*selection);
     }
+    // The style bar sees the same objects before and after: it does not go and come back
+    const auto hold = control.getStyleBarController()->holdNotifications();
     const RememberedSelection remembered(control);
     // The elements are the page's again, with all that the selection had still to give them
     control.clearSelectionEndText(true);
 
-    auto step = std::make_unique<GeometryUndoAction>(page, _("Align"));
+    auto step = std::make_unique<GeometryUndoAction>(page, std::move(description));
     Range changed;
     {
         DocumentWrite write(*control.getDocument());
         const auto units = unitsOf(elements);
-        for (const Move& move: xoj::align::align(units, edge, targetOf(units))) {
-            for (Element* e: units[move.unit].elements) {
+        for (const Move& m: movesOf(units)) {
+            for (Element* e: units[m.unit].elements) {
                 auto before = e->rememberGeometry();
                 changed = changed.unite(Range(e->getBoundingBox()));
-                e->move(move.dx, move.dy);
+                e->move(m.dx, m.dy);
                 changed = changed.unite(Range(e->getBoundingBox()));
                 step->add(e, std::move(before), e->rememberGeometry());
             }

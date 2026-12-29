@@ -640,6 +640,126 @@ TEST_F(StyleBarTest, OrderGroupHasFourButtons) {
     EXPECT_EQ(*source.lastEdit.order, OrderChange::BringToFront);
 }
 
+namespace {
+struct AlignPanel {
+    explicit AlignPanel(GtkWidget* group) {
+        collectButtons(group, all);
+        // The menu button and the button inside it come first
+        std::erase_if(all, [&](GtkWidget* b) { return b == all[0] || gtk_widget_get_parent(b) == all[0]; });
+    }
+    /// Left, center, right, top, middle, bottom, both, across, down, to the selection, to the page
+    std::vector<GtkWidget*> all;
+
+    std::string usable() const {
+        std::string s;
+        for (GtkWidget* b: all) {
+            s += gtk_widget_get_sensitive(b) ? '+' : '-';
+        }
+        return s;
+    }
+};
+
+StyleBarState withAlign(xoj::align::AlignOffer offer) {
+    StyleBarState st = rectangles();
+    st.align = std::move(offer);
+    finalizeGroups(st);
+    return st;
+}
+}  // namespace
+
+TEST_F(StyleBarTest, AlignPanelAsksForWhatIsOffered) {
+    using xoj::align::AlignEdge;
+    using xoj::align::AlignTo;
+    using xoj::align::SpaceAxis;
+    setState(rectangles());
+    EXPECT_FALSE(groupVisible("align"));
+    setState(withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
+    EXPECT_TRUE(groupVisible("align"));
+    for (GtkWidget* group: {bar->groupWidget(StyleGroup::Align), bar->menuGroupWidget(StyleGroup::Align)}) {
+        const AlignPanel panel(group);
+        ASSERT_EQ(panel.all.size(), 11U);
+        EXPECT_EQ(panel.usable(), "+++++++++++");
+        EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[9])));
+        const std::vector<xoj::align::AlignCommand> commands{
+                AlignEdge::LEFT,   AlignEdge::CENTER, AlignEdge::RIGHT,  AlignEdge::TOP,  AlignEdge::MIDDLE,
+                AlignEdge::BOTTOM, AlignEdge::BOTH,   SpaceAxis::ACROSS, SpaceAxis::DOWN, AlignTo::PAGE};
+        for (size_t i = 0; i < commands.size(); ++i) {
+            source.lastEdit = {};
+            GtkWidget* b = panel.all[i < 9 ? i : 10];
+            if (GTK_IS_TOGGLE_BUTTON(b)) {
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(b), true);
+            } else {
+                g_signal_emit_by_name(b, "clicked");
+            }
+            EXPECT_EQ(source.lastEdit.align, commands[i]) << i;
+            EXPECT_NE(gtk_widget_get_tooltip_text(b), nullptr) << i;
+        }
+        setState(source.st);  // the source kept the selection as target
+        EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[9])));
+    }
+}
+
+TEST_F(StyleBarTest, AlignPanelSaysWhatCannotBeUsed) {
+    using xoj::align::AlignTo;
+    const AlignPanel panel(bar->groupWidget(StyleGroup::Align));
+    GtkWidget* notes = findByName(bar->groupWidget(StyleGroup::Align), "styleBarAlignNotes");
+    ASSERT_NE(notes, nullptr);
+    const auto tooltip = [&](size_t i) { return std::string(gtk_widget_get_tooltip_text(panel.all[i])); };
+
+    // Two objects
+    setState(withAlign({.align = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
+    EXPECT_EQ(panel.usable(), "+++++++--++");
+    EXPECT_EQ(tooltip(7), "Space Evenly Across (Alt+Shift+H)\nNeeds three objects");
+    EXPECT_FALSE(gtk_widget_get_visible(notes));
+    // One
+    setState(withAlign({.align = true,
+                        .targets = {AlignTo::PAGE},
+                        .target = AlignTo::PAGE,
+                        .notes = {"One object is aligned to the page.", "3 strokes count as 1 object."}}));
+    EXPECT_EQ(panel.usable(), "+++++++---+");
+    EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[10])));
+    EXPECT_TRUE(gtk_widget_get_visible(notes));
+    EXPECT_EQ(labelText(notes), "One object is aligned to the page.\n3 strokes count as 1 object.");
+    // None: the button is there, and says why
+    setState(withAlign({.notes = {"Attached arrows follow their shapes."}}));
+    EXPECT_TRUE(groupVisible("align"));
+    EXPECT_EQ(panel.usable(), "-----------");
+    EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[9])));
+    EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[10])));
+    // Three again
+    setState(withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
+    EXPECT_EQ(tooltip(7), "Space Evenly Across (Alt+Shift+H)");
+    EXPECT_FALSE(gtk_widget_get_visible(notes));
+    EXPECT_EQ(source.applyCount, 0) << "showing a state asks for nothing";
+}
+
+TEST_F(StyleBarTest, AlignPanelClosesToTheCanvasAndHasItsIcons) {
+    int focused = 0;
+    bar->setFocusCanvasCallback([&]() { ++focused; });
+    setState(withAlign({.align = true}));
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Align), GTK_TYPE_MENU_BUTTON));
+    ASSERT_NE(button, nullptr);
+    gtk_menu_button_popup(button);
+    pump(50);
+    ASSERT_TRUE(gtk_widget_get_visible(GTK_WIDGET(gtk_menu_button_get_popover(button))));
+    // The same objects at another place: it stays
+    setState(withAlign({.align = true, .space = true}));
+    EXPECT_TRUE(gtk_widget_get_visible(GTK_WIDGET(gtk_menu_button_get_popover(button))));
+    gtk_menu_button_popdown(button);
+    pump(50);
+    EXPECT_EQ(focused, 1);
+
+    // Each set has them for light and dark
+    for (const char* set: {"iconsColor-light", "iconsColor-dark", "iconsLucide-light", "iconsLucide-dark"}) {
+        for (const char* icon: {"align-left", "align-center", "align-right", "align-top", "align-middle",
+                                "align-bottom", "align-both", "space-across", "space-down"}) {
+            EXPECT_TRUE(fs::exists(fs::path(PROJECT_SOURCE_DIR) / "ui" / set / "hicolor/scalable/actions" /
+                                   ("xopp-" + std::string(icon) + "-symbolic.svg")))
+                    << set << " " << icon;
+        }
+    }
+}
+
 TEST_F(StyleBarTest, LinkButtonShowsWhetherThereIsALink) {
     StyleBarState st = rectangles();
     st.link = LinkTargetPtr{};
