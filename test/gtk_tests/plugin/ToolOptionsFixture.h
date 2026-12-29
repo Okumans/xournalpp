@@ -20,6 +20,7 @@
 #include "plugin/PluginController.h"
 #include "plugin/PluginSettings.h"
 
+#include "ChooserDriver.h"
 #include "FormDriver.h"
 #include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
@@ -48,6 +49,9 @@ protected:
     void TearDown() override {
         if (!control) {
             return;
+        }
+        if (GtkWindow* w = fileChooser()) {
+            gtk_window_destroy(w);
         }
         pump();
         forgetStored();
@@ -191,6 +195,12 @@ protected:
     std::string toast() const {
         const auto texts = xoj::test::toastTexts(window->getToastOverlay());
         return texts.empty() ? "" : texts.back();
+    }
+    bool chooserOpens(const std::string& id) {
+        GtkPopover* p = open(id);
+        press(GTK_WIDGET(p), "Choose…");
+        EXPECT_FALSE(isOpen(p));
+        return waitFor([]() { return fileChooser() != nullptr; });
     }
 };
 

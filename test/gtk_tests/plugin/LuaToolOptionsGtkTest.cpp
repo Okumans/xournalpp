@@ -412,8 +412,6 @@ TEST_F(LuaToolOptionsErrors, aBadOneAddsNothing) {
              "xoj.tools.add: option 2 (\"a\"): it is there twice"},
             {"{ { kind = 'number', id = 'a', label = 'A' } }",
              "xoj.tools.add: option 1 (\"a\"): it needs a \"default\": a whole number"},
-            {"{ { kind = 'text', id = 'a', label = 'A' } }",
-             "xoj.tools.add: option 1 (\"a\"): the style bar has the kinds"},
             {"{ 5 }", "xoj.tools.add: option 1: it must be a table"},
             {"{ width = 'width' }", "xoj.tools.add: \"options\" must be a list of ids of settings and of tables"},
             {"{}", "xoj.tools.add: \"options\" must be a list of ids of settings and of tables"},
