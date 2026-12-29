@@ -61,9 +61,7 @@ protected:
         }
     }
 
-    /// Waits until the page is painted in the background: without the elements which a view draws in their place, or
-    /// with them again. Else that could happen between two pictures. Not after every step: a frame which is painted
-    /// before the first picture can hide what the test looks for
+    /// Waits until the page is painted in the background and the canvas has got it
     void waitForPage() {
         auto* scheduler = control->getScheduler();
         while (scheduler->existsSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT)) {
@@ -76,12 +74,6 @@ protected:
         while (!painted) {
             g_main_context_iteration(nullptr, true);
         }
-    }
-    Step andThePage(Step step) {
-        return [this, step = std::move(step)] {
-            step();
-            waitForPage();
-        };
     }
 
     /// A position given in page coordinates
@@ -140,11 +132,20 @@ protected:
     /// The tolerance is for each colour channel, see differingPixels()
     void run(const std::vector<Step>& steps, const char* viewClass, int tolerance = 2) {
         GtkWidget* canvas = xournal->getWidget();
+        waitForPage();
         canvasPicture(canvas);
+        const auto paintings = [this] { return control->getScheduler()->getRenderJobsEnqueuedCount(); };
         int i = 0;
         for (const Step& step: steps) {
             SCOPED_TRACE("step " + std::to_string(i++));
+            const auto before = paintings();
             step();
+            // The page itself is painted anew, for example without the elements which the view draws in their place:
+            // that must not happen between the two pictures. Else there is no wait, since a frame which is painted
+            // meanwhile can hide what this looks for.
+            if (paintings() != before) {
+                waitForPage();
+            }
             const Picture pieces = canvasPicture(canvas);
             auto whole = std::make_unique<WholePageView>(view);
             auto* wholePtr = whole.get();
@@ -230,11 +231,7 @@ TEST_P(OverlayBoundsGtkTest, verticalSpace) {
     page->firePageChanged();
     waitForPage();
     choose(TOOL_VERTICAL_SPACE);
-    auto steps = drag({{100, 110}, {100, 150}, {100, 60}});
-    // The page is painted without the elements which move, and with them after the release
-    steps.front() = andThePage(steps.front());
-    steps.back() = andThePage(steps.back());
-    run(steps, "VerticalToolView");
+    run(drag({{100, 110}, {100, 150}, {100, 60}}), "VerticalToolView");
 }
 
 TEST_P(OverlayBoundsGtkTest, theLaserPointer) {
@@ -275,7 +272,7 @@ TEST_P(OverlayBoundsGtkTest, smallAndTurnedTextBeingWritten) {
     view->startText(105, 127);
     ASSERT_NE(view->getTextEditor()->getTextElement()->getTransformation().yx, 0) << "a new text";
     view->endText();
-    run({andThePage([this] { view->startText(105, 127); }),
+    run({[this] { view->startText(105, 127); },
          [this] { TextEditorTestPeer::commitString(view->getTextEditor(), "x"); },
          [this] { TextEditorTestPeer::commitString(view->getTextEditor(), " and much longer"); },
          [this] { TextEditorTestPeer::backspace(view->getTextEditor()); }},
