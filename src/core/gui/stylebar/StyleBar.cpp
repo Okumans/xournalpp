@@ -14,6 +14,7 @@
 
 #include "control/ToolEnums.h"  // for ToolSize, EraserType
 #include "control/tools/TextEditor.h"
+#include "gui/stylebar/PopoverOverCanvas.h"         // for keepOpenOverCanvas
 #include "gui/stylebar/StylePreview.h"              // for newCorners, newPathMode, newHead, newNoFill, newHollowDot
 #include "gui/stylebar/StyleRowBox.h"               // for XojStyleRowBox
 #include "gui/toolbarMenubar/SizeDot.h"             // for newSizeDot, toolSizeName
@@ -315,6 +316,10 @@ void StyleBar::onToggledOn(GtkWidget* toggle, std::function<void()> fn) {
 void StyleBar::scheduleFocusCanvas() {
     if (!keyboardBelongsToCanvas(last.kind) || !focusCanvas) {
         return;
+    }
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(revealer));
+    if (root && gtk_root_get_focus(root) && !focusIsInRow()) {
+        return;  // it has gone elsewhere already: that is why the popover has closed
     }
     struct PendingFocus {
         xoj::util::AliveToken token;
@@ -2000,7 +2005,13 @@ GtkWidget* StyleBar::newAlignPanel() {
 
 GtkWidget* StyleBar::buildAlign() {
     GtkWidget* group = hbox(6);
-    GtkWidget* button = newMenuButton(newAlignPanel(), _("Align"));
+    GtkWidget* popover = nullptr;
+    GtkWidget* button = newMenuButton(newAlignPanel(), _("Align"), &popover);
+    if (building == Placement::Row) {
+        // One clicks on the canvas to choose what the others line up with. From the "⋯" menu that closes the menu, and
+        // this with it.
+        keepOpenOverCanvas(GTK_POPOVER(popover));
+    }
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), gtk_image_new_from_icon_name("xopp-align-left-symbolic"));
     gtk_box_append(GTK_BOX(group), button);
     return group;

@@ -72,6 +72,32 @@ def align_choose_with_the_keyboard(t: T) -> None:
     t.check(frame_diff(plain[2], around(t, 450, 280)) < 150, "after the last one: none")
 
 
+@scenario("arrange.align_popover_and_the_canvas", "stylebar")
+def align_popover_and_the_canvas(t: T) -> None:
+    """The first click on the page with the popover open chooses the object there, and the popover stays."""
+    t.start(strokes=SQUARES)
+    select_all(t)
+    relocate(t)
+    plain = around(t, 300, 190)
+    x, _ = open_popover(t, STROKE_SELECTED, "align")
+    tap(t, 330, 250)                # the lower edge, which the popover does not cover
+    t.snap("chosen")
+    t.check(popover_open(t, x), "the popover is still open")
+    t.click(x + LEFT[0], LEFT[1])
+    t.settle(timeout=2, quiet=0.25)
+    xs = lefts(t)
+    t.check(spread(xs) < 0.5 and abs(xs[0] - 299) < 1.5, "lined up with the clicked square", f"{xs}")
+    t.check(popover_open(t, x), "and again")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    t.check(not popover_open(t, x), "Escape closes it")
+    t.check(frame_diff(plain, around(t, 300, 190)) > 100, "and the object stays chosen")
+    x, _ = open_popover(t, STROKE_SELECTED, "align")
+    t.click(400, 20)                # the header bar
+    t.settle(timeout=2, quiet=0.25)
+    t.check(not popover_open(t, x), "a press elsewhere closes it")
+
+
 @scenario("arrange.chosen_double_click", "selection")
 def chosen_double_click(t: T) -> None:
     """A double click on one of several selected shapes writes its label; none is chosen afterwards."""

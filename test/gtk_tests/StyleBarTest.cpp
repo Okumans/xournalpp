@@ -762,6 +762,33 @@ TEST_F(StyleBarTest, AlignPanelClosesToTheCanvasAndHasItsIcons) {
     }
 }
 
+/// The first click on the canvas is not lost to closing it
+TEST_F(StyleBarTest, AlignPopoverStaysUntilTheKeyboardGoesElsewhere) {
+    int focused = 0;
+    bar->setFocusCanvasCallback([&]() { ++focused; });
+    setState(withAlign({.align = true}));
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Align), GTK_TYPE_MENU_BUTTON));
+    GtkPopover* popover = gtk_menu_button_get_popover(button);
+    EXPECT_FALSE(gtk_popover_get_autohide(popover));
+    GtkWidget* entry = gtk_entry_new();
+    gtk_box_append(GTK_BOX(gtk_window_get_child(GTK_WINDOW(window))), entry);
+    for (int i = 0; i < 2; ++i) {
+        gtk_menu_button_popup(button);
+        pump(50);
+        ASSERT_TRUE(gtk_widget_get_visible(GTK_WIDGET(popover)));
+        GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(window));
+        ASSERT_NE(focus, nullptr);
+        EXPECT_TRUE(gtk_widget_is_ancestor(focus, GTK_WIDGET(popover))) << "it gets the keyboard as any other";
+        gtk_widget_grab_focus(entry);
+        pump(50);
+        EXPECT_FALSE(gtk_widget_get_visible(GTK_WIDGET(popover)));
+        GtkWidget* after = gtk_window_get_focus(GTK_WINDOW(window));
+        EXPECT_TRUE(after && gtk_widget_is_ancestor(after, entry)) << "the keyboard stays there";
+        EXPECT_EQ(focused, 0);
+    }
+    setState(StyleBarState{});
+}
+
 TEST_F(StyleBarTest, LinkButtonShowsWhetherThereIsALink) {
     StyleBarState st = rectangles();
     st.link = LinkTargetPtr{};
