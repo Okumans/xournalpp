@@ -3,9 +3,11 @@
 #include <algorithm>  // for find
 #include <array>      // for array
 #include <cstddef>    // for size_t
+#include <limits>     // for numeric_limits
 #include <memory>     // for allocator, allocator_trai...
 #include <optional>   // for optional, nullopt
 #include <utility>    // for pair
+#include <vector>     // for vector
 
 #include <adwaita.h>
 #include <gdk/gdk.h>      // for GdkRGBA
@@ -284,40 +286,33 @@ void ButtonConfigGui::listTools(const std::string& selectedId, const std::string
         auto item = xoj_tool_item_new(icon, label.c_str(), id.c_str(), toolName.c_str(), gone);
         g_list_store_append(typeModel.get(), item.get());
     };
-    auto addTypeCB = [&](const char* icon, ToolType type, const char* label = nullptr) {
-        append(iconNameHelper.iconName(icon).c_str(), label ? label : xoj::tool::getToolDisplayName(type),
-               xoj::tool::builtinToolId(type), "", false);
-    };
+    append(iconNameHelper.iconName("transparent").c_str(), _("Tool - don't change"), "", "", false);
 
-    addTypeCB("transparent", TOOL_NONE, _("Tool - don't change"));
-    addTypeCB("tool-pencil", TOOL_PEN);
-    addTypeCB("tool-eraser", TOOL_ERASER);
-    addTypeCB("tool-highlighter", TOOL_HIGHLIGHTER);
-    addTypeCB("tool-text", TOOL_TEXT);
-    addTypeCB("draw-rect", TOOL_SHAPE);
-    addTypeCB("tool-image", TOOL_IMAGE);
-    addTypeCB("laser-pointer", TOOL_LASER_POINTER_PEN);
-    addTypeCB("laser-pointer", TOOL_LASER_POINTER_HIGHLIGHTER);
-    addTypeCB("vertical-space", TOOL_VERTICAL_SPACE);
-    addTypeCB("select-lasso", TOOL_SELECT_REGION);
-    addTypeCB("select-rect", TOOL_SELECT_RECT);
-    addTypeCB("select-multilayer-lasso", TOOL_SELECT_MULTILAYER_REGION);
-    addTypeCB("select-multilayer-rect", TOOL_SELECT_MULTILAYER_RECT);
-    addTypeCB("hand", TOOL_HAND);
-    addTypeCB("select-pdf-text-ht", TOOL_SELECT_PDF_TEXT_LINEAR);
-    addTypeCB("select-pdf-text-area", TOOL_SELECT_PDF_TEXT_RECT);
-    addTypeCB("combo-selection", TOOL_SMART_SELECT);
-
+    std::vector<std::pair<int, const xoj::canvastool::CanvasTool*>> offered;
     for (const auto& tool: this->tools.getTools()) {
-        if (tool->spec().type != TOOL_NONE) {
-            continue;
+        const auto place = tool->presentation().buttonPlace;
+        // What the button is set to is listed in any case, else it would look like a tool which is not there
+        if (place || tool->id() == selectedId) {
+            offered.emplace_back(place.value_or(std::numeric_limits<int>::max()), tool.get());
         }
-        const std::string toolName = *tool->spec().displayName ? tool->spec().displayName : tool->id();
+    }
+    std::stable_sort(offered.begin(), offered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    for (const auto& [place, tool]: offered) {
+        const bool own = tool->spec().type != TOOL_NONE;  // one of the application's
         std::string icon = tool->presentation().icon;
         if (icon.empty()) {
             icon = iconNameHelper.iconName("transparent");
+        } else if (own) {
+            icon = iconNameHelper.iconName(icon.c_str());
         }
-        append(icon.c_str(), toolName, tool->id(), toolName, false);
+        if (own) {
+            const ToolType type = tool->spec().type;
+            append(icon.c_str(), xoj::tool::getToolDisplayName(type), tool->id(), "", false);
+        } else {
+            const std::string toolName = *tool->spec().displayName ? tool->spec().displayName : tool->id();
+            append(icon.c_str(), toolName, tool->id(), toolName, false);
+        }
     }
     if (!found) {
         const std::string toolName = name.empty() ? selectedId : name;

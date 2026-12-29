@@ -10,8 +10,10 @@
 
 #include <pango/pango.h>
 
-#include "control/ToolEnums.h"               // for TOOL_TEXT
+#include "control/ToolEnums.h"               // for ToolType
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
+#include "control/canvastool/CanvasTool.h"
+#include "control/canvastool/CanvasToolRegistry.h"
 #include "enums/Action.enum.h"               // for Action, Action_toString
 #include "gui/toolbarMenubar/SizeDot.h"      // for newSizeDot, newSizeDotFollowing, toolSizeName
 #include "gui/toolbarMenubar/ToolbarIcon.h"  // for TOOLBAR_ICON_SIZE
@@ -23,7 +25,7 @@
 namespace {
 bool textEditing = false;
 std::vector<GtkStack*> liveStacks;  // every size/font stack on screen; removed again when destroyed
-void showPageForTool(GtkStack* stack, GAction* selectTool);
+void showPageForTool(GtkStack* stack);
 }  // namespace
 
 namespace xoj::font {
@@ -33,7 +35,7 @@ void setTextEditing(bool editing) {
     }
     textEditing = editing;
     for (GtkStack* stack: liveStacks) {
-        showPageForTool(stack, G_ACTION(g_object_get_data(G_OBJECT(stack), "xopp-select-tool")));
+        showPageForTool(stack);
     }
 }
 
@@ -68,9 +70,13 @@ namespace {
 constexpr const char* SIZES_PAGE = "sizes";
 constexpr const char* FONT_PAGE = "font";
 
-void showPageForTool(GtkStack* stack, GAction* selectTool) {
+/// The font while a text is written, or by the tool which writes new ones
+void showPageForTool(GtkStack* stack) {
+    auto* selectTool = G_ACTION(g_object_get_data(G_OBJECT(stack), "xopp-select-tool"));
+    const auto* tools =
+            static_cast<const xoj::canvastool::CanvasToolRegistry*>(g_object_get_data(G_OBJECT(stack), "xopp-tools"));
     xoj::util::GVariantSPtr state(g_action_get_state(selectTool), xoj::util::adopt);
-    const bool text = textEditing || (state && getGVariantValue<ToolType>(state.get()) == TOOL_TEXT);
+    const bool text = textEditing || (state && tools->of(getGVariantValue<ToolType>(state.get())).formatsNewText());
     gtk_stack_set_visible_child_name(stack, text ? FONT_PAGE : SIZES_PAGE);
 }
 
@@ -145,8 +151,10 @@ GtkWidget* stepButton(const char* icon, const char* tooltip, GAction* fontAction
 }
 }  // namespace
 
-SizeOrFontItem::SizeOrFontItem(std::string id, ActionDatabase& db, std::unique_ptr<AbstractToolItem> font):
+SizeOrFontItem::SizeOrFontItem(std::string id, ActionDatabase& db, const xoj::canvastool::CanvasToolRegistry& tools,
+                               std::unique_ptr<AbstractToolItem> font):
         AbstractToolItem(std::move(id), Category::TOOLS),
+        tools(tools),
         font(std::move(font)),
         selectTool(db.getAction(Action::SELECT_TOOL)),
         fontAction(db.getAction(Action::FONT)),
@@ -192,16 +200,15 @@ auto SizeOrFontItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     gtk_widget_set_halign(sizesButton, GTK_ALIGN_START);
     gtk_stack_add_named(GTK_STACK(stack), sizesButton, SIZES_PAGE);
     gtk_stack_add_named(GTK_STACK(stack), fontBox, FONT_PAGE);
-    showPageForTool(GTK_STACK(stack), G_ACTION(selectTool.get()));
     g_object_set_data_full(G_OBJECT(stack), "xopp-select-tool", g_object_ref(selectTool.get()), g_object_unref);
+    g_object_set_data(G_OBJECT(stack), "xopp-tools", const_cast<xoj::canvastool::CanvasToolRegistry*>(&tools));
+    showPageForTool(GTK_STACK(stack));
     liveStacks.push_back(GTK_STACK(stack));
     g_object_weak_ref(
             G_OBJECT(stack),
             +[](gpointer, GObject* dead) { std::erase(liveStacks, reinterpret_cast<GtkStack*>(dead)); }, nullptr);
     g_signal_connect_object(selectTool.get(), "notify::state",
-                            G_CALLBACK(+[](GObject* action, GParamSpec*, gpointer s) {
-                                showPageForTool(GTK_STACK(s), G_ACTION(action));
-                            }),
+                            G_CALLBACK(+[](GObject*, GParamSpec*, gpointer s) { showPageForTool(GTK_STACK(s)); }),
                             stack, GConnectFlags(0));
     return xoj::util::WidgetSPtr(stack, xoj::util::adopt);
 }
