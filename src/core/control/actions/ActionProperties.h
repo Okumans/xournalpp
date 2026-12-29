@@ -184,7 +184,6 @@ struct ActionProperties<Action::REDO> {
         if (auto* editor = ctrl->getTextEditor(); editor && editor->redoTextEdit()) {
             return;
         }
-        ctrl->clearSelectionEndText();
         UndoRedoController::redo(ctrl);
     }
 };
