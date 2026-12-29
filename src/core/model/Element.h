@@ -25,6 +25,7 @@
 #include "util/Rectangle.h"                 // for Rectangle
 #include "util/serializing/Serializable.h"  // for Serializable
 
+#include "AlignRole.h"        // for AlignRole
 #include "ElementGeometry.h"  // for ElementGeometryPtr
 #include "Extras.h"      // for Extras
 #include "Ids.h"         // for ElementId
@@ -130,6 +131,9 @@ public:
     /// Unique id used as a target of arrow/line bindings, or 0 if this element is not bindable.
     virtual ShapeId getBindingId() const { return 0; }
     virtual void setBindingId(ShapeId) {}
+
+    /// How it behaves when a selection is aligned
+    virtual AlignRole alignRole() const { return {}; }
 
     virtual bool isInSelection(ShapeContainer* container) const = 0;
     /**

@@ -47,6 +47,8 @@ public:
     ShapeId getId() const;
     void setId(ShapeId id);
     ShapeId getBindingId() const override { return isClosed() ? id : 0; }
+    /// An arrow or line which is attached at an end follows its shapes
+    AlignRole alignRole() const override;
     void setBindingId(ShapeId newId) override { id = newId; }
 
     const xoj::shape::Frame& getFrame() const;

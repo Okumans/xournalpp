@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from e2elib import Frame, Rect, StrokeSpec, T, count_color, region, scenario
+from e2elib import Frame, Rect, StrokeSpec, T, count_color, frame_diff, region, scenario
 
 BOX: StrokeSpec = {"pts": [(260, 160), (460, 160), (460, 300), (260, 300), (260, 160)], "color": "#000000ff",
                    "width": 2.0}
@@ -214,3 +214,91 @@ def smart_shift_click(t: T) -> None:
     tops = [s.bbox[1] for s in t.doc().strokes]
     t.check(len(tops) == 3 and all(y > 155 for y in tops), "all three squares are selected and move", f"tops={tops}")
     t.check(max(tops) - min(tops) < 0.5, "they move together", f"tops={tops}")
+
+
+def lefts(t: T) -> list[float]:
+    t.save()
+    return [s.bbox[0] for s in t.doc().strokes]
+
+
+def select_three(t: T) -> None:
+    """Three squares which are apart enough not to be one handwriting, all selected."""
+    t.start(strokes=[square(150, 100, "#000000ff"), square(300, 190, "#ff0000ff"), square(450, 280, "#0000ffff")])
+    t.select_tool("rect")
+    t.find_page()
+    t.drag([t.pt(120, 70), t.pt(540, 370)], step=10)
+    t.settle(timeout=2, quiet=0.2)
+
+
+@scenario("arrange.align_keys", "selection")
+def align_keys(t: T) -> None:
+    """Alt+A lines the selection up on the left as one undo step; Alt+V opens no menu, it centres in the middle."""
+    select_three(t)
+    before = lefts(t)
+    t.key("a", ["alt"])
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("left")
+    after = lefts(t)
+    t.check(max(after) - min(after) < 0.5 and abs(after[0] - before[0]) < 0.5, "left edges line up", f"{after}")
+    t.combo("ctrl+z")
+    t.settle()
+    t.check(lefts(t) == before, "one undo takes the alignment back", f"{lefts(t)} != {before}")
+    t.key("v", ["alt"])
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("middle")
+    t.save()
+    tops = [s.bbox[1] for s in t.doc().strokes]
+    t.check(max(tops) - min(tops) < 0.5, "Alt+V lines up the middles", f"{tops}")
+
+
+@scenario("arrange.align_palette", "selection")
+def align_palette(t: T) -> None:
+    """The command palette has the entries of the submenu."""
+    select_three(t)
+    t.combo("ctrl+k")
+    t.settle()
+    t.type("align right")
+    t.settle()
+    t.snap("palette")
+    t.key("Return")
+    t.settle()
+    after = lefts(t)
+    t.check(max(after) - min(after) < 0.5 and after[0] > 440, "Align Right from the palette", f"{after}")
+
+
+@scenario("arrange.align_alt_without_selection", "selection")
+def align_alt_idle(t: T) -> None:
+    """Without a selection Alt with a letter of the commands does nothing: no menu opens."""
+    t.start(strokes=[square(150, 100, "#000000ff")])
+    t.tool("select")
+    t.find_page()
+    t.park_pointer()
+    before = t.settle(timeout=2, quiet=0.3)
+    for key in "ahdwvsb":
+        t.key(key, ["alt"])
+    after = t.settle(timeout=2, quiet=0.3)
+    t.snap("after", after)
+    t.check(frame_diff(before, after) < 200, "nothing on the screen changes", f"{frame_diff(before, after)} px")
+    t.check(lefts(t)[0] < 151, "nothing moves", "")
+
+
+@scenario("arrange.align_alt_while_typing", "selection")
+def align_alt_typing(t: T) -> None:
+    """While a text is edited, Alt with a letter of the align commands opens no menu and ends nothing."""
+    t.start()
+    t.tool("text")
+    t.find_page()
+    t.click(*t.pt(250, 200))
+    t.settle(timeout=2, quiet=0.15)
+    t.type("ab")
+    for key in "ahdwvsb":
+        t.key(key, ["alt"])
+    t.settle(timeout=2, quiet=0.2)
+    t.snap("editing")
+    t.type("cd")
+    t.settle(timeout=2, quiet=0.2)
+    t.key("Escape")
+    t.settle()
+    t.save()
+    texts = [x.text for x in t.doc().texts]
+    t.check(texts == ["abcd"], "the text goes on as typed", f"{texts}")

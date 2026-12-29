@@ -1762,6 +1762,8 @@ function xoj.tools.add(opts) end
 ---| "print-selected-pages"
 ---| "quit"
 ---| "arrange-selection-order"
+---| "align-selection"
+---| "align-to"
 ---| "undo"
 ---| "redo"
 ---| "cut"
