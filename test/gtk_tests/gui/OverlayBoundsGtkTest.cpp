@@ -19,6 +19,7 @@
 #include "../WholePageView.h"
 #include "../control/ToolFixture.h"
 #include "control/ToolHandler.h"
+#include "control/jobs/XournalScheduler.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Link.h"
 #include "model/Text.h"
@@ -56,6 +57,17 @@ protected:
         while (g_get_monotonic_time() < end) {
             g_main_context_iteration(nullptr, false);
         }
+    }
+
+    /// Waits until the page is painted in the background: without the elements which a view draws in their place, or
+    /// with them again. Else that could happen between two pictures
+    void waitForPage() {
+        auto* scheduler = control->getScheduler();
+        while (scheduler->existsSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT)) {
+            runFor(5);
+        }
+        scheduler->finishTask();
+        runFor(50);  // the canvas hears of it
     }
 
     /// A position given in page coordinates
@@ -119,6 +131,7 @@ protected:
         for (const Step& step: steps) {
             SCOPED_TRACE("step " + std::to_string(i++));
             step();
+            waitForPage();
             const Picture pieces = canvasPicture(canvas);
             auto whole = std::make_unique<WholePageView>(view);
             auto* wholePtr = whole.get();
@@ -204,13 +217,7 @@ TEST_P(OverlayBoundsGtkTest, verticalSpace) {
     page->firePageChanged();
     runFor(200);
     choose(TOOL_VERTICAL_SPACE);
-    auto steps = drag({{100, 110}, {100, 150}, {100, 60}});
-    // The page is painted without the elements which move
-    steps[0] = [this, press = steps[0]] {
-        press();
-        runFor(300);
-    };
-    run(steps, "VerticalToolView");
+    run(drag({{100, 110}, {100, 150}, {100, 60}}), "VerticalToolView");
 }
 
 TEST_P(OverlayBoundsGtkTest, theLaserPointer) {
