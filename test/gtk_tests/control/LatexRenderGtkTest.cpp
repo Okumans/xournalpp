@@ -17,8 +17,12 @@
 #include "control/LatexController.h"
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentOpener.h"
+#include "control/settings/ButtonConfig.h"
 #include "control/settings/LatexSettings.h"
 #include "control/toolstyle/StyleController.h"  // for StyleController
+#include "gui/inputdevices/InputContext.h"
+#include "gui/inputdevices/InputEvents.h"
+#include "gui/widgets/XournalWidget.h"
 #include "model/TexImage.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -188,6 +192,38 @@ TEST_F(LatexRender, builtInDialogCannotBeConfirmedBetweenTwoRenders) {
     ASSERT_TRUE(waitFor([this] { return insertedFormula() != nullptr; }));
     EXPECT_EQ(insertedFormula()->getText(), "NEWTEXT");
     EXPECT_DOUBLE_EQ(widthOf(*insertedFormula()), 300);
+}
+
+TEST_F(LatexRender, aButtonSetToLatexWritesInItsOwnColour) {
+    script(dir / "gen.sh",
+           "cp \"$1\" '" + (dir / "seen.tex").string() + "'\ncp '" + (dir / "0.pdf").string() + "' tex.pdf\n");
+    std::ofstream(dir / "template.tex") << "%%XPP_TEXT_COLOR%%\n";
+    *control->getSettings()->getButtonConfig(BUTTON_MOUSE_RIGHT) =
+            ButtonConfig(TOOL_LATEX, Color(0xff123456U), TOOL_SIZE_NONE, DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_NONE);
+    control->getToolHandler()->loadButtonSettings();
+    choose(TOOL_PEN);
+
+    auto* input = GTK_XOURNAL(xournal->getWidget())->input;
+    const auto origin = view->getPixelPosition();
+    for (auto type: {BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT}) {
+        InputEvent e;
+        e.type = type;
+        e.device = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(xournal->getWidget())));
+        e.deviceId = device;
+        e.timestamp = type == BUTTON_PRESS_EVENT ? 100 : 150;
+        e.relative = {origin.x + 300.0, origin.y + 300.0};
+        e.absolute = e.relative;
+        e.button = 3;
+        e.deviceName = "test device";
+        e.deviceClass = INPUT_DEVICE_MOUSE;
+        input->dispatchMouseEventForTest(e);
+        pump();
+    }
+    ASSERT_TRUE(waitFor([this] { return fs::exists(dir / "seen.tex") && fs::file_size(dir / "seen.tex") > 0; }));
+    std::string written;
+    std::ifstream(dir / "seen.tex") >> written;
+    EXPECT_EQ(written, "123456");
+    EXPECT_EQ(control->getToolHandler()->getToolType(), TOOL_PEN);
 }
 
 TEST_F(LatexRender, recolourOfAReplacedDocumentLeavesTheNewOneAlone) {

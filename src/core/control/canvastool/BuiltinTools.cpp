@@ -1,6 +1,7 @@
 #include "BuiltinTools.h"
 
-#include <string>  // for string
+#include <string>   // for string
+#include <utility>  // for pair
 
 #include "control/Control.h"
 #include "control/ToolHandler.h"
@@ -28,6 +29,31 @@ namespace xoj::canvastool {
 
 namespace {
 
+/// The tools a button can be set to, in the order of its preferences, with their icons
+constexpr std::pair<ToolType, const char*> ON_BUTTONS[] = {
+        {TOOL_PEN, "tool-pencil"},
+        {TOOL_ERASER, "tool-eraser"},
+        {TOOL_HIGHLIGHTER, "tool-highlighter"},
+        {TOOL_TEXT, "tool-text"},
+        {TOOL_LATEX, "tool-math-tex"},
+        {TOOL_LINK, "tool-link"},
+        {TOOL_SHAPE, "draw-rect"},
+        {TOOL_IMAGE, "tool-image"},
+        {TOOL_LASER_POINTER_PEN, "laser-pointer"},
+        {TOOL_LASER_POINTER_HIGHLIGHTER, "laser-pointer"},
+        {TOOL_VERTICAL_SPACE, "vertical-space"},
+        {TOOL_SELECT_REGION, "select-lasso"},
+        {TOOL_SELECT_RECT, "select-rect"},
+        {TOOL_SELECT_MULTILAYER_REGION, "select-multilayer-lasso"},
+        {TOOL_SELECT_MULTILAYER_RECT, "select-multilayer-rect"},
+        {TOOL_SELECT_OBJECT, "object-select"},
+        {TOOL_PLAY_OBJECT, "object-play"},
+        {TOOL_HAND, "hand"},
+        {TOOL_SELECT_PDF_TEXT_LINEAR, "select-pdf-text-ht"},
+        {TOOL_SELECT_PDF_TEXT_RECT, "select-pdf-text-area"},
+        {TOOL_SMART_SELECT, "combo-selection"},
+};
+
 /// A tool of the application, which takes its fixed answers from the ToolSpec of its type
 class BuiltinTool: public CanvasTool {
 public:
@@ -35,6 +61,17 @@ public:
             CanvasTool(xoj::tool::builtinToolId(type), xoj::tool::getToolSpec(type)), pointer(pointer) {}
 
     ToolCursor cursor(const CursorState&) const override { return pointer; }
+    ToolPresentation presentation() const override {
+        ToolPresentation shown;
+        shown.buttonPlace = std::nullopt;
+        for (size_t i = 0; i < std::size(ON_BUTTONS); ++i) {
+            if (ON_BUTTONS[i].first == spec().type) {
+                shown.icon = ON_BUTTONS[i].second;
+                shown.buttonPlace = static_cast<int>(i);
+            }
+        }
+        return shown;
+    }
 
 private:
     AVAILABLECURSORS pointer;

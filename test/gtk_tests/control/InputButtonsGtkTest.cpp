@@ -132,6 +132,35 @@ TEST_F(InputButtonsGtk, onlyAButtonSetToTextLeavesItsToolChosen) {
     }
 }
 
+TEST_F(InputButtonsGtk, aButtonSetToSelectObjectSelectsAndOneSetToLinkAsksForALink) {
+    auto right = [&](ToolType type, double x) {
+        *control->getSettings()->getButtonConfig(BUTTON_MOUSE_RIGHT) =
+                ButtonConfig(type, std::nullopt, TOOL_SIZE_NONE, DRAWING_TYPE_DONT_CHANGE, ERASER_TYPE_NONE);
+        control->getToolHandler()->loadButtonSettings();
+        send(BUTTON_PRESS_EVENT, 3, x);
+        send(BUTTON_RELEASE_EVENT, 3, x);
+        EXPECT_EQ(tool(), TOOL_PEN);
+    };
+    addStroke(200);
+    right(TOOL_SELECT_OBJECT, 100);
+    EXPECT_NE(xournal->getSelection(), nullptr);
+    control->clearSelection();
+
+    auto dialogs = [] {
+        int shown = 0;
+        GListModel* windows = gtk_window_get_toplevels();
+        for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
+            auto* w = static_cast<GtkWidget*>(g_list_model_get_item(windows, i));
+            g_object_unref(w);
+            shown += gtk_widget_get_visible(w) ? 1 : 0;
+        }
+        return shown;
+    };
+    const int before = dialogs();
+    right(TOOL_LINK, 400);
+    EXPECT_EQ(dialogs(), before + 1) << "the dialog for a new link stays open after the release";
+}
+
 TEST_F(InputButtonsGtk, touchDrawingIgnoresPalmDuringPenMoveAndEraserGestures) {
     auto* input = GTK_XOURNAL(xournal->getWidget())->input;
     control->getSettings()->setTouchDrawingEnabled(true);

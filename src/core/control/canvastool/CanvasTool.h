@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <limits>    // for numeric_limits
 #include <memory>    // for unique_ptr
 #include <optional>  // for optional
 #include <string>    // for string
@@ -68,7 +69,8 @@ enum class LinkClicks {
     NEVER             ///< The tool has its own ways with links
 };
 
-/// How a tool which is not one of the application's own is shown. Those have their places in menu and toolbar.
+/// How a tool is shown in the lists which are made of the tools. The application's own have their places in menu and
+/// toolbar, so they only say what the preferences of the buttons need.
 struct ToolPresentation {
     std::string icon;         ///< The name of an icon, or the absolute path of an image
     std::string description;  ///< The tooltip of its button (empty: its name)
@@ -77,6 +79,9 @@ struct ToolPresentation {
     std::string canvasKey;    ///< Selects it while the canvas has the keyboard
     bool toolbarButton = true;
     CommandPlace place{};  ///< Among the commands of the others, see CommandSpec::place
+    /// Where the preferences of the buttons list it: smaller numbers first, equal ones in the order the tools were
+    /// added. std::nullopt: it makes no sense on a button, and is listed only for a button which is set to it
+    std::optional<int> buttonPlace = std::numeric_limits<int>::max();
 };
 
 /// The keys which are held down

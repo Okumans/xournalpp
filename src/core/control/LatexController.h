@@ -14,7 +14,8 @@
 
 #pragma once
 
-#include <memory>  // for unique_ptr
+#include <memory>    // for unique_ptr
+#include <optional>  // for optional
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -59,7 +60,8 @@ public:
      * the supplied LaTeX is valid.
      * An existing text or latex element at the given position is replaced.
      */
-    static void insertLatex(PageRef page, Control* ctrl, double x, double y);
+    /// @param color of a new formula; without one, that of the LaTeX tool
+    static void insertLatex(PageRef page, Control* ctrl, double x, double y, std::optional<Color> color = {});
 
     /// What recoloring needs. `alive` says whether the others are still there
     struct RecolorContext {
