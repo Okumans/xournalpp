@@ -14,6 +14,7 @@
 
 #include "model/DocumentWrite.h"  // for DocumentWrite
 #include "model/PageRef.h"        // for PageRef
+#include "model/ShapeBinding.h"   // for OldPoints
 #include "util/Range.h"           // for Range
 
 class Document;
@@ -25,7 +26,9 @@ namespace xoj::undo {
 using MovedArrows = std::vector<std::pair<PageRef, Range>>;
 
 /// Leads the bound arrows on these pages to their elements. Pages which are not in the document are left alone
-MovedArrows rerouteBoundArrows(const DocumentWrite& write, const std::vector<PageRef>& pages);
+/// @param old if given, the arrows which have moved are noted here with the points they had
+MovedArrows rerouteBoundArrows(const DocumentWrite& write, const std::vector<PageRef>& pages,
+                               xoj::shape::OldPoints* old = nullptr);
 
 /// Tells the listeners of the pages, when the document is not locked any more
 void tell(MovedArrows moved);
