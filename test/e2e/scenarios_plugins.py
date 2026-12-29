@@ -392,7 +392,8 @@ def tool_style_bar(t: T) -> None:
 
     t.click(*DRAWING_TOOL_BUTTONS["stamp"])
     t.park_pointer()
-    t.check(not row_visible(t), "the stamp has neither a color nor a width: no bar")
+    # The first click after the start: a busy computer may take longer than one look at the screen
+    t.check(t.wait_for(lambda: not row_visible(t)), "the stamp has neither a color nor a width: no bar")
     t.click(*DRAWING_TOOL_BUTTONS["ruler"])
     t.park_pointer()
     t.check(row_visible(t), "the ruler has a bar")
