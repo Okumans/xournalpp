@@ -228,11 +228,13 @@ void SettingsDialogPluginTab::storeEntry(Entry& entry, const std::function<void(
         if (refusal.empty()) {
             const auto text = settings.get(id);
             const auto old = text ? json::parse(*text) : std::nullopt;
-            if (xoj::form::isSame(change.value, change.field.effective(old ? &*old : nullptr))) {
+            // Also if the value is the old one: a path from the script becomes one of the user
+            const bool picked = change.picked.has_value();
+            if (!picked && xoj::form::isSame(change.value, change.field.effective(old ? &*old : nullptr))) {
                 continue;  // Changed and changed back
             }
             // A default which changes later applies to who did not choose otherwise
-            const bool isDefault = xoj::form::isSame(change.value, change.field.getDefault());
+            const bool isDefault = !picked && xoj::form::isSame(change.value, change.field.getDefault());
             const auto result = isDefault ? (settings.remove(id) ? PluginSettings::Result::CHANGED :
                                                                    PluginSettings::Result::UNCHANGED) :
                                             settings.set(id, json::write(change.value).value_or(""));
@@ -240,6 +242,9 @@ void SettingsDialogPluginTab::storeEntry(Entry& entry, const std::function<void(
                 control.getEvents().noteSetting(entry.plugin, id, "");
             } else if (result != PluginSettings::Result::UNCHANGED) {
                 refusal = _("It is too large to be stored");
+            }
+            if (picked && refusal.empty()) {
+                settings.notePicked(id, change.picked->real);
             }
         }
         if (!refusal.empty() && tell) {

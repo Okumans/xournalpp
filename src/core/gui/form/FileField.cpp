@@ -1,4 +1,5 @@
 #include <algorithm>  // for any_of
+#include <optional>   // for optional
 #include <string>     // for string
 #include <utility>    // for move
 #include <vector>     // for vector
@@ -60,6 +61,7 @@ public:
                 reset, +[](FileRow* self) {
                     gtk_widget_grab_focus(self->getControl());  // This button goes away
                     self->current = self->defaultValue;
+                    self->picked.reset();
                     self->update();
                     self->onChanged();
                 });
@@ -73,8 +75,10 @@ private:
 
     void display(const json::Value& value) override {
         current = value;
+        picked.reset();
         update();
     }
+    const PickedFile* getPicked() const override { return picked ? &*picked : nullptr; }
     json::Value read() const override { return current; }
 
     void update() {
@@ -103,6 +107,11 @@ private:
                             refuse(_("The name of this file has characters which cannot be stored. Rename it first"));
                         } else {
                             current = json::Value{text};
+                            picked.reset();
+                            std::error_code error;
+                            if (fs::path real = fs::canonical(path, error); !error && options.mode == PathMode::OPEN) {
+                                picked = PickedFile{text, std::move(real)};
+                            }
                             update();
                             onChanged();
                         }
@@ -114,6 +123,7 @@ private:
     std::string description;
     json::Value defaultValue;
     json::Value current;
+    std::optional<PickedFile> picked;
     GtkWidget* reset;
     PathChooser chooser;
 };
@@ -136,6 +146,7 @@ public:
         }
         return options.mode == PathMode::FOLDER ? _("Choose a folder") : _("Choose a file");
     }
+    bool isFileToRead() const override { return options.mode == PathMode::OPEN; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<FileRow>(*this, options); }
 
 private:

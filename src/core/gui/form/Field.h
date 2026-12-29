@@ -78,6 +78,9 @@ public:
     /// Why the user cannot leave this value there, or an empty text
     virtual std::string refusal(const json::Value&) const { return {}; }
 
+    /// Whether the value is a file which the user picks to be read
+    virtual bool isFileToRead() const { return false; }
+
     virtual std::unique_ptr<FieldRow> makeRow() const = 0;
 
 protected:

@@ -87,6 +87,16 @@ json::Object Form::getValues() {
     return collect();
 }
 
+std::vector<PickedFile> Form::getPicked() const {
+    std::vector<PickedFile> files;
+    for (const auto& item: items) {
+        if (const PickedFile* picked = item->row->getPicked()) {
+            files.push_back(*picked);
+        }
+    }
+    return files;
+}
+
 std::string Form::refusalOf(const Item& item, const json::Object& values) const {
     const json::Value& value = item.row->getValue();
     std::string refusal = item.spec.field->refusal(value);
@@ -202,7 +212,9 @@ std::vector<Form::Change> Form::takeChanges() {
     std::vector<Change> changes;
     for (const auto& item: items) {
         if (std::exchange(item->touched, false)) {
-            changes.push_back({*item->spec.field, item->row->getValue(), refusalOf(*item, values)});
+            const PickedFile* picked = item->row->getPicked();
+            changes.push_back({*item->spec.field, item->row->getValue(), refusalOf(*item, values),
+                               picked ? std::optional(*picked) : std::nullopt});
         }
     }
     return changes;

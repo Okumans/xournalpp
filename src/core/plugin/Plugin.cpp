@@ -42,6 +42,7 @@ extern "C" {
 
 #include "LuaJson.h"               // for pushJson
 #include "PluginDocumentWindow.h"  // for PluginDocumentWindow
+#include "PluginSettings.h"        // for PluginSettings
 #include "ScriptDocument.h"        // for ScriptDocument
 #include "ScriptTool.h"            // for ToolScript, makeScriptTool
 #include "luapi_application.h"     // for luaopen_app
@@ -168,6 +169,7 @@ void Plugin::withdraw() {
     aliveFlag.invalidate();
     // They hold functions of the script
     fieldGroups.clear();
+    pickedInDialogs.clear();
     eventHandlers.clear();
     commands.clear();
     // None of their functions is called any more, also not the one which ends a gesture
@@ -972,6 +974,39 @@ void Plugin::removeFields(int number) {
     if (host) {
         host->fieldsChanged(*this);
     }
+}
+
+void Plugin::allowPicture(xoj::form::PickedFile file) {
+    if (closing) {
+        return;
+    }
+    std::erase_if(pickedInDialogs, [&](const auto& other) { return other.path == file.path; });
+    pickedInDialogs.push_back(std::move(file));
+}
+
+std::optional<fs::path> Plugin::findPickedPicture(const std::string& path) const {
+    std::error_code error;
+    const fs::path now = fs::canonical(fs::path(std::u8string(path.begin(), path.end())), error);
+    if (error) {
+        return std::nullopt;
+    }
+    for (const auto& file: pickedInDialogs) {
+        if (file.path == path && file.real == now) {
+            return file.real;
+        }
+    }
+    const xoj::plugin::PluginSettings settings(*control->getSettings(), getId());
+    for (const auto& group: fieldGroups) {
+        for (const auto& field: group->fields) {
+            if (!field.field->isFileToRead()) {
+                continue;
+            }
+            if (const auto real = settings.getPicked(field.field->getId(), path); real && *real == now) {
+                return real;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 const xoj::form::Field* Plugin::findField(std::string_view name) const {

@@ -1,15 +1,27 @@
 local xoj = require("xoj")
-local picture = xoj.image("stamp.png")
 
 xoj.settings.add{
   title = "Stamp",
   fields = {
+    { kind = "file", id = "stampPicture", label = "Picture", filter = { "*.png", "*.jpg", "*.jpeg" },
+      default = "stamp.png" },
     { kind = "number", id = "stampWidth", label = "Width", description = "In points. The height follows the picture",
       min = 10, max = 400, default = 48 },
     { kind = "switch", id = "stampCentered", label = "Center on the pointer",
       description = "Otherwise the pointer is the top left corner", default = true },
   },
 }
+
+local picture
+
+local function loadPicture()
+  local ok, result = pcall(xoj.image, xoj.settings.get("stampPicture"))
+  if not ok then xoj.toast("The picture of the stamp cannot be read") end
+  picture = ok and result or xoj.image("stamp.png")
+end
+
+loadPicture()
+xoj.events.on("settingsChanged", loadPicture)
 
 -- One table for the preview and for the new element
 local function box(e)

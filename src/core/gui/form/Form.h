@@ -11,18 +11,20 @@
 #include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for shared_ptr, unique_ptr
-#include <string>      // for string
-#include <vector>      // for vector
+#include <optional>
+#include <string>  // for string
+#include <vector>  // for vector
 
 #include <adwaita.h>  // for AdwPreferencesGroup
 
 #include "util/Json.h"              // for Object, Value
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
+#include "FieldRow.h"  // for PickedFile
+
 namespace xoj::form {
 
 class Field;
-class FieldRow;
 
 /// A field in a form
 struct FormField {
@@ -54,12 +56,16 @@ public:
     /// Asks each field, shows what is wrong and goes to the first refused one. @return whether nothing is wrong
     bool validate();
 
+    /// The files which are values because the user picked them here
+    std::vector<PickedFile> getPicked() const;
+
     void focusFirst();
 
     struct Change {
         const Field& field;
         json::Value value;
         std::string refusal;
+        std::optional<PickedFile> picked;
     };
     /// What the user changed and is not taken yet
     std::vector<Change> takeChanges();
