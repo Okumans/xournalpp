@@ -25,9 +25,6 @@ public:
     IsoDottedBackgroundView(double pageWidth, double pageHeight, Color backgroundColor, const BackgroundConfig& config);
     virtual ~IsoDottedBackgroundView() = default;
 
-    /// The corners which have a dot
-    SnapGrid snapGrid() const override;
-
 protected:
     double strokeWidth() const override;
     virtual void paintGrid(cairo_t* cr, int cols, int rows, double xstep, double ystep, double xOffset,

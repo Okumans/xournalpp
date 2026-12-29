@@ -141,7 +141,8 @@ struct Fixture {
     std::unique_ptr<SnapToGridInputHandler> snap;
     Painting painting;
 
-    explicit Fixture(const Paper& paper, double tolerance = 0.5) {
+    /// @param tile paint the page in squares of this size (in points), each with its own clip; 0: at once
+    explicit Fixture(const Paper& paper, double tolerance = 0.5, int tile = 0) {
         settings.setSnapGrid(true);
         settings.setSnapGridSize(GRID);
         settings.setSnapGridTolerance(tolerance);
@@ -156,7 +157,16 @@ struct Fixture {
         xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
         cairo_scale(cr.get(), ZOOM, ZOOM);
-        xoj::view::BackgroundView::drawForPage(cr.get(), page, xoj::view::BACKGROUND_SHOW_ALL);
+        const double size = tile > 0 ? tile : std::max(paper.width, paper.height);
+        for (double top = 0; top < paper.height; top += size) {
+            for (double left = 0; left < paper.width; left += size) {
+                cairo_save(cr.get());
+                cairo_rectangle(cr.get(), left, top, size, size);
+                cairo_clip(cr.get());
+                xoj::view::BackgroundView::drawForPage(cr.get(), page, xoj::view::BACKGROUND_SHOW_ALL);
+                cairo_restore(cr.get());
+            }
+        }
         cairo_surface_flush(surface.get());
         painting.w = w;
         painting.h = h;
@@ -272,6 +282,26 @@ TEST(SnapToLines, snapsToPaintedDots) {
                     ++wrong;
                 }
             }
+        }
+    }
+}
+
+/// A screen paints a page in parts, and again where something changed: the same dots as the page painted at once
+TEST(SnapToLines, aPartPaintedAgainHasTheDotsOfTheWholePage) {
+    for (const Paper& paper: dotPapers()) {
+        for (const int tile: {37, 64, 131}) {
+            SCOPED_TRACE(describe(paper) + " tiles of " + std::to_string(tile));
+            const Fixture whole(paper);
+            const Fixture parts(paper, 0.5, tile);
+            int different = 0;
+            int lowest = 0;
+            for (size_t i = 0; i < whole.painting.ink.size(); ++i) {
+                if (whole.painting.ink[i] != parts.painting.ink[i]) {
+                    ++different;
+                    lowest = static_cast<int>(i) / whole.painting.w;
+                }
+            }
+            EXPECT_EQ(different, 0) << "down to " << lowest / ZOOM << " pt";
         }
     }
 }
