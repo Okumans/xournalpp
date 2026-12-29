@@ -42,3 +42,11 @@ void LinedBackgroundView::draw(cairo_t* cr) const {
     cairo_stroke(cr);
     cairo_restore(cr);
 }
+
+auto LinedBackgroundView::snapGrid() const -> SnapGrid {
+    SnapGrid grid = RuledBackgroundView::snapGrid();
+    if (margin >= 0.0 && margin <= pageWidth) {
+        grid.x.at = {margin};
+    }
+    return grid;
+}

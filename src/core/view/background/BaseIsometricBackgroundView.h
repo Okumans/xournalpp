@@ -29,8 +29,8 @@ public:
 
     virtual void draw(cairo_t* cr) const override;
 
-    /// The corners and the middles of the upright sides of the triangles
-    static SnapGrid snapGrid(double pageWidth, double pageHeight, const BackgroundConfig& config);
+    /// The corners of the triangles
+    SnapGrid snapGrid() const;
 
 private:
     /// Where the triangles are on a page: centred, one side length away from the edges at least

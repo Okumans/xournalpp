@@ -57,3 +57,13 @@ void DottedBackgroundView::draw(cairo_t* cr) const {
     cairo_stroke(cr);
     cairo_restore(cr);
 }
+
+auto DottedBackgroundView::snapGrid() const -> SnapGrid {
+    const double halfLineWidth = 0.5 * lineWidth;
+    const auto [firstX, lastX] = getIndexBounds(0.0, pageWidth, squareSize, halfLineWidth, pageWidth);
+    const auto [firstY, lastY] = getIndexBounds(0.0, pageHeight, squareSize, halfLineWidth, pageHeight);
+    if (lastX < firstX || lastY < firstY) {
+        return {};  // No row or no column: no dot
+    }
+    return {SnapLines::every(squareSize, 0.0, firstX, lastX), SnapLines::every(squareSize, 0.0, firstY, lastY)};
+}

@@ -452,6 +452,38 @@ TEST_F(ToolGestureCharacterizationGtk, linesAndRecognizedShapes) {
     tearDown();
 }
 
+/// Both corners of a low shape may snap to the same ruled line: it keeps its height then
+TEST_F(ToolGestureCharacterizationGtk, snappingDoesNotPressARecognizedShapeFlat) {
+    setUp();
+    Settings* settings = control->getSettings();
+    settings->setSnapRecognizedShapesEnabled(true);
+    settings->setSnapGrid(true);
+    settings->setSnapGridTolerance(1);
+    settings->setStrokeRecognizerMinSize(10);
+    edit([&](const DocumentWrite& write) { page->setBackgroundType(write, PageType("ruled", "r1=240")); });
+    choose(TOOL_PEN);
+    control->getToolHandler()->setDrawingType(DRAWING_TYPE_SHAPE_RECOGNIZER);
+
+    // A rectangle from (100, 40) to (250, 130): the line at 80 is the nearest one of its upper and its lower edge
+    const std::vector<std::pair<double, double>> corners{{100, 40}, {250, 40}, {250, 130}, {100, 130}, {100, 40}};
+    view->onButtonPressEvent(pos(100, 40));
+    for (size_t i = 1; i < corners.size(); ++i) {
+        for (int step = 1; step <= 20; ++step) {
+            view->onMotionNotifyEvent(
+                    pos(corners[i - 1].first + (corners[i].first - corners[i - 1].first) * step / 20,
+                        corners[i - 1].second + (corners[i].second - corners[i - 1].second) * step / 20));
+        }
+    }
+    view->onButtonReleaseEvent(pos(100, 40));
+    pump();
+
+    ASSERT_EQ(elementCount(), 1U);
+    const Element* e = *page->getSelectedLayer()->getElementsView().begin();
+    ASSERT_NE(e->getType(), ELEMENT_STROKE) << "recognized as a shape";
+    EXPECT_NEAR(e->getSnappedBounds().height, 90, 3);
+    tearDown();
+}
+
 /// A press of the Play Object tool plays the recording under the pointer, and says so if it cannot
 TEST_F(ToolGestureCharacterizationGtk, playObjectPlaysTheRecordingUnderThePointer) {
     setUp();

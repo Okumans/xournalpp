@@ -27,7 +27,8 @@ namespace {
 
 constexpr bool XOURNAL_KNOWS = true;
 
-/// A pattern of the application, drawn by one of the background views. `View::snapGrid`, if there is one, is its grid
+/// A pattern of the application, drawn by one of the background views. `View::snapGrid`, if there is one, says where
+/// it has drawn its lines
 template <class View>
 class ViewPattern final: public PagePattern {
 public:
@@ -52,10 +53,11 @@ public:
     }
 
     SnapGrid snapGrid(double pageWidth, double pageHeight, const BackgroundConfig& config) const override {
-        if constexpr (requires { View::snapGrid(pageWidth, pageHeight, config); }) {
-            return View::snapGrid(pageWidth, pageHeight, config);
+        if constexpr (requires(const View& view) { view.snapGrid(); }) {
+            return View(pageWidth, pageHeight, Colors::white, config).snapGrid();
+        } else {
+            return {};
         }
-        return {};
     }
 
 private:

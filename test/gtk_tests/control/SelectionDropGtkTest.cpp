@@ -165,6 +165,30 @@ TEST_P(SelectionDropGtk, aDragToAnotherPageIsOneUndoStep) {
     }
 }
 
+TEST_P(SelectionDropGtk, aDragToAnotherPageSnapsToTheLinesOfThatPage) {
+    Settings* settings = control->getSettings();
+    settings->setSnapGrid(true);
+    settings->setSnapGridSize(14.17);
+    settings->setSnapGridTolerance(1);
+    edit([&](const DocumentWrite& write) {
+        pageAt(1)->setBackgroundType(write, PageType("plain"));
+        pageAt(2)->setBackgroundType(write, PageType("ruled", "r1=31"));
+    });
+    Stroke* s = addStroke(1, 100, 100, 180, 100);
+    const auto offset = xournal()->getViewFor(2)->getPixelPosition() - xournal()->getViewFor(1)->getPixelPosition();
+
+    EditSelection* selection = select(1, s);
+    selection->mouseDown(CURSOR_SELECTION_MOVE, 140 * zoom(), 100 * zoom());
+    selection->mouseMove(140 * zoom() + offset.x, 175 * zoom() + offset.y, false, false, false);  // to the next page
+    selection->mouseMove(141 * zoom(), 175 * zoom(), false, false, false);                        // and on it
+    selection->mouseUp();
+    deselect();
+
+    const auto elements = pageAt(2)->getSelectedLayer()->getElementsView();
+    ASSERT_EQ(elements.size(), 1U) << where();
+    EXPECT_NEAR((*elements.begin())->getSnappedBounds().y, 80 + 3 * 31, 1e-6) << "a line of the ruled page";
+}
+
 TEST_P(SelectionDropGtk, aDropBesideEveryPageGoesBack) {
     Stroke* s = addStroke(1, 100, 100, 180, 100);
     const std::string before = where();
