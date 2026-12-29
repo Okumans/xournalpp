@@ -97,8 +97,7 @@ TEST_F(ToolQuestionsGtk, theStatusLineNamesAnAddedTool) {
     ASSERT_TRUE(added);
     ASSERT_TRUE(control->getToolController().selectTool(STAMP_ID));
     pump();
-    EXPECT_EQ(label("statusTool"),
-              control->getToolHandler()->activeCanvasTool().spec().displayName);
+    EXPECT_EQ(label("statusTool"), control->getToolHandler()->activeCanvasTool().spec().displayName);
     EXPECT_EQ(label("statusHint"), "Ctrl+K commands · ? shortcuts");
 }
 

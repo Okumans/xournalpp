@@ -8,8 +8,8 @@
 
 #include <glib.h>  // for g_message
 
-#include "control/ToolHandler.h"               // for ToolHandler
-#include "control/canvastool/CanvasTool.h"     // for CanvasTool
+#include "control/ToolHandler.h"                 // for ToolHandler
+#include "control/canvastool/CanvasTool.h"       // for CanvasTool
 #include "control/settings/Settings.h"           // for Settings
 #include "control/settings/SettingsEnums.h"      // for Button, BUTTON_ERASER
 #include "gui/PageView.h"                        // for XojPageView

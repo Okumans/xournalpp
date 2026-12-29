@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../PageViewTestPeer.h"
 #include "control/ToolHandler.h"
 #include "control/settings/ButtonConfig.h"
 #include "gui/inputdevices/InputContext.h"
@@ -25,7 +26,6 @@
 #include "model/Link.h"
 #include "undo/UndoRedoHandler.h"
 
-#include "../PageViewTestPeer.h"
 #include "ToolFixture.h"
 
 namespace {
