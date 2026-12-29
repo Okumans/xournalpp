@@ -12,6 +12,7 @@
 #include <numbers>
 #include <numeric>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -324,36 +325,71 @@ TEST(Alignment, madeUpHandwritingStaysInOnePieceAndSketchesStayApart) {
     EXPECT_EQ(unitsOf(sketches.all).size(), 2U);
 }
 
+const std::string CLICK_ONE = "Click a selected object to line the others up with it.";
+
+TEST(AlignOffer, theChosenObjectIsATargetWhileThereIsOne) {
+    const std::vector<AlignUnit> two{unit(0, 0, 10, 10), unit(50, 0, 10, 10)};
+    EXPECT_TRUE(offerFor(two, AlignTo::SELECTION, false).choose);
+    EXPECT_FALSE(offerFor(two, AlignTo::SELECTION, false).allows(AlignTo::CHOSEN));
+    EXPECT_EQ(offerFor(two, AlignTo::CHOSEN, false).target, AlignTo::SELECTION) << "none is chosen";
+
+    const auto chosen = offerFor(two, AlignTo::CHOSEN, true);
+    EXPECT_EQ(chosen.targets, (std::vector{AlignTo::SELECTION, AlignTo::CHOSEN, AlignTo::PAGE}));
+    EXPECT_EQ(chosen.target, AlignTo::CHOSEN);
+    EXPECT_EQ(chosen.notes, std::vector<std::string>{"The chosen object stays where it is. Click another selected "
+                                                     "object to choose it instead."});
+    const auto page = offerFor(two, AlignTo::PAGE, true);
+    EXPECT_EQ(page.target, AlignTo::PAGE);
+    EXPECT_TRUE(page.allows(AlignTo::CHOSEN)) << "one can come back to it";
+    EXPECT_EQ(page.notes, std::vector<std::string>{CLICK_ONE});
+
+    const auto one = offerFor(std::span(two).first(1), AlignTo::CHOSEN, false);
+    EXPECT_FALSE(one.choose);
+    EXPECT_EQ(one.target, AlignTo::PAGE);
+    const std::vector<AlignUnit> marks{unit(0, 0, 10, 10, false), unit(50, 0, 10, 10, false)};
+    EXPECT_FALSE(offerFor(marks, AlignTo::SELECTION, false).choose) << "none could line up with it";
+    const std::vector<AlignUnit> besideAMark{unit(0, 0, 10, 10, false), unit(50, 0, 10, 10)};
+    EXPECT_TRUE(offerFor(besideAMark, AlignTo::SELECTION, false).choose);
+}
+
+TEST(Alignment, readingOrderIsRowByRow) {
+    // Not quite in line, and given from the front to the back
+    const std::vector<AlignUnit> units{unit(200, 102, 40, 30), unit(20, 300, 40, 30), unit(10, 108, 40, 20),
+                                       unit(100, 95, 40, 30),  unit(90, 290, 40, 30), unit(5, 500, 40, 30)};
+    EXPECT_EQ(readingOrder(units), (std::vector<size_t>{2, 3, 0, 1, 4, 5}));
+    EXPECT_TRUE(readingOrder({}).empty());
+}
+
 TEST(AlignOffer, saysWhatCanBeUsedAndWhy) {
     using Notes = std::vector<std::string>;
     using Targets = std::vector<AlignTo>;
     const std::vector<AlignUnit> three{unit(0, 0, 10, 10), unit(50, 0, 10, 10), unit(90, 0, 10, 10)};
 
-    const auto several = offerFor(three, false);
+    const auto several = offerFor(three, AlignTo::SELECTION, false);
     EXPECT_TRUE(several.allows(AlignEdge::BOTH));
     EXPECT_TRUE(several.allows(SpaceAxis::DOWN));
     EXPECT_EQ(several.targets, (Targets{AlignTo::SELECTION, AlignTo::PAGE}));
     EXPECT_EQ(several.target, AlignTo::SELECTION);
-    EXPECT_EQ(several.notes, Notes{});
-    EXPECT_EQ(offerFor(three, true).target, AlignTo::PAGE);
+    EXPECT_EQ(several.notes, Notes{CLICK_ONE});
+    EXPECT_EQ(offerFor(three, AlignTo::PAGE, false).target, AlignTo::PAGE);
 
-    const auto two = offerFor(std::span(three).first(2), false);
+    const auto two = offerFor(std::span(three).first(2), AlignTo::SELECTION, false);
     EXPECT_TRUE(two.allows(AlignEdge::LEFT));
     EXPECT_FALSE(two.allows(SpaceAxis::ACROSS));
 
-    const auto one = offerFor(std::span(three).first(1), false);
+    const auto one = offerFor(std::span(three).first(1), AlignTo::SELECTION, false);
     EXPECT_TRUE(one.allows(AlignEdge::LEFT));
     EXPECT_FALSE(one.allows(AlignTo::SELECTION));
     EXPECT_TRUE(one.allows(AlignTo::PAGE));
     EXPECT_EQ(one.target, AlignTo::PAGE);
     EXPECT_EQ(one.notes, Notes{"One object is aligned to the page."});
 
-    const auto onlyArrows = offerFor({}, false);
+    const auto onlyArrows = offerFor({}, AlignTo::SELECTION, false);
     EXPECT_FALSE(onlyArrows.allows(AlignEdge::LEFT));
     EXPECT_FALSE(onlyArrows.allows(AlignTo::PAGE));
     EXPECT_EQ(onlyArrows.notes, Notes{"Attached arrows follow their shapes."});
 
-    const auto onlyMark = offerFor(std::vector{unit(0, 0, 10, 10, false)}, false);
+    const auto onlyMark = offerFor(std::vector{unit(0, 0, 10, 10, false)}, AlignTo::SELECTION, false);
     EXPECT_FALSE(onlyMark.allows(AlignEdge::LEFT));
     EXPECT_FALSE(onlyMark.allows(AlignTo::SELECTION));
     EXPECT_EQ(onlyMark.notes, Notes{"Marks on PDF text stay on their words."});
@@ -365,12 +401,14 @@ TEST(AlignOffer, saysHowManyObjectsTheStrokesAre) {
     e.stroke(0, 0, 10, 10);
     e.stroke(12, 0, 20, 10);
     e.stroke(22, 0, 30, 10);
-    EXPECT_EQ(offerFor(unitsOf(e.all), false).notes,
+    EXPECT_EQ(offerFor(unitsOf(e.all), AlignTo::SELECTION, false).notes,
               (Notes{"One object is aligned to the page.", "3 strokes count as 1 object."}));
     e.stroke(200, 0, 210, 10);  // by itself: nothing to say about it
-    EXPECT_EQ(offerFor(unitsOf(e.all), false).notes, Notes{"3 strokes count as 1 object."});
+    EXPECT_EQ(offerFor(unitsOf(e.all), AlignTo::SELECTION, false).notes,
+              (Notes{CLICK_ONE, "3 strokes count as 1 object."}));
     e.stroke(212, 0, 220, 10);
-    EXPECT_EQ(offerFor(unitsOf(e.all), false).notes, Notes{"5 strokes count as 2 objects."});
+    EXPECT_EQ(offerFor(unitsOf(e.all), AlignTo::SELECTION, false).notes,
+              (Notes{CLICK_ONE, "5 strokes count as 2 objects."}));
 }
 
 TEST(Alignment, theSweepFindsTheSameSetsAsComparingAll) {

@@ -151,6 +151,8 @@ public:
 
 private:
     void onSettingsChanged(SettingsGroup changed);
+    /// What can be done with the selection, or whether there is one, may have changed
+    void updateSelectionCommands();
 
 public:
     // Menu Help

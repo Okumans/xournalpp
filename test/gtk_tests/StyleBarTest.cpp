@@ -673,19 +673,21 @@ TEST_F(StyleBarTest, AlignPanelAsksForWhatIsOffered) {
     using xoj::align::SpaceAxis;
     setState(rectangles());
     EXPECT_FALSE(groupVisible("align"));
-    setState(withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
+    setState(
+            withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::CHOSEN, AlignTo::PAGE}}));
     EXPECT_TRUE(groupVisible("align"));
     for (GtkWidget* group: {bar->groupWidget(StyleGroup::Align), bar->menuGroupWidget(StyleGroup::Align)}) {
         const AlignPanel panel(group);
-        ASSERT_EQ(panel.all.size(), 11U);
-        EXPECT_EQ(panel.usable(), "+++++++++++");
+        ASSERT_EQ(panel.all.size(), 12U);
+        EXPECT_EQ(panel.usable(), "++++++++++++");
         EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[9])));
-        const std::vector<xoj::align::AlignCommand> commands{
-                AlignEdge::LEFT,   AlignEdge::CENTER, AlignEdge::RIGHT,  AlignEdge::TOP,  AlignEdge::MIDDLE,
-                AlignEdge::BOTTOM, AlignEdge::BOTH,   SpaceAxis::ACROSS, SpaceAxis::DOWN, AlignTo::PAGE};
+        const std::vector<xoj::align::AlignCommand> commands{AlignEdge::LEFT, AlignEdge::CENTER, AlignEdge::RIGHT,
+                                                             AlignEdge::TOP,  AlignEdge::MIDDLE, AlignEdge::BOTTOM,
+                                                             AlignEdge::BOTH, SpaceAxis::ACROSS, SpaceAxis::DOWN,
+                                                             AlignTo::CHOSEN, AlignTo::PAGE};
         for (size_t i = 0; i < commands.size(); ++i) {
             source.lastEdit = {};
-            GtkWidget* b = panel.all[i < 9 ? i : 10];
+            GtkWidget* b = panel.all[i < 9 ? i : i + 1];
             if (GTK_IS_TOGGLE_BUTTON(b)) {
                 gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(b), true);
             } else {
@@ -708,7 +710,7 @@ TEST_F(StyleBarTest, AlignPanelSaysWhatCannotBeUsed) {
 
     // Two objects
     setState(withAlign({.align = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
-    EXPECT_EQ(panel.usable(), "+++++++--++");
+    EXPECT_EQ(panel.usable(), "+++++++--+-+");
     EXPECT_EQ(tooltip(7), "Space Evenly Across (Alt+Shift+H)\nNeeds three objects");
     EXPECT_FALSE(gtk_widget_get_visible(notes));
     // One
@@ -716,16 +718,16 @@ TEST_F(StyleBarTest, AlignPanelSaysWhatCannotBeUsed) {
                         .targets = {AlignTo::PAGE},
                         .target = AlignTo::PAGE,
                         .notes = {"One object is aligned to the page.", "3 strokes count as 1 object."}}));
-    EXPECT_EQ(panel.usable(), "+++++++---+");
-    EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[10])));
+    EXPECT_EQ(panel.usable(), "+++++++----+");
+    EXPECT_TRUE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[11])));
     EXPECT_TRUE(gtk_widget_get_visible(notes));
     EXPECT_EQ(labelText(notes), "One object is aligned to the page.\n3 strokes count as 1 object.");
     // None: the button is there, and says why
     setState(withAlign({.notes = {"Attached arrows follow their shapes."}}));
     EXPECT_TRUE(groupVisible("align"));
-    EXPECT_EQ(panel.usable(), "-----------");
+    EXPECT_EQ(panel.usable(), "------------");
     EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[9])));
-    EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[10])));
+    EXPECT_FALSE(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(panel.all[11])));
     // Three again
     setState(withAlign({.align = true, .space = true, .targets = {AlignTo::SELECTION, AlignTo::PAGE}}));
     EXPECT_EQ(tooltip(7), "Space Evenly Across (Alt+Shift+H)");
@@ -758,6 +760,33 @@ TEST_F(StyleBarTest, AlignPanelClosesToTheCanvasAndHasItsIcons) {
                     << set << " " << icon;
         }
     }
+}
+
+/// The first click on the canvas is not lost to closing it
+TEST_F(StyleBarTest, AlignPopoverStaysUntilTheKeyboardGoesElsewhere) {
+    int focused = 0;
+    bar->setFocusCanvasCallback([&]() { ++focused; });
+    setState(withAlign({.align = true}));
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Align), GTK_TYPE_MENU_BUTTON));
+    GtkPopover* popover = gtk_menu_button_get_popover(button);
+    EXPECT_FALSE(gtk_popover_get_autohide(popover));
+    GtkWidget* entry = gtk_entry_new();
+    gtk_box_append(GTK_BOX(gtk_window_get_child(GTK_WINDOW(window))), entry);
+    for (int i = 0; i < 2; ++i) {
+        gtk_menu_button_popup(button);
+        pump(50);
+        ASSERT_TRUE(gtk_widget_get_visible(GTK_WIDGET(popover)));
+        GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(window));
+        ASSERT_NE(focus, nullptr);
+        EXPECT_TRUE(gtk_widget_is_ancestor(focus, GTK_WIDGET(popover))) << "it gets the keyboard as any other";
+        gtk_widget_grab_focus(entry);
+        pump(50);
+        EXPECT_FALSE(gtk_widget_get_visible(GTK_WIDGET(popover)));
+        GtkWidget* after = gtk_window_get_focus(GTK_WINDOW(window));
+        EXPECT_TRUE(after && gtk_widget_is_ancestor(after, entry)) << "the keyboard stays there";
+        EXPECT_EQ(focused, 0);
+    }
+    setState(StyleBarState{});
 }
 
 TEST_F(StyleBarTest, LinkButtonShowsWhetherThereIsALink) {

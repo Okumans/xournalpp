@@ -52,10 +52,12 @@ protected:
         }
     }
 
-    /// A window with two empty pages
-    void open(ToolType type, double zoom) {
+    /// A window with two empty pages, or with one: that is the current one in any case
+    void open(ToolType type, double zoom, bool twoPages = true) {
         setUp();
-        control->getPageBackgroundChangeController()->insertNewPage(1, false);
+        if (twoPages) {
+            control->getPageBackgroundChangeController()->insertNewPage(1, false);
+        }
         control->firePageSelected(page);
         control->getZoomControl()->setZoom(zoom);
         pump();

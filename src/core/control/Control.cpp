@@ -1062,9 +1062,7 @@ void Control::undoRedoChanged() {
         this->win->setRedoDescription(undoRedo->redoDescription());
         windowTitle->update();
     }
-    if (alignController) {
-        alignController->selectionChanged();  // a change of size can part strokes, or join them
-    }
+    updateSelectionCommands();  // a change of size can part strokes, or join them
     styleBarController->notifyChanged();
 }
 
@@ -1431,14 +1429,19 @@ void Control::setClipboardHandlerSelection(EditSelection* selection) {
     if (this->clipboard) {
         this->clipboard->setSelection(selection);
     }
-    if (statusLine) {
-        statusLine->setSelectionActive(selection != nullptr);
-    }
     if (this->actionDB) {
         this->actionDB->enableAction(Action::EDIT_LINK, selection != nullptr);
     }
+    updateSelectionCommands();
+}
+
+void Control::updateSelectionCommands() {
     if (this->alignController) {
         this->alignController->selectionChanged();
+    }
+    if (this->statusLine) {
+        const bool selected = this->win && this->win->getXournal() && this->win->getXournal()->getSelection();
+        this->statusLine->setSelection(selected, this->alignController && this->alignController->offer().choose);
     }
 }
 

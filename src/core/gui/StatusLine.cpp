@@ -86,15 +86,20 @@ void StatusLine::setTextEditing(bool editing) {
     updateHint();
 }
 
-void StatusLine::setSelectionActive(bool active) {
-    selectionActive = active;
-    updateHint();
+void StatusLine::setSelection(bool active, bool canChooseObject) {
+    if (selectionActive != active || this->canChooseObject != canChooseObject) {
+        selectionActive = active;
+        this->canChooseObject = canChooseObject;
+        updateHint();
+    }
 }
 
 void StatusLine::updateHint() {
     const char* text;
     if (textEditing) {
         text = _("Esc finish · Ctrl+B bold");
+    } else if (canChooseObject) {
+        text = _("Del delete · arrows nudge · click again: align to it");
     } else if (selectionActive) {
         text = _("Del delete · arrows nudge");
     } else if (control.getToolHandler()->activeCanvasTool().pansView()) {

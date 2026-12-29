@@ -1,8 +1,9 @@
 #include "UndoRedoController.h"
 
-#include "gui/MainWindow.h"        // for MainWindow
-#include "gui/XournalView.h"       // for XournalView
-#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
+#include "control/stylebar/StyleBarController.h"  // for StyleBarController
+#include "gui/MainWindow.h"                       // for MainWindow
+#include "gui/XournalView.h"                      // for XournalView
+#include "undo/UndoRedoHandler.h"                 // for UndoRedoHandler
 
 #include "Control.h"  // for Control
 
@@ -32,6 +33,8 @@ void UndoRedoController::reselect(Control* control) {
 
 void UndoRedoController::undo(Control* control) {
     endRunningGesture(control);
+    // The same objects are selected afterwards, if they are still there: an open popover of the style bar may stay
+    const auto hold = control->getStyleBarController()->holdNotifications();
     UndoRedoController handler(control);
     handler.before();
 
@@ -42,6 +45,7 @@ void UndoRedoController::undo(Control* control) {
 
 void UndoRedoController::redo(Control* control) {
     endRunningGesture(control);
+    const auto hold = control->getStyleBarController()->holdNotifications();
     UndoRedoController handler(control);
     handler.before();
 

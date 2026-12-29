@@ -504,6 +504,11 @@ auto EditSelectionContents::transformFor(const SelectionFrame& now) const -> Sel
     return t;
 }
 
+auto EditSelectionContents::changeSinceRelease(const SelectionFrame& now) const -> xoj::util::Matrix {
+    return now == this->frame ? xoj::util::Matrix() :
+                                transformFor(now).matrix() * transformFor(this->frame).matrix().inverse();
+}
+
 auto EditSelectionContents::labelledShapesAtBase() const -> LabelledShapes {
     LabelledShapes result;
     for (const Element* e: this->selected) {
@@ -783,9 +788,7 @@ void EditSelectionContents::renderBuffer(const xoj::util::Matrix& matrix, double
 void EditSelectionContents::paint(cairo_t* cr, double zoom, const SelectionFrame& now, bool isResizing,
                                   const xoj::view::DeviceGrid& grid) {
     using xoj::util::Matrix;
-    // What the running gesture does to the elements as they are
-    const Matrix pending =
-            now == this->frame ? Matrix() : transformFor(now).matrix() * transformFor(this->frame).matrix().inverse();
+    const Matrix pending = changeSinceRelease(now);
     const double determinant = pending.xx * pending.yy - pending.xy * pending.yx;
     if (!std::isfinite(determinant) || determinant == 0.0) {
         return;

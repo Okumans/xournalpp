@@ -19,6 +19,8 @@ constexpr const char* ACTION_NAMES[] = {// Action to string conversion map
                                         "arrange-selection-order",
                                         "align-selection",
                                         "align-to",
+                                        "align-to-chosen",
+                                        "align-to-next",
                                         "space-selection",
                                         "undo",
                                         "redo",

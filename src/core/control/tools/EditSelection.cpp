@@ -1,6 +1,6 @@
 #include "EditSelection.h"
 
-#include <algorithm>  // for min, max, stable_sort
+#include <algorithm>  // for all_of, min, max, stable_sort
 #include <cmath>      // for abs, cos, sin, cop...
 #include <cstddef>    // for size_t
 #include <limits>     // for numeric_limits
@@ -52,6 +52,7 @@
 #include "util/Util.h"                            // for cairo_set_dash_from_vector
 #include "util/glib_casts.h"                      // for wrap_v
 #include "util/i18n.h"                            // for _
+#include "util/safe_casts.h"                      // for ceil_cast, floor_cast
 #include "util/serializing/InputStreamException.h"  // for InputStreamException
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
@@ -1545,7 +1546,47 @@ auto EditSelection::getPaintBoundsInView() const -> Range {
             }
         }
     }
+    if (const auto pin = this->getPinLayout(zoom)) {
+        const Range mark = pin->bounds();
+        rg.addPoint(viewpos.x + mark.minX, viewpos.y + mark.minY);
+        rg.addPoint(viewpos.x + mark.maxX, viewpos.y + mark.maxY);
+    }
     return rg;
+}
+
+void EditSelection::setPinned(const std::optional<Rectangle<double>>& area) {
+    if (area != this->pinned) {
+        this->pinned = area;
+        this->view->getXournal()->repaintSelection();
+    }
+}
+
+auto EditSelection::getPinLayout(double zoom) const -> std::optional<SelectionPin::Layout> {
+    if (!this->pinned) {
+        return std::nullopt;
+    }
+    const auto change = xoj::util::Matrix::SCALING(zoom, zoom) * this->contents->changeSinceRelease(this->getFrame());
+    const auto& p = *this->pinned;
+    const SelectionPin::Corners corners{change * xoj::util::Point<double>(p.x, p.y),
+                                        change * xoj::util::Point<double>(p.x + p.width, p.y),
+                                        change * xoj::util::Point<double>(p.x + p.width, p.y + p.height),
+                                        change * xoj::util::Point<double>(p.x, p.y + p.height)};
+    if (!std::all_of(corners.begin(), corners.end(),
+                     [](const auto& c) { return std::isfinite(c.x) && std::isfinite(c.y); })) {
+        return std::nullopt;
+    }
+    return SelectionPin::computeLayout(corners, this->view->getWidth() * zoom, this->view->getHeight() * zoom);
+}
+
+void EditSelection::ensurePinnedIsVisible() const {
+    const double zoom = this->view->getXournal()->getZoom();
+    if (const auto pin = this->getPinLayout(zoom)) {
+        const auto viewpos = this->view->getPixelPosition();
+        const Range mark = pin->bounds();
+        this->view->getXournal()->ensureRectIsVisible(
+                floor_cast<int>(viewpos.x + mark.minX), floor_cast<int>(viewpos.y + mark.minY),
+                ceil_cast<int>(mark.getWidth()), ceil_cast<int>(mark.getHeight()));
+    }
 }
 
 void EditSelection::ensureWithinVisibleArea() {
@@ -1616,6 +1657,8 @@ void EditSelection::paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid&
             this->mouseDownType == CURSOR_SELECTION_BOTTOM_LEFT || this->mouseDownType == CURSOR_SELECTION_BOTTOM_RIGHT;
     this->contents->paint(cr, zoom, this->getFrame(), isResizing, grid);
 
+    cairo_matrix_t upright;
+    cairo_get_matrix(cr, &upright);
     // The box and the handles are turned, the elements are already
     if (std::abs(this->rotation) > std::numeric_limits<double>::epsilon()) {
         double rx = (snappedBounds.x + snappedBounds.width / 2) * zoom;
@@ -1655,6 +1698,15 @@ void EditSelection::paint(cairo_t* cr, double zoom, const xoj::view::DeviceGrid&
     cairo_fill_preserve(cr);
     gdk_cairo_set_source_rgba(cr, &selectionColor);
     cairo_stroke(cr);
+
+    if (const auto pin = this->getPinLayout(zoom)) {
+        // The object has been turned already, and the pin stays upright. The handles are above it
+        cairo_matrix_t turned;
+        cairo_get_matrix(cr, &turned);
+        cairo_set_matrix(cr, &upright);
+        SelectionPin::paint(cr, *pin, Util::GdkRGBA_to_rgb(selectionColor));
+        cairo_set_matrix(cr, &turned);
+    }
 
     ToolHandler* toolHandler = view->getXournal()->getControl()->getToolHandler();
     if (!toolHandler->activeCanvasTool().pansView()) {

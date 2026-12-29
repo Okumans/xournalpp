@@ -225,9 +225,19 @@
            <attribute name="target" type="t">0</attribute>
          </item>
          <item>
+           <attribute name="label" translatable="yes">Align to Chosen Object</attribute>
+           <attribute name="action">win.align-to-chosen</attribute>
+           <attribute name="target" type="t">1</attribute>
+         </item>
+         <item>
            <attribute name="label" translatable="yes">Align to Page</attribute>
            <attribute name="action">win.align-to</attribute>
-           <attribute name="target" type="t">1</attribute>
+           <attribute name="target" type="t">2</attribute>
+         </item>
+         <item>
+           <attribute name="label" translatable="yes">Choose Next Object to Align To</attribute>
+           <attribute name="action">win.align-to-next</attribute>
+           <attribute name="accel">&lt;Alt&gt;n</attribute>
          </item>
        </section>
      </submenu>
