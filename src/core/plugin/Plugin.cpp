@@ -172,6 +172,10 @@ void Plugin::withdraw() {
     closing = true;
     // Answers of dialogs which come later are dropped
     aliveFlag.invalidate();
+    removeAdditions();
+}
+
+void Plugin::removeAdditions() {
     // They hold functions of the script
     fieldGroups.clear();
     pickedInDialogs.clear();
@@ -723,13 +727,7 @@ void Plugin::loadScript() {
         g_warning("Could not run plugin Lua file: \"%s\"", char_cast(luafile.u8string().c_str()));
         this->valid = false;
         // What it added before it failed cannot be used
-        fieldGroups.clear();
-        eventHandlers.clear();
-        panels.clear();
-        commands.clear();
-        placeholders.clear();
-        timers.clear();
-        processes.clear();
+        removeAdditions();
         return;
     }
 }

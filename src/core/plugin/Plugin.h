@@ -448,6 +448,8 @@ private:
     void runOnUnload();
     /// Takes back all which the plugin added, and lets go of answers which are still expected
     void withdraw();
+    /// Takes away all that the script has added, and stops what it has started
+    void removeAdditions();
     void closeLua();
     void reportError(const std::string& message);
 
