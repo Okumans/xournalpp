@@ -744,7 +744,7 @@ auto PaperCommandsGtk::backgrounds() -> std::vector<PaperRow> {
                  papers().applyBackgroundToAllPages(control->getCurrentPage()->getBackgroundType());
                  acceptProposal();
              },
-             ":image30 30x20, :image30 30x20, :image30 30x20, @0 -", "Undo: Page background changed"},
+             ":image30 30x20, :image30 30x20, :image30 30x20, @1 -", "Undo: Page background changed"},
             {"a PDF page on all pages",
              [=, this] {
                  papers().applyBackgroundToAllPages(PageType(PageType::PDF));
