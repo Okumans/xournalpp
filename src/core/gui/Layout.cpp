@@ -314,7 +314,10 @@ void Layout::updateVisibility() {
     xoj::util::Point<int> center(round_cast<int>(.5 * (visibleRg.minX + visibleRg.maxX)),
                                  round_cast<int>(.5 * (visibleRg.minY + visibleRg.maxY)));
 
-    // Data to select page based on visibility
+    // The page seen most becomes the current one. Pages seen equally much differ only by the rounding of their
+    // positions: among them the current page stays, or else the first one is taken.
+    constexpr double SAME_SHARE = 1e-6;
+    const size_t currentPage = this->view->getCurrentPage();
     std::optional<size_t> mostPageNr;
     double mostPagePercent = 0;
 
@@ -328,7 +331,9 @@ void Layout::updateVisibility() {
         double percent =
                 intersection.getWidth() * intersection.getHeight() / (visibleRg.getWidth() * visibleRg.getHeight());
 
-        if (percent > mostPagePercent) {
+        const bool asMuch = mostPageNr && std::abs(percent - mostPagePercent) <= SAME_SHARE;
+        if (asMuch ? index == currentPage || (*mostPageNr != currentPage && index < *mostPageNr) :
+                     percent > mostPagePercent) {
             mostPageNr = index;
             mostPagePercent = percent;
         }
