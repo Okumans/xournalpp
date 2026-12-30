@@ -445,6 +445,38 @@ TEST_F(HighZoomGtkTest, theNextPageIsRenderedBeforeItIsScrolledIntoView) {
     EXPECT_TRUE(waitFor([&] { return PageViewTestPeer::bufferZoom(second) == xournal->getZoom(); }));
 }
 
+/// The next step of the wheel comes when the page was just rendered for the one before
+TEST_F(HighZoomGtkTest, thePreviewOfAZoomStepIsAsSharpAsTheLastRender) {
+    zoomTo(HIGH_ZOOM);
+    control->getScheduler()->stop();
+    const auto fineTiles = [this] {
+        std::vector<XojPageView::PageTextureTile> tiles;
+        XojPageView::TextureSyncInfo info;
+        view->syncAndCollectTextureTiles(xournal->getZoom(), scale(), view->getVisiblePart(), tiles, info);
+        return std::count_if(tiles.begin(), tiles.end(), [this](const auto& t) {
+            return gdk_texture_get_width(t.texture) > 0.7 * t.width * scale();
+        });
+    };
+    ASSERT_GT(fineTiles(), 0);
+    control->getZoomControl()->setZoom(HIGH_ZOOM * 0.9);
+    canvasPicture(canvas());
+    ASSERT_GT(fineTiles(), 0) << "without a render between the steps";
+    auto* job = new RenderJob(view);
+    job->run();
+    job->unref();
+    ASSERT_EQ(PageViewTestPeer::bufferZoom(view), xournal->getZoom());
+
+    control->getZoomControl()->setZoom(HIGH_ZOOM * 0.81);
+    ASSERT_NE(PageViewTestPeer::bufferZoom(view), xournal->getZoom()) << "tests nothing";
+    canvasPicture(canvas());
+    EXPECT_GT(fineTiles(), 0) << "only the coarse overview is seen";
+    // They are copied once and not in each frame of the zoom gesture
+    control->getZoomControl()->setZoom(HIGH_ZOOM * 0.8);
+    canvasPicture(canvas());
+    EXPECT_EQ(gtk_xournal_get_last_snapshot_stats(canvas()).rasterPixels, 0);
+    control->getScheduler()->start();
+}
+
 /// Scrolling renders another part of the page while the pointer moves
 TEST_F(HighZoomGtkTest, thePointerDoesNotWaitForThePdfAfterScrolling) {
     scrollTo(0, 0);

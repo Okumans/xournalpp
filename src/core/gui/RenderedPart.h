@@ -77,6 +77,8 @@ public:
     Copied collectTiles(double zoom, const Range& area, bool copyMissing, std::vector<PageTextureTile>& out);
     /// They are copied again when they are needed
     void clearTextures();
+    /// Whether textures were collected of the present render
+    bool hasTextures() const { return !allDirty; }
 
     size_t getBufferBytes() const { return mask.getEstimatedMemoryBytes(); }
     size_t getTextureBytes() const;

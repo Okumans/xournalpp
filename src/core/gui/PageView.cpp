@@ -1623,7 +1623,9 @@ bool XojPageView::syncAndCollectTextureTiles(double zoom, int dpiScale, const Ra
         collect(this->overview, true);
     }
     if (hasBuffer) {
-        collect(this->buffer, !(info.scaledPreview && showOverview));
+        // Of a render which came since the last frame there are no textures yet: without them the preview would be
+        // coarse until the zoom rests
+        collect(this->buffer, !(info.scaledPreview && showOverview) || !this->buffer.hasTextures());
     }
     info.gaps = !xoj::view::coversArea((hasOverview ? this->overview : this->buffer).getExtent(), visiblePart) &&
                 !xoj::view::coversArea(this->buffer.getExtent(), visiblePart);
