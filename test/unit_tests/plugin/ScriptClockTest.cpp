@@ -67,6 +67,26 @@ TEST_F(ScriptClockTest, anEndlessLoopIsStopped) {
 
 TEST_F(ScriptClockTest, anEndlessLoopOfWaitsIsStopped) { EXPECT_FALSE(run("while true do stall() end")); }
 
+/// As when the user clicks on something of the plugin while its script waits
+TEST_F(ScriptClockTest, aCallWithItsOwnLimitDoesNotEndTheOneAroundIt) {
+    static ScriptClock* shared;
+    shared = &clock;
+    lua_register(L.get(), "forever", [](lua_State* L) {
+        const ScriptClock::OwnLimit own(*shared, std::chrono::milliseconds(20));
+        shared->enter();
+        const bool ok = luaL_dostring(L, "while true do end") == LUA_OK;
+        EXPECT_TRUE(shared->isExpired());
+        shared->leave();
+        lua_settop(L, 0);
+        lua_pushboolean(L, ok);
+        return 1;
+    });
+    clock.setLimit(std::chrono::seconds(1));
+    EXPECT_TRUE(run("assert(not forever()) local n = 0; for i = 1, 100000 do n = n + i end; assert(not forever())"));
+    EXPECT_EQ(clock.getLimit(), std::chrono::seconds(1));
+    EXPECT_FALSE(run("while true do forever() end")) << "they count for the one around them too";
+}
+
 }  // namespace
 
 #endif
