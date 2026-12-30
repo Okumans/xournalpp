@@ -646,7 +646,10 @@ TEST_F(PluginColors, theRoomOfABoxFollowsTheWidthOfThePanel) {
 set{ { kind = 'column', id = 'c', padding = '2xl', { kind = 'label', id = 'in', text = 'In' } },
      { kind = 'row', id = 'r', padding = 'xl', { kind = 'label', id = 'inr', text = 'In' } },
      { kind = 'column', id = 'outer', { kind = 'row', id = 'deep', padding = '2xl',
-         { kind = 'label', id = 'tag', background = 'red', padding = '2xl', text = 'In' } } } }
+         { kind = 'label', id = 'tag', background = 'red', padding = '2xl', text = 'In' } } },
+     -- As wide as what is in it, so a new width of the panel does not make GTK ask it again
+     { kind = 'row', id = 'beside', align = 'start', { kind = 'column', id = 'small', padding = '2xl',
+         { kind = 'label', id = 'ins', text = 'In' } } } }
 )LUA"));
     for (const int width: {300, 180, 300, 180}) {
         SCOPED_TRACE(width);
@@ -658,6 +661,9 @@ set{ { kind = 'column', id = 'c', padding = '2xl', { kind = 'label', id = 'in', 
         EXPECT_EQ(x("column c", "label in"), width < 220 ? 16 : 32);
         EXPECT_EQ(x("row r", "label inr"), width < 220 ? 16 : 24);
         EXPECT_EQ(x("row deep", "label tag"), width < 220 ? 16 : 32);
+        EXPECT_EQ(x("column small", "label ins"), width < 220 ? 16 : 32);
+        EXPECT_NEAR(gtk_widget_get_width(block("column small")),
+                    gtk_widget_get_width(block("label ins")) + 2 * (width < 220 ? 16 : 32), 1);
         EXPECT_EQ(static_cast<int>(boundsIn(seen("label tag"), block("label tag")).origin.x), width < 220 ? 16 : 32);
     }
 }
@@ -676,15 +682,19 @@ set{ { kind = 'column', id = 'c', background = 'red', { kind = 'list', id = 'l',
             return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) && gtk_widget_has_css_class(w, "caption");
         });
         ASSERT_TRUE(rest);
-        // As GTK draws it, over the background: the letters are too small to take a pixel of
-        GdkRGBA color{};
-        gtk_widget_get_color(rest, &color);
-        const double opacity = gtk_widget_get_opacity(rest) * color.alpha;
+        // Its own letters are too thin to take a pixel of: a full block in its place, in the same color
+        gtk_label_set_text(GTK_LABEL(rest), "\u2588\u2588");
+        settle();
         GtkWidget* c = block("column c");
-        const Rgb behind = Picture(c).at(4, gtk_widget_get_height(c) / 2);
-        const Rgb text = {color.red * opacity + behind.r * (1 - opacity),
-                          color.green * opacity + behind.g * (1 - opacity),
-                          color.blue * opacity + behind.b * (1 - opacity)};
+        const Picture picture(c);
+        const auto at = boundsIn(rest, c);
+        PangoRectangle first;
+        pango_layout_index_to_pos(gtk_label_get_layout(GTK_LABEL(rest)), 0, &first);
+        int x = 0, y = 0;
+        gtk_label_get_layout_offsets(GTK_LABEL(rest), &x, &y);
+        const Rgb behind = picture.at(4, gtk_widget_get_height(c) / 2);
+        const Rgb text = picture.at(static_cast<int>(at.origin.x) + x + PANGO_PIXELS(first.x + first.width / 2),
+                                    static_cast<int>(at.origin.y) + y + PANGO_PIXELS(first.y + first.height / 2), behind);
         EXPECT_GE(contrast(text, behind), 4.5);
     }
 }
