@@ -12,7 +12,8 @@
 #include <functional>  // for function
 #include <memory>      // for shared_ptr
 #include <optional>    // for optional
-#include <string>      // for string
+#include <string>         // for string
+#include <unordered_map>  // for unordered_map
 
 #include <gtk/gtk.h>  // for GtkWidget
 
@@ -51,6 +52,8 @@ public:
     RowList& operator=(const RowList&) = delete;
 
     GtkWidget* getWidget() const { return widget.get(); }
+    /// Another name of the list, another text in place of an empty one
+    void setTexts(const std::string& name, const std::string& empty);
 
 private:
     void makeList();
@@ -88,6 +91,14 @@ private:
     xoj::util::GObjectSPtr<GtkSingleSelection> selection;
     gulong selectionHandler = 0;
     std::string pressedRow;  ///< The id of the row on which the button went down
+    /// A key which is down: when it last said so, on which row, and after how many changes of the rows
+    struct Held {
+        gint64 at = 0;
+        std::string row;
+        size_t changes = 0;
+    };
+    std::unordered_map<guint, Held> held;
+    size_t changes = 0;  ///< How often the widgets were made to show other contents
     xoj::util::GSourceURef pendingUpdate;
     xoj::util::AliveFlag aliveFlag;
 };

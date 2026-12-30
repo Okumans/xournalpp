@@ -63,6 +63,7 @@ struct RowWidgets {
     GtkWidget* description;
     GtkWidget* suffix;
     std::string iconName;
+    bool wraps = false;  ///< See RowListSpec
 
     void show(const ListRow& row);
 };
@@ -84,6 +85,12 @@ void RowWidgets::show(const ListRow& row) {
     gtk_label_set_text(GTK_LABEL(label), row.label.c_str());
     setTextOrHide(description, row.description);
     setTextOrHide(suffix, row.suffix);
+    if (wraps) {
+        // A short end is never cut, a long one keeps room for so many letters
+        constexpr glong END_LETTERS = 12;
+        gtk_label_set_width_chars(GTK_LABEL(suffix),
+                                  static_cast<int>(std::min(g_utf8_strlen(row.suffix.c_str(), -1), END_LETTERS)));
+    }
 
     // The keyboard is on the whole row: so this is all that is read
     std::string more;
@@ -158,6 +165,17 @@ RowList::RowList(std::shared_ptr<ListContents> contents, RowListSpec spec):
     update();
 }
 
+void RowList::setTexts(const std::string& name, const std::string& empty) {
+    if (name != spec.name) {
+        spec.name = name;
+        xoj::util::gtk::setAccessibleLabel(GTK_WIDGET(list), spec.name.c_str());
+    }
+    if (empty != spec.empty) {
+        spec.empty = empty;
+        gtk_label_set_text(GTK_LABEL(emptyLabel), spec.empty.c_str());
+    }
+}
+
 RowList::~RowList() {
     contents->changed = {};
     g_signal_handlers_disconnect_by_data(widget.get(), this);
@@ -209,6 +227,11 @@ void RowList::makeList() {
                 return static_cast<RowList*>(self)->keyPressed(key, state);
             }),
             this);
+    g_signal_connect(keys, "key-released",
+                     G_CALLBACK(+[](GtkEventControllerKey*, guint key, guint, GdkModifierType, gpointer self) {
+                         static_cast<RowList*>(self)->held.erase(key);
+                     }),
+                     this);
     gtk_widget_add_controller(GTK_WIDGET(list), keys);
 
     GtkGesture* click = gtk_gesture_click_new();
@@ -288,9 +311,7 @@ void RowList::setupRow(GtkListItem* item, RowList* self) {
     gtk_widget_add_css_class(widgets->suffix, "dim-label");
     gtk_widget_add_css_class(widgets->suffix, "numeric");
     gtk_label_set_max_width_chars(GTK_LABEL(widgets->suffix), 12);
-    if (self->spec.wraps) {
-        gtk_label_set_ellipsize(GTK_LABEL(widgets->suffix), PANGO_ELLIPSIZE_NONE);
-    }
+    widgets->wraps = self->spec.wraps;
     gtk_box_append(GTK_BOX(line), widgets->suffix);
 
     gtk_list_item_set_child(item, line);
@@ -367,6 +388,7 @@ std::optional<size_t> RowList::findFirstVisible() const {
 }
 
 void RowList::update() {
+    ++changes;
     const ListRow* focused = getFocusedRow();
     const std::string focusedId = focused ? focused->id : "";
     const auto seen = findFirstVisible();
@@ -478,7 +500,15 @@ bool RowList::keyPressed(guint key, GdkModifierType modifiers) {
     if (!space && key != GDK_KEY_Return && key != GDK_KEY_KP_Enter && key != GDK_KEY_ISO_Enter) {
         return false;
     }
-    if (const ListRow* row = getFocusedRow()) {
+    const ListRow* row = getFocusedRow();
+    // A held key repeats itself: it runs a row once, and not the one which takes its place. A new press of the same
+    // key on another row is told apart by the rows not having changed
+    const gint64 now = g_get_monotonic_time();
+    Held& last = held[key];
+    const std::string id = row ? row->id : std::string();
+    const bool repeated = now - last.at < G_TIME_SPAN_SECOND && (last.row == id || last.changes != changes);
+    last = {now, id, changes};
+    if (row && !repeated) {
         if (space && row->checked) {
             boxClicked(*row);
         } else {

@@ -61,7 +61,7 @@ public:
         }
     }
     GtkWidget* widget() const override { return list->getWidget(); }
-    void update(const Block&) override {}
+    void update(const Block& now) override;
     bool takesKeyboard() const override { return true; }
 
 private:
@@ -89,9 +89,14 @@ public:
         list.rows->setRows(spec.rows, spec.notShown);
     }
 
-private:
     const ListSpec spec;
 };
+
+/// The rows come by the state; what else the block says, by this
+void ListWidget::update(const Block& now) {
+    const ListSpec& spec = static_cast<const List&>(now).spec;
+    list->setTexts(spec.name, spec.empty);
+}
 
 std::shared_ptr<Block> readList(BlockReader& reader) {
     reader.require(reader.id.find('/') == std::string::npos, "a list needs an \"id\"");
