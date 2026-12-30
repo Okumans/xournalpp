@@ -42,10 +42,9 @@ public:
         GtkPopover* popover;
     };
     virtual Menu newMenu(GtkWidget* content) = 0;
-    /// A button with the color, which offers those of the user
+    /// A button with the color, which offers those of the user. A screen reader reads `name` and the color
     virtual GtkWidget* newColorButton(const char* name, const char* tooltip, std::function<Color()> current,
                                       std::function<void(Color)> picked) = 0;
-    /// What the user calls the color, or its number if there is no name for it
     struct Slider {
         GtkWidget* widget;
         std::function<void(double)> show;
