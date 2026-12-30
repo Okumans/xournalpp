@@ -59,8 +59,12 @@ private:
     void scheduleUpdate();
     /// Makes the widgets show the contents
     void update();
-    void replaceRows();
+    /// @param firstVisible see findFirstVisible(), before
+    /// @return how many rows of the old list were taken out of it
+    size_t replaceRows(std::optional<size_t> firstVisible);
     void updateSelection();
+    /// Whether a part of this widget of a row is in sight
+    bool isInSight(GtkWidget* inside) const;
     /// The place of the uppermost row of which at least the start is in sight
     std::optional<size_t> findFirstVisible() const;
     /// The row which has the keyboard, or nullptr
