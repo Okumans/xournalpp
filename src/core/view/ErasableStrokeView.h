@@ -52,6 +52,7 @@ private:
      * @param target A cairo context on which the mask would be used
      * @param box The range delimiting the mask
      * @param zoom A zoom ratio to apply to the mask
+     * @return A mask no larger than the clip of the target; not initialized if nothing of the box is in there
      */
     xoj::view::Mask createMask(cairo_t* target, const Range& box, double zoom, int dpiScale = 1) const;
 

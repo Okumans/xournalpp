@@ -154,3 +154,26 @@ TEST(Mask, ARecordingOfACopyIsNotLinkedToTheMask) {
     std::fill_n(data, cairo_image_surface_get_height(surface) * cairo_image_surface_get_stride(surface), 0xff);
     EXPECT_EQ(recorded.replay(), before);
 }
+
+/// The mask of the whole stroke would be 100000 pixels wide here, more than cairo can do: nothing would be drawn
+TEST(Mask, OfATranslucentStrokeOnlyThePartUnderTheClipIsMade) {
+    Stroke stroke;
+    stroke.setToolType(StrokeTool::HIGHLIGHTER);
+    stroke.setWidth(20);
+    stroke.setFill(128);
+    stroke.setColor(Color(0xffff0000U));
+    stroke.addPoint(Point(0, 100));
+    stroke.addPoint(Point(500, 100));
+    stroke.addPoint(Point(500, 110));
+
+    constexpr int SIZE = 40;
+    xoj::util::CairoSurfaceSPtr image(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, SIZE, SIZE), xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(image.get()), xoj::util::adopt);
+    cairo_scale(cr.get(), 200, 200);
+    cairo_translate(cr.get(), -250, -100);
+    xoj::view::StrokeView(&stroke).draw(xoj::view::Context::createDefault(cr.get()));
+    EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
+    cairo_surface_flush(image.get());
+    const auto* data = cairo_image_surface_get_data(image.get());
+    EXPECT_NE(data[SIZE / 2 * cairo_image_surface_get_stride(image.get()) + SIZE / 2 * 4 + 3], 0);
+}
