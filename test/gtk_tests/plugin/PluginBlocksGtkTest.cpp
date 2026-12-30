@@ -87,6 +87,21 @@ protected:
     }
     /// The visible label with this text
     GtkWidget* text(const std::string& wanted) const { return label(wanted); }
+    /// The key controller of the view in this phase
+    GtkEventController* keysOfView(GtkPropagationPhase phase) const {
+        GtkEventController* found = nullptr;
+        GListModel* all = gtk_widget_observe_controllers(gtk_widget_get_parent(content()));
+        for (guint i = 0; i < g_list_model_get_n_items(all); ++i) {
+            auto* c = static_cast<GtkEventController*>(g_list_model_get_item(all, i));
+            if (GTK_IS_EVENT_CONTROLLER_KEY(c) && gtk_event_controller_get_propagation_phase(c) == phase) {
+                found = c;
+            }
+            g_object_unref(c);
+        }
+        g_object_unref(all);
+        EXPECT_TRUE(found);
+        return found;
+    }
     GtkWidget* button(const std::string& caption) const {
         return findWidget(GTK_WIDGET(gtkWindow()), [&](GtkWidget* w) {
             if (!GTK_IS_BUTTON(w) || !keyOf(w) || !gtk_widget_get_mapped(w)) {
@@ -256,22 +271,30 @@ set(blocks)
 TEST_F(PluginBlocks, aButtonCallsTheNewestFunction) {
     startWith(withBlocks(R"LUA(
 function make(n)
-    set{ { kind = 'button', id = 'b', label = 'Go', run = function(values) report('run ' .. n, next(values) == nil) end } }
+    set{ { kind = 'button', id = 'b', label = 'Go', run = function(values) report('run ' .. n .. ' ' .. tostring(next(values) == nil)) end } }
 end
 make(1)
+cmd('fresh', function()
+    set{ { kind = 'button', id = 'b', label = 'Go', run = function(values) report('run 1 ' .. tostring(next(values) == nil)) end },
+         { kind = 'button', id = 'f', label = 'Fresh', run = function() report('fresh') end } }
+end)
 cmd('two', function() make(2) end)
 cmd('off', function()
     set{ { kind = 'button', id = 'b', label = 'Go', enabled = false, run = function() report('run off') end } }
 end)
 )LUA"));
-    click("Go");
-    EXPECT_EQ(output(), Lines{}) << "a new button takes no click for a moment";
     letButtonsAge();
+    // A further button, clicked right away
+    ASSERT_TRUE(control->getCommands().run("calltest.fresh"));
+    runMainLoop(30);
+    g_signal_emit_by_name(button("Fresh"), "clicked");
+    settle();
+    EXPECT_EQ(output(), Lines{}) << "a new button takes no click for a moment";
     click("Go");
-    EXPECT_EQ(output(), Lines{"run 1\ttrue"});
+    EXPECT_EQ(output(), Lines{"run 1 true"});
     run("two");
     click("Go");
-    EXPECT_EQ(output(), (Lines{"run 1\ttrue", "run 2\ttrue"}));
+    EXPECT_EQ(output(), (Lines{"run 1 true", "run 2 true"}));
     run("off");
     EXPECT_FALSE(gtk_widget_get_sensitive(button("Go")));
 }
@@ -282,16 +305,8 @@ TEST_F(PluginBlocks, aKeyWhichRepeatsItselfRunsNothing) {
 set{ { kind = 'button', label = 'Go', run = function() report('run') end } }
 )LUA"));
     letButtonsAge();
-    GtkEventController* keys = nullptr;
-    GListModel* all = gtk_widget_observe_controllers(content());
-    for (guint i = 0; i < g_list_model_get_n_items(all); ++i) {
-        auto* c = static_cast<GtkEventController*>(g_list_model_get_item(all, i));
-        if (GTK_IS_EVENT_CONTROLLER_KEY(c) && gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_CAPTURE) {
-            keys = c;
-        }
-        g_object_unref(c);
-    }
-    g_object_unref(all);
+    gtk_widget_grab_focus(button("Go"));
+    GtkEventController* keys = keysOfView(GTK_PHASE_CAPTURE);
     ASSERT_TRUE(keys);
     const auto press = [keys](guint key) {
         gboolean used = false;
@@ -312,6 +327,7 @@ TEST_F(PluginBlocks, comparesRandomContentsById) {
     startWith(withBlocks(R"LUA(
 local ids, spec = {}, {}
 local function make(depth, inRow)
+    -- A list cannot stand anywhere inside of a row
     local kinds = { 'label', 'button', 'space' }
     if not inRow then kinds[#kinds + 1] = 'list' end
     if depth < 3 then kinds[#kinds + 1] = 'row' kinds[#kinds + 1] = 'column' end
@@ -325,7 +341,7 @@ local function make(depth, inRow)
     elseif kind == 'list' then block.rows = { { id = 1, label = 'Row ' .. id } }
     elseif kind == 'row' or kind == 'column' then
         for _ = 1, math.random(0, 3) do
-            local child = make(depth + 1, kind == 'row')
+            local child = make(depth + 1, inRow or kind == 'row')
             if child then block[#block + 1] = child end
         end
     end
@@ -409,16 +425,7 @@ cmd('nothing', function() set{ { kind = 'label', text = 'only text' } } end)
 TEST_F(PluginBlocks, escapeLeavesThePanel) {
     startWith(withBlocks("set{ { kind = 'button', label = 'Go', run = print } }"));
     gtk_widget_grab_focus(button("Go"));
-    GtkEventController* keys = nullptr;
-    GListModel* all = gtk_widget_observe_controllers(content());
-    for (guint i = 0; i < g_list_model_get_n_items(all); ++i) {
-        auto* c = static_cast<GtkEventController*>(g_list_model_get_item(all, i));
-        if (GTK_IS_EVENT_CONTROLLER_KEY(c) && gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_BUBBLE) {
-            keys = c;
-        }
-        g_object_unref(c);
-    }
-    g_object_unref(all);
+    GtkEventController* keys = keysOfView(GTK_PHASE_BUBBLE);
     ASSERT_TRUE(keys);
     gboolean used = false;
     g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_Escape, 0U, GdkModifierType(0), &used);
@@ -577,7 +584,7 @@ set{
 TEST_F(PluginBlocks, setRowsAndTheListOfAContent) {
     startWith(withBlocks(R"LUA(
 cmd('content', function()
-    set{ { kind = 'label', text = 'Above' }, { kind = 'list', id = 'l', toggle = function(row, on) report('toggle', on) end,
+    set{ { kind = 'label', text = 'Above' }, { kind = 'list', id = 'l', toggle = function(row, on) report('toggle ' .. tostring(on)) end,
           run = function(row) report('run ' .. row.id) p:select(row) report(p.selected.label) end,
           rows = { { id = 'a', label = 'A', checked = false }, { id = 'b', label = 'B' } } } }
 end)
@@ -590,7 +597,7 @@ cmd('none', function() set{ { kind = 'label', text = 'No list' } } report(tostri
     clickAt(row("B"));
     settle();
     clickBox("A");
-    EXPECT_EQ(output(), (Lines{"run b", "B", "toggle\ttrue"}));
+    EXPECT_EQ(output(), (Lines{"run b", "B", "toggle true"}));
     run("rows");
     EXPECT_EQ(rows(), Lines{"Z"});
     EXPECT_EQ(output().back(), "nil");
