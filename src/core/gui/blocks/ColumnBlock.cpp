@@ -155,7 +155,8 @@ const Hue* findHue(const char* option, const std::string& wish, const char* orEl
     if (*orElse) {
         names.push_back(orElse);
     }
-    BlockReader::fail(std::string(option) + " = \"" + BlockReader::shortened(wish) + "\": use " + BlockReader::listOf(names));
+    BlockReader::fail(std::string(option) + " = \"" + BlockReader::shortened(wish) + "\": use " +
+                      BlockReader::listOf(names));
 }
 
 void readBoxLook(BlockReader& reader, BoxLook& look) {

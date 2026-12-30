@@ -61,7 +61,8 @@ double contrast(Rgb a, Rgb b) {
 class Picture {
 public:
     explicit Picture(GtkWidget* widget):
-            width(widget ? gtk_widget_get_width(widget) : 0), height(widget ? gtk_widget_get_height(widget) : 0),
+            width(widget ? gtk_widget_get_width(widget) : 0),
+            height(widget ? gtk_widget_get_height(widget) : 0),
             pixels(static_cast<size_t>(std::max(1, width * height)) * 4) {
         if (!widget) {
             ADD_FAILURE() << "there is nothing to draw";
@@ -85,9 +86,8 @@ public:
     /// The pixel over `under`, which shows where nothing is drawn
     Rgb at(int x, int y, Rgb under = {0, 0, 0}) const {
         EXPECT_TRUE(x >= 0 && y >= 0 && x < width && y < height) << x << " " << y;
-        const uint8_t* p = &pixels[static_cast<size_t>(std::clamp(y, 0, height - 1) * width +
-                                                       std::clamp(x, 0, width - 1)) *
-                                   4];
+        const uint8_t* p =
+                &pixels[static_cast<size_t>(std::clamp(y, 0, height - 1) * width + std::clamp(x, 0, width - 1)) * 4];
         const double clear = 1.0 - p[3] / 255.0;  // Premultiplied, in the order of cairo
         return {p[2] / 255.0 + clear * under.r, p[1] / 255.0 + clear * under.g, p[0] / 255.0 + clear * under.b};
     }

@@ -55,7 +55,8 @@ struct Font {
     const char* name;
     const char* css;  ///< May be empty
 };
-constexpr Font FONTS[] = {{"sans", ""}, {"serif", "blocks-f-serif"}, {"mono", "blocks-f-mono"}, {"hand", "blocks-f-hand"}};
+constexpr Font FONTS[] = {
+        {"sans", ""}, {"serif", "blocks-f-serif"}, {"mono", "blocks-f-mono"}, {"hand", "blocks-f-hand"}};
 
 /// Everything the author can say about how a label looks
 struct LabelLook {
@@ -70,9 +71,7 @@ struct LabelLook {
 
     bool hasBackground() const { return background || !own.empty(); }
     /// Where nothing is said, a background brings room
-    int paddingStep() const {
-        return padding ? static_cast<int>(padding - STEPS) : hasBackground() ? MD : NONE_STEP;
-    }
+    int paddingStep() const { return padding ? static_cast<int>(padding - STEPS) : hasBackground() ? MD : NONE_STEP; }
 
     bool operator==(const LabelLook&) const = default;
 };
@@ -133,7 +132,8 @@ void checkTogether(const LabelLook& look) {
                           "\": both set the color of the text, use one");
     }
     if (!look.own.empty() && (colored || look.color)) {
-        BlockReader::fail("background = \"" + look.own + "\": the app picks the color of the text on a color of your own");
+        BlockReader::fail("background = \"" + look.own +
+                          "\": the app picks the color of the text on a color of your own");
     }
 }
 
@@ -143,8 +143,7 @@ void checkTogether(const LabelLook& look) {
  */
 class LabelWidget final: public BlockWidget {
 public:
-    explicit LabelWidget(BlockHost& host):
-            host(host), holder(newPaintedBox(), xoj::util::adopt) {
+    explicit LabelWidget(BlockHost& host): host(host), holder(newPaintedBox(), xoj::util::adopt) {
         g_object_set_data(G_OBJECT(holder.get()), HOLDER, this);
         gtk_widget_set_layout_manager(
                 holder.get(),

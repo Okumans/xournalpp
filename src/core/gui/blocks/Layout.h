@@ -37,11 +37,11 @@ inline constexpr int MIN_SCROLLING_HEIGHT = 120;
 
 /// What a column or a row says about its look
 struct BoxLook {
-    int gap = MD;               ///< A place in STEPS
-    int padding = NONE_STEP;    ///< The same
-    Align align = Align::FILL;  ///< Where the blocks stand
+    int gap = MD;                      ///< A place in STEPS
+    int padding = NONE_STEP;           ///< The same
+    Align align = Align::FILL;         ///< Where the blocks stand
     const char* background = nullptr;  ///< The name of a hue, see Colors.h
-    bool isContent = false;     ///< The column which holds all of a panel
+    bool isContent = false;            ///< The column which holds all of a panel
 };
 
 /// Lays a GtkBox out which has the blocks as children. The box owns it
