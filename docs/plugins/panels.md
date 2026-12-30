@@ -123,9 +123,10 @@ user, as a command is. A row of buttons alone takes the whole width, also in a c
 With more than one list in a panel, `panel.selected` and `panel:select` are errors: which list is meant must not change
 when one is added above it.
 
-A button without an `id` whose label changes counts as a new one: give an `id` to a button which is to stay.
-A button takes no click in the first moment after it appeared, and a held key presses one button
-only, so that a double click does not press what appears under the pointer.
+A button without an `id` whose label changes counts as a new one: give an `id` to a button which is to stay. Without it
+a label which changes all the time, such as "Stop (12 s)", gives a button which can never be pressed.
+A button takes no click in the first moment after it appeared, so that a double click does not press what appears under
+the pointer. A held key runs one button or one row only, whatever comes under the keyboard while it is down.
 
 ## Headings
 

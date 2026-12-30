@@ -112,7 +112,7 @@ public:
     DocumentTarget target;
 
     ScriptError fail(const std::string& problem) const {
-        return ScriptError(where + "row " + std::to_string(number) + (row.id.empty() ? "" : " (" + row.id + ")") +
+        return ScriptError(where + "row " + std::to_string(number) + (row.id.empty() ? "" : " (" + xoj::blocks::BlockReader::shortened(row.id) + ")") +
                            ": " + problem);
     }
 

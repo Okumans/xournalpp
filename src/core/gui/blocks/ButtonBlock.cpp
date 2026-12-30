@@ -94,7 +94,7 @@ public:
 void ButtonWidget::update(const Block& now) {
     const ButtonLook& look = static_cast<const Button&>(now).look;
     // Without an id, other words are another button in the same place: it too takes no click at once
-    if (made && look.label != shown.label && key.find('/') != std::string::npos) {
+    if (made && look.label != shown.label && !now.hasOwnId) {
         madeAt = g_get_monotonic_time();
     }
     if (!made || !(look == shown)) {

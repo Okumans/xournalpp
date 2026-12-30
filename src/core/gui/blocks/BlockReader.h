@@ -76,12 +76,20 @@ public:
     };
 
     /// @param place where it stands, such as "3, 2". Empty for the content
-    BlockReader(BlockSource& source, Totals& totals, std::string id, std::string place, int depth, bool inRow):
-            source(source), totals(totals), id(std::move(id)), place(std::move(place)), depth(depth), inRow(inRow) {}
+    BlockReader(BlockSource& source, Totals& totals, std::string id, std::string place, int depth, bool inRow,
+                bool hasOwnId = false):
+            source(source),
+            totals(totals),
+            id(std::move(id)),
+            hasOwnId(hasOwnId),
+            place(std::move(place)),
+            depth(depth),
+            inRow(inRow) {}
 
     BlockSource& source;
     Totals& totals;
     const std::string id;  ///< Of the block which is read
+    const bool hasOwnId;   ///< See Block
 
     /// Said after the check for options which do not exist, which tells more
     void require(bool given, const std::string& problem);

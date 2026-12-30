@@ -19,6 +19,7 @@
 #include <vector>       // for vector
 
 #include "control/Control.h"           // for Control
+#include "gui/blocks/BlockReader.h"    // for BlockReader
 #include "gui/blocks/Containers.h"     // for ListState
 #include "gui/widgets/ListContents.h"  // for ListContents
 #include "plugin/PanelContent.h"       // for readRows, readContent, readId, findIcon
@@ -34,6 +35,7 @@
 #include "Options.h"
 #include "Tables.h"
 
+using xoj::blocks::BlockReader;
 using xoj::plugin::ScriptError;
 using xoj::plugin::ScriptPanel;
 using xoj::plugin::api::checkOwnId;
@@ -253,7 +255,7 @@ static int applib_panelSetRows(lua_State* L) {
  *  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
  *    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
  *    A button without an id whose label changes counts as a new one, which takes no click in the first moment: give
- *    an id to a button which is to stay
+ *    an id to a button which is to stay. A held key runs one button or row only
  *  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
  *    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in
  *    a column with another align; its own align places them
@@ -317,7 +319,7 @@ static int applib_panelSelect(lua_State* L) {
         throw ScriptError("Panel:select needs the id of a row, a row, or nil");
     }
     if (!list || !list->rows->find(id)) {
-        throw ScriptError("Panel:select: there is no row with the id \"" + id + "\"");
+        throw ScriptError("Panel:select: there is no row with the id \"" + BlockReader::shortened(id) + "\"");
     }
     list->rows->select(id);
     return 0;

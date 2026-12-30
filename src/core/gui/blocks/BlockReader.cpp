@@ -69,7 +69,7 @@ std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals&
             }
         }
         ++totals.blocks;
-        BlockReader reader(source, totals, id, place, depth, inRow);
+        BlockReader reader(source, totals, id, place, depth, inRow, given.has_value());
         std::shared_ptr<Block> block = kind->read(reader);
         if (const auto unknown = source.unknownOption()) {
             BlockReader::fail("a " + *kindName + " has no option \"" + BlockReader::shortened(*unknown) + "\"");
@@ -79,6 +79,7 @@ std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals&
         }
         block->kind = *kindName;
         block->id = std::move(id);
+        block->hasOwnId = given.has_value();
         if (inRow && !block->traits().fitsInRow) {
             BlockReader::fail("a " + *kindName + " cannot be in a row");
         }
