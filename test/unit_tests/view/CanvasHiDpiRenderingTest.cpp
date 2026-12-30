@@ -32,6 +32,7 @@
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
+#include "control/ToolHandler.h"
 #include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
@@ -41,8 +42,13 @@
 #include "gui/inputdevices/PositionInputData.h"
 #include "gui/scroll/ScrollHandling.h"
 #include "model/Document.h"
+#include "model/DocumentWrite.h"
+#include "model/Layer.h"
+#include "model/PageType.h"
+#include "model/Stroke.h"
 #include "model/Point.h"
 #include "model/XojPage.h"
+#include "util/Color.h"
 #include "view/DocumentView.h"
 
 #include "filesystem.h"
@@ -405,6 +411,69 @@ TEST_P(CanvasHiDpiRenderingTest, strokesAreRenderedAtDeviceResolutionWhileDrawin
             std::cout << tag << " " << c.name << ": committed mean " << dc.mean << " max " << dc.max
                       << " | while-drawing mean " << dd.mean << " max " << dd.max << std::endl;
         }
+    }
+}
+
+TEST_P(CanvasHiDpiRenderingTest, highlighterOverlapLooksWhileDrawingAsWhenFinished) {
+    const double zoom = GetParam();
+    control->getToolController().selectTool(TOOL_HIGHLIGHTER);
+    control->getZoomControl()->setZoomFitMode(false);
+    control->getZoomControl()->setZoom(zoom);
+    pump(300);
+    auto* xv = window->getXournal();
+    auto* pv = xv->getViewFor(0);
+    ASSERT_NE(pv, nullptr);
+    const int scale = gtk_widget_get_scale_factor(canvas());
+    const double x0 = 100;
+    const double y0 = 100;
+
+    struct Case {
+        const char* name;
+        Color page;
+        Color below;
+        Color painted;
+    };
+    for (Case c: {Case{"light", Color(0xff, 0xff, 0xff), Color(0xff, 0xc0, 0x78), Color(0xff, 0xe0, 0x66)},
+                  Case{"dark", Color(0x24, 0x26, 0x2e), Color(0xff, 0xff, 0x00), Colors::black}}) {
+        SCOPED_TRACE(c.name);
+        {
+            std::unique_lock<Document> lock(*control->getDocument());
+            DocumentWrite write = DocumentWrite::unshared(*control->getDocument());
+            page->setBackgroundType(write, PageType("plain"));
+            page->setBackgroundColor(write, c.page);
+            Layer* layer = page->getLayers().front();
+            std::vector<const Element*> old;
+            for (const Element* e: layer->getElementsView()) {
+                old.push_back(e);
+            }
+            for (const Element* e: old) {
+                layer->removeElement(write, e);
+            }
+            auto below = std::make_unique<Stroke>();
+            below->setToolType(StrokeTool::HIGHLIGHTER);
+            below->setColor(c.below);
+            below->setWidth(30);
+            below->addPoint(Point(x0 - 60, y0));
+            below->addPoint(Point(x0 + 60, y0));
+            layer->addElement(write, std::move(below));
+        }
+        control->getToolHandler()->setColor(c.painted, false);
+        pv->rerenderPage();
+        pump(500);
+        auto* scroll = xv->getScrollHandling();
+        const auto layoutPos = pv->getPixelPosition();
+        const int px = layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal()));
+        const int py = layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()));
+        const auto patch = [&](const Image& img) {
+            return crop(img, static_cast<int>((px + x0 * zoom) * scale) - 2,
+                        static_cast<int>((py + y0 * zoom) * scale) - 2, 4, 4);
+        };
+        const Image drawing = drawStroke(pv, zoom, scale, 40, [&](int i) {
+            return std::tuple{x0, y0 - 50 + i * 100.0 / 39.0, Point::NO_PRESSURE};
+        });
+        pump(600);
+        const Image committed = renderCanvas(scale);
+        EXPECT_LE(diff(patch(drawing), patch(committed)).max, 3) << "the overlap jumps when the pen is lifted";
     }
 }
 
