@@ -15,6 +15,7 @@
 #include "control/ToolEnums.h"             // for ToolSize, EraserType
 #include "control/stylebar/StyleOption.h"  // for StyleOption
 #include "control/tools/TextEditor.h"
+#include "gui/FontWindows.h"
 #include "gui/form/BarControl.h"                    // for BarControl, BarHost
 #include "gui/form/Field.h"                         // for Field
 #include "gui/stylebar/PopoverOverCanvas.h"         // for keepOpenOverCanvas
@@ -2310,11 +2311,19 @@ void StyleBar::chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optio
         std::weak_ptr<Controls> owner;
         ContextKind kind;
         size_t targetKey;
+        xoj::fonts::Description stored;  ///< The family which the window was opened for
     };
 
     GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(revealer));
+    xoj::fonts::Description stored(pango_font_description_new());
+    if (initialFamily) {
+        pango_font_description_set_family(stored.get(), initialFamily->c_str());
+    }
+    const auto shown = xoj::fonts::shownFont(stored.get());
     PangoFontFamily* initial =
-            initialFamily ? pango_font_map_get_family(xoj::fonts::fontMap(), initialFamily->c_str()) : nullptr;
+            initialFamily ?
+                    pango_font_map_get_family(xoj::fonts::fontMap(), pango_font_description_get_family(shown.get())) :
+                    nullptr;
     gtk_font_dialog_choose_family(
             dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, initial, controls->newDialog(),
             +[](GObject* src, GAsyncResult* res, gpointer data) {
@@ -2326,8 +2335,11 @@ void StyleBar::chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optio
                     return;
                 }
                 const char* familyName = pango_font_family_get_name(chosen);
-                std::string family = familyName ? familyName : "";
+                xoj::fonts::Description answer(pango_font_description_new());
+                pango_font_description_set_family(answer.get(), familyName ? familyName : "");
                 g_object_unref(chosen);
+                const std::string family =
+                        pango_font_description_get_family(xoj::fonts::chosenFont(st->stored.get(), answer.get()).get());
                 const auto held = st->owner.lock();
                 if (family.empty() || !held) {
                     return;
@@ -2335,10 +2347,10 @@ void StyleBar::chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optio
                 StyleBar* self = held->bar;
                 const StyleBarState now = self->source->state();
                 if (now.kind == st->kind && now.targetKey == st->targetKey) {
-                    self->apply(StyleEdit{.fontFamily = std::move(family)});
+                    self->apply(StyleEdit{.fontFamily = family});
                 }
             },
-            new DialogState{owner, last.kind, last.targetKey});
+            new DialogState{owner, last.kind, last.targetKey, std::move(stored)});
 }
 
 }  // namespace xoj::stylebar

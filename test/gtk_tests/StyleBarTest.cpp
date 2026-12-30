@@ -6,7 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
-#include <algorithm>  // for find
+#include <algorithm>   // for find
 #include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr, make_unique
@@ -22,6 +22,7 @@
 #include "control/ToolEnums.h"
 #include "control/stylebar/StyleBarModel.h"
 #include "control/stylebar/StyleBarSource.h"
+#include "gui/FontWindows.h"
 #include "gui/stylebar/StyleBar.h"
 #include "gui/stylebar/StyleRowBox.h"
 #include "gui/toolbarMenubar/SizeDot.h"
@@ -1476,9 +1477,12 @@ TEST_F(StyleBarTest, FontChooserStartsAtTheCurrentFamily) {
     }
     // Not the one the dialog starts with by itself (Sans). An alias every system has, with a regular face: GTK does
     // not select a family which has none.
-    const std::string wanted = "Serif";
+    const std::string stored = "Serif";
     StyleBarState st = textEditorState();
-    st.fontFamily = wanted;
+    st.fontFamily = stored;
+    // The window is opened with the font which is drawn for the name
+    const xoj::fonts::Description named(pango_font_description_from_string(stored.c_str()));
+    const std::string wanted = pango_font_description_get_family(xoj::fonts::shownFont(named.get()).get());
     setState(st);
     GtkWidget* familyBtn = findByName(bar->groupWidget(StyleGroup::Font), "styleBarFontFamily");
     ASSERT_NE(familyBtn, nullptr);

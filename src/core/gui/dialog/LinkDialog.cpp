@@ -8,6 +8,7 @@
 #include "control/Control.h"            // for Control
 #include "control/settings/Settings.h"  // for Settings
 #include "gui/Builder.h"                // for Builder
+#include "gui/FontWindows.h"            // for setFont, getFont
 #include "gui/GladeSearchpath.h"        // for GladeSearchPath
 #include "util/glib_casts.h"            // for wrap_for_g_callback_v
 #include "util/i18n.h"                  // for _
@@ -178,7 +179,7 @@ void LinkDialog::showFont(const XojFont& font) {
     // The size is set as a number: written into the description, a locale's decimal comma would split the family
     PangoFontDescription* fontDesc = pango_font_description_from_string(font.getName().c_str());
     pango_font_description_set_size(fontDesc, round_cast<int>(font.getSize() * PANGO_SCALE));
-    gtk_font_dialog_button_set_font_desc(this->fontButton, fontDesc);
+    xoj::fonts::setFont(this->fontButton, fontDesc);
     pango_font_description_free(fontDesc);
 }
 
@@ -226,8 +227,8 @@ void LinkDialog::layoutToggled(TextAlignment layout) {
 
 void LinkDialog::updateStyleSummary() {
     std::string summary;
-    if (const PangoFontDescription* fontDesc = gtk_font_dialog_button_get_font_desc(this->fontButton)) {
-        auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc));
+    if (const auto fontDesc = xoj::fonts::getFont(this->fontButton)) {
+        auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc.get()));
         summary = font.get();
     }
     const char* alignment = this->layout == TextAlignment::CENTER ? _("Center") :
@@ -243,8 +244,8 @@ void LinkDialog::updateStyleSummary() {
 TextAlignment LinkDialog::getLayout() { return this->layout; }
 
 XojFont LinkDialog::getFont() {
-    if (const PangoFontDescription* fontDesc = gtk_font_dialog_button_get_font_desc(this->fontButton)) {
-        auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc));
+    if (const auto fontDesc = xoj::fonts::getFont(this->fontButton)) {
+        auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc.get()));
         return XojFont(font.get());
     }
     return XojFont();

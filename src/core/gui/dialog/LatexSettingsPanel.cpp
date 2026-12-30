@@ -12,6 +12,8 @@
 #include <glib.h>         // for g_error_free, GError
 #include <pango/pango.h>  // for pango_font_description_*
 
+#include "gui/FontWindows.h"  // for setFont, getFont
+
 #include "config-features.h"  // for ENABLE_GTK_SOURCEVIEW
 #ifdef ENABLE_GTK_SOURCEVIEW
 #include <gtksourceview/gtksource.h>  // for gtk_source_style_scheme_...
@@ -125,7 +127,7 @@ void LatexSettingsPanel::load(const LatexSettings& settings) {
     // Editor font
     std::string editorFontDescription{settings.editorFont.asString()};
     PangoFontDescription* fontDesc = pango_font_description_from_string(editorFontDescription.c_str());
-    gtk_font_dialog_button_set_font_desc(GTK_FONT_DIALOG_BUTTON(builder.get("selBtnEditorFont")), fontDesc);
+    xoj::fonts::setFont(GTK_FONT_DIALOG_BUTTON(builder.get("selBtnEditorFont")), fontDesc);
     pango_font_description_free(fontDesc);
 
     // Should we use the custom editor font?
@@ -163,8 +165,8 @@ void LatexSettingsPanel::save(LatexSettings& settings) {
     settings.sourceViewSyntaxHighlight = adw_switch_row_get_active(ADW_SWITCH_ROW(builder.get("cbSyntaxHighlight")));
 
     auto* fontSelector = GTK_FONT_DIALOG_BUTTON(builder.get("selBtnEditorFont"));
-    if (const PangoFontDescription* fontDesc = gtk_font_dialog_button_get_font_desc(fontSelector)) {
-        auto fontStr = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc));
+    if (const auto fontDesc = xoj::fonts::getFont(fontSelector)) {
+        auto fontStr = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(fontDesc.get()));
         settings.editorFont = fontStr.get();
     }
     settings.useCustomEditorFont = !adw_switch_row_get_active(ADW_SWITCH_ROW(this->cbUseSystemFont));
