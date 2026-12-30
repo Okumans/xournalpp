@@ -1787,8 +1787,8 @@ function xoj.settings.set(name, value) end
 --- end)
 function xoj.timer(ms, run) end
 
---- Shows a short message above the canvas for a few seconds. The text is plain text, never markup, and is cut after 200
---- characters. A plugin has at most one message at a time: while it is there, a new one changes its text instead of
+--- Shows a short message above the canvas for a few seconds. The text is plain text, never markup. It is shown on as many
+--- lines as it needs, and is cut after 200 characters or 5 lines of its own. A plugin has at most one message at a time: while it is there, a new one changes its text instead of
 --- showing another. Before the window is up, the message waits for it.
 --- 
 --- @param text string

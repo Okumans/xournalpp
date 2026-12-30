@@ -3,6 +3,7 @@
 #include <utility>  // for move
 
 #include "control/settings/Settings.h"  // for Settings, SElement, SAttribute
+#include "gui/form/Field.h"             // for find
 #include "util/Json.h"                  // for parse, write
 #include "util/StringUtils.h"           // for StringUtils, char_cast
 
@@ -25,6 +26,36 @@ SElement* find(Settings& settings, const std::string& plugin, const char* data =
 std::optional<std::string> textOf(const json::Value& value) {
     const auto* text = std::get_if<std::string>(&value.data);
     return text ? std::optional(*text) : std::nullopt;
+}
+
+/// A file name as a note: as it is, or {base64 = ...} for one which cannot stand in the settings file
+std::optional<std::string> noteOf(const json::Value& path, const std::string& real) {
+    const auto plain = json::write({json::Array{path, {real}}});
+    if (plain && StringUtils::isXmlSafe(*plain)) {
+        return plain;
+    }
+    gchar* bytes = g_base64_encode(reinterpret_cast<const guchar*>(real.data()), real.size());
+    const auto encoded = json::write({json::Array{path, {json::Object{{"base64", {std::string(bytes)}}}}}});
+    g_free(bytes);
+    return encoded && StringUtils::isXmlSafe(*encoded) ? encoded : std::nullopt;
+}
+
+/// The file name of a note
+std::optional<std::string> realOf(const json::Value& note) {
+    const auto* table = std::get_if<json::Object>(&note.data);
+    if (!table) {
+        return textOf(note);
+    }
+    const auto* bytes = xoj::form::find(*table, "base64");
+    const auto text = bytes ? textOf(*bytes) : std::nullopt;
+    if (!text) {
+        return std::nullopt;
+    }
+    gsize length = 0;
+    guchar* decoded = g_base64_decode(text->c_str(), &length);
+    std::string result(reinterpret_cast<const char*>(decoded), length);
+    g_free(decoded);
+    return result;
 }
 
 }  // namespace
@@ -107,10 +138,9 @@ void PluginSettings::forgetPicked(const std::string& name) {
 void PluginSettings::notePicked(const std::string& name, const fs::path& real) {
     const auto value = get(name);
     const auto path = value ? json::parse(*value) : std::nullopt;
-    // Behind a link there may be a name which is no text: then there is no note, and the picture cannot be read
-    const auto note =
-            path ? json::write({json::Array{*path, {std::string(char_cast(real.u8string().c_str()))}}}) : std::nullopt;
-    if (note && StringUtils::isXmlSafe(*note)) {
+    // Behind a link there may be a name which is no text: see noteOf()
+    const auto note = path ? noteOf(*path, std::string(char_cast(real.u8string().c_str()))) : std::nullopt;
+    if (note) {
         settings.getCustomElement(PICKED).child(plugin).setString(name, *note);
         settings.customSettingsChanged(SettingsGroup::None);
     }
@@ -132,7 +162,7 @@ std::optional<fs::path> PluginSettings::getPicked(const std::string& name, const
     if (!parts || parts->size() != 2 || textOf((*parts)[0]) != path) {
         return std::nullopt;
     }
-    const auto real = textOf((*parts)[1]);
+    const auto real = realOf((*parts)[1]);
     return real ? std::optional(fs::path(std::u8string(real->begin(), real->end()))) : std::nullopt;
 }
 
