@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <unistd.h>  // for alarm
 
 #include "../gui/SidebarGtkFixture.h"  // for PoisonFreedMemory
 #include "control/settings/Settings.h"
@@ -324,16 +325,18 @@ set{ { kind = 'button', label = 'Go', run = function() report('run') end } }
 
 /// After each step the widgets and the keyboard are those of the last content
 TEST_F(PluginBlocks, comparesRandomContentsById) {
+    alarm(120);  // A view which puts a block into itself goes on for ever
     startWith(withBlocks(R"LUA(
 local ids, spec = {}, {}
+-- A kind for each id, so that a block stays one from step to step, wherever it goes
+local KINDS = { 'column', 'column', 'column', 'column', 'row', 'row', 'list', 'list',
+                'button', 'button', 'button', 'label', 'label', 'space' }
 local function make(depth, inRow)
-    -- A list cannot stand anywhere inside of a row
-    local kinds = { 'label', 'button', 'space' }
-    if not inRow then kinds[#kinds + 1] = 'list' end
-    if depth < 3 then kinds[#kinds + 1] = 'row' kinds[#kinds + 1] = 'column' end
-    local kind = kinds[math.random(#kinds)]
     if #ids == 0 then return nil end
-    local id = table.remove(ids, math.random(#ids))
+    local n = table.remove(ids, math.random(#ids))
+    local kind, id = KINDS[n], 'n' .. n
+    -- A list cannot stand anywhere inside of a row, and rows and columns not too deep
+    if (inRow and kind == 'list') or (depth >= 4 and (kind == 'row' or kind == 'column')) then return nil end
     local block = { kind = kind, id = id }
     spec[#spec + 1] = depth .. ' ' .. kind .. ' ' .. id
     if kind == 'label' then block.text = 'Label ' .. id
@@ -349,7 +352,7 @@ local function make(depth, inRow)
 end
 cmd('step', function()
     ids, spec = {}, {}
-    for i = 1, 14 do ids[i] = 'n' .. i end
+    for i = 1, 14 do ids[i] = i end
     local blocks = {}
     for _ = 1, math.random(0, 6) do
         local block = make(1, false)
@@ -363,7 +366,7 @@ math.randomseed(7)
     std::map<std::string, std::pair<xoj::util::WidgetSPtr, std::string>> before;  // key -> widget, its parent
     std::string focused;
     size_t heard = output().size();
-    for (int step = 0; step < 60; ++step) {
+    for (int step = 0; step < 150; ++step) {
         SCOPED_TRACE(step);
         run("step");
         const Lines said = output();
@@ -406,6 +409,7 @@ math.randomseed(7)
         }
         before = std::move(now);
     }
+    alarm(0);
 }
 
 TEST_F(PluginBlocks, theKeyboardStaysInThePanelWhenItsBlockGoes) {
@@ -615,6 +619,239 @@ cmd('none', function() set{ { kind = 'label', text = 'No list' } } report(tostri
     run("none");
     EXPECT_EQ(output()[output().size() - 2], "nil");
     EXPECT_NE(output().back().find("there is no row with the id \"a\""), std::string::npos);
+}
+
+/// A held Enter runs the row once, also when `run` has given other rows
+TEST_F(PluginBlocks, aHeldKeyRunsOneRow) {
+    startWith(withBlocks(R"LUA(
+local function show(rows)
+    set{ { kind = 'list', id = 'l', rows = rows, run = function(row) report(row.id) show{ { id = 2, label = 'Two' } } end } }
+end
+show{ { id = 1, label = 'One' } }
+)LUA"));
+    GtkEventController* keys = controller(GTK_TYPE_EVENT_CONTROLLER_KEY);
+    focus("One");
+    key(GDK_KEY_Return);
+    ASSERT_EQ(output(), Lines{"1"});
+    focus("Two");
+    key(GDK_KEY_Return);
+    key(GDK_KEY_Return);
+    EXPECT_EQ(output(), Lines{"1"});
+    g_signal_emit_by_name(keys, "key-released", GDK_KEY_Return, 0U, GdkModifierType(0));
+    key(GDK_KEY_Return);
+    EXPECT_EQ(output(), (Lines{"1", "2"}));
+}
+
+/// Which list is meant must not change when one is added above
+TEST_F(PluginBlocks, selectAndSelectedNeedOneList) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'list', id = 'a', rows = { { id = 1, label = 'One' } } },
+     { kind = 'list', id = 'b', rows = { { id = 2, label = 'Two' } } } }
+local _, message = pcall(function() return p.selected end) report(tostring(message))
+_, message = pcall(p.select, p, 1) report(tostring(message))
+_, message = pcall(p.select, p, nil) report(tostring(message))
+)LUA"));
+    ASSERT_EQ(output().size(), 3U);
+    for (const std::string& line: output()) {
+        EXPECT_NE(line.find("more than one list"), std::string::npos) << line;
+    }
+}
+
+TEST_F(PluginBlocks, aWrongNameIsNeitherTakenNorShownWhole) {
+    startWith(withBlocks(R"LUA(
+try{ { kind = 'label', text = 'x', ['bold\0x'] = true } }
+try{ { kind = 'list', id = 'l', rows = { { id = 1, ['label\0x'] = 'y' } } } }
+try{ { kind = 'label', text = 'x', [('o'):rep(5000)] = true } }
+try{ { kind = 'label', text = 'x', size = ('s'):rep(5000) } }
+try{ { kind = ('k'):rep(5000) } }
+)LUA"));
+    ASSERT_EQ(output().size(), 5U);
+    for (const std::string& line: output()) {
+        EXPECT_NE(line, "ok");
+        EXPECT_LT(line.size(), 300U);
+    }
+}
+
+/// Text marked in one size is not marked in the copy of another, which is not seen
+TEST_F(PluginBlocks, aHiddenSizeOfALabelKeepsNoMark) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'label', id = 'word', size = '3xl', text = 'Photosynthesis' } }
+)LUA"));
+    const auto shownNow = [this]() {
+        return findWidget(block("label word"), [](GtkWidget* w) {
+            return GTK_IS_LABEL(w) && gtk_widget_get_child_visible(w) && gtk_widget_get_mapped(w);
+        });
+    };
+    setWidth(420);
+    settle();
+    GtkWidget* large = shownNow();
+    ASSERT_TRUE(large);
+    gtk_label_select_region(GTK_LABEL(large), 0, 5);
+    setWidth(180);
+    settle();
+    ASSERT_NE(shownNow(), large);
+    int from = 0, to = 0;
+    EXPECT_FALSE(gtk_label_get_selection_bounds(GTK_LABEL(large), &from, &to));
+}
+
+/// A short end of a row is shown whole, and a button with an id stays the same one when its words change
+TEST_F(PluginBlocks, whatStaysAsItWas) {
+    startWith(withBlocks(R"LUA(
+local function show(word)
+    set{ { kind = 'button', id = 'b', label = word, run = function() report(word) end },
+         { kind = 'list', id = 'l', rows = { { id = 1, label = 'A long name which needs its room here', suffix = 'p. 12' } } } }
+end
+show('one')
+cmd('two', function() show('two') end)
+)LUA"));
+    setWidth(180);
+    settle();
+    ASSERT_TRUE(text("p. 12"));
+    EXPECT_FALSE(pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(text("p. 12")))));
+    letButtonsAge();
+    run("two");
+    click("two");
+    EXPECT_EQ(output(), Lines{"two"});
+}
+
+/// Same id, other "empty" and "label": what differs is changed
+TEST_F(PluginBlocks, reviewListShowsItsNewEmptyText) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'list', id = 'l', empty = 'Searching' } }
+cmd('done', function() set{ { kind = 'list', id = 'l', empty = 'Nothing found' } } end)
+)LUA"));
+    ASSERT_TRUE(text("Searching"));
+    run("done");
+    EXPECT_FALSE(text("Searching"));
+    EXPECT_TRUE(text("Nothing found"));
+}
+
+/// Same id, `grow` comes and goes
+TEST_F(PluginBlocks, reviewColumnBeginsToGrow) {
+    startWith(withBlocks(R"LUA(
+local function content(grow)
+    local c = { kind = 'column', id = 'c', grow = grow }
+    for i = 1, 60 do c[i] = { kind = 'label', text = 'Line ' .. i } end
+    set{ c, { kind = 'label', id = 'below', text = 'Below' } }
+end
+content(false)
+cmd('grow', function() content(true) end)
+)LUA"));
+    run("grow");
+    GtkWidget* view = gtk_widget_get_ancestor(content(), GTK_TYPE_SCROLLED_WINDOW);
+    const auto column = boundsOf(block("column c"));
+    EXPECT_TRUE(GTK_IS_SCROLLED_WINDOW(block("column c")));
+    EXPECT_LE(boundsOf(text("Below")).origin.y, static_cast<float>(gtk_widget_get_height(view)));
+    // What it holds is not over what is below it
+    EXPECT_TRUE(text("Line 60"));
+    const auto last = boundsOf(text("Line 60"));
+    EXPECT_TRUE(GTK_IS_SCROLLED_WINDOW(block("column c")) ||
+                last.origin.y + last.size.height <= column.origin.y + column.size.height + 1)
+            << "the last line is at " << last.origin.y << ", the column ends at " << column.origin.y + column.size.height;
+}
+
+/// A list in a column which does not grow: every row can be reached
+TEST_F(PluginBlocks, reviewLongListInsideAColumn) {
+    startWith(withBlocks(R"LUA(
+local rows = {}
+for i = 1, 1000 do rows[i] = { id = i, label = 'Row ' .. i } end
+set{ { kind = 'column', { kind = 'list', id = 'l', rows = rows } } }
+)LUA"));
+    GtkWidget* view = gtk_widget_get_ancestor(content(), GTK_TYPE_SCROLLED_WINDOW);
+    GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(view));
+    const float height = static_cast<float>(gtk_widget_get_height(view));
+    for (const double part: {0.0, 0.5, 1.0}) {
+        gtk_adjustment_set_value(v, part * (gtk_adjustment_get_upper(v) - gtk_adjustment_get_page_size(v)));
+        runMainLoop(200);
+        int inSight = 0;
+        for (GtkWidget* r: rowWidgets()) {
+            graphene_rect_t b;
+            if (gtk_widget_compute_bounds(r, view, &b) && b.origin.y + b.size.height > 0 && b.origin.y < height) {
+                ++inSight;
+            }
+        }
+        EXPECT_GT(inSight, 5) << "at " << part << " of the way, widgets: " << rowWidgets().size();
+    }
+}
+
+TEST_F(PluginBlocks, reviewTwoColumnsChangePlacesInEachOther) {
+    alarm(20);  // It goes on for ever in GTK: the program ends then
+    startWith(withBlocks(R"LUA(
+local function b(id) return { kind = 'button', id = id, label = id, run = print } end
+local function one() set{ { kind = 'column', id = 'a', b('x'), { kind = 'column', id = 'b', b('y') } } } end
+local function two() set{ { kind = 'column', id = 'b', b('y'), { kind = 'column', id = 'a', b('x') } } } end
+one()
+cmd('one', one) cmd('two', two)
+)LUA"));
+    for (int i = 0; i < 3; ++i) {
+        gtk_widget_grab_focus(button("y"));
+        run("two");
+        Lines keys;
+        for (const Shown& s: shownBlocks()) {
+            keys.push_back(std::to_string(s.depth) + " " + s.key);
+        }
+        EXPECT_EQ(keys, (Lines{"1 column b", "2 button y", "2 column a", "3 button x"}));
+        EXPECT_EQ(focusedKey(), "button y");
+        run("one");
+        EXPECT_EQ(shownBlocks().size(), 4U);
+    }
+    alarm(0);
+}
+
+/// "Send" is greyed by its own function
+/// Without ids the next button has the same key, and the second click of a double click presses it
+TEST_F(PluginBlocks, reviewADoubleClickWithoutIds) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'label', text = 'Q' }, { kind = 'button', label = 'Show answer', run = function() report('show')
+    set{ { kind = 'label', text = 'A' }, { kind = 'button', label = 'Again', run = function() report('rated') end } } end } }
+)LUA"));
+    letButtonsAge();
+    click("Show answer");
+    ASSERT_TRUE(button("Again"));
+    click("Again");  // 60 ms later
+    EXPECT_EQ(output(), Lines{"show"});
+}
+
+/// Enter goes down on a row of a list, whose `run` shows buttons, and stays down
+TEST_F(PluginBlocks, reviewAKeyHeldSinceTheListPressesNoButton) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'list', id = 'l', rows = { { id = 1, label = 'One' } } } }
+cmd('open', function() set{ { kind = 'button', id = 'del', label = 'Delete', run = print } } end)
+)LUA"));
+    GtkEventController* keys = keysOfView(GTK_PHASE_CAPTURE);
+    const auto press = [keys]() {
+        gboolean used = false;
+        g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_Return, 0U, GdkModifierType(0), &used);
+        return used;
+    };
+    focus("One");
+    EXPECT_FALSE(press()) << "this one is for the list";
+    run("open");
+    ASSERT_EQ(focusedKey(), "button del");
+    runMainLoop(400);  // As long as a key waits before it repeats itself: the button is no longer new
+    EXPECT_TRUE(press()) << "a repeat, but the button gets it";
+}
+
+TEST_F(PluginBlocks, reviewALongEndOfARowMakesNothingWider) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'label', text = 'A sentence which has to wrap here because the panel is narrow' },
+     { kind = 'list', id = 'l', rows = { { id = 1, label = 'Name', suffix = 'Chapter twelve, the middle of the page' } } } }
+)LUA"));
+    setWidth(180);
+    settle();
+    GtkWidget* view = gtk_widget_get_ancestor(content(), GTK_TYPE_SCROLLED_WINDOW);
+    EXPECT_LE(gtk_widget_get_width(content()), gtk_widget_get_width(view));
+}
+
+/// Heights which were measured on the way are those which a fresh measuring gives
+/// References of Lua are given back
+/// A button beside a text of many lines stays a button
+TEST_F(PluginBlocks, reviewAButtonBesideALongText) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'row', { kind = 'label', text = ('some words to read '):rep(12) }, { kind = 'button', label = 'Go', run = print } } }
+)LUA"));
+    setWidth(240);
+    EXPECT_LT(gtk_widget_get_height(button("Go")), 60);
 }
 
 }  // namespace
