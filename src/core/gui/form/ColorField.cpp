@@ -57,21 +57,19 @@ private:
 
 class ColorInBar final: public BarControl {
 public:
-    ColorInBar(BarHost& host, const Field& field): BarControl(host), field(field) {
+    ColorInBar(BarHost& host, const Field& field): BarControl(host) {
         widget = host.newColorButton(
-                tooltipOf(field).c_str(), [this]() { return shown; },
+                field.getLabel().c_str(), tooltipOf(field).c_str(), [this]() { return shown; },
                 [this](Color color) {
                     this->host.choose({static_cast<int64_t>(static_cast<uint32_t>(color) & WHITE)});
                 });
     }
     void show(const json::Value& value) override {
         shown = Color(static_cast<uint32_t>(std::get<int64_t>(value.data)) | OPAQUE);
-        nameWithValue(widget, field, host.nameOf(shown));
     }
 
 private:
     static constexpr uint32_t OPAQUE = 0xff000000U;
-    const Field& field;
     Color shown = Colors::black;
 };
 

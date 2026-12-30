@@ -6,6 +6,7 @@
 #include <adwaita.h>
 
 #include "gui/FontWindows.h"           // for setFont, getFont, shownFont
+#include "util/GtkUtil.h"              // for setAccessibleNameAndValue
 #include "util/raii/AliveFlag.h"       // for AliveFlag
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 #include "util/raii/GObjectSPtr.h"     // for GObjectSPtr
@@ -112,7 +113,7 @@ public:
         const auto text =
                 xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(describeFont(value).get()));
         gtk_label_set_text(GTK_LABEL(label), text.get());
-        nameWithValue(widget, field, text.get());
+        xoj::util::gtk::setAccessibleNameAndValue(widget, field.getLabel(), text.get());
     }
 
 private:

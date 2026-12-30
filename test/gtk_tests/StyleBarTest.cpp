@@ -6,7 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
-#include <algorithm>   // for find
+#include <algorithm>  // for find
 #include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr, make_unique
@@ -552,6 +552,55 @@ TEST_F(StyleBarTest, TextEditorControlsAndFocusRestoreOnPopoverClose) {
     // Linear label hides align/justify
     setState(textEditorState(21, true));
     EXPECT_FALSE(groupVisible("textAlign"));
+}
+
+TEST_F(StyleBarTest, buttonsWhichShowAValueGiveItToAScreenReader) {
+    const auto expectName = [](GtkWidget* button, const std::string& name) {
+        ASSERT_NE(button, nullptr) << name;
+        g_autofree char* problem = gtk_test_accessible_check_property(
+                GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(), nullptr);
+        EXPECT_STREQ(problem, nullptr) << name;
+    };
+    const auto menuButton = [this](StyleGroup group) {
+        return findFirst(bar->groupWidget(group), GTK_TYPE_MENU_BUTTON);
+    };
+
+    StyleBarState text = textEditorState();
+    text.fontFamily = "Serif";
+    text.textHighlight = std::optional<Color>(Color(0x80123456U));
+    setState(text);
+    GtkWidget* font = bar->groupWidget(StyleGroup::Font);
+    expectName(findByName(font, "styleBarFontFamily"), "Font family, Serif");
+    expectName(findByName(font, "styleBarFontSize"), "Font size, 14 pt");
+    GtkWidget* colors = bar->groupWidget(StyleGroup::TextColor);
+    expectName(findByName(colors, "styleBarTextColor"), "Text colour, #112233");
+    expectName(findByName(colors, "styleBarHighlightColors"), "Highlight colors, #123456");
+    text.fontFamily.reset();
+    text.fontSize.reset();
+    setState(text);
+    expectName(findByName(font, "styleBarFontFamily"), "Font family, Mixed");
+    expectName(findByName(font, "styleBarFontSize"), "Font size, Mixed");
+
+    StyleBarState shapes = rectangles();
+    shapes.color = Color(0xff010203U);
+    shapes.opacity = 0.5;
+    setState(shapes);
+    expectName(menuButton(StyleGroup::Stroke), "Stroke colour, #010203");
+    expectName(menuButton(StyleGroup::Opacity), "Opacity, 50 %");
+    expectName(menuButton(StyleGroup::Fill), "Fill, None");
+    shapes.fill = std::optional<Color>(Color(0xff040506U));
+    setState(shapes);
+    expectName(menuButton(StyleGroup::Fill), "Fill, #040506, 100 %");
+
+    StyleBarState pen = penTool();
+    setState(pen);
+    expectName(menuButton(StyleGroup::Fill), "Fill, Off");
+    pen.strokeFilled = true;
+    setState(pen);
+    expectName(menuButton(StyleGroup::Fill), "Fill, 50 %");
+
+    setState(arrows());
+    expectName(menuButton(StyleGroup::Heads), "Start head, None");
 }
 
 TEST_F(StyleBarTest, HighlightTogglesTheLastColorAndPicksOthers) {

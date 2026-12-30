@@ -186,7 +186,10 @@ private:
      * A menu button showing a colour (a dot, or "—" where elements differ). Its popover holds the palette swatches
      * and a "Custom Color…" entry. Shared by the Stroke and TextColor groups and the options.
      */
-    GtkWidget* newColorButton(const char* tooltip, std::function<std::optional<Color>(const StyleBarState&)> current,
+    /// The name in the palette, or the number
+    std::string colorName(Color color) const;
+    GtkWidget* newColorButton(const char* name, const char* tooltip,
+                              std::function<std::optional<Color>(const StyleBarState&)> current,
                               std::function<void(Color)> picked);
     /// The window closes with `owner`. `withAlpha`: it offers the opacity too. Otherwise the colour is opaque.
     void chooseCustomColor(const std::weak_ptr<Controls>& owner, std::optional<Color> initial,

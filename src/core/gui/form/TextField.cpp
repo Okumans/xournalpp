@@ -2,7 +2,8 @@
 
 #include <adwaita.h>
 
-#include "util/i18n.h"  // for _
+#include "util/GtkUtil.h"  // for setAccessibleNameAndValue
+#include "util/i18n.h"     // for _
 
 #include "BarControl.h"
 #include "Field.h"
@@ -53,7 +54,7 @@ public:
         const auto& text = std::get<std::string>(value.data);
         const std::string seen = text.find_first_not_of(' ') == std::string::npos ? _("Empty") : text;
         gtk_label_set_text(GTK_LABEL(label), seen.c_str());
-        nameWithValue(widget, field, seen);
+        xoj::util::gtk::setAccessibleNameAndValue(widget, field.getLabel(), seen);
         entry.show(text);
     }
 

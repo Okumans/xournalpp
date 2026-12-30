@@ -43,10 +43,9 @@ public:
     };
     virtual Menu newMenu(GtkWidget* content) = 0;
     /// A button with the color, which offers those of the user
-    virtual GtkWidget* newColorButton(const char* tooltip, std::function<Color()> current,
+    virtual GtkWidget* newColorButton(const char* name, const char* tooltip, std::function<Color()> current,
                                       std::function<void(Color)> picked) = 0;
     /// What the user calls the color, or its number if there is no name for it
-    virtual std::string nameOf(Color color) const = 0;
     struct Slider {
         GtkWidget* widget;
         std::function<void(double)> show;
@@ -117,7 +116,5 @@ std::string tooltipOf(const Field& field);
 GtkWidget* newMenuContent(const Field& field);
 /// A text of the user or of the plugin, cut to what fits in a bar
 GtkWidget* newCutLabel();
-/// Names the button for screen readers: "Width, 48"
-void nameWithValue(GtkWidget* button, const Field& field, const std::string& value);
 
 }  // namespace xoj::form
