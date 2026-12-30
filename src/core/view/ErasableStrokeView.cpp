@@ -17,7 +17,8 @@
 #include "util/Rectangle.h"               // for Rectangle
 #include "util/Util.h"                    // for cairo_set_dash_from_vector
 
-#include "Mask.h"          // for Mask
+#include "HighlighterLook.h"  // for highlighterInk
+#include "Mask.h"             // for Mask
 #include "StrokeView.h"    // for StrokeView, StrokeView::CAI...
 #include "config-debug.h"  // for DEBUG_ERASABLE_STROKE_BOXES
 
@@ -223,8 +224,9 @@ void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr, cairo_operator_t op
     xoj_assert(matrix.xx == matrix.yy && matrix.xy == 0 && matrix.yx == 0);
 
     // Initialise the cairo context
-    cairo_set_operator(cr, op);
-    Util::cairo_set_source_rgbi(cr, stroke.getColor(), static_cast<double>(stroke.getFill()) / 255.0);
+    const HighlighterInk ink = highlighterInk(stroke.getColor(), op);
+    cairo_set_operator(cr, ink.op);
+    Util::cairo_set_source_rgbi(cr, stroke.getColor(), static_cast<double>(stroke.getFill()) / 255.0 * ink.opacity);
 
     const std::vector<Point>& data = stroke.getPointVector();
 
@@ -247,30 +249,31 @@ void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr, cairo_operator_t op
          */
         Range box = erasableStroke.getSubSectionBoundingBox(first).unite(erasableStroke.getSubSectionBoundingBox(last));
 
-        Mask mask = createMask(cr, box, matrix.xx, dpiScale);
-        cairo_t* crMask = mask.get();
-        cairo_set_line_cap(crMask, linecap);
+        if (Mask mask = createMask(cr, box, matrix.xx, dpiScale); mask.isInitialized()) {
+            cairo_t* crMask = mask.get();
+            cairo_set_line_cap(crMask, linecap);
 
-        // Paint to the mask
-        Point p = stroke.getPoint(last.min);
-        cairo_move_to(crMask, p.x, p.y);
+            // Paint to the mask
+            Point p = stroke.getPoint(last.min);
+            cairo_move_to(crMask, p.x, p.y);
 
-        auto endIt = data.cend();
-        for (auto it = std::next(data.cbegin(), (std::ptrdiff_t)last.min.index + 1); it != endIt; ++it) {
-            cairo_line_to(crMask, it->x, it->y);
+            auto endIt = data.cend();
+            for (auto it = std::next(data.cbegin(), (std::ptrdiff_t)last.min.index + 1); it != endIt; ++it) {
+                cairo_line_to(crMask, it->x, it->y);
+            }
+            endIt = std::next(data.cbegin(), (std::ptrdiff_t)first.max.index + 1);
+            for (auto it = data.cbegin(); it != endIt; ++it) {
+                cairo_line_to(crMask, it->x, it->y);
+            }
+
+            Point q = stroke.getPoint(first.max);
+            cairo_line_to(crMask, q.x, q.y);
+
+            cairo_fill_preserve(crMask);
+            cairo_stroke(crMask);
+
+            mask.blitTo(cr);
         }
-        endIt = std::next(data.cbegin(), (std::ptrdiff_t)first.max.index + 1);
-        for (auto it = data.cbegin(); it != endIt; ++it) {
-            cairo_line_to(crMask, it->x, it->y);
-        }
-
-        Point q = stroke.getPoint(first.max);
-        cairo_line_to(crMask, q.x, q.y);
-
-        cairo_fill_preserve(crMask);
-        cairo_stroke(crMask);
-
-        mask.blitTo(cr);
 
         // Avoid drawing those sections again
         ++sectionIt;
@@ -280,6 +283,9 @@ void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr, cairo_operator_t op
     for (; sectionIt != sectionEndIt; ++sectionIt) {
         // Create a mask
         Mask mask = createMask(cr, erasableStroke.getSubSectionBoundingBox(*sectionIt), matrix.xx, dpiScale);
+        if (!mask.isInitialized()) {
+            continue;
+        }
         cairo_t* crMask = mask.get();
         cairo_set_line_cap(crMask, linecap);
 
@@ -303,7 +309,11 @@ void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr, cairo_operator_t op
 }
 
 auto ErasableStrokeView::createMask(cairo_t* target, const Range& box, double zoom, int dpiScale) const -> Mask {
-    Mask mask = Mask::createForTarget(cairo_get_target(target), dpiScale, box, zoom);
+    const Range drawn = Mask::drawnPartOf(box, target);
+    if (!drawn.isValid()) {
+        return {};
+    }
+    Mask mask = Mask::createForTarget(cairo_get_target(target), dpiScale, drawn, zoom);
 
     cairo_t* crMask = mask.get();
     cairo_set_line_join(crMask, CAIRO_LINE_JOIN_ROUND);

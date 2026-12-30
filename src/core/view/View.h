@@ -19,6 +19,8 @@
 #include "util/Rectangle.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "HighlightsDrawn.h"  // for HighlightsDrawn
+
 class Element;
 
 namespace xoj {
@@ -51,6 +53,8 @@ public:
     const std::vector<MediaRenderOverride>* mediaOverrides = nullptr;
     const LinkMarks* linkMarks = nullptr;  ///< null: links look like anything else
     const HiddenElements* hidden = nullptr;  ///< null: nothing is left out
+    /// What this context has drawn, across layers: a highlighter drawn later darkens where it lies over it
+    mutable HighlightsDrawn highlights{};
 
     static Context createDefault(cairo_t* cr, int dpiScale = 1) {
         return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR, CAIRO_OPERATOR_MULTIPLY, dpiScale, nullptr};

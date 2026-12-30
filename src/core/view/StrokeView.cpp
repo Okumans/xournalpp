@@ -13,6 +13,7 @@
 #include "view/View.h"       // for Context, OPACITY_NO_AUDIO, view
 
 #include "ErasableStrokeView.h"  // for ErasableStrokeView
+#include "HighlighterLook.h"     // for highlighterInk, darkenOverlaps
 #include "StrokeViewHelper.h"
 #include "filesystem.h"  // for path
 
@@ -24,6 +25,27 @@ using namespace xoj::view;
 StrokeView::StrokeView(const Stroke* s): s(s) {}
 
 void StrokeView::draw(const Context& ctx) const {
+    paint(ctx);
+
+    // A light page only: on a dark one an overlap is lighter anyway
+    if (ctx.noColor || ctx.highlighterOperator != CAIRO_OPERATOR_MULTIPLY ||
+        s->getToolType() != StrokeTool::HIGHLIGHTER || s->getPointCount() < 2) {
+        return;
+    }
+    const Range box(s->getBoundingBox());
+    const bool faded = ctx.fadeOutNonAudio && s->getAudioFilename().empty();
+    darkenOverlaps(
+            ctx.cr, box,
+            [&](cairo_t* cr) {
+                auto coverage = Context::createColorBlind(cr, ctx.dpiScale);
+                coverage.showCurrentEdition = ctx.showCurrentEdition;
+                paint(coverage);
+            },
+            ctx.highlights.toDarken(s->getColor(), box), ctx.showCurrentEdition, faded ? OPACITY_NO_AUDIO : 1.0);
+    ctx.highlights.add(s);
+}
+
+void StrokeView::paint(const Context& ctx) const {
 
     if (s->getPointCount() < 2) {
         // Should not happen
@@ -36,7 +58,9 @@ void StrokeView::draw(const Context& ctx) const {
     const bool drawTranslucent = ctx.fadeOutNonAudio && s->getAudioFilename().empty();
     const bool useMask = (!ctx.noColor && filledHighlighter) || drawTranslucent;
 
-    if (ctx.showCurrentEdition && filledHighlighter && s->getErasable() != nullptr) {
+    const HighlighterInk ink = highlighterInk(s->getColor(), ctx.highlighterOperator);
+
+    if (!ctx.noColor && ctx.showCurrentEdition && filledHighlighter && s->getErasable() != nullptr) {
         // Currently being erased filled highlighter strokes need a special treatment
         ErasableStrokeView erasableStrokeView(*s->getErasable());
         erasableStrokeView.paintFilledHighlighter(ctx.cr, ctx.highlighterOperator, ctx.dpiScale);
@@ -70,9 +94,13 @@ void StrokeView::draw(const Context& ctx) const {
         const double zoom = std::max(matrix.xx, matrix.yy);
 
         /**
-         * Create a mask tailored to the stroke's bounding box
+         * Create a mask tailored to the stroke's bounding box, as far as it is drawn
          */
-        mask = Mask::createForTarget(cairo_get_target(ctx.cr), ctx.dpiScale, Range(s->getBoundingBox()), zoom);
+        const Range box = Mask::drawnPartOf(Range(s->getBoundingBox()), ctx.cr);
+        if (!box.isValid()) {
+            return;
+        }
+        mask = Mask::createForTarget(cairo_get_target(ctx.cr), ctx.dpiScale, box, zoom);
         cr = mask.get();
     }
 
@@ -118,8 +146,8 @@ void StrokeView::draw(const Context& ctx) const {
         /**
          * Highlighter without filling.
          */
-        Util::cairo_set_source_rgbi(cr, s->getColor(), OPACITY_HIGHLIGHTER);
-        cairo_set_operator(cr, ctx.highlighterOperator);
+        Util::cairo_set_source_rgbi(cr, s->getColor(), OPACITY_HIGHLIGHTER * ink.opacity);
+        cairo_set_operator(cr, ink.op);
     } else {
         /**
          * Normal pen
@@ -152,6 +180,9 @@ void StrokeView::draw(const Context& ctx) const {
         double groupAlpha =
                 highlighter ? (filledHighlighter ? static_cast<double>(s->getFill()) / 255.0 : OPACITY_HIGHLIGHTER) :
                               1.0;
+        if (highlighter) {
+            groupAlpha *= ink.opacity;
+        }
 
         // If the stroke has no audio attached, we draw it (even more) translucent
         if (drawTranslucent) {
@@ -160,7 +191,7 @@ void StrokeView::draw(const Context& ctx) const {
         }
 
         // Blit the mask onto the given cairo context
-        cairo_set_operator(ctx.cr, highlighter ? ctx.highlighterOperator : CAIRO_OPERATOR_OVER);
+        cairo_set_operator(ctx.cr, highlighter ? ink.op : CAIRO_OPERATOR_OVER);
 
         Util::cairo_set_source_rgbi(ctx.cr, s->getColor(), groupAlpha);
 

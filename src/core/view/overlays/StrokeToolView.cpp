@@ -84,6 +84,15 @@ void StrokeToolView::draw(cairo_t* cr) const {
     }
 
     this->blitMaskClipped(cr, this->mask);
+    this->darkenOverlapsOfMask(cr);
+}
+
+void StrokeToolView::darkenOverlapsOfMask(cairo_t* cr) const {
+    this->darkenOverlaps(cr, this->strokeBounds, [this](cairo_t* coverage) {
+        cairo_set_operator(coverage, CAIRO_OPERATOR_OVER);
+        cairo_set_source_rgba(coverage, 1, 1, 1, 1);
+        this->blitMaskClipped(coverage, this->mask);
+    });
 }
 
 void StrokeToolView::on(StrokeToolView::AddPointRequest, const Point& p) {
@@ -130,7 +139,7 @@ void StrokeToolView::on(StrokeToolView::StrokeReplacementRequest, const Stroke& 
     this->singleDot = this->pointBuffer.size() <= 1;
     this->strokeBounds = Range();
     this->updateStrokeBoundsForPoints(this->pointBuffer);
-    xoj_assert(this->strokeColor == strokeColorWithAlpha(newStroke));
+    xoj_assert(this->strokeColor == strokeColorWithAlpha(newStroke, this->parent->getHighlighterOperator()));
     xoj_assert(this->lineStyle == newStroke.getLineStyle());
 }
 

@@ -45,6 +45,8 @@ public:
     double getStrokeWidth() const { return strokeWidth; }
     cairo_operator_t getCairoOp() const { return cairoOp; }
     bool isSingleDot() const { return singleDot; }
+    /// For a stroke which is not going to be on the page
+    void leavesPageAlone() { marksPage = false; }
     std::vector<Point> collectAllPoints() const;
 
     /**
@@ -93,6 +95,7 @@ protected:
     void drawSegmentsToMask(cairo_t* maskCr, const std::vector<Point>& pts, double& dashOffsetRef) const;
     bool maskNeedsRecreate(const Mask& m, cairo_t* cr) const;
     void blitMaskClipped(cairo_t* cr, const Mask& m) const;
+    void darkenOverlapsOfMask(cairo_t* cr) const;
     void updateStrokeBoundsForPoints(const std::vector<Point>& pts);
     void recordSegmentBounds(const Point& lastPoint, const Point& addedPoint);
 

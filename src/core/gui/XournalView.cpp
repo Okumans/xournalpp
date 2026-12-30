@@ -266,7 +266,7 @@ auto XournalView::preloadSurroundingPages(std::uint64_t generation) -> void {
 
     const auto fates = this->enforceBufferBudget();
     auto queuePage = [this, generation, &fates](size_t page) {
-        if (fates[page] != xoj::gui::PageBufferFate::DROP && !this->viewPages[page]->hasBuffer()) {
+        if (fates[page] != xoj::gui::PageBufferFate::DROP && this->viewPages[page]->needsRender()) {
             this->viewPages[page]->rerenderPageForPreload(generation);
         }
     };

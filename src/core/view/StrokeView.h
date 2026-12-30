@@ -33,6 +33,9 @@ public:
     void draw(const Context& ctx) const override;
 
 private:
+    /// The stroke alone, without what it does to the highlighters below it
+    void paint(const Context& ctx) const;
+
     const Stroke* s;
 
 public:
