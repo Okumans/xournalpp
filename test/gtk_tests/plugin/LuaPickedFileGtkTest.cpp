@@ -15,10 +15,12 @@
 
 #include "control/Control.h"
 #include "control/settings/Settings.h"
+#include "control/toolstyle/ToolController.h"
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "plugin/PluginSettings.h"
 
+#include "ChooserDriver.h"
 #include "FormDriver.h"
 #include "InstalledPluginFixture.h"
 #include "WaitFor.h"
@@ -27,56 +29,19 @@
 
 namespace {
 
-GtkWindow* findWindow(bool (*is)(GtkWindow*)) {
-    GtkWindow* found = nullptr;
-    GListModel* windows = gtk_window_get_toplevels();
-    for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
-        auto* w = static_cast<GtkWindow*>(g_list_model_get_item(windows, i));
-        if (gtk_widget_get_visible(GTK_WIDGET(w)) && is(w)) {
-            found = w;
-        }
-        g_object_unref(w);
-    }
-    return found;
-}
-
-G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-GtkWindow* chooser() {
-    return findWindow([](GtkWindow* w) -> bool { return GTK_IS_FILE_CHOOSER(w); });
-}
 GtkWindow* preferences() {
     return findWindow([](GtkWindow* w) -> bool { return ADW_IS_PREFERENCES_WINDOW(w); });
 }
 
 /// As the user does it, in the window for it
 void pick(const FormDriver& form, const std::string& label, const fs::path& path) {
-    const bool isNew = !fs::exists(path);
     g_signal_emit_by_name(form.button(label, "document-open-symbolic"), "clicked");
-    ASSERT_TRUE(xoj::test::waitFor([]() { return chooser() != nullptr; }));
-    GFile* file = g_file_new_for_path(path.c_str());
-    if (isNew) {
-        GFile* parent = g_file_get_parent(file);
-        gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(chooser()), parent, nullptr);
-        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(chooser()), path.filename().c_str());
-        g_object_unref(parent);
-    } else {
-        EXPECT_TRUE(gtk_file_chooser_set_file(GTK_FILE_CHOOSER(chooser()), file, nullptr));
-    }
-    xoj::test::waitFor([&]() {
-        GFile* now = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(chooser()));
-        const bool there = now && g_file_equal(now, file);
-        g_clear_object(&now);
-        return there;
-    });
-    g_object_unref(file);
-    gtk_dialog_response(GTK_DIALOG(chooser()), GTK_RESPONSE_ACCEPT);
-    ASSERT_TRUE(xoj::test::waitFor([]() { return !chooser(); }));
+    answerChooser(path);
     EXPECT_TRUE(xoj::test::waitFor([&]() {
         const char* tip = gtk_widget_get_tooltip_text(form.row(label));
         return tip && path == tip;
     })) << path;
 }
-G_GNUC_END_IGNORE_DEPRECATIONS
 
 class LuaPickedFile: public InstalledPluginTest {
 protected:
@@ -94,7 +59,7 @@ protected:
         fs::create_symlink("picked.png", folder / "link.png");
     }
     void TearDown() override {
-        for (GtkWindow* w: {chooser(), preferences(), openFormDialog()}) {
+        for (GtkWindow* w: {fileChooser(), preferences(), openFormDialog()}) {
             if (w) {
                 gtk_window_destroy(w);
             }
@@ -193,6 +158,55 @@ TEST_F(LuaPickedFile, theOneOfASetting) {
     EXPECT_EQ(read(picked), "true 7x5\"]");
     call("other");
     EXPECT_NE(said().find("\"nil nil false\""), std::string::npos) << said();
+}
+
+/// The same in the style bar
+TEST_F(LuaPickedFile, theOneOfAnOptionOfATool) {
+    startWith(std::string(FIELD) + R"LUA(
+        xoj.tools.add{ id = "t", label = "T", press = function() end, options = {
+            "picture", { kind = "file", id = "own", label = "Own" } } }
+        function setIt() xoj.settings.set("own", xoj.settings.get("which")) end
+    )LUA");
+    ASSERT_TRUE(control->getToolController().selectTool("calltest.t"));
+    pump();
+    const auto button = [this](const std::string& id, const std::string& label) {
+        GtkWidget* group = findWidget(GTK_WIDGET(gtkWindow()), [&](GtkWidget* w) {
+            return "styleBarGroup-option-" + id == gtk_widget_get_name(w);
+        });
+        return findWidget(group, [&](GtkWidget* w) {
+            return GTK_IS_BUTTON(w) && label == (gtk_button_get_label(GTK_BUTTON(w)) ?: "");
+        });
+    };
+    const auto pickInBar = [&](const std::string& id, const fs::path& path) {
+        g_signal_emit_by_name(button(id, "Choose…"), "clicked");
+        answerChooser(path);
+        EXPECT_TRUE(xoj::test::waitFor([&]() { return stored().get(id) == "\"" + path.string() + "\""; }));
+    };
+    const fs::path picked = folder / "picked.png";
+    const fs::path neighbour = folder / "neighbour.png";
+    for (const std::string id: {"picture", "own"}) {
+        EXPECT_TRUE(isRefused(read(picked))) << id;
+        pickInBar(id, picked);
+        EXPECT_EQ(read(picked), "true 7x5\"]") << id;
+        EXPECT_TRUE(isRefused(read(neighbour))) << id;
+        pickInBar(id, neighbour);
+        EXPECT_TRUE(isRefused(read(picked))) << id << ": another one is chosen";
+        EXPECT_EQ(read(neighbour), "true 7x5\"]") << id;
+        g_signal_emit_by_name(button(id, "Restore the default"), "clicked");
+        pump();
+        EXPECT_FALSE(stored().get(id));
+        EXPECT_TRUE(isRefused(read(neighbour))) << id << ": none is chosen";
+    }
+
+    // A path which the script wrote is none of the user, also when the bar shows it
+    stored().set("which", "\"" + picked.string() + "\"");
+    call("setIt");
+    EXPECT_TRUE(isRefused(read(picked)));
+    pickInBar("own", picked);
+    EXPECT_EQ(read(picked), "true 7x5\"]") << "the same path, but from the user";
+    stored().set("which", "\"" + neighbour.string() + "\"");
+    call("setIt");
+    EXPECT_TRUE(isRefused(read(picked))) << "the script wrote another one";
 }
 
 TEST_F(LuaPickedFile, notAPathOfTheScript) {

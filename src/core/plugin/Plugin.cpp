@@ -27,7 +27,7 @@
 #include "gui/XournalView.h"                       // for XournalView
 #include "gui/form/Field.h"                        // for Field
 #include "util/StringUtils.h"                      // for StringUtils
-#include "util/i18n.h"                             // for _
+#include "util/i18n.h"                             // for _, _F, FS
 #include "util/raii/CStringWrapper.h"              // for OwnedCString
 
 #include "config.h"  // for PROJECT_VERSION
@@ -231,10 +231,8 @@ void Plugin::runOnUnload() {
     if (!hasIt) {
         return;
     }
-    const auto limit = clock.getLimit();
-    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, UNLOAD_LIMIT));
+    const ScriptClock::OwnLimit limit(clock, UNLOAD_LIMIT);
     invoke("onUnload", {}, false);
-    clock.setLimit(limit);
 }
 
 bool Plugin::hasOwnWindows() const {
@@ -331,7 +329,7 @@ CommandPlace Plugin::currentPlace() const {
     return {};
 }
 
-const char* Plugin::addTool(xoj::plugin::ToolDefinition definition) {
+std::string Plugin::addTool(xoj::plugin::ToolDefinition definition, std::vector<xoj::form::FormField> ownOptions) {
     if (closing) {
         return "the plugin is being unloaded";
     }
@@ -348,17 +346,28 @@ const char* Plugin::addTool(xoj::plugin::ToolDefinition definition) {
     }
     definition.group = {this->id, name};
     definition.place = currentPlace();
+    if (!ownOptions.empty()) {
+        PluginFieldGroup group;
+        group.fields = std::move(ownOptions);
+        group.inPreferences = false;
+        if (std::string problem = addFields(group); !problem.empty()) {
+            return problem;
+        }
+        definition.ownOptions = group.number;
+    }
     auto script = std::make_shared<xoj::plugin::ToolScript>(*this, std::move(definition));
     if (replaces) {
         replacements.emplace(toolId, PendingTool{std::move(script)});
-        return nullptr;
+        return {};
     }
-    return registerTool(toolId, std::move(script));
+    const char* problem = registerTool(toolId, std::move(script));
+    return problem ? problem : "";
 }
 
 const char* Plugin::registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script) {
     auto registration = control->getToolHandler()->getToolRegistry().add(xoj::plugin::makeScriptTool(script));
     if (!registration) {
+        removeFields(script->definition().ownOptions);
         return "its id cannot be written to the files of the toolbar and the settings";
     }
     tools.emplace(id, ScriptToolEntry{std::move(script), std::move(*registration)});
@@ -383,7 +392,10 @@ bool Plugin::selectTool(const std::string& id) {
 }
 
 void Plugin::removeTool(const std::string& id) {
-    if (replacements.erase(id) > 0) {
+    if (const auto pending = replacements.find(id); pending != replacements.end()) {
+        const int options = pending->second.script->definition().ownOptions;
+        replacements.erase(pending);
+        removeFields(options);
         return;
     }
     const auto tool = tools.find(id);
@@ -391,6 +403,8 @@ void Plugin::removeTool(const std::string& id) {
         return;
     }
     tool->second.script->remove();
+    // Now: the script may add a tool with the same ones
+    removeFields(tool->second.script->definition().ownOptions);
     if (toolCalls == 0) {
         sweepTools();
     } else if (!toolSweep) {
@@ -754,9 +768,9 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     xoj_assert(unused == 0);  // by name: there is no need for that
     lua_pushlightuserdata(L, const_cast<ScriptCall*>(&how));
 
-    const auto before = clock.getLimit();
+    std::optional<ScriptClock::OwnLimit> limit;
     if (how.limit) {
-        clock.setLimit(std::min<ScriptClock::Clock::duration>(before, *how.limit));
+        limit.emplace(clock, *how.limit);
     }
     const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
     const bool forTool = how.kind == PluginCall::GESTURE;
@@ -764,7 +778,6 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     const bool ok = runProtected(2, true, how.kind == PluginCall::GESTURE && !how.readOnly, how.error);
     toolCalls -= forTool;
     readOnly = wasReadOnly;
-    clock.setLimit(before);
     return ok;
 }
 
@@ -827,11 +840,8 @@ void Plugin::deliverEvent(int handler, xoj::events::Event event, const xoj::even
 }
 
 bool Plugin::runCallback(int nargs, bool report) {
-    const auto limit = clock.getLimit();
-    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, CALLBACK_LIMIT));
-    const bool ok = runProtected(nargs, report);
-    clock.setLimit(limit);
-    return ok;
+    const ScriptClock::OwnLimit limit(clock, CALLBACK_LIMIT);
+    return runProtected(nargs, report);
 }
 
 template <class Handlers>
@@ -944,7 +954,9 @@ std::string Plugin::addFields(PluginFieldGroup& group) {
     if (closing) {
         return "the plugin is being unloaded";
     }
-    if (fieldGroups.size() >= MAX_FIELD_GROUPS) {
+    const auto count = std::count_if(fieldGroups.begin(), fieldGroups.end(),
+                                     [](const auto& other) { return other->inPreferences; });
+    if (group.inPreferences && static_cast<size_t>(count) >= MAX_FIELD_GROUPS) {
         return "a plugin adds at most 16 groups of settings";
     }
     for (const auto& field: group.fields) {
@@ -1009,15 +1021,67 @@ std::optional<fs::path> Plugin::findPickedPicture(const std::string& path) const
     return std::nullopt;
 }
 
+std::shared_ptr<const PluginFieldGroup> Plugin::findGroupOf(std::string_view name) const {
+    const auto has = [name](const auto& group) {
+        return std::any_of(group->fields.begin(), group->fields.end(),
+                           [name](const auto& field) { return field.field->getId() == name; });
+    };
+    const auto group = std::find_if(fieldGroups.begin(), fieldGroups.end(), has);
+    return group == fieldGroups.end() ? nullptr : *group;
+}
+
 const xoj::form::Field* Plugin::findField(std::string_view name) const {
-    for (const auto& group: fieldGroups) {
-        for (const auto& field: group->fields) {
-            if (field.field->getId() == name) {
-                return field.field.get();
-            }
-        }
+    const auto group = findGroupOf(name);
+    return group ? group->find(name)->field.get() : nullptr;
+}
+
+xoj::json::Value Plugin::getFieldValue(const xoj::form::Field& field) const {
+    const auto text = xoj::plugin::PluginSettings(*control->getSettings(), id).get(field.getId());
+    const auto stored = text ? xoj::json::parse(*text) : std::nullopt;
+    return field.effective(stored ? &*stored : nullptr);
+}
+
+std::string Plugin::findRefusal(const PluginFieldGroup& group, const xoj::form::Field& field,
+                                const xoj::json::Value& value) const {
+    std::string refusal = field.refusal(value);
+    const auto* entry = group.find(field.getId());
+    if (!refusal.empty() || !entry || !entry->check) {
+        return refusal;
     }
-    return nullptr;
+    xoj::json::Object values;
+    for (const auto& other: group.fields) {
+        const bool isIt = other.field->getId() == field.getId();
+        values.push_back({other.field->getId(), isIt ? value : getFieldValue(*other.field)});
+    }
+    const auto check = entry->check;
+    return check(value, values);
+}
+
+std::string Plugin::storeFieldValue(const xoj::form::Field& field, const xoj::json::Value& value,
+                                    const xoj::form::PickedFile* picked) const {
+    using Result = xoj::plugin::PluginSettings::Result;
+    const std::string& name = field.getId();
+    // Also if the value is the old one: a path from the script becomes one of the user
+    if (!picked && xoj::form::isSame(value, getFieldValue(field))) {
+        return {};
+    }
+    xoj::plugin::PluginSettings settings(*control->getSettings(), id);
+    const bool isDefault = !picked && xoj::form::isSame(value, field.getDefault());
+    const Result result = isDefault ? (settings.remove(name) ? Result::CHANGED : Result::UNCHANGED) :
+                                      settings.set(name, xoj::json::write(value).value_or(""));
+    if (result == Result::CHANGED) {
+        control->getEvents().noteSetting(id, name, "");
+    } else if (result != Result::UNCHANGED) {
+        return _("It is too large to be stored");
+    }
+    if (picked) {
+        settings.notePicked(name, picked->real);
+    }
+    return {};
+}
+
+std::string Plugin::describeRefusal(const xoj::form::Field& field, const std::string& refusal) const {
+    return FS(_F("\"{1}\" of {2} was not changed: {3}") % field.getLabel() % name % refusal);
 }
 
 void Plugin::showToast(std::string text) {

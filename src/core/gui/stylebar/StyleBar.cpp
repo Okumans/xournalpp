@@ -1,6 +1,6 @@
 #include "StyleBar.h"
 
-#include <algorithm>  // for equal, find, max, clamp
+#include <algorithm>  // for equal, find, max, clamp, mismatch
 #include <cmath>      // for abs, lround, round
 #include <cstdint>    // for uint8_t, uint32_t
 #include <iterator>   // for size
@@ -12,8 +12,11 @@
 #include <gio/gio.h>  // for GCancellable
 #include <pango/pango.h>
 
-#include "control/ToolEnums.h"  // for ToolSize, EraserType
+#include "control/ToolEnums.h"             // for ToolSize, EraserType
+#include "control/stylebar/StyleOption.h"  // for StyleOption
 #include "control/tools/TextEditor.h"
+#include "gui/form/BarControl.h"                    // for BarControl, BarHost
+#include "gui/form/Field.h"                         // for Field
 #include "gui/stylebar/PopoverOverCanvas.h"         // for keepOpenOverCanvas
 #include "gui/stylebar/PopoverShortcuts.h"          // for passUndoAndRedo
 #include "gui/stylebar/StylePreview.h"              // for newCorners, newPathMode, newHead, newNoFill, newHollowDot
@@ -40,6 +43,7 @@ constexpr int SWATCH_SIZE = 20;
 constexpr int SWATCH_COLUMNS = 5;
 constexpr const char* MIXED = "—";
 constexpr int FONT_FAMILY_MAX_CHARS = 14;
+constexpr int OPTION_TITLE_CHARS = 20;
 
 /// In StyleGroup order (the display order). The size is deduced: a group added to the enum fails the assertion.
 constexpr const char* GROUP_NAMES[] = {"stroke",    "fill",    "eraserMode", "width", "lineStyle", "drawingMode",
@@ -188,10 +192,26 @@ struct StyleBar::Controls: public std::enable_shared_from_this<StyleBar::Control
     StyleBar* bar;
     Placement placement;
     GtkWidget* widget = nullptr;
+    /// Of an option, for the menu. Empty if its control has the name
+    std::string title;
     /// Update the controls to a state
     std::vector<std::function<void(const StyleBarState&)>> syncers;
     std::vector<GtkPopover*> popovers;
     std::vector<std::shared_ptr<Slider>> sliders;
+    /// The window which was opened last for a color or a font
+    xoj::util::GObjectSPtr<GCancellable> dialog;
+
+    ~Controls() { closeDialog(); }
+    void closeDialog() {
+        if (dialog) {
+            g_cancellable_cancel(dialog.get());
+        }
+    }
+    GCancellable* newDialog() {
+        closeDialog();
+        dialog.reset(g_cancellable_new(), xoj::util::adopt);
+        return dialog.get();
+    }
 
     /// Runs `fn` at the signal, which must return nothing, unless the bar is just showing a state
     void on(gpointer object, const char* signal, std::function<void()> fn) {
@@ -217,7 +237,8 @@ struct StyleBar::Controls: public std::enable_shared_from_this<StyleBar::Control
         g_signal_connect_data(
                 object, signal, G_CALLBACK(+[](gpointer d) {
                     auto* h = static_cast<Handler*>(d);
-                    if (!h->owner.expired()) {
+                    // Held: the function may end the group it belongs to
+                    if (const auto owner = h->owner.lock()) {
                         h->fn();
                     }
                 }),
@@ -229,11 +250,12 @@ struct StyleBar::Controls: public std::enable_shared_from_this<StyleBar::Control
 /**
  * One undo step per slider gesture: while the pointer is down only `live` runs (the label follows); the value is
  * committed on release. A value change without a pointer (keyboard step, scroll) commits at once. An uncommitted value
- * is committed when the popover closes, and dropped when the target changes.
+ * is committed when the popover closes (see newMenuButton), and dropped when the target changes.
  */
 struct StyleBar::Slider {
     std::weak_ptr<Controls> owner;
     GtkRange* range = nullptr;
+    double min = 0;
     double step = 1;
     bool pressed = false;
     std::optional<double> pending;
@@ -243,15 +265,20 @@ struct StyleBar::Slider {
     void flush() {
         if (auto v = pending) {
             pending.reset();
-            if (!owner.expired()) {
+            if (const auto held = owner.lock()) {
                 commit(*v);
             }
         }
     }
+    void press() { pressed = true; }
     /// The pointer cannot be down any more, as when the popover closes
     void finish() {
-        pressed = false;
-        flush();
+        const bool held = std::exchange(pressed, false);
+        if (pending) {
+            flush();
+        } else if (const auto controls = owner.lock(); held && controls) {
+            controls->bar->refresh();  // What came meanwhile was not shown
+        }
     }
     /// The value was meant for something else
     void drop() {
@@ -395,6 +422,14 @@ GtkWidget* StyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkW
             scheduleFocusCanvas();
         }
     });
+    // Also while the bar shows values: a slider which stays held would show no other value ever again
+    building->onAlways(popover, "closed", [popover, controls = building.get()]() {
+        for (const auto& s: std::vector(controls->sliders)) {
+            if (gtk_widget_is_ancestor(GTK_WIDGET(s->range), popover)) {
+                s->finish();
+            }
+        }
+    });
 
     if (popoverOut) {
         *popoverOut = popover;
@@ -402,18 +437,19 @@ GtkWidget* StyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkW
     return button;
 }
 
-auto StyleBar::newSlider(double max, double step, std::function<void(double)> live, std::function<void(double)> commit)
-        -> std::shared_ptr<Slider> {
+auto StyleBar::newSlider(double min, double max, double step, std::function<void(double)> live,
+                         std::function<void(double)> commit) -> std::shared_ptr<Slider> {
     const auto s = building->sliders.emplace_back(std::make_shared<Slider>());
     s->owner = building;
+    s->min = min;
     s->step = step;
     s->live = std::move(live);
     s->commit = std::move(commit);
-    GtkWidget* scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, max, step);
+    GtkWidget* scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, min, max, step);
     s->range = GTK_RANGE(scale);
     gtk_widget_add_css_class(scale, "style-bar-scale");
     gtk_scale_set_draw_value(GTK_SCALE(scale), false);
-    gtk_range_set_round_digits(s->range, 0);
+    gtk_range_set_round_digits(s->range, -1);  // It snaps below
     gtk_range_set_increments(s->range, step, step);
     gtk_widget_set_size_request(scale, 196, -1);
     gtk_widget_set_hexpand(scale, true);
@@ -422,7 +458,9 @@ auto StyleBar::newSlider(double max, double step, std::function<void(double)> li
         const double v = gtk_range_get_value(s->range);
         // A value shown from the state is exact (e.g. 37 %): only the user's values snap. Pointer positions fall
         // between the steps: snap (this signal is emitted again)
-        if (const double snapped = std::round(v / s->step) * s->step; snapped != v) {
+        const double snapped = std::min(s->min + std::round((v - s->min) / s->step) * s->step,
+                                        gtk_adjustment_get_upper(gtk_range_get_adjustment(s->range)));
+        if (std::abs(snapped - v) > 1e-9 * std::max(1.0, std::abs(v))) {
             gtk_range_set_value(s->range, snapped);
             return;
         }
@@ -442,7 +480,7 @@ auto StyleBar::newSlider(double max, double step, std::function<void(double)> li
                 switch (gdk_event_get_event_type(e)) {
                     case GDK_BUTTON_PRESS:
                     case GDK_TOUCH_BEGIN:
-                        s->pressed = true;
+                        s->press();
                         break;
                     case GDK_BUTTON_RELEASE:
                     case GDK_TOUCH_END:
@@ -458,6 +496,16 @@ auto StyleBar::newSlider(double max, double step, std::function<void(double)> li
             +[](gpointer d, GClosure*) { delete static_cast<std::shared_ptr<Slider>*>(d); }, G_CONNECT_DEFAULT);
     gtk_widget_add_controller(scale, legacy);
     return s;
+}
+
+void StyleBar::holdSlider(GtkRange* range, bool down) {
+    for (const auto& controls: allControls()) {
+        for (const auto& s: std::vector(controls->sliders)) {
+            if (s->range == range) {
+                down ? s->press() : s->finish();
+            }
+        }
+    }
 }
 
 auto StyleBar::buildOpacitySection(const char* tooltip, std::function<void(double)> live,
@@ -481,7 +529,7 @@ auto StyleBar::buildOpacitySection(const char* tooltip, std::function<void(doubl
     gtk_box_append(GTK_BOX(root), header);
 
     const auto slider = newSlider(
-            100, 10,
+            0, 100, 10,
             [valueLabel, live = std::move(live)](double v) {
                 const std::string text = percentLabel(static_cast<int>(std::lround(v)));
                 gtk_label_set_text(GTK_LABEL(valueLabel), text.c_str());
@@ -596,11 +644,10 @@ StyleBar::StyleBar(GtkRevealer* revealer, GtkBox* slot, StyleBarSource* source, 
                                  auto* rev = GTK_REVEALER(obj);
                                  if (!gtk_revealer_get_reveal_child(rev) && !gtk_revealer_get_child_revealed(rev)) {
                                      gtk_widget_set_visible(GTK_WIDGET(rev), false);
+                                     bar->removeEnded();
                                  }
                              }),
                              this);
-    colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
-    fontDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
     source->setStateListener([this]() { refresh(); });
     refresh();
 }
@@ -613,8 +660,6 @@ StyleBar::~StyleBar() {
         g_signal_handler_disconnect(revealer, childRevealedHandlerId);
         childRevealedHandlerId = 0;
     }
-    g_cancellable_cancel(colorDialogCancellable.get());
-    g_cancellable_cancel(fontDialogCancellable.get());
     std::vector<GtkPopover*> popovers;
     for (const auto& controls: allControls()) {
         popovers.insert(popovers.end(), controls->popovers.begin(), controls->popovers.end());
@@ -655,8 +700,8 @@ bool StyleBar::focusIsInRow() const {
     return focus && (focus == GTK_WIDGET(revealer) || gtk_widget_is_ancestor(focus, GTK_WIDGET(revealer)));
 }
 
-auto StyleBar::findGroup(StyleGroup kind) const -> const Group* {
-    const auto it = std::find_if(groups.begin(), groups.end(), [kind](const Group& g) { return g.kind == kind; });
+auto StyleBar::findGroup(const Subject& subject) const -> const Group* {
+    const auto it = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return g.subject == subject; });
     return it == groups.end() ? nullptr : &*it;
 }
 
@@ -690,18 +735,18 @@ void StyleBar::addCaption(GtkWidget* box, const char* text) {
     }
 }
 
-void StyleBar::addGroup(StyleGroup kind) {
-    Group group{kind, buildGroup(kind, Placement::Row), buildGroup(kind, Placement::Menu)};
+void StyleBar::addGroup(Subject subject) {
+    Group group{subject, buildGroup(subject, Placement::Row), buildGroup(subject, Placement::Menu)};
     building = group.menu;
-    group.menuEntry = buildMenuEntry(kind, group.menu->widget);
+    group.menuEntry = buildMenuEntry(subject, group.menu->widget);
     building.reset();
     xoj_style_row_box_append_group(XOJ_STYLE_ROW_BOX(row.get()), group.row->widget);
     gtk_box_append(menuList, group.menuEntry);
     groups.push_back(std::move(group));
 }
 
-void StyleBar::removeGroup(StyleGroup kind) {
-    const auto it = std::find_if(groups.begin(), groups.end(), [kind](const Group& g) { return g.kind == kind; });
+void StyleBar::removeGroup(const Subject& subject) {
+    const auto it = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return g.subject == subject; });
     if (it == groups.end()) {
         return;
     }
@@ -709,8 +754,7 @@ void StyleBar::removeGroup(StyleGroup kind) {
     GtkWidget* focus = root ? gtk_root_get_focus(root) : nullptr;
     const bool hadFocus =
             focus && (gtk_widget_is_ancestor(focus, it->row->widget) || gtk_widget_is_ancestor(focus, it->menuEntry));
-    GtkWidget* inRow = it->row->widget;
-    GtkWidget* inMenu = it->menuEntry;
+    ended.emplace_back(it->row->widget, it->menuEntry);
     std::vector<GtkPopover*> popovers = it->row->popovers;
     popovers.insert(popovers.end(), it->menu->popovers.begin(), it->menu->popovers.end());
     // From here on its handlers do nothing: a popover which closes now stores nothing
@@ -721,30 +765,88 @@ void StyleBar::removeGroup(StyleGroup kind) {
     for (GtkPopover* p: popovers) {
         gtk_popover_popdown(p);
     }
-    xoj_style_row_box_remove_group(XOJ_STYLE_ROW_BOX(row.get()), inRow);
-    gtk_box_remove(menuList, inMenu);
 }
 
-GtkWidget* StyleBar::buildMenuEntry(StyleGroup group, GtkWidget* controls) {
+void StyleBar::removeEnded() {
+    if (ended.empty()) {
+        return;
+    }
+    for (const auto& [inRow, inMenu]: ended) {
+        gtk_widget_set_visible(inRow, false);
+        gtk_widget_set_visible(inMenu, false);
+    }
+    struct Removal {
+        xoj::util::AliveToken token;
+        StyleBar* bar;
+        std::vector<std::pair<GtkWidget*, GtkWidget*>> widgets;
+    };
+    g_idle_add_full(
+            G_PRIORITY_HIGH,
+            +[](gpointer data) -> gboolean {
+                const auto* removal = static_cast<Removal*>(data);
+                if (removal->token) {
+                    for (const auto& [inRow, inMenu]: removal->widgets) {
+                        xoj_style_row_box_remove_group(XOJ_STYLE_ROW_BOX(removal->bar->row.get()), inRow);
+                        gtk_box_remove(removal->bar->menuList, inMenu);
+                    }
+                }
+                return G_SOURCE_REMOVE;
+            },
+            new Removal{alive.token(), this, std::exchange(ended, {})},
+            +[](gpointer data) { delete static_cast<Removal*>(data); });
+}
+
+void StyleBar::updateOptions(const std::vector<std::shared_ptr<StyleOption>>& wanted) {
+    const auto current = [this]() {
+        std::vector<std::shared_ptr<StyleOption>> options;
+        for (const Group& g: groups) {
+            if (const auto* option = std::get_if<std::shared_ptr<StyleOption>>(&g.subject)) {
+                options.push_back(*option);
+            }
+        }
+        return options;
+    };
+    for (const auto& option: current()) {
+        if (std::find(wanted.begin(), wanted.end(), option) == wanted.end()) {
+            removeGroup(option);
+        }
+    }
+    // Groups are only added at the end: what comes after a new one is made again
+    const auto kept = current();
+    const auto same = static_cast<size_t>(std::mismatch(kept.begin(), kept.end(), wanted.begin(), wanted.end()).first -
+                                          kept.begin());
+    for (size_t n = same; n < kept.size(); ++n) {
+        removeGroup(kept[n]);
+    }
+    for (size_t n = same; n < wanted.size(); ++n) {
+        addGroup(wanted[n]);
+    }
+}
+
+GtkWidget* StyleBar::buildMenuEntry(const Subject& subject, GtkWidget* controls) {
     GtkWidget* entry = hbox(12);
     gtk_widget_add_css_class(entry, "style-bar-menu-entry");
-    GtkWidget* title = gtk_label_new(groupTitle(group));
+    const auto* group = std::get_if<StyleGroup>(&subject);
+    GtkWidget* title = gtk_label_new(group ? groupTitle(*group) : building->title.c_str());
     gtk_widget_add_css_class(title, "dim-label");
     gtk_label_set_xalign(GTK_LABEL(title), 0);
     gtk_size_group_add_widget(menuTitles.get(), title);
     gtk_box_append(GTK_BOX(entry), title);
     gtk_widget_set_halign(controls, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(entry), controls);
-    if (group == StyleGroup::Heads) {
+    if (!group) {
+        gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(title), OPTION_TITLE_CHARS);
+    } else if (*group == StyleGroup::Heads) {
         // The Shape tool has one head style
         building->syncers.emplace_back([title](const StyleBarState& st) {
             gtk_label_set_text(GTK_LABEL(title), st.kind == ContextKind::Tool ? _("Head") : _("Heads"));
         });
-    } else if (group == StyleGroup::Stroke) {
+    } else if (*group == StyleGroup::Stroke) {
         building->syncers.emplace_back([title](const StyleBarState& st) {
             gtk_label_set_text(GTK_LABEL(title), st.colorOnlyLabel ? _("Color") : _("Stroke"));
         });
-    } else if (group == StyleGroup::TextColor) {
+    } else if (*group == StyleGroup::TextColor) {
         // With the highlight next to it, it is not the text color alone
         building->syncers.emplace_back([title](const StyleBarState& st) {
             gtk_label_set_text(GTK_LABEL(title), st.showTextHighlight ? _("Color") : _("Text color"));
@@ -767,68 +869,154 @@ void StyleBar::updateMenuRows() {
     }
 }
 
-auto StyleBar::buildGroup(StyleGroup group, Placement placement) -> std::shared_ptr<Controls> {
+auto StyleBar::buildGroup(const Subject& subject, Placement placement) -> std::shared_ptr<Controls> {
     building = std::make_shared<Controls>(this, placement);
-    GtkWidget* w = nullptr;
-    switch (group) {
-        case StyleGroup::Stroke:
-            w = buildStroke();
-            break;
-        case StyleGroup::Fill:
-            w = buildFill();
-            break;
-        case StyleGroup::EraserMode:
-            w = buildEraserMode();
-            break;
-        case StyleGroup::Width:
-            w = buildWidth();
-            break;
-        case StyleGroup::LineStyle:
-            w = buildLineStyle();
-            break;
-        case StyleGroup::DrawingMode:
-            w = buildDrawingMode();
-            break;
-        case StyleGroup::Corners:
-            w = buildCorners();
-            break;
-        case StyleGroup::Path:
-            w = buildPath();
-            break;
-        case StyleGroup::Heads:
-            w = buildHeads();
-            break;
-        case StyleGroup::Font:
-            w = buildFont();
-            break;
-        case StyleGroup::TextStyle:
-            w = buildTextStyle();
-            break;
-        case StyleGroup::TextColor:
-            w = buildTextColor();
-            break;
-        case StyleGroup::TextAlign:
-            w = buildTextAlign();
-            break;
-        case StyleGroup::Opacity:
-            w = buildOpacity();
-            break;
-        case StyleGroup::Link:
-            w = buildLink();
-            break;
-        case StyleGroup::Align:
-            w = buildAlign();
-            break;
-        case StyleGroup::Order:
-            w = buildOrder();
-            break;
+    std::string name = placement == Placement::Row ? "styleBarGroup-" : "styleBarMenuGroup-";
+    if (const auto* group = std::get_if<StyleGroup>(&subject)) {
+        building->widget = buildContent(*group);
+        name += GROUP_NAMES[index(*group)];
+    } else {
+        const auto& option = std::get<std::shared_ptr<StyleOption>>(subject);
+        building->widget = buildOption(option);
+        name += "option-" + option->getField().getId();
     }
-    const char* prefix = placement == Placement::Row ? "styleBarGroup-" : "styleBarMenuGroup-";
-    gtk_widget_set_name(w, (std::string(prefix) + GROUP_NAMES[index(group)]).c_str());
+    GtkWidget* w = building->widget;
+    gtk_widget_set_name(w, name.c_str());
     gtk_widget_add_css_class(w, "style-bar-group");
     gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
-    building->widget = w;
     return std::exchange(building, nullptr);
+}
+
+GtkWidget* StyleBar::buildContent(StyleGroup group) {
+    switch (group) {
+        case StyleGroup::Stroke:
+            return buildStroke();
+        case StyleGroup::Fill:
+            return buildFill();
+        case StyleGroup::EraserMode:
+            return buildEraserMode();
+        case StyleGroup::Width:
+            return buildWidth();
+        case StyleGroup::LineStyle:
+            return buildLineStyle();
+        case StyleGroup::DrawingMode:
+            return buildDrawingMode();
+        case StyleGroup::Corners:
+            return buildCorners();
+        case StyleGroup::Path:
+            return buildPath();
+        case StyleGroup::Heads:
+            return buildHeads();
+        case StyleGroup::Font:
+            return buildFont();
+        case StyleGroup::TextStyle:
+            return buildTextStyle();
+        case StyleGroup::TextColor:
+            return buildTextColor();
+        case StyleGroup::TextAlign:
+            return buildTextAlign();
+        case StyleGroup::Opacity:
+            return buildOpacity();
+        case StyleGroup::Link:
+            return buildLink();
+        case StyleGroup::Align:
+            return buildAlign();
+        case StyleGroup::Order:
+            return buildOrder();
+    }
+    return nullptr;
+}
+
+class StyleBar::OptionHost final: public xoj::form::BarHost {
+public:
+    OptionHost(StyleBar& bar, std::shared_ptr<StyleOption> option):
+            bar(bar), option(std::move(option)), owner(bar.building) {}
+
+    std::string store(const xoj::json::Value& value, const xoj::form::PickedFile* picked) override {
+        const auto held = owner.lock();
+        if (!held) {
+            return {};
+        }
+        std::string refusal = option->store(value, picked);
+        if (refusal.empty()) {
+            bar.refresh();
+        }
+        return refusal;
+    }
+    void tell(const std::string& refusal) override {
+        const auto held = owner.lock();
+        if (!held) {
+            return;
+        }
+        bar.refresh();
+        option->tell(refusal);
+    }
+    void choose(const xoj::json::Value& value, const xoj::form::PickedFile* picked) override {
+        // The check may take the tool away, and with it this object
+        const auto held = owner.lock();
+        if (const std::string refusal = store(value, picked); !refusal.empty()) {
+            tell(refusal);
+        }
+    }
+    void on(gpointer object, const char* signal, std::function<void()> fn) override {
+        if (const auto controls = owner.lock()) {
+            controls->on(object, signal, std::move(fn));
+        }
+    }
+    Menu newMenu(GtkWidget* content) override {
+        GtkWidget* popover = nullptr;
+        GtkWidget* button = bar.newMenuButton(content, option->getField().getLabel().c_str(), &popover);
+        return {button, GTK_POPOVER(popover)};
+    }
+    GtkWidget* newColorButton(const char* tooltip, std::function<Color()> current,
+                              std::function<void(Color)> picked) override {
+        return bar.newColorButton(
+                tooltip, [current = std::move(current)](const StyleBarState&) { return std::optional(current()); },
+                std::move(picked));
+    }
+    std::string nameOf(Color color) const override {
+        const Palette& p = bar.palette();
+        for (size_t i = 0; i < p.size(); ++i) {
+            if (opaque(p.getColorAt(i).getColor()) == opaque(color)) {
+                return p.getColorAt(i).getName();
+            }
+        }
+        return Util::rgb_to_hex_string(color);
+    }
+    Slider newSlider(double min, double max, double step, std::function<void(double)> live,
+                     std::function<void(double)> commit) override {
+        const auto slider = bar.newSlider(min, max, step, std::move(live), std::move(commit));
+        return {GTK_WIDGET(slider->range), [slider](double v) { slider->show(v); }};
+    }
+
+private:
+    StyleBar& bar;
+    std::shared_ptr<StyleOption> option;
+    std::weak_ptr<Controls> owner;
+};
+
+GtkWidget* StyleBar::buildOption(const std::shared_ptr<StyleOption>& option) {
+    struct Parts {
+        std::unique_ptr<xoj::form::BarHost> host;
+        std::unique_ptr<xoj::form::BarControl> control;  ///< Ends before the host
+    };
+    const auto parts = std::make_shared<Parts>();
+    // Before those which the control asks for: they show what it has
+    building->syncers.emplace_back([parts, option](const StyleBarState&) { parts->control->show(option->getValue()); });
+    const xoj::form::Field& field = option->getField();
+    parts->host = std::make_unique<OptionHost>(*this, option);
+    parts->control = field.makeBarControl(*parts->host);
+    GtkWidget* group = hbox(4);
+    if (parts->control->needsName()) {
+        building->title = field.getShortLabel();
+        addCaption(group, field.getShortLabel().c_str());
+        if (GtkWidget* name = gtk_widget_get_first_child(group)) {
+            gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
+            gtk_label_set_max_width_chars(GTK_LABEL(name), OPTION_TITLE_CHARS);
+        }
+    }
+    gtk_box_append(GTK_BOX(group), parts->control->getWidget());
+    return group;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -881,7 +1069,9 @@ void StyleBar::refresh() {
     const bool wasShown = gtk_revealer_get_reveal_child(revealer);
     const int prevWidth = wasShown ? gtk_widget_get_width(row.get()) : 0;
 
+    updateOptions(st.options);
     if (shown) {
+        removeEnded();
         gtk_widget_set_visible(GTK_WIDGET(revealer), true);
         gtk_widget_set_can_target(GTK_WIDGET(revealer), true);
         if (!gtk_revealer_get_reveal_child(revealer)) {
@@ -899,6 +1089,7 @@ void StyleBar::refresh() {
                                    gtk_revealer_get_transition_duration(revealer) > 0;
         if (!hasTransition || !gtk_revealer_get_child_revealed(revealer)) {
             gtk_widget_set_visible(GTK_WIDGET(revealer), false);
+            removeEnded();
         }
     }
     if (!wasShown || !shown) {
@@ -911,7 +1102,8 @@ void StyleBar::refresh() {
         // The row lays out the visible groups that fit, and tells which go to the "⋯" menu (updateMenuRows)
         bool groupsChanged = false;
         for (const Group& g: groups) {
-            const bool on = std::find(st.groups.begin(), st.groups.end(), g.kind) != st.groups.end();
+            const auto* group = std::get_if<StyleGroup>(&g.subject);
+            const bool on = !group || std::find(st.groups.begin(), st.groups.end(), *group) != st.groups.end();
             if (gtk_widget_get_visible(g.row->widget) != on) {
                 gtk_widget_set_visible(g.row->widget, on);
                 groupsChanged = true;
@@ -939,7 +1131,7 @@ void StyleBar::refresh() {
 
 GtkWidget* StyleBar::newColorButton(const char* tooltip,
                                     std::function<std::optional<Color>(const StyleBarState&)> current,
-                                    std::function<StyleEdit(Color)> edit) {
+                                    std::function<void(Color)> picked) {
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     const auto grid = newPaletteGrid(current, nullptr);
     gtk_box_append(GTK_BOX(content), GTK_WIDGET(grid->grid));
@@ -966,14 +1158,14 @@ GtkWidget* StyleBar::newColorButton(const char* tooltip,
     GtkWidget* button = newMenuButton(content, tooltip, &popover);
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), GTK_WIDGET(value));
 
-    grid->picked = [this, popover, edit](Color c) {
+    grid->picked = [popover, picked](Color c) {
         gtk_popover_popdown(GTK_POPOVER(popover));
-        apply(edit(c));
+        picked(c);
     };
     grid->rebuild();
-    onClicked(custom, [this, popover, button, current, edit]() {
+    onClicked(custom, [this, popover, owner = std::weak_ptr(building), current, picked]() {
         gtk_popover_popdown(GTK_POPOVER(popover));
-        chooseCustomColor(button, current(last), edit);
+        chooseCustomColor(owner, current(last), picked);
     });
     building->on(popover, "show", [grid]() { grid->rebuild(); });
 
@@ -1008,7 +1200,7 @@ GtkWidget* StyleBar::buildStroke() {
     }
     gtk_box_append(GTK_BOX(group), newColorButton(
                                            _("Stroke colour"), [](const StyleBarState& st) { return st.color; },
-                                           [](Color c) { return StyleEdit{.color = c}; }));
+                                           [this](Color c) { apply(StyleEdit{.color = c}); }));
     return group;
 }
 
@@ -1162,15 +1354,15 @@ GtkWidget* StyleBar::buildFill() {
         }
         apply(StyleEdit{.fill = std::optional<Color>()});
     });
-    onClicked(fillCustom, [this, popover, button, shapeSlider]() {
+    onClicked(fillCustom, [this, popover, owner = std::weak_ptr(building), shapeSlider]() {
         shapeSlider->finish();
         gtk_popover_popdown(GTK_POPOVER(popover));
         const std::optional<Color> initial =
                 last.fill && *last.fill ? std::optional<Color>(opaque(**last.fill)) : last.color;
-        chooseCustomColor(button, initial, [this](Color c) {
+        chooseCustomColor(owner, initial, [this](Color c) {
             const auto& fill = last.fill;
             c.alpha = fill && *fill ? (*fill)->alpha : static_cast<uint8_t>(fillAlpha);
-            return StyleEdit{.fill = std::optional<Color>(c)};
+            apply(StyleEdit{.fill = std::optional<Color>(c)});
         });
     });
     grid->picked = [this, shapeSlider](Color c) {
@@ -1187,10 +1379,6 @@ GtkWidget* StyleBar::buildFill() {
         if (last.fillMode == FillMode::ShapeColor) {
             grid->rebuild();
         }
-    });
-    building->onAlways(popover, "closed", [shapeSlider, strokeSlider]() {
-        shapeSlider->finish();
-        strokeSlider->finish();
     });
 
     auto shownShapeColor = std::make_shared<std::optional<Color>>();
@@ -1559,7 +1747,7 @@ GtkWidget* StyleBar::buildFont() {
     gtk_button_set_child(GTK_BUTTON(familyButton), familyContent);
     gtk_box_append(GTK_BOX(group), familyButton);
 
-    onClicked(familyButton, [this, familyButton]() { chooseFontFamily(familyButton, last.fontFamily); });
+    onClicked(familyButton, [this, owner = std::weak_ptr(building)]() { chooseFontFamily(owner, last.fontFamily); });
 
     // Segmented size stepper: [ −  12 pt ▾  + ]
     GtkWidget* stepper = hbox(2);
@@ -1710,7 +1898,7 @@ GtkWidget* StyleBar::buildTextColor() {
     GtkWidget* group = hbox(6);
     GtkWidget* colorButton = newColorButton(
             _("Text colour"), [](const StyleBarState& st) { return st.textColor; },
-            [](Color c) { return StyleEdit{.textColor = c}; });
+            [this](Color c) { apply(StyleEdit{.textColor = c}); });
     gtk_widget_set_name(colorButton, "styleBarTextColor");
     gtk_box_append(GTK_BOX(group), colorButton);
 
@@ -1784,9 +1972,11 @@ GtkWidget* StyleBar::newHighlightControl() {
         gtk_popover_popdown(GTK_POPOVER(popover));
         apply(edit(std::nullopt));
     });
-    onClicked(custom, [this, popover, arrow, edit, currentColor]() {
+    onClicked(custom, [this, popover, owner = std::weak_ptr(building), edit, currentColor]() {
         gtk_popover_popdown(GTK_POPOVER(popover));
-        chooseCustomColor(arrow, currentColor(last).value_or(last.lastTextHighlight), edit, true);
+        chooseCustomColor(
+                owner, currentColor(last).value_or(last.lastTextHighlight), [this, edit](Color c) { apply(edit(c)); },
+                true);
     });
 
     auto shownColor = std::make_shared<std::optional<Color>>();
@@ -1871,8 +2061,6 @@ GtkWidget* StyleBar::buildOpacity() {
     GtkWidget* button = newMenuButton(opacity.root, _("Opacity"), &popover);
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), label);
     gtk_box_append(GTK_BOX(group), button);
-
-    building->onAlways(popover, "closed", [slider]() { slider->finish(); });
 
     building->syncers.emplace_back([label, opacity, slider](const StyleBarState& st) {
         if (slider->pressed || slider->pending) {
@@ -2062,30 +2250,30 @@ GtkWidget* StyleBar::buildOrder() {
 // Custom colour & Font family dialogs
 // ---------------------------------------------------------------------------------------------------------------------
 
-void StyleBar::chooseCustomColor(GtkWidget* parent, std::optional<Color> initialColor,
-                                 std::function<StyleEdit(Color)> edit, bool withAlpha) {
+void StyleBar::chooseCustomColor(const std::weak_ptr<Controls>& owner, std::optional<Color> initialColor,
+                                 std::function<void(Color)> picked, bool withAlpha) {
+    const auto controls = owner.lock();
+    if (!controls) {
+        return;
+    }
     xoj::util::GObjectSPtr<GtkColorDialog> dlg(gtk_color_dialog_new(), xoj::util::adopt);
     gtk_color_dialog_set_title(dlg.get(), _("Select color"));
     gtk_color_dialog_set_modal(dlg.get(), true);
     gtk_color_dialog_set_with_alpha(dlg.get(), withAlpha);
 
     struct DialogState {
-        xoj::util::AliveToken alive;
-        StyleBar* self;
+        std::weak_ptr<Controls> owner;
         ContextKind kind;
         size_t targetKey;
-        std::function<StyleEdit(Color)> edit;
+        std::function<void(Color)> picked;
         bool withAlpha;
     };
 
-    g_cancellable_cancel(colorDialogCancellable.get());
-    colorDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
-
     const Color start = initialColor.value_or(Colors::black);
     GdkRGBA initial = withAlpha ? Util::argb_to_GdkRGBA(start) : Util::rgb_to_GdkRGBA(start);
-    GtkRoot* root = gtk_widget_get_root(parent);
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(revealer));
     gtk_color_dialog_choose_rgba(
-            dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, &initial, colorDialogCancellable.get(),
+            dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, &initial, controls->newDialog(),
             +[](GObject* src, GAsyncResult* res, gpointer data) {
                 std::unique_ptr<DialogState> st(static_cast<DialogState*>(data));
                 xoj::util::GErrorGuard err{};
@@ -2096,38 +2284,39 @@ void StyleBar::chooseCustomColor(GtkWidget* parent, std::optional<Color> initial
                 }
                 const Color c = st->withAlpha ? Util::GdkRGBA_to_argb(*chosen) : Util::GdkRGBA_to_rgb(*chosen);
                 gdk_rgba_free(chosen);
-                if (!st->alive) {
+                const auto held = st->owner.lock();
+                if (!held) {
                     return;
                 }
-                StyleBar* self = st->self;
+                StyleBar* self = held->bar;
                 const StyleBarState now = self->source->state();
                 if (now.kind == st->kind && now.targetKey == st->targetKey) {
-                    self->apply(st->edit(c));
+                    st->picked(c);
                 }
             },
-            new DialogState{alive.token(), this, last.kind, last.targetKey, std::move(edit), withAlpha});
+            new DialogState{owner, last.kind, last.targetKey, std::move(picked), withAlpha});
 }
 
-void StyleBar::chooseFontFamily(GtkWidget* parent, std::optional<std::string> initialFamily) {
+void StyleBar::chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optional<std::string> initialFamily) {
+    const auto controls = owner.lock();
+    if (!controls) {
+        return;
+    }
     xoj::util::GObjectSPtr<GtkFontDialog> dlg(gtk_font_dialog_new(), xoj::util::adopt);
     gtk_font_dialog_set_title(dlg.get(), _("Select font family"));
     gtk_font_dialog_set_modal(dlg.get(), true);
 
     struct DialogState {
-        xoj::util::AliveToken alive;
-        StyleBar* self;
+        std::weak_ptr<Controls> owner;
         ContextKind kind;
         size_t targetKey;
     };
 
-    g_cancellable_cancel(fontDialogCancellable.get());
-    fontDialogCancellable.reset(g_cancellable_new(), xoj::util::adopt);
-
-    GtkRoot* root = gtk_widget_get_root(parent);
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(revealer));
     PangoFontFamily* initial =
             initialFamily ? pango_font_map_get_family(xoj::fonts::fontMap(), initialFamily->c_str()) : nullptr;
     gtk_font_dialog_choose_family(
-            dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, initial, fontDialogCancellable.get(),
+            dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, initial, controls->newDialog(),
             +[](GObject* src, GAsyncResult* res, gpointer data) {
                 std::unique_ptr<DialogState> st(static_cast<DialogState*>(data));
                 xoj::util::GErrorGuard err{};
@@ -2139,16 +2328,17 @@ void StyleBar::chooseFontFamily(GtkWidget* parent, std::optional<std::string> in
                 const char* familyName = pango_font_family_get_name(chosen);
                 std::string family = familyName ? familyName : "";
                 g_object_unref(chosen);
-                if (family.empty() || !st->alive) {
+                const auto held = st->owner.lock();
+                if (family.empty() || !held) {
                     return;
                 }
-                StyleBar* self = st->self;
+                StyleBar* self = held->bar;
                 const StyleBarState now = self->source->state();
                 if (now.kind == st->kind && now.targetKey == st->targetKey) {
                     self->apply(StyleEdit{.fontFamily = std::move(family)});
                 }
             },
-            new DialogState{alive.token(), this, last.kind, last.targetKey});
+            new DialogState{owner, last.kind, last.targetKey});
 }
 
 }  // namespace xoj::stylebar

@@ -10,6 +10,7 @@
 #include <gtk/gtk.h>
 
 #include "util/raii/CairoWrappers.h"
+#include "util/raii/GObjectSPtr.h"
 #include "util/raii/GVariantSPtr.h"
 
 namespace xoj::util::gtk {
@@ -119,6 +120,15 @@ void setToggleButtonUnreleasable(GtkToggleButton* btn) {
 
 void setAccessibleLabel(GtkWidget* widget, const char* label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+}
+
+void announce(GtkWidget* widget, const char* text) {
+    // Without such a service GTK takes the context which is made for its tests. It reaches nobody, and in GTK 4.14 it
+    // has no function for this: GTK would call a null pointer
+    const GObjectSPtr<GtkATContext> context(gtk_accessible_get_at_context(GTK_ACCESSIBLE(widget)), adopt);
+    if (context && g_strcmp0(G_OBJECT_TYPE_NAME(context.get()), "GtkTestATContext") != 0) {
+        gtk_accessible_announce(GTK_ACCESSIBLE(widget), text, GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+    }
 }
 
 void setTooltipWhenEllipsized(GtkLabel* label) {

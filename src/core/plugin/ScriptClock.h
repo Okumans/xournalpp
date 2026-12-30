@@ -28,7 +28,7 @@ extern "C" {
  * which has to wait many times sets a longer timeLimit in its plugin.ini.
  *
  * Once the time is over, every further step raises an error, so that a script which catches errors ends too. Calls
- * inside a call share the budget of the outermost one.
+ * inside a call share the budget of the outermost one, unless they get their own, see OwnLimit.
  *
  * The hook cannot stop a single long call inside C. Coroutines inherit the hook.
  *
@@ -43,21 +43,36 @@ public:
     static constexpr auto MAX_UNCOUNTED = std::chrono::seconds(2);
     static constexpr int INSTRUCTIONS = 1000;
 
+private:
+    struct Budget {
+        Clock::duration limit = DEFAULT_LIMIT;
+        Clock::duration used{};
+        Clock::duration uncounted{};
+        Clock::time_point last{};
+        int paused = 0;
+        bool expired = false;
+
+        void restart() {
+            used = {};
+            uncounted = {};
+            expired = false;
+            last = Clock::now();
+        }
+    };
+
+public:
     /// To be called once, before the state creates any coroutine
     void install(lua_State* L) {
         *static_cast<ScriptClock**>(lua_getextraspace(L)) = this;
         set(L, INSTRUCTIONS);
     }
 
-    void setLimit(Clock::duration newLimit) { limit = newLimit; }
-    Clock::duration getLimit() const { return limit; }
+    void setLimit(Clock::duration newLimit) { budget.limit = newLimit; }
+    Clock::duration getLimit() const { return budget.limit; }
 
     void enter() {
         if (depth++ == 0) {
-            used = {};
-            uncounted = {};
-            expired = false;
-            last = Clock::now();
+            budget.restart();
         }
     }
     void leave() { --depth; }
@@ -79,42 +94,62 @@ public:
         ScriptClock& clock;
     };
 
+    /**
+     * A call made while one of these exists has a time of its own, which is never more than the limit was before. If
+     * it runs inside another call, that one goes on afterwards, also if this one was stopped: what the user does while
+     * a script waits must not end the script. For the other one all of it is one step.
+     */
+    class OwnLimit {
+    public:
+        OwnLimit(ScriptClock& clock, Clock::duration limit): clock(clock), before(clock.budget) {
+            clock.budget = {.limit = std::min(before.limit, limit)};
+            clock.budget.restart();
+        }
+        ~OwnLimit() { clock.budget = before; }
+        OwnLimit(const OwnLimit&) = delete;
+        OwnLimit& operator=(const OwnLimit&) = delete;
+
+    private:
+        ScriptClock& clock;
+        const Budget before;
+    };
+
     /// Whether the running call was stopped
-    bool isExpired() const { return expired; }
+    bool isExpired() const { return budget.expired; }
 
 private:
     void pause() {
-        if (depth > 0 && paused++ == 0) {
+        if (depth > 0 && budget.paused++ == 0) {
             const auto now = Clock::now();
-            used += step(now);
-            last = now;
+            budget.used += step(now);
+            budget.last = now;
         }
     }
     void resume() {
-        if (depth > 0 && --paused == 0) {
+        if (depth > 0 && --budget.paused == 0) {
             const auto now = Clock::now();
-            if (uncounted >= MAX_UNCOUNTED) {
-                used += step(now);
+            if (budget.uncounted >= MAX_UNCOUNTED) {
+                budget.used += step(now);
             }
-            uncounted += now - last;
-            last = now;
+            budget.uncounted += now - budget.last;
+            budget.last = now;
         }
     }
 
     /// What the time since the last look counts
     Clock::duration step(Clock::time_point now) const {
-        return std::min({now - last, Clock::duration(MAX_STEP), limit / 5});
+        return std::min({now - budget.last, Clock::duration(MAX_STEP), budget.limit / 5});
     }
 
     bool tick() {
-        if (depth == 0 || paused > 0) {
-            return depth > 0 && expired;
+        if (depth == 0 || budget.paused > 0) {
+            return depth > 0 && budget.expired;
         }
         const auto now = Clock::now();
-        used += step(now);
-        last = now;
-        expired = expired || used > limit;
-        return expired;
+        budget.used += step(now);
+        budget.last = now;
+        budget.expired = budget.expired || budget.used > budget.limit;
+        return budget.expired;
     }
 
     static void set(lua_State* L, int instructions) {
@@ -131,13 +166,8 @@ private:
         }
     }
 
-    Clock::duration limit = DEFAULT_LIMIT;
-    Clock::duration used{};
-    Clock::duration uncounted{};
-    Clock::time_point last{};
+    Budget budget;
     int depth = 0;
-    int paused = 0;
-    bool expired = false;
 };
 
 #endif

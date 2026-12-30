@@ -20,11 +20,9 @@
 #include "util/Json.h"              // for Object, Value
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
-#include "FieldRow.h"  // for PickedFile
+#include "Field.h"  // for Field, PickedFile
 
 namespace xoj::form {
-
-class Field;
 
 /// A field in a form
 struct FormField {

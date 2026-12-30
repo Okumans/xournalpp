@@ -162,10 +162,10 @@ void xoj::plugin::api::checkKnownFields(lua_State* L, const char* const* known, 
     }
 }
 
-std::vector<FormField> xoj::plugin::api::readFields(lua_State* L, int index, const char* where) {
+std::optional<size_t> xoj::plugin::api::lengthOfList(lua_State* L, int index) {
     index = lua_absindex(L, index);
     if (!lua_istable(L, index)) {
-        throw ScriptError(std::string(where) + ": \"fields\" must be a list of tables");
+        return std::nullopt;
     }
     size_t count = 0;
     lua_pushnil(L);
@@ -173,40 +173,52 @@ std::vector<FormField> xoj::plugin::api::readFields(lua_State* L, int index, con
         lua_pop(L, 1);
         ++count;
     }
-    if (count != lua_rawlen(L, index) || count > MAX_FIELDS) {
+    return count == lua_rawlen(L, index) ? std::optional(count) : std::nullopt;
+}
+
+FormField xoj::plugin::api::readField(lua_State* L, int index, const std::string& where) {
+    index = lua_absindex(L, index);
+    const auto fail = [&](const char* problem) { return ScriptError(where + nameOfField(L, index) + ": " + problem); };
+    try {
+        std::shared_ptr<const LuaFunction> check;
+        FormField made;
+        made.field = xoj::form::readField(readOptions(L, index, check));
+        if (check) {
+            made.check = [plugin = Plugin::getPluginFromLua(L), check](const json::Value& value,
+                                                                       const json::Object& values) {
+                return runCheck(*plugin, check, value, values);
+            };
+        }
+        return made;
+    } catch (const ScriptError& e) {
+        throw fail(e.what());
+    } catch (const xoj::form::FormError& e) {
+        throw fail(e.what());
+    }
+}
+
+std::vector<FormField> xoj::plugin::api::readFields(lua_State* L, int index, const char* where) {
+    index = lua_absindex(L, index);
+    if (!lua_istable(L, index)) {
+        throw ScriptError(std::string(where) + ": \"fields\" must be a list of tables");
+    }
+    const auto count = lengthOfList(L, index);
+    if (!count || *count > MAX_FIELDS) {
         throw ScriptError(std::string(where) + ": \"fields\" must be a list of at most " + std::to_string(MAX_FIELDS) +
                           " tables, with the keys 1, 2, 3 and so on");
     }
-    Plugin* plugin = Plugin::getPluginFromLua(L);
     std::vector<FormField> fields;
-    fields.reserve(count);
-    for (size_t n = 1; n <= count; ++n) {
+    fields.reserve(*count);
+    for (size_t n = 1; n <= *count; ++n) {
         lua_rawgeti(L, index, static_cast<lua_Integer>(n));
-        const int table = lua_gettop(L);
-        const auto fail = [&](const char* problem) {
-            return ScriptError(std::string(where) + ": field " + std::to_string(n) + nameOfField(L, table) + ": " +
-                               problem);
-        };
-        try {
-            std::shared_ptr<const LuaFunction> check;
-            FormField made;
-            made.field = xoj::form::readField(readOptions(L, table, check));
-            const std::string& id = made.field->getId();
-            if (std::any_of(fields.begin(), fields.end(), [&](const FormField& f) { return f.field->getId() == id; })) {
-                throw ScriptError("there is another field with this id");
-            }
-            if (check) {
-                made.check = [plugin, check](const json::Value& value, const json::Object& values) {
-                    return runCheck(*plugin, check, value, values);
-                };
-            }
-            fields.push_back(std::move(made));
-        } catch (const ScriptError& e) {
-            throw fail(e.what());
-        } catch (const xoj::form::FormError& e) {
-            throw fail(e.what());
+        const std::string which = std::string(where) + ": field " + std::to_string(n);
+        FormField made = readField(L, -1, which);
+        const std::string& id = made.field->getId();
+        if (std::any_of(fields.begin(), fields.end(), [&](const FormField& f) { return f.field->getId() == id; })) {
+            throw ScriptError(which + " (\"" + id + "\"): there is another field with this id");
         }
-        lua_settop(L, table - 1);
+        fields.push_back(std::move(made));
+        lua_pop(L, 1);
     }
     return fields;
 }
@@ -221,6 +233,7 @@ std::vector<FormField> xoj::plugin::api::readFields(lua_State* L, int index, con
  * A field is a table with these entries:
  *  - kind: see below. id: letters, digits, "-", "_" and ".". label: what the user reads. These three are needed
  *  - description: one or two sentences more
+ *  - shortLabel: used in place of `label` where there is little room: in the style bar, see xoj.tools.add
  *  - default: the value it begins with
  *  - check: function(value, values), called when the user leaves the field and with "OK". A text which it returns
  * refuses the value and is shown below the field, nil accepts it. `values` has all fields by id. It cannot change the

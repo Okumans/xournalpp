@@ -5,6 +5,7 @@
 
 #include <adwaita.h>
 
+#include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
 
@@ -54,6 +55,26 @@ private:
     GtkColorDialogButton* button;
 };
 
+class ColorInBar final: public BarControl {
+public:
+    ColorInBar(BarHost& host, const Field& field): BarControl(host), field(field) {
+        widget = host.newColorButton(
+                tooltipOf(field).c_str(), [this]() { return shown; },
+                [this](Color color) {
+                    this->host.choose({static_cast<int64_t>(static_cast<uint32_t>(color) & WHITE)});
+                });
+    }
+    void show(const json::Value& value) override {
+        shown = Color(static_cast<uint32_t>(std::get<int64_t>(value.data)) | OPAQUE);
+        nameWithValue(widget, field, host.nameOf(shown));
+    }
+
+private:
+    static constexpr uint32_t OPAQUE = 0xff000000U;
+    const Field& field;
+    Color shown = Colors::black;
+};
+
 class ColorField final: public Field {
 public:
     std::optional<json::Value> accept(const json::Value& value) const override {
@@ -62,6 +83,9 @@ public:
     }
     std::string describeValues() const override { return "a color from 0x000000 to 0xffffff"; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ColorRow>(*this); }
+    std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
+        return std::make_unique<ColorInBar>(host, *this);
+    }
 };
 
 }  // namespace

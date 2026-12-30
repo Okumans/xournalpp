@@ -15,7 +15,10 @@
 #include <utility>
 
 #include "control/commands/CommandRegistry.h"
+#include "control/events/AppEvents.h"
+#include "control/events/ChangeSet.h"
 #include "control/settings/Settings.h"
+#include "control/stylebar/StyleBarController.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/Toast.h"
 #include "gui/dialog/PluginDialog.h"
@@ -84,6 +87,9 @@ PluginController::PluginController(Control* control): control(control) {
     const fs::path ofTheUser = Util::getConfigSubfolder("plugins");
 
     choices = std::make_unique<xoj::plugin::PluginChoices>(*control->getSettings());
+    settingsChanged = control->getEvents().subscribe(
+            xoj::events::Event::SETTINGS,
+            {[control](const xoj::events::ChangeSet&) { control->getStyleBarController()->notifyChanged(); }, {}});
 
     // The user's first: they win over a shipped one with the same id
     std::set<std::string> ofUser;
@@ -503,6 +509,7 @@ void PluginController::fieldsChanged(Plugin& plugin) {
     if (const Slot* slot = slotOf(plugin)) {
         notify(slot->identity.id);
     }
+    control->getStyleBarController()->notifyChanged();
 }
 
 void PluginController::notify(const std::string& id) {

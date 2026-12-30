@@ -1,11 +1,15 @@
-#include <cmath>    // for lround
-#include <memory>   // for unique_ptr
-#include <utility>  // for pair
+#include <cmath>       // for lround
+#include <functional>  // for function
+#include <memory>      // for unique_ptr
+#include <utility>     // for pair
 
 #include <adwaita.h>
 
+#include "util/raii/AliveFlag.h"       // for AliveFlag
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
+#include "util/raii/GObjectSPtr.h"     // for GObjectSPtr
 
+#include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
 
@@ -49,6 +53,21 @@ json::Value fontValue(std::string name, double size) {
     return {std::move(font)};
 }
 
+Description describeFont(const json::Value& value) {
+    const auto font = toFont(value);
+    Description description(pango_font_description_from_string(font->first.c_str()));
+    pango_font_description_set_size(description.get(), static_cast<int>(std::lround(font->second * PANGO_SCALE)));
+    return description;
+}
+
+json::Value valueOf(const PangoFontDescription* chosen) {
+    const Description description(pango_font_description_copy(chosen));
+    const double size = static_cast<double>(pango_font_description_get_size(chosen)) / PANGO_SCALE;
+    pango_font_description_unset_fields(description.get(), PANGO_FONT_MASK_SIZE);
+    const auto name = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(description.get()));
+    return fontValue(name.get(), std::round(size * 1000) / 1000);
+}
+
 class FontRow final: public FieldRow {
 public:
     explicit FontRow(const Field& field): FieldRow(adw_action_row_new()) {
@@ -65,24 +84,72 @@ public:
 
 private:
     void display(const json::Value& value) override {
-        const auto font = toFont(value);
-        const Description description(pango_font_description_from_string(font->first.c_str()));
-        pango_font_description_set_size(description.get(), static_cast<int>(std::lround(font->second * PANGO_SCALE)));
-        gtk_font_dialog_button_set_font_desc(button, description.get());
+        gtk_font_dialog_button_set_font_desc(button, describeFont(value).get());
     }
     json::Value read() const override {
         const PangoFontDescription* chosen = gtk_font_dialog_button_get_font_desc(button);
-        if (!chosen) {
-            return getValue();
-        }
-        const Description description(pango_font_description_copy(chosen));
-        const double size = static_cast<double>(pango_font_description_get_size(chosen)) / PANGO_SCALE;
-        pango_font_description_unset_fields(description.get(), PANGO_FONT_MASK_SIZE);
-        const auto name = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(description.get()));
-        return fontValue(name.get(), std::round(size * 1000) / 1000);
+        return chosen ? valueOf(chosen) : getValue();
     }
 
     GtkFontDialogButton* button;
+};
+
+/// The click opens the window for fonts
+class FontInBar final: public BarControl {
+public:
+    FontInBar(BarHost& host, const Field& field): BarControl(host), field(field) {
+        widget = gtk_button_new();
+        gtk_widget_add_css_class(widget, "flat");
+        label = newCutLabel();
+        gtk_button_set_child(GTK_BUTTON(widget), label);
+        gtk_widget_set_focus_on_click(widget, false);
+        gtk_widget_set_tooltip_text(widget, tooltipOf(field).c_str());
+        host.on(widget, "clicked", [this]() { ask(); });
+    }
+    ~FontInBar() override {
+        if (asking) {
+            g_cancellable_cancel(asking.get());
+        }
+    }
+    void show(const json::Value& value) override {
+        shown = value;
+        const auto text =
+                xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(describeFont(value).get()));
+        gtk_label_set_text(GTK_LABEL(label), text.get());
+        nameWithValue(widget, field, text.get());
+    }
+
+private:
+    void ask() {
+        if (asking) {
+            return;
+        }
+        const xoj::util::GObjectSPtr<GtkFontDialog> dialog(gtk_font_dialog_new(), xoj::util::adopt);
+        gtk_font_dialog_set_title(dialog.get(), field.getLabel().c_str());
+        asking.reset(g_cancellable_new(), xoj::util::adopt);
+        GtkRoot* root = gtk_widget_get_root(widget);
+        const auto done = +[](GObject* source, GAsyncResult* result, gpointer d) {
+            const std::unique_ptr<std::function<void(PangoFontDescription*)>> answer(
+                    static_cast<std::function<void(PangoFontDescription*)>*>(d));
+            const Description chosen(gtk_font_dialog_choose_font_finish(GTK_FONT_DIALOG(source), result, nullptr));
+            (*answer)(chosen.get());
+        };
+        // GTK may answer after this object is gone
+        gtk_font_dialog_choose_font(
+                dialog.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, describeFont(shown).get(), asking.get(),
+                done, new std::function<void(PangoFontDescription*)>(alive.bind([this](PangoFontDescription* chosen) {
+                    asking.reset();
+                    if (chosen) {
+                        host.choose(valueOf(chosen));
+                    }
+                })));
+    }
+
+    const Field& field;
+    GtkWidget* label;
+    json::Value shown;
+    xoj::util::GObjectSPtr<GCancellable> asking;  ///< While the window is open
+    xoj::util::AliveFlag alive;
 };
 
 class FontField final: public Field {
@@ -93,6 +160,9 @@ public:
     }
     std::string describeValues() const override { return "a font such as { name = \"Sans Bold\", size = 12 }"; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<FontRow>(*this); }
+    std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
+        return std::make_unique<FontInBar>(host, *this);
+    }
 };
 
 }  // namespace

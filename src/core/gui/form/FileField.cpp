@@ -1,14 +1,16 @@
-#include <algorithm>  // for any_of
-#include <optional>   // for optional
-#include <string>     // for string
-#include <utility>    // for move
-#include <vector>     // for vector
+#include <algorithm>   // for any_of
+#include <functional>  // for function
+#include <optional>    // for optional
+#include <string>      // for string
+#include <utility>     // for move
+#include <vector>      // for vector
 
 #include <adwaita.h>
 
 #include "util/StringUtils.h"  // for char_cast
 #include "util/i18n.h"         // for _
 
+#include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
 #include "PathChooser.h"
@@ -29,6 +31,44 @@ std::string pathOf(const json::Value& value) {
 }
 
 fs::path toPath(const std::string& text) { return fs::path(std::u8string(text.begin(), text.end())); }
+
+/// What is shown for it
+std::string nameOf(const std::string& path, PathMode mode) {
+    if (path.empty()) {
+        return mode == PathMode::FOLDER ? _("No folder chosen") : _("No file chosen");
+    }
+    const std::string name = char_cast(toPath(path).filename().u8string().c_str());
+    return name.empty() ? path : name;  // "/"
+}
+
+struct FileAnswer {
+    std::function<void(json::Value, std::optional<PickedFile>)> chosen;
+    std::function<void(std::string)> refused;  ///< Why this one cannot be used
+};
+
+/// Opens the window in which the user picks it: the only way to a PickedFile
+void askForFile(PathChooser& chooser, GtkWidget* from, const FileOptions& options, const std::string& title,
+                const json::Value& current, FileAnswer answer) {
+    GtkRoot* root = gtk_widget_get_root(from);
+    chooser.ask(
+            GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr,
+            {options.mode, title, options.patterns, toPath(pathOf(current))},
+            [answer = std::move(answer), mode = options.mode](const fs::path& path) {
+                const std::string text = char_cast(path.u8string().c_str());
+                if (text.empty()) {
+                    answer.refused(_("Only files on this computer can be used"));
+                } else if (!json::isUtf8(text)) {
+                    answer.refused(_("The name of this file has characters which cannot be stored. Rename it first"));
+                } else {
+                    std::optional<PickedFile> picked;
+                    std::error_code error;
+                    if (fs::path real = fs::canonical(path, error); !error && mode == PathMode::OPEN) {
+                        picked = PickedFile{text, std::move(real)};
+                    }
+                    answer.chosen({text}, std::move(picked));
+                }
+            });
+}
 
 GtkWidget* makeButton(const char* icon, const char* tooltip) {
     GtkWidget* button = gtk_button_new_from_icon_name(icon);
@@ -83,11 +123,7 @@ private:
 
     void update() {
         const std::string path = pathOf(current);
-        std::string name = options.mode == PathMode::FOLDER ? _("No folder chosen") : _("No file chosen");
-        if (!path.empty()) {
-            name = char_cast(toPath(path).filename().u8string().c_str());
-            name = name.empty() ? path : name;  // "/"
-        }
+        const std::string name = nameOf(path, options.mode);
         const std::string subtitle = description.empty() ? name : description + "\n" + name;
         adw_action_row_set_subtitle(ADW_ACTION_ROW(getWidget()), subtitle.c_str());
         gtk_widget_set_tooltip_text(getWidget(), path.empty() ? nullptr : path.c_str());
@@ -97,25 +133,14 @@ private:
     }
 
     void choose() {
-        GtkRoot* root = gtk_widget_get_root(getWidget());
-        chooser.ask(GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr,
-                    {options.mode, label, options.patterns, toPath(pathOf(current))}, [this](const fs::path& path) {
-                        const std::string text = char_cast(path.u8string().c_str());
-                        if (text.empty()) {
-                            refuse(_("Only files on this computer can be used"));
-                        } else if (!json::isUtf8(text)) {
-                            refuse(_("The name of this file has characters which cannot be stored. Rename it first"));
-                        } else {
-                            current = json::Value{text};
-                            picked.reset();
-                            std::error_code error;
-                            if (fs::path real = fs::canonical(path, error); !error && options.mode == PathMode::OPEN) {
-                                picked = PickedFile{text, std::move(real)};
-                            }
-                            update();
-                            onChanged();
-                        }
-                    });
+        askForFile(chooser, getWidget(), options, label, current,
+                   {[this](json::Value value, std::optional<PickedFile> file) {
+                        current = std::move(value);
+                        picked = std::move(file);
+                        update();
+                        onChanged();
+                    },
+                    [this](std::string why) { refuse(std::move(why)); }});
     }
 
     FileOptions options;
@@ -126,6 +151,57 @@ private:
     std::optional<PickedFile> picked;
     GtkWidget* reset;
     PathChooser chooser;
+};
+
+class FileInBar final: public BarControl {
+public:
+    FileInBar(BarHost& host, const Field& field, const FileOptions& options):
+            BarControl(host), field(field), options(options) {
+        GtkWidget* content = newMenuContent(field);
+        const auto menu = host.newMenu(content);
+        widget = menu.button;
+        label = newCutLabel();
+        gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_MIDDLE);
+        gtk_menu_button_set_child(GTK_MENU_BUTTON(widget), label);
+        const auto add = [&](const char* text, std::function<void()> fn) {
+            GtkWidget* button = gtk_button_new_with_label(text);
+            gtk_widget_add_css_class(button, "style-bar-action-btn");
+            gtk_widget_set_focus_on_click(button, false);
+            gtk_box_append(GTK_BOX(content), button);
+            host.on(button, "clicked", [popover = menu.popover, fn = std::move(fn)]() {
+                gtk_popover_popdown(popover);
+                fn();
+            });
+            return button;
+        };
+        add(_("Choose…"), [this]() { choose(); });
+        reset = add(_("Restore the default"), [this]() { this->host.choose(this->field.getDefault()); });
+    }
+    void show(const json::Value& value) override {
+        shown = value;
+        const std::string path = pathOf(value);
+        const std::string name = nameOf(path, options.mode);
+        gtk_label_set_text(GTK_LABEL(label), name.c_str());
+        nameWithValue(widget, field, name);
+        gtk_widget_set_tooltip_text(widget, (tooltipOf(field) + (path.empty() ? "" : "\n" + path)).c_str());
+        gtk_widget_set_visible(reset, !isSame(value, field.getDefault()));
+    }
+
+private:
+    void choose() {
+        askForFile(chooser, widget, options, field.getLabel(), shown,
+                   {[this](const json::Value& value, const std::optional<PickedFile>& picked) {
+                        host.choose(value, picked ? &*picked : nullptr);
+                    },
+                    [this](const std::string& why) { host.tell(why); }});
+    }
+
+    const Field& field;
+    FileOptions options;
+    GtkWidget* label;
+    GtkWidget* reset;
+    json::Value shown;
+    PathChooser chooser;  ///< Closes its window with this object
 };
 
 class FileField final: public Field {
@@ -148,6 +224,9 @@ public:
     }
     bool isFileToRead() const override { return options.mode == PathMode::OPEN; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<FileRow>(*this, options); }
+    std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
+        return std::make_unique<FileInBar>(host, *this, options);
+    }
 
 private:
     FileOptions options;

@@ -4,6 +4,7 @@
 
 #include "util/i18n.h"  // for _
 
+#include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
 
@@ -33,6 +34,35 @@ private:
     json::Value read() const override { return {onOneLine(gtk_editable_get_text(GTK_EDITABLE(getWidget())))}; }
 };
 
+class TextInBar final: public BarControl {
+public:
+    TextInBar(BarHost& host, const Field& field):
+            BarControl(host), field(field), entry(host, field, [](const std::string& text) {
+                return BarEntry::Reading{json::Value{onOneLine(text)}, {}};
+            }) {
+        GtkWidget* content = newMenuContent(field);
+        gtk_box_append(GTK_BOX(content), entry.getWidget());
+        const auto menu = host.newMenu(content);
+        widget = menu.button;
+        entry.closeWith(menu.popover);
+        label = newCutLabel();
+        gtk_menu_button_set_child(GTK_MENU_BUTTON(widget), label);
+        gtk_widget_set_tooltip_text(widget, tooltipOf(field).c_str());
+    }
+    void show(const json::Value& value) override {
+        const auto& text = std::get<std::string>(value.data);
+        const std::string seen = text.find_first_not_of(' ') == std::string::npos ? _("Empty") : text;
+        gtk_label_set_text(GTK_LABEL(label), seen.c_str());
+        nameWithValue(widget, field, seen);
+        entry.show(text);
+    }
+
+private:
+    const Field& field;
+    BarEntry entry;
+    GtkWidget* label;
+};
+
 class TextField final: public Field {
 public:
     explicit TextField(bool required): required(required) {}
@@ -51,6 +81,9 @@ public:
         return required && empty ? _("Enter something here") : "";
     }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<TextRow>(*this); }
+    std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
+        return std::make_unique<TextInBar>(host, *this);
+    }
 
 private:
     bool required;

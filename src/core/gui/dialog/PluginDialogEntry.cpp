@@ -202,7 +202,7 @@ void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
     adw_expander_row_set_subtitle(row, subtitle.c_str());
     gtk_widget_set_visible(builder->get("imgFailed"), !problem.empty());
     gtk_widget_set_visible(builder->get("btReload"), on);
-    gtk_widget_set_visible(builder->get("btSettings"), on && !plugin->getFieldGroups().empty());
+    gtk_widget_set_visible(builder->get("btSettings"), on && plugin->hasPreferences());
 
     std::string permWarning = permProblem;
     if (!unknownWarn.empty()) {
