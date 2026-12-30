@@ -42,11 +42,18 @@ public:
     constexpr static auto unref = [](cairo_region_t* cr) { cairo_region_destroy(cr); };
     constexpr static auto adopt = identity<cairo_region_t>;
 };
+class CairoPatternHandler {
+public:
+    constexpr static auto ref = [](cairo_pattern_t* p) { return cairo_pattern_reference(p); };
+    constexpr static auto unref = [](cairo_pattern_t* p) { cairo_pattern_destroy(p); };
+    constexpr static auto adopt = identity<cairo_pattern_t>;
+};
 };  // namespace specialization
 
 using CairoSPtr = CLibrariesSPtr<cairo_t, raii::specialization::CairoHandler>;
 using CairoSurfaceSPtr = CLibrariesSPtr<cairo_surface_t, raii::specialization::CairoSurfaceHandler>;
 using CairoRegionSPtr = CLibrariesSPtr<cairo_region_t, raii::specialization::CairoRegionHandler>;
+using CairoPatternSPtr = CLibrariesSPtr<cairo_pattern_t, raii::specialization::CairoPatternHandler>;
 
 /**
  * @brief cairo_save(cr)/cairo_restore(cr) RAII implementation

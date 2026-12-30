@@ -58,6 +58,7 @@ Range LaserPointerView::getOverlayBounds() const {
 
 void xoj::view::LaserPointerView::on(StartNewStrokeRequest, StrokeHandler* handler) {
     this->activeStrokeView = std::make_unique<StrokeToolView>(handler, *handler->getStroke(), parent);
+    this->activeStrokeView->leavesPageAlone();
     if (!this->extents.empty()) {
         on(SET_ALPHA_REQUEST, 255);
     }

@@ -13,6 +13,7 @@
 #include <cairo.h>
 
 class Range;
+class XojPage;
 class ZoomControl;
 
 namespace xoj::util {
@@ -73,5 +74,8 @@ public:
     virtual void deleteOverlayView(OverlayView* v, Range rg) = 0;
 
     virtual cairo_operator_t getHighlighterOperator() const = 0;
+
+    /// The page whose highlighters one that is being painted darkens. Null: none
+    virtual const XojPage* getHighlightedPage() const { return nullptr; }
 };
 };  // namespace xoj::view
