@@ -53,6 +53,7 @@ public:
     void setContent(std::shared_ptr<const blocks::Block> content);
     /// Gone with the panel: no function of its blocks is called any more
     std::weak_ptr<const void> lifetime() const { return alive; }
+    size_t countLists() const;
     /// The first list of the panel, or nullptr
     std::shared_ptr<blocks::ListState> getList() const;
     /// The short form of a content with one list

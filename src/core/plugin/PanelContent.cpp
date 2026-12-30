@@ -73,7 +73,9 @@ public:
             if (lua_type(L, -2) != LUA_TSTRING) {
                 throw fail("has a value without a name");
             }
-            const std::string_view key = lua_tostring(L, -2);
+            size_t keyLength = 0;
+            const char* keyText = lua_tolstring(L, -2, &keyLength);
+            const std::string_view key(keyText, keyLength);  // With what follows a zero byte
             if (key == "label") {
                 row.label = readText("label");
                 hasLabel = true;
@@ -97,7 +99,7 @@ public:
                     throw fail("\"target\" must be a page, a layer or an element");
                 }
             } else if (key != "id" && key != "data") {
-                throw fail("unknown field \"" + std::string(key) + "\"");
+                throw fail("unknown field \"" + xoj::blocks::BlockReader::shortened(std::string(key)) + "\"");
             }
             lua_pop(L, 1);
         }
@@ -310,8 +312,10 @@ public:
         while (lua_next(L, index) != 0) {
             lua_pop(L, 1);
             if (lua_type(L, -1) == LUA_TSTRING) {
-                if (!taken.contains(lua_tostring(L, -1))) {
-                    unknown = lua_tostring(L, -1);
+                size_t length = 0;
+                const char* text = lua_tolstring(L, -1, &length);
+                if (std::string name(text, length); !taken.contains(name)) {
+                    unknown = std::move(name);
                 }
             } else if (!children) {
                 unknown = lua_isinteger(L, -1) ? std::to_string(lua_tointeger(L, -1)) : "?";

@@ -52,17 +52,17 @@ std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals&
         const auto kind =
                 std::find_if(kinds.begin(), kinds.end(), [&](const BlockKind& k) { return *kindName == k.name; });
         if (kind == kinds.end()) {
-            BlockReader::fail("unknown kind \"" + *kindName + "\": use " + BlockReader::listOf(kindNames()));
+            BlockReader::fail("unknown kind \"" + BlockReader::shortened(*kindName) + "\": use " + BlockReader::listOf(kindNames()));
         }
         const auto given = source.takeId();
         // With a "/", which no id of an author has
         std::string id = given ? *given : parentId + "/" + std::to_string(index);
         if (given) {
             if (!isOwnId(*given)) {
-                BlockReader::fail("the id \"" + *given +
+                BlockReader::fail("the id \"" + BlockReader::shortened(*given) +
                                   "\" has other characters than letters, digits, \"-\", \"_\" and \".\"");
             }
-            where += " (\"" + *given + "\")";
+            where += " (\"" + BlockReader::shortened(*given) + "\")";
             if (!totals.ids.insert(*given).second) {
                 BlockReader::fail("there is another block with this id");
             }
@@ -71,7 +71,7 @@ std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals&
         BlockReader reader(source, totals, id, place, depth, inRow);
         std::shared_ptr<Block> block = kind->read(reader);
         if (const auto unknown = source.unknownOption()) {
-            BlockReader::fail("a " + *kindName + " has no option \"" + *unknown + "\"");
+            BlockReader::fail("a " + *kindName + " has no option \"" + BlockReader::shortened(*unknown) + "\"");
         }
         if (reader.getMissing()) {
             BlockReader::fail(*reader.getMissing());
@@ -100,6 +100,17 @@ std::string BlockReader::listOf(const std::vector<const char*>& names) {
         all += names[i];
     }
     return all;
+}
+
+std::string BlockReader::shortened(const std::string& given) {
+    constexpr glong MOST = 40;
+    // Also zero bytes, which would end the message
+    const std::unique_ptr<char, decltype(&g_free)> valid(
+            g_utf8_make_valid(given.data(), static_cast<gssize>(given.size())), g_free);
+    if (g_utf8_strlen(valid.get(), -1) <= MOST) {
+        return valid.get();
+    }
+    return std::string(valid.get(), g_utf8_offset_to_pointer(valid.get(), MOST)) + "…";
 }
 
 void BlockReader::checkDepth() const {
@@ -146,7 +157,7 @@ std::shared_ptr<const Block> readContent(BlockSource& source) {
     readBoxLook(reader, look);
     Blocks blocks = reader.takeChildren(false);
     if (const auto unknown = source.unknownOption()) {
-        BlockReader::fail("the content has no option \"" + *unknown + "\"");
+        BlockReader::fail("the content has no option \"" + BlockReader::shortened(*unknown) + "\"");
     }
     if (totals.notShown > 0) {
         blocks.push_back(makeNote("/more", FS(_F("{1} more are not shown") % totals.notShown)));

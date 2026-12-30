@@ -41,6 +41,9 @@ Texts are shown as they are: there is no markup. Line breaks become spaces, and 
 | Tab | leaves the rows and goes on to the buttons below them |
 | Escape | the keyboard goes back to the page |
 
+`run`, `toggle` and `empty` of `xoj.panels.add` are about the list of `panel:setRows`; a list in `panel:setContent`
+has its own.
+
 `run`, `toggle` and `panel.selected` give the table which the script made for the row. The box does not turn by itself:
 it shows the `checked` of the row, so set the rows again after the change. An edit which is refused, and an undo, need
 nothing special then. `panel:select` marks a row, given its id or its table: `panel:select(panel.selected)` works.
@@ -115,7 +118,13 @@ themselves.
 
 A row never makes the sidebar wider: what does not fit goes into the next line, and buttons alone stand in even lines.
 With `grow = true` a column takes the room which is left and scrolls by itself. The `run` of a button is an action of the
-user, as a command is. A button takes no click in the first moment after it appeared, and a held key presses one button
+user, as a command is. A row of buttons alone takes the whole width, also in a column with `align`; the `align` of the row places the buttons.
+
+With more than one list in a panel, `panel.selected` and `panel:select` are errors: which list is meant must not change
+when one is added above it.
+
+A button without an `id` whose label changes counts as a new one: give an `id` to a button which is to stay.
+A button takes no click in the first moment after it appeared, and a held key presses one button
 only, so that a double click does not press what appears under the pointer.
 
 ## Headings

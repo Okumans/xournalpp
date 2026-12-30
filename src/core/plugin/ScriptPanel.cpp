@@ -24,6 +24,8 @@ ScriptPanel::ScriptPanel(Plugin& plugin, PanelDefinition definition):
 
 void ScriptPanel::setContent(std::shared_ptr<const blocks::Block> content) { contents->set(std::move(content)); }
 
+size_t ScriptPanel::countLists() const { return contents->countStates<blocks::ListState>(); }
+
 std::shared_ptr<blocks::ListState> ScriptPanel::getList() const { return contents->firstState<blocks::ListState>(); }
 
 void ScriptPanel::setRows(std::vector<gui::ListRow> rows, std::vector<DocumentTarget> targets,

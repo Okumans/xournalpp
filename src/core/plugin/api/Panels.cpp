@@ -109,6 +109,15 @@ std::vector<std::string> readButtons(lua_State* L, int index, const Plugin& plug
     return ids;
 }
 
+/// The list which `select` and `selected` mean, or nullptr. With more than one it would change which one is meant as
+/// soon as a list is added above, so that is an error
+std::shared_ptr<xoj::blocks::ListState> onlyList(const ScriptPanel& panel, const char* function) {
+    if (panel.countLists() > 1) {
+        throw ScriptError(std::string(function) + ": the panel has more than one list");
+    }
+    return panel.getList();
+}
+
 }  // namespace
 
 /**
@@ -122,6 +131,7 @@ std::vector<std::string> readButtons(lua_State* L, int index, const Plugin& plug
  * @param opts {id:string, label:string, icon:string, run:function, toggle:function, empty:string, buttons:Command[],
  * accelerator:string}
  *   `id`, `label` and `icon` are needed, the others are optional. `run`, `toggle` and `empty` are about the list
+ *   which panel:setRows() makes; a list of panel:setContent() has its own
  *  - id: letters, digits, "-", "_" and "."; other panels of the plugin have other ids
  *  - label: the name of the panel, which is the tooltip of its tab
  *  - icon: the name of an icon, or an image in the folder of the plugin
@@ -242,8 +252,11 @@ static int applib_panelSetRows(lua_State* L) {
  *    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error"
  *  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
  *    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
+ *    A button without an id whose label changes counts as a new one, which takes no click in the first moment: give
+ *    an id to a button which is to stay
  *  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
- *    padding, align: "start", "center", "end", "fill" (default)
+ *    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in
+ *    a column with another align; its own align places them
  *  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
  *  - space: free room. One above and one below bring a block to the middle
  *  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
@@ -278,6 +291,7 @@ static int applib_panelSetContent(lua_State* L) {
 
 /**
  * Marks a row and brings it into sight, as a click does. Nothing is called, and the document stays where it is.
+ * With more than one list in the panel this is an error, as is reading `panel.selected`.
  *
  * @param row string|integer|table|nil the id of the row, or a row, of which only the `id` counts. nil: no row is marked
  *
@@ -286,7 +300,7 @@ static int applib_panelSetContent(lua_State* L) {
 static int applib_panelSelect(lua_State* L) {
     lua_settop(L, 2);
     const auto panel = checkPanel(L);
-    const auto list = panel->getList();
+    const auto list = onlyList(*panel, "Panel:select");
     if (lua_isnil(L, 2)) {
         if (list) {
             list->rows->select("");
@@ -340,7 +354,7 @@ static int applib_panelIndex(lua_State* L) {
     lua_settop(L, 2);
     if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "selected") {
         const auto panel = checkPanel(L);
-        const auto list = panel->getList();
+        const auto list = onlyList(*panel, "Panel.selected");
         if (list && list->actions) {
             std::static_pointer_cast<const xoj::plugin::ScriptRows>(list->actions)
                     ->pushRow(L, list->rows->getSelected());

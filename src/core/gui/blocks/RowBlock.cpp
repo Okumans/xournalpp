@@ -31,7 +31,7 @@ public:
     GtkWidget* widget() const override { return box.get(); }
     void update(const Block& now) override;
     GtkBox* childBox() override { return GTK_BOX(box.get()); }
-    /// The row places them itself
+    /// The row places its blocks itself; a text inside of them is aligned as the row says
     Align childAlign() const override { return align; }
 
 private:

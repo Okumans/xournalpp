@@ -101,7 +101,7 @@ public:
             }
             names.push_back(entry.name);
         }
-        fail(std::string(option) + " = \"" + *wish + "\": use " + listOf(names));
+        fail(std::string(option) + " = \"" + shortened(*wish) + "\": use " + listOf(names));
     }
 
     /// For what holds other blocks: it may not stand too deep in others of this sort. @throw form::FormError
@@ -115,6 +115,8 @@ public:
      */
     Blocks takeChildren(bool row, size_t most = SIZE_MAX, const char* tooMany = "");
 
+    /// What a script has written, short enough for a message
+    static std::string shortened(const std::string& given);
     [[noreturn]] static void fail(const std::string& problem);
     /// "a, b or c"
     static std::string listOf(const std::vector<const char*>& names);

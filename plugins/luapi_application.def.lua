@@ -1411,6 +1411,7 @@ function Page:remove() end
 function Panel:remove() end
 
 --- Marks a row and brings it into sight, as a click does. Nothing is called, and the document stays where it is.
+--- With more than one list in the panel this is an error, as is reading `panel.selected`.
 --- 
 --- @param row string|integer|table|nil the id of the row, or a row, of which only the `id` counts. nil: no row is marked
 --- 
@@ -1430,8 +1431,11 @@ function Panel:select(row) end
 ---    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error"
 ---  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
 ---    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
+---    A button without an id whose label changes counts as a new one, which takes no click in the first moment: give
+---    an id to a button which is to stay
 ---  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
----    padding, align: "start", "center", "end", "fill" (default)
+---    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in
+---    a column with another align; its own align places them
 ---  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
 ---  - space: free room. One above and one below bring a block to the middle
 ---  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
@@ -1739,6 +1743,7 @@ function xoj.image(name) end
 --- @param opts {id:string, label:string, icon:string, run:function, toggle:function, empty:string, buttons:Command[],
 --- accelerator:string}
 ---   `id`, `label` and `icon` are needed, the others are optional. `run`, `toggle` and `empty` are about the list
+---   which panel:setRows() makes; a list of panel:setContent() has its own
 ---  - id: letters, digits, "-", "_" and "."; other panels of the plugin have other ids
 ---  - label: the name of the panel, which is the tooltip of its tab
 ---  - icon: the name of an icon, or an image in the folder of the plugin
