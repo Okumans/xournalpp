@@ -50,7 +50,9 @@ void VerticalToolView::drawWithoutDrawingAids(cairo_t* cr) const {
         // Initialize the mask on first call, when changing sides, upon zoom change, or upon HiDPI scale change
         mask = createMask(cr);
         xoj::view::ElementContainerView v(this->toolHandler);
-        v.draw(xoj::view::Context::createDefault(mask.get(), this->parent->getDpiScaleFactor()));
+        auto context = xoj::view::Context::createDefault(mask.get(), this->parent->getDpiScaleFactor());
+        context.highlighterOperator = this->parent->getHighlighterOperator();
+        v.draw(context);
     }
 
     cairo_translate(cr, 0, toolHandler->getEndY() - toolHandler->getStartY());

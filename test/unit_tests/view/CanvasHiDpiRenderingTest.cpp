@@ -29,10 +29,10 @@
 
 #include "control/Control.h"
 #include "control/ToolEnums.h"
+#include "control/ToolHandler.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
-#include "control/ToolHandler.h"
 #include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
@@ -45,8 +45,8 @@
 #include "model/DocumentWrite.h"
 #include "model/Layer.h"
 #include "model/PageType.h"
-#include "model/Stroke.h"
 #include "model/Point.h"
+#include "model/Stroke.h"
 #include "model/XojPage.h"
 #include "util/Color.h"
 #include "view/DocumentView.h"
@@ -432,13 +432,24 @@ TEST_P(CanvasHiDpiRenderingTest, highlighterOverlapLooksWhileDrawingAsWhenFinish
         Color page;
         Color below;
         Color painted;
+        DrawingType shape;
+        bool filled;
     };
-    for (Case c: {Case{"light", Color(0xff, 0xff, 0xff), Color(0xff, 0xc0, 0x78), Color(0xff, 0xe0, 0x66)},
-                  Case{"dark", Color(0x24, 0x26, 0x2e), Color(0xff, 0xff, 0x00), Colors::black}}) {
+    const Color white(0xff, 0xff, 0xff);
+    const Color orange(0xff, 0xc0, 0x78);
+    const Color yellow(0xff, 0xe0, 0x66);
+    // Freehand and the shapes of the highlighter, with and without a filling: each has a view of its own while it is
+    // painted
+    for (Case c: {Case{"freehand", white, orange, yellow, DRAWING_TYPE_DEFAULT, false},
+                  Case{"filled", white, orange, yellow, DRAWING_TYPE_DEFAULT, true},
+                  Case{"line", white, orange, yellow, DRAWING_TYPE_LINE, false},
+                  Case{"axes", white, orange, yellow, DRAWING_TYPE_COORDINATE_SYSTEM, false},
+                  Case{"filled axes", white, orange, yellow, DRAWING_TYPE_COORDINATE_SYSTEM, true},
+                  Case{"dark", Color(0x24, 0x26, 0x2e), Color(0xff, 0xff, 0x00), Color(0, 0, 0), DRAWING_TYPE_DEFAULT,
+                       false}}) {
         SCOPED_TRACE(c.name);
         {
-            std::unique_lock<Document> lock(*control->getDocument());
-            DocumentWrite write = DocumentWrite::unshared(*control->getDocument());
+            DocumentWrite write(*control->getDocument());
             page->setBackgroundType(write, PageType("plain"));
             page->setBackgroundColor(write, c.page);
             Layer* layer = page->getLayers().front();
@@ -458,6 +469,8 @@ TEST_P(CanvasHiDpiRenderingTest, highlighterOverlapLooksWhileDrawingAsWhenFinish
             layer->addElement(write, std::move(below));
         }
         control->getToolHandler()->setColor(c.painted, false);
+        control->getToolHandler()->setDrawingType(c.shape);
+        control->getToolHandler()->setFillEnabled(c.filled);
         pv->rerenderPage();
         pump(500);
         auto* scroll = xv->getScrollHandling();
@@ -468,8 +481,9 @@ TEST_P(CanvasHiDpiRenderingTest, highlighterOverlapLooksWhileDrawingAsWhenFinish
             return crop(img, static_cast<int>((px + x0 * zoom) * scale) - 2,
                         static_cast<int>((py + y0 * zoom) * scale) - 2, 4, 4);
         };
+        const double width = c.shape == DRAWING_TYPE_COORDINATE_SYSTEM ? 40.0 : 0.0;
         const Image drawing = drawStroke(pv, zoom, scale, 40, [&](int i) {
-            return std::tuple{x0, y0 - 50 + i * 100.0 / 39.0, Point::NO_PRESSURE};
+            return std::tuple{x0 + width * i / 39.0, y0 - 50 + i * 100.0 / 39.0, Point::NO_PRESSURE};
         });
         pump(600);
         const Image committed = renderCanvas(scale);

@@ -166,12 +166,12 @@ Rgb darkened(Rgb c) {
 
 constexpr Rgb PAPER{255, 255, 255};
 
-#define EXPECT_RGB_NEAR(actual, expected)                                                                         \
-    do {                                                                                                          \
-        const Rgb a_ = (actual);                                                                                  \
-        const Rgb e_ = (expected);                                                                                \
-        EXPECT_LE(biggest(a_ - e_), 3) << "got " << a_.r << "," << a_.g << "," << a_.b << " expected " << e_.r   \
-                                       << "," << e_.g << "," << e_.b;                                            \
+#define EXPECT_RGB_NEAR(actual, expected)                                                                             \
+    do {                                                                                                              \
+        const Rgb a_ = (actual);                                                                                      \
+        const Rgb e_ = (expected);                                                                                    \
+        EXPECT_LE(biggest(a_ - e_), 3) << "got " << a_.r << "," << a_.g << "," << a_.b << " expected " << e_.r << "," \
+                                       << e_.g << "," << e_.b;                                                        \
     } while (false)
 
 // --- Light pages ----------------------------------------------------------------------------------------------------
@@ -246,8 +246,8 @@ TEST(HighlighterLook, partOfThePageEqualsTheSamePartOfTheWholePage) {
     sheet.highlight(GREEN, 20, 60, 180, 60, 10, 100);
     for (double zoom: {1.0, 1.37, 2.5}) {
         const Picture whole = sheet.draw(zoom);
-        for (const auto [x, y, w, h]: {std::array<double, 4>{90.3, 50.2, 20.1, 17.7}, {0, 0, 61.5, 120},
-                                       {140, 20, 55, 25}}) {
+        for (const auto [x, y, w, h]:
+             {std::array<double, 4>{90.3, 50.2, 20.1, 17.7}, {0, 0, 61.5, 120}, {140, 20, 55, 25}}) {
             Picture part = sheet.draw(zoom);
             sheet.drawPart(part, static_cast<int>(x * zoom), static_cast<int>(y * zoom),
                            static_cast<int>(std::ceil(w * zoom)), static_cast<int>(std::ceil(h * zoom)), zoom);
@@ -348,9 +348,9 @@ TEST(HighlighterLook, pdfStaysVectors) {
 
         QPDF qpdf;
         qpdf.processMemoryFile("test", pdf.data(), pdf.size());
-        for (const auto& object: qpdf.getAllObjects()) {
+        for (auto& object: qpdf.getAllObjects()) {
             if (object.isStream()) {
-                const auto subtype = object.getDict().getKey("/Subtype");
+                auto subtype = object.getDict().getKey("/Subtype");
                 EXPECT_FALSE(subtype.isName() && subtype.getName() == "/Image") << "a raster image in the PDF";
             }
         }

@@ -17,7 +17,8 @@
 #include "util/Rectangle.h"               // for Rectangle
 #include "util/Util.h"                    // for cairo_set_dash_from_vector
 
-#include "Mask.h"          // for Mask
+#include "HighlighterLook.h"  // for highlighterInk
+#include "Mask.h"             // for Mask
 #include "StrokeView.h"    // for StrokeView, StrokeView::CAI...
 #include "config-debug.h"  // for DEBUG_ERASABLE_STROKE_BOXES
 
@@ -223,8 +224,9 @@ void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr, cairo_operator_t op
     xoj_assert(matrix.xx == matrix.yy && matrix.xy == 0 && matrix.yx == 0);
 
     // Initialise the cairo context
-    cairo_set_operator(cr, op);
-    Util::cairo_set_source_rgbi(cr, stroke.getColor(), static_cast<double>(stroke.getFill()) / 255.0);
+    const HighlighterInk ink = highlighterInk(stroke.getColor(), op);
+    cairo_set_operator(cr, ink.op);
+    Util::cairo_set_source_rgbi(cr, stroke.getColor(), static_cast<double>(stroke.getFill()) / 255.0 * ink.opacity);
 
     const std::vector<Point>& data = stroke.getPointVector();
 

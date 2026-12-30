@@ -115,6 +115,7 @@ public:
     double getHeight() const override;
 
     cairo_operator_t getHighlighterOperator() const override;
+    const XojPage* getHighlightedPage() const override;
     // End of Repaintable interface
 
     xoj::util::Point<double> toWidgetCoordinates(const xoj::util::Point<double>& p) const override;
