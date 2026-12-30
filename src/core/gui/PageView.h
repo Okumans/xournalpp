@@ -43,11 +43,12 @@
 #include "view/HiddenElements.h"      // for HiddenElementsPtr
 #include "view/HoverHighlight.h"      // for HoverHighlight
 #include "view/LinkLook.h"            // for LinkLook
-#include "view/Mask.h"                // for Mask
+#include "view/RenderPlan.h"          // for RenderTarget
 #include "view/Repaintable.h"         // for Repaintable
 
 #include "Layout.h"            // for Layout
 #include "LegacyRedrawable.h"  // for LegacyRedrawable
+#include "RenderedPart.h"      // for RenderedPart, PageTextureTile
 
 class InputHandler;
 class Layer;
@@ -177,7 +178,10 @@ public:
     bool containsPoint(int x, int y, bool local = false) const;
 
     GdkRGBA getCanvasColor(CanvasRole role) override;
+    /// Whether something of the page is rendered, at least coarsely
     bool hasBuffer() const;
+    /// Whether what is seen of the page, or may be seen soon, has not been rendered
+    bool needsRender() const;
     struct BufferMemory {
         std::size_t buffer = 0;  ///< what the buffer takes, or would take at the current zoom if there is none yet
         std::size_t textures = 0;
@@ -186,24 +190,25 @@ public:
     bool sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const;
     bool hasOverlayViews() const { return !this->overlayViews.empty(); }
 
-    struct PageTextureTile {
-        double x = 0;
-        double y = 0;
-        double width = 0;
-        double height = 0;
-        GdkTexture* texture = nullptr;
-    };
+    using PageTextureTile = xoj::gui::PageTextureTile;
     struct TextureSyncInfo {
         bool hasBuffer = false;
         bool scaledPreview = false;
+        bool gaps = false;          ///< there is nothing to show in some of the visible area, not even coarsely
+        bool needsNewPart = false;  ///< the visible area gets near the end of the rendered part
         size_t tilesUpdated = 0;
         gint64 pixelsCopied = 0;
     };
 
     uint64_t getBufferGeneration() const;
     void clearTextureCache();
-    bool syncAndCollectTextureTiles(double zoom, int dpiScale, std::vector<PageTextureTile>& outTiles,
-                                    TextureSyncInfo& info);
+    /**
+     * The textures to show the page with, the lowest first. Only those over the visible area, given in page
+     * coordinates, and near it are made.
+     * @return false if nothing is rendered yet
+     */
+    bool syncAndCollectTextureTiles(double zoom, int dpiScale, const Range& visible,
+                                    std::vector<PageTextureTile>& outTiles, TextureSyncInfo& info);
     void emitLoadingPlaceholderNodes(GtkSnapshot* snapshot, double posX, double posY, int displayWidth,
                                      int displayHeight, double zoom, int scale, double viewportW, double viewportH,
                                      gint64& outRasterPixels);
@@ -311,8 +316,11 @@ private:
     std::shared_ptr<XojPdfPage> getHitTestPage();
 
     void drawLoadingPage(cairo_t* cr);
-    void markBufferFullDirtyLocked();
-    void markBufferRangeDirtyLocked(const Range& rg);
+    Range getPageRange() const;
+    /// The visible area of the canvas in page coordinates. It may lie outside of the page.
+    Range getCanvasArea() const;
+    xoj::view::RenderTarget planRender(double zoom, int dpiScale) const;
+    void resetRenderedPartsLocked();
 
     /// The link that reacts to the pointer there, with the keys that are held
     std::optional<xoj::interaction::FoundLink> linkAt(const PositionInputData& pos);
@@ -391,30 +399,16 @@ private:
     bool visible = false;
     bool selected = false;
 
-    xoj::view::Mask buffer;
+    /// The page as RenderTarget::part of the last render has it: at a high zoom only what is near the visible area
+    xoj::gui::RenderedPart buffer;
+    /// All of the page, more coarsely, under the buffer. Only while the buffer is not the whole page
+    xoj::gui::RenderedPart overview;
     mutable std::mutex drawingMutex;
+    /// Counts the changes of buffer and overview
     uint64_t bufferGeneration = 0;
-    bool bufferFullDirty = true;
-    Range bufferDirtyRange;
-    struct PageTextureCache {
-        uint64_t syncedGeneration = 0;
-        double zoom = 0.0;
-        int dpiScale = 0;
-        int imgW = 0;
-        int imgH = 0;
-        int tileDevSize = 0;
-        std::vector<xoj::util::GObjectSPtr<GdkTexture>> tiles;
-
-        void reset() {
-            syncedGeneration = 0;
-            zoom = 0.0;
-            dpiScale = 0;
-            imgW = 0;
-            imgH = 0;
-            tileDevSize = 0;
-            tiles.clear();
-        }
-    } textureCache;
+    /// Where a tool drew on the buffer while a job renders, which may have read the document before
+    std::vector<Range> drawnWhileRendering;
+    bool rendering = false;
 
     bool startEditingOnButtonRelease = false;
     bool inLatexDoubleClick = false;
@@ -434,15 +428,24 @@ private:
     /// The text editor was just made: draws the page again without what the editor draws itself
     void redrawWhatTheTextEditorHides();
     /// Records what the next render job is to draw. With repaintRectMutex held, on the UI thread
-    void requestRenderLocked(double zoom, int dpiScale);
+    void requestLookLocked();
+    /**
+     * Records what the next render job is to render, if no job is under way which renders enough of the page for now.
+     * With repaintRectMutex held, on the UI thread
+     * @return whether a job is needed
+     */
+    bool requestTargetLocked(const xoj::view::RenderTarget& target);
 
     std::mutex repaintRectMutex;
     RenderLook requestedLook;
     std::vector<xoj::util::Rectangle<double>> rerenderRects;
+    /// The page has changed: everything which is rendered of it is out of date
     bool rerenderComplete = false;
+    /// requestedTarget has changed: what is rendered already is right
+    bool renderNewTarget = false;
     bool sizeChanged = false;
-    double requestedZoom = 1.0;
-    int requestedDpiScale = 1;
+    xoj::view::RenderTarget requestedTarget;
+    /// requestedTarget is being rendered, or will be
     bool rerenderTargetScheduled = false;
     std::optional<std::uint64_t> pendingPreloadGeneration;
 

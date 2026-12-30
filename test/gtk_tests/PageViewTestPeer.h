@@ -67,8 +67,32 @@ struct PageViewTestPeer {
         std::lock_guard lock(v->repaintRectMutex);
         return v->rerenderRects;
     }
+    /// No render job is waiting or running, but for one of a changed area which is running
+    static bool isIdle(XojPageView* v) {
+        std::scoped_lock lock(v->drawingMutex, v->repaintRectMutex);
+        return !v->rerenderComplete && !v->renderNewTarget && !v->rerenderTargetScheduled && v->rerenderRects.empty() &&
+               !v->rendering;
+    }
+    /// The next render job makes the buffer anew
+    static void requestNewTarget(XojPageView* v) {
+        const auto target = v->planRender(v->getZoom(), v->getDpiScaleFactor());
+        std::lock_guard lock(v->repaintRectMutex);
+        v->requestedTarget = target;
+        v->requestLookLocked();
+        v->renderNewTarget = true;
+    }
+    static bool isRendering(XojPageView* v) {
+        std::lock_guard lock(v->drawingMutex);
+        return v->rendering;
+    }
     /// Neither the canvas nor a render job changes the buffers meanwhile
     static std::unique_lock<std::mutex> holdDrawing(XojPageView* v) { return std::unique_lock(v->drawingMutex); }
+    /// As drawAndDeleteToolView() leaves it. With holdDrawing()
+    static void toolHasDrawn(XojPageView* v, const Range& area) {
+        if (v->rendering) {
+            v->drawnWhileRendering.push_back(area);
+        }
+    }
     /// The whole page is to be rendered again
     static bool rendersAll(XojPageView* v) {
         std::lock_guard lock(v->repaintRectMutex);
@@ -77,20 +101,29 @@ struct PageViewTestPeer {
     /// The surface of the page buffer, or nullptr before the first render
     static cairo_surface_t* buffer(XojPageView* v) {
         std::lock_guard lock(v->drawingMutex);
-        return v->buffer.isInitialized() ? cairo_get_target(v->buffer.get()) : nullptr;
+        return v->buffer.isInitialized() ? v->buffer.getMask().getSurface() : nullptr;
     }
     static double bufferZoom(XojPageView* v) {
         std::lock_guard lock(v->drawingMutex);
-        return v->buffer.isInitialized() ? v->buffer.getZoom() : 0.0;
+        return v->buffer.isInitialized() ? v->buffer.getMask().getZoom() : 0.0;
+    }
+    /// The area of the page which is rendered at the zoom of the canvas
+    static Range bufferExtent(XojPageView* v) {
+        std::lock_guard lock(v->drawingMutex);
+        return v->buffer.getExtent();
+    }
+    static bool hasOverview(XojPageView* v) {
+        std::lock_guard lock(v->drawingMutex);
+        return v->overview.isInitialized();
     }
     /// What the next texture sync copies: the whole buffer, or this area of the page
     static bool isBufferFullDirty(XojPageView* v) {
         std::lock_guard lock(v->drawingMutex);
-        return v->bufferFullDirty;
+        return v->buffer.allDirty;
     }
     static Range bufferDirtyRange(XojPageView* v) {
         std::lock_guard lock(v->drawingMutex);
-        return v->bufferDirtyRange;
+        return v->buffer.dirtyArea;
     }
     /// The gesture in progress on the page view: "" for none
     static std::string gesture(XojPageView* v, Control* control) {

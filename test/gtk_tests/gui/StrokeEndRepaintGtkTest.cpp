@@ -63,7 +63,8 @@ protected:
     Picture texturePicture(double zoom) const {
         std::vector<XojPageView::PageTextureTile> tiles;
         XojPageView::TextureSyncInfo info;
-        EXPECT_TRUE(view->syncAndCollectTextureTiles(zoom, scale(), tiles, info));
+        EXPECT_TRUE(view->syncAndCollectTextureTiles(zoom, scale(), Range(0, 0, view->getWidth(), view->getHeight()),
+                                                     tiles, info));
         Picture p = bufferPicture();
         std::fill(p.pixels.begin(), p.pixels.end(), 0U);
         for (const auto& t: tiles) {
