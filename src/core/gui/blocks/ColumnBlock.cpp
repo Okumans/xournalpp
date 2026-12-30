@@ -8,7 +8,7 @@
 
 #include <algorithm>  // for any_of
 #include <iterator>   // for begin, end
-#include <utility>   // for move
+#include <utility>    // for move
 
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 

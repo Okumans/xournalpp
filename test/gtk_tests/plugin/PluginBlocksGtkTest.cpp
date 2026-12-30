@@ -747,7 +747,8 @@ cmd('grow', function() content(true) end)
     const auto last = boundsOf(text("Line 60"));
     EXPECT_TRUE(GTK_IS_SCROLLED_WINDOW(block("column c")) ||
                 last.origin.y + last.size.height <= column.origin.y + column.size.height + 1)
-            << "the last line is at " << last.origin.y << ", the column ends at " << column.origin.y + column.size.height;
+            << "the last line is at " << last.origin.y << ", the column ends at "
+            << column.origin.y + column.size.height;
 }
 
 /// A list in a column which does not grow: every row can be reached

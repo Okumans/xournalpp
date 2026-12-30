@@ -86,7 +86,8 @@ const LabelOption OPTIONS[] = {
  */
 class LabelWidget final: public BlockWidget {
 public:
-    explicit LabelWidget(BlockHost& host): host(host), holder(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt) {
+    explicit LabelWidget(BlockHost& host):
+            host(host), holder(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt) {
         g_object_set_data(G_OBJECT(holder.get()), HOLDER, this);
         gtk_widget_set_layout_manager(
                 holder.get(),

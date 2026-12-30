@@ -12,7 +12,7 @@
 #include <functional>  // for function
 #include <memory>      // for shared_ptr
 #include <optional>    // for optional
-#include <string>         // for string
+#include <string>      // for string
 #include <unordered_map>  // for unordered_map
 
 #include <gtk/gtk.h>  // for GtkWidget

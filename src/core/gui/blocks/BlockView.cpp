@@ -187,8 +187,7 @@ bool BlockView::takeOut(const std::shared_ptr<const Block>& content, GtkWidget* 
     bool moved = false;
     // The key of the block which is to hold each block. Empty: the view itself
     std::unordered_map<std::string, std::string> wanted;
-    const std::function<void(const Block&, const std::string&)> visit = [&](const Block& block,
-                                                                            const std::string& in) {
+    const std::function<void(const Block&, const std::string&)> visit = [&](const Block& block, const std::string& in) {
         const std::string key = keyOf(block);
         wanted.emplace(key, in);
         for (const auto& child: block.children()) {

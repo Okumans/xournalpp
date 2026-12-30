@@ -52,7 +52,8 @@ std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals&
         const auto kind =
                 std::find_if(kinds.begin(), kinds.end(), [&](const BlockKind& k) { return *kindName == k.name; });
         if (kind == kinds.end()) {
-            BlockReader::fail("unknown kind \"" + BlockReader::shortened(*kindName) + "\": use " + BlockReader::listOf(kindNames()));
+            BlockReader::fail("unknown kind \"" + BlockReader::shortened(*kindName) + "\": use " +
+                              BlockReader::listOf(kindNames()));
         }
         const auto given = source.takeId();
         // With a "/", which no id of an author has
