@@ -24,6 +24,7 @@
 
 class Plugin;
 namespace xoj::blocks {
+class Block;
 class BlockContents;
 struct ListState;
 }  // namespace xoj::blocks
@@ -49,6 +50,9 @@ public:
     ScriptPanel(Plugin& plugin, PanelDefinition definition);
 
     const PanelDefinition& definition() const { return def; }
+    void setContent(std::shared_ptr<const blocks::Block> content);
+    /// Gone with the panel: no function of its blocks is called any more
+    std::weak_ptr<const void> lifetime() const { return alive; }
     /// The first list of the panel, or nullptr
     std::shared_ptr<blocks::ListState> getList() const;
     /// The short form of a content with one list

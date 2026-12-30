@@ -29,11 +29,11 @@
 #include "model/Document.h"            // for Document
 #include "plugin/LuaJson.h"            // for toJsonValue, pushJson
 #include "plugin/Plugin.h"             // for Plugin
-#include "util/raii/CStringWrapper.h"  // for OwnedCString
 
 #include "Common.h"
 #include "Options.h"
 #include "Tables.h"
+#include "Texts.h"  // for shownText
 
 using xoj::form::FormDialog;
 using xoj::form::FormField;
@@ -48,45 +48,36 @@ namespace {
 constexpr auto CHECK_LIMIT = std::chrono::milliseconds(50);
 constexpr size_t MAX_FIELD_BYTES = 256 * 1024;
 constexpr size_t MAX_VALUES_BYTES = 1024 * 1024;
-constexpr glong MAX_REFUSAL_CHARACTERS = 500;
-
-/// A text which can be shown
-std::string readable(const char* text, size_t length) {
-    const auto valid = xoj::util::OwnedCString::assumeOwnership(g_utf8_make_valid(text, static_cast<gssize>(length)));
-    if (g_utf8_strlen(valid.get(), -1) <= MAX_REFUSAL_CHARACTERS) {
-        return valid.get();
-    }
-    const auto cut = xoj::util::OwnedCString::assumeOwnership(g_utf8_substring(valid.get(), 0, MAX_REFUSAL_CHARACTERS));
-    return std::string(cut.get()) + "\u2026";
-}
+constexpr size_t MAX_REFUSAL_CHARACTERS = 500;
 
 /// What check() says. A failing one accepts the value: a broken plugin does not lock its own form
 std::string runCheck(Plugin& plugin, const std::shared_ptr<const LuaFunction>& check, const json::Value& value,
                      const json::Object& values) {
     std::string refusal;
-    plugin.call(check, ScriptCall{.kind = PluginCall::CHECK,
-                                  .arguments =
-                                          [&](lua_State* L) {
-                                              luaL_checkstack(L, xoj::plugin::JSON_STACK + 1, nullptr);
-                                              xoj::plugin::pushJson(L, value);
-                                              xoj::plugin::pushJson(L, {values});
-                                              return 2;
-                                          },
-                                  .result =
-                                          [&](lua_State* L) {
-                                              if (lua_isnil(L, -1)) {
-                                                  return;
-                                              }
-                                              if (lua_type(L, -1) != LUA_TSTRING) {
-                                                  throw ScriptError(
-                                                          "check must return a text, which refuses the value, or nil");
-                                              }
-                                              size_t length = 0;
-                                              const char* text = lua_tolstring(L, -1, &length);
-                                              refusal = readable(text, length);
-                                          },
-                                  .limit = CHECK_LIMIT,
-                                  .readOnly = true});
+    plugin.call(
+            check,
+            ScriptCall{.kind = PluginCall::CHECK,
+                       .arguments =
+                               [&](lua_State* L) {
+                                   luaL_checkstack(L, xoj::plugin::JSON_STACK + 1, nullptr);
+                                   xoj::plugin::pushJson(L, value);
+                                   xoj::plugin::pushJson(L, {values});
+                                   return 2;
+                               },
+                       .result =
+                               [&](lua_State* L) {
+                                   if (lua_isnil(L, -1)) {
+                                       return;
+                                   }
+                                   if (lua_type(L, -1) != LUA_TSTRING) {
+                                       throw ScriptError("check must return a text, which refuses the value, or nil");
+                                   }
+                                   size_t length = 0;
+                                   const char* text = lua_tolstring(L, -1, &length);
+                                   refusal = xoj::plugin::api::shownText(text, length, MAX_REFUSAL_CHARACTERS, true);
+                               },
+                       .limit = CHECK_LIMIT,
+                       .readOnly = true});
     return refusal;
 }
 
