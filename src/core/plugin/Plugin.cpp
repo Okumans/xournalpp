@@ -231,10 +231,8 @@ void Plugin::runOnUnload() {
     if (!hasIt) {
         return;
     }
-    const auto limit = clock.getLimit();
-    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, UNLOAD_LIMIT));
+    const ScriptClock::OwnLimit limit(clock, UNLOAD_LIMIT);
     invoke("onUnload", {}, false);
-    clock.setLimit(limit);
 }
 
 bool Plugin::hasOwnWindows() const {
@@ -770,9 +768,9 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     xoj_assert(unused == 0);  // by name: there is no need for that
     lua_pushlightuserdata(L, const_cast<ScriptCall*>(&how));
 
-    const auto before = clock.getLimit();
+    std::optional<ScriptClock::OwnLimit> limit;
     if (how.limit) {
-        clock.setLimit(std::min<ScriptClock::Clock::duration>(before, *how.limit));
+        limit.emplace(clock, *how.limit);
     }
     const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
     const bool forTool = how.kind == PluginCall::GESTURE;
@@ -780,7 +778,6 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     const bool ok = runProtected(2, true, how.kind == PluginCall::GESTURE && !how.readOnly, how.error);
     toolCalls -= forTool;
     readOnly = wasReadOnly;
-    clock.setLimit(before);
     return ok;
 }
 
@@ -843,11 +840,8 @@ void Plugin::deliverEvent(int handler, xoj::events::Event event, const xoj::even
 }
 
 bool Plugin::runCallback(int nargs, bool report) {
-    const auto limit = clock.getLimit();
-    clock.setLimit(std::min<ScriptClock::Clock::duration>(limit, CALLBACK_LIMIT));
-    const bool ok = runProtected(nargs, report);
-    clock.setLimit(limit);
-    return ok;
+    const ScriptClock::OwnLimit limit(clock, CALLBACK_LIMIT);
+    return runProtected(nargs, report);
 }
 
 template <class Handlers>

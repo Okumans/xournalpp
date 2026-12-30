@@ -250,7 +250,7 @@ struct StyleBar::Controls: public std::enable_shared_from_this<StyleBar::Control
 /**
  * One undo step per slider gesture: while the pointer is down only `live` runs (the label follows); the value is
  * committed on release. A value change without a pointer (keyboard step, scroll) commits at once. An uncommitted value
- * is committed when the popover closes, and dropped when the target changes.
+ * is committed when the popover closes (see newMenuButton), and dropped when the target changes.
  */
 struct StyleBar::Slider {
     std::weak_ptr<Controls> owner;
@@ -270,10 +270,15 @@ struct StyleBar::Slider {
             }
         }
     }
+    void press() { pressed = true; }
     /// The pointer cannot be down any more, as when the popover closes
     void finish() {
-        pressed = false;
-        flush();
+        const bool held = std::exchange(pressed, false);
+        if (pending) {
+            flush();
+        } else if (const auto controls = owner.lock(); held && controls) {
+            controls->bar->refresh();  // What came meanwhile was not shown
+        }
     }
     /// The value was meant for something else
     void drop() {
@@ -417,6 +422,14 @@ GtkWidget* StyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkW
             scheduleFocusCanvas();
         }
     });
+    // Also while the bar shows values: a slider which stays held would show no other value ever again
+    building->onAlways(popover, "closed", [popover, controls = building.get()]() {
+        for (const auto& s: std::vector(controls->sliders)) {
+            if (gtk_widget_is_ancestor(GTK_WIDGET(s->range), popover)) {
+                s->finish();
+            }
+        }
+    });
 
     if (popoverOut) {
         *popoverOut = popover;
@@ -467,7 +480,7 @@ auto StyleBar::newSlider(double min, double max, double step, std::function<void
                 switch (gdk_event_get_event_type(e)) {
                     case GDK_BUTTON_PRESS:
                     case GDK_TOUCH_BEGIN:
-                        s->pressed = true;
+                        s->press();
                         break;
                     case GDK_BUTTON_RELEASE:
                     case GDK_TOUCH_END:
@@ -483,6 +496,16 @@ auto StyleBar::newSlider(double min, double max, double step, std::function<void
             +[](gpointer d, GClosure*) { delete static_cast<std::shared_ptr<Slider>*>(d); }, G_CONNECT_DEFAULT);
     gtk_widget_add_controller(scale, legacy);
     return s;
+}
+
+void StyleBar::holdSlider(GtkRange* range, bool down) {
+    for (const auto& controls: allControls()) {
+        for (const auto& s: std::vector(controls->sliders)) {
+            if (s->range == range) {
+                down ? s->press() : s->finish();
+            }
+        }
+    }
 }
 
 auto StyleBar::buildOpacitySection(const char* tooltip, std::function<void(double)> live,
@@ -951,6 +974,15 @@ public:
                 tooltip, [current = std::move(current)](const StyleBarState&) { return std::optional(current()); },
                 std::move(picked));
     }
+    std::string nameOf(Color color) const override {
+        const Palette& p = bar.palette();
+        for (size_t i = 0; i < p.size(); ++i) {
+            if (opaque(p.getColorAt(i).getColor()) == opaque(color)) {
+                return p.getColorAt(i).getName();
+            }
+        }
+        return Util::rgb_to_hex_string(color);
+    }
     Slider newSlider(double min, double max, double step, std::function<void(double)> live,
                      std::function<void(double)> commit) override {
         const auto slider = bar.newSlider(min, max, step, std::move(live), std::move(commit));
@@ -1347,10 +1379,6 @@ GtkWidget* StyleBar::buildFill() {
         if (last.fillMode == FillMode::ShapeColor) {
             grid->rebuild();
         }
-    });
-    building->onAlways(popover, "closed", [shapeSlider, strokeSlider]() {
-        shapeSlider->finish();
-        strokeSlider->finish();
     });
 
     auto shownShapeColor = std::make_shared<std::optional<Color>>();
@@ -2033,8 +2061,6 @@ GtkWidget* StyleBar::buildOpacity() {
     GtkWidget* button = newMenuButton(opacity.root, _("Opacity"), &popover);
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), label);
     gtk_box_append(GTK_BOX(group), button);
-
-    building->onAlways(popover, "closed", [slider]() { slider->finish(); });
 
     building->syncers.emplace_back([label, opacity, slider](const StyleBarState& st) {
         if (slider->pressed || slider->pending) {

@@ -10,6 +10,10 @@
 #include <string>
 #include <vector>
 
+#include "../StyleBarTestPeer.h"
+#include "control/actions/ActionDatabase.h"
+#include "gui/toolbarMenubar/model/ColorPalette.h"
+
 #include "ToolOptionsFixture.h"
 
 #ifdef ENABLE_PLUGINS
@@ -182,17 +186,183 @@ TEST_F(LuaToolOptions, aRefusedSwitchAndStepGoBack) {
 }
 
 TEST_F(LuaToolOptions, theScriptWritesWhileSomethingIsTyped) {
-    startWith(toolWith(FOUR) + "function set() xoj.settings.set('number', 70) xoj.settings.set('choice', 'two') end");
+    startWith(toolWith(FOUR) + R"LUA(
+        local function both(number, choice) xoj.settings.set("number", number) xoj.settings.set("choice", choice) end
+        function set() both(70, "two") end
+        function again() both(60, "one") end
+    )LUA");
     GtkPopover* p = open("number");
     call("set");
     EXPECT_TRUE(waitFor([&]() { return text("choice") == "Shape|Second"; }));
     EXPECT_STREQ(gtk_editable_get_text(entry(p)), "70.0");
     gtk_editable_set_text(entry(p), "80");
-    call("set");
-    settle(100);
+    call("again");
+    EXPECT_TRUE(waitFor([&]() { return text("choice") == "Shape|one"; }));
+    EXPECT_EQ(text("number"), "Number|60.0") << "the bar shows what holds";
     EXPECT_STREQ(gtk_editable_get_text(entry(p)), "80");
     g_signal_emit_by_name(entry(p), "activate");
     EXPECT_EQ(stored("number"), "80");
+}
+
+class LuaHeldSlider: public LuaToolOptions {
+protected:
+    static GtkRange* slider(GtkPopover* p) {
+        return GTK_RANGE(findWidget(GTK_WIDGET(p), [](GtkWidget* w) { return GTK_IS_SCALE(w); }));
+    }
+    void hold(GtkPopover* p, bool down) const { xoj::stylebar::StyleBarTestPeer::hold(bar(), slider(p), down); }
+    /// Opens the popover and drags the slider there, without letting go
+    GtkPopover* drag(double to) const {
+        GtkPopover* p = open("number");
+        hold(p, true);
+        gtk_range_set_value(slider(p), to);
+        return p;
+    }
+};
+
+TEST_F(LuaHeldSlider, itStoresItsPlaceWhenItsPopoverCloses) {
+    startWith(toolWith(FOUR) + "function set() xoj.settings.set('number', 60) end");
+    GtkPopover* p = drag(242);
+    EXPECT_EQ(text("number"), "Number|242.0") << "the number follows";
+    EXPECT_EQ(stored("number"), "");
+    escape(p);
+    EXPECT_EQ(stored("number"), "242");
+    EXPECT_EQ(text("number"), "Number|242.0");
+
+    call("set");
+    EXPECT_TRUE(waitFor([&]() { return text("number") == "Number|60.0"; }));
+    open("number");
+    EXPECT_EQ(gtk_range_get_value(slider(p)), 60);
+    EXPECT_STREQ(gtk_editable_get_text(entry(p)), "60.0");
+    hold(p, true);
+    hold(p, false);
+    EXPECT_EQ(stored("number"), "60") << "a press without a move changes nothing";
+    gtk_popover_popdown(p);
+}
+
+TEST_F(LuaHeldSlider, theOneInTheMenuToo) {
+    startWith(toolWith(FOUR));
+    // Room for none of them
+    auto* clamp = ADW_CLAMP(gtk_widget_get_ancestor(row(), ADW_TYPE_CLAMP));
+    adw_clamp_set_maximum_size(clamp, 100);
+    adw_clamp_set_tightening_threshold(clamp, 100);
+    settle(100);
+    gtk_menu_button_popup(GTK_MENU_BUTTON(bar().moreButton()));
+    pump();
+    GtkWidget* button = findWidget(option("number", true), [](GtkWidget* w) { return GTK_IS_MENU_BUTTON(w); });
+    GtkPopover* p = gtk_menu_button_get_popover(GTK_MENU_BUTTON(button));
+    gtk_popover_popup(p);
+    pump();
+    ASSERT_TRUE(gtk_widget_get_mapped(GTK_WIDGET(slider(p))));
+    hold(p, true);
+    gtk_range_set_value(slider(p), 242);
+    EXPECT_EQ(stored("number"), "");
+    gtk_popover_popdown(p);
+    EXPECT_EQ(stored("number"), "242");
+    EXPECT_EQ(text("number"), "Number|242.0");
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(bar().moreButton()));
+}
+
+TEST_F(LuaHeldSlider, theScriptWritesMeanwhile) {
+    startWith(toolWith(FOUR) + "function set() xoj.settings.set('number', 60) end");
+    GtkPopover* p = open("number");
+    hold(p, true);
+    call("set");
+    EXPECT_TRUE(waitFor([&]() { return text("number") == "Number|60.0"; }));
+    hold(p, false);
+    EXPECT_EQ(gtk_range_get_value(slider(p)), 60);
+    EXPECT_EQ(stored("number"), "60");
+    gtk_popover_popdown(p);
+}
+
+TEST_F(LuaHeldSlider, itsPlaceIsRefused) {
+    startWith(toolWith(FOUR));
+    GtkPopover* p = drag(99);
+    gtk_popover_popdown(p);
+    EXPECT_TRUE(waitFor([&]() { return !toast().empty(); }));
+    EXPECT_EQ(toast(), "\"Number\" of calltest was not changed: Not with one");
+    EXPECT_EQ(stored("number"), "");
+    EXPECT_EQ(text("number"), "Number|48.0");
+    EXPECT_EQ(gtk_range_get_value(slider(p)), 48);
+    open("number");
+    EXPECT_STREQ(gtk_editable_get_text(entry(p)), "48.0");
+    gtk_popover_popdown(p);
+}
+
+TEST_F(LuaHeldSlider, itsCheckTakesTheToolAway) {
+    startWith(toolWith(R"LUA({ kind = "number", id = "number", label = "Number", min = 0, max = 400, default = 48,
+                               check = function() tool:remove() end })LUA"));
+    for (const bool closes: {true, false}) {
+        plugins().reload("calltest");
+        forgetStored();
+        chooseTool();
+        GtkPopover* p = drag(242);
+        g_object_ref(p);
+        if (closes) {
+            gtk_popover_popdown(p);
+        } else {
+            hold(p, false);
+        }
+        EXPECT_TRUE(waitFor([&]() { return options().empty(); }));
+        EXPECT_FALSE(isOpen(p));
+        EXPECT_EQ(stored("number"), "242") << "it was accepted";
+        g_object_unref(p);
+    }
+}
+
+/// app.changeActionState() tells the listeners of the action at once: what they do happens while the script waits
+TEST_F(LuaToolOptions, aClickWhileTheScriptWaits) {
+    startWith(toolWith(FOUR) + R"LUA(
+        function wait()
+            local start = os.clock()
+            while os.clock() - start < 0.1 do end
+            app.changeActionState("grid-snapping", not app.getActionState("grid-snapping"))
+            report("goes on")
+        end
+    )LUA");
+    auto action = control->getActionDatabase()->getAction(Action::GRID_SNAPPING);
+    std::function<void()> user = [&]() {
+        GtkPopover* p = open("number");
+        gtk_editable_set_text(entry(p), "99");
+        g_signal_emit_by_name(entry(p), "activate");
+        EXPECT_EQ(message(p), "Not with one");
+        gtk_editable_set_text(entry(p), "98");
+        g_signal_emit_by_name(entry(p), "activate");
+        EXPECT_FALSE(isOpen(p));
+    };
+    const gulong handler = g_signal_connect(
+            action.get(), "notify::state",
+            G_CALLBACK(+[](GObject*, GParamSpec*, gpointer fn) { (*static_cast<std::function<void()>*>(fn))(); }),
+            &user);
+    call("wait");
+    g_signal_handler_disconnect(action.get(), handler);
+    EXPECT_EQ(stored("number"), "98");
+    EXPECT_TRUE(waitFor([&]() { return output().size() == 2; }));
+    EXPECT_EQ(output(), (Lines{"goes on", "[] number"}));
+}
+
+TEST_F(LuaToolOptions, screenReadersGetTheNameAndTheValue) {
+    startWith(toolWith(R"LUA(
+        { kind = "number", id = "number", label = "Number", description = "Of all", min = 1, max = 9, default = 5 },
+        { kind = "choice", id = "choice", label = "Shape", description = "Of it", choices = { "one", "two" } },
+        { kind = "color", id = "color", label = "Paper", description = "Of the sheet", default = 0x123456 }
+    )LUA"));
+    const auto expectName = [this](const char* id, const std::string& name) {
+        GtkWidget* button = findWidget(option(id), [](GtkWidget* w) { return GTK_IS_MENU_BUTTON(w); });
+        g_autofree char* problem = gtk_test_accessible_check_property(
+                GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(), nullptr);
+        EXPECT_STREQ(problem, nullptr) << id;
+        const std::string tooltip = gtk_widget_get_tooltip_text(button);
+        EXPECT_NE(tooltip.find("\nOf "), std::string::npos) << tooltip;
+    };
+    expectName("number", "Number, 5");
+    expectName("choice", "Shape, one");
+    expectName("color", "Paper, #123456");
+    GtkPopover* p = open("color");
+    g_signal_emit_by_name(
+            findWidget(GTK_WIDGET(p), [](GtkWidget* w) { return gtk_widget_has_css_class(w, "style-bar-swatch"); }),
+            "clicked");
+    pump();
+    expectName("color", "Paper, " + control->getPalette().getColorAt(0).getName());
 }
 
 TEST_F(LuaToolOptions, aSettingOfThePreferencesIsOneToo) {

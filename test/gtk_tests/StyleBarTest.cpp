@@ -35,21 +35,11 @@
 #include "util/GtkUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
+#include "StyleBarTestPeer.h"
 #include "WaitFor.h"
 #include "filesystem.h"
 
 using namespace xoj::stylebar;
-
-/// Lets a test take a group out of the bar and put it back
-namespace xoj::stylebar {
-struct StyleBarTestPeer {
-    static void add(StyleBar& bar, StyleGroup group) { bar.addGroup(group); }
-    static void remove(StyleBar& bar, StyleGroup group) {
-        bar.removeGroup(group);
-        bar.removeEnded();  // As the next refresh
-    }
-};
-}  // namespace xoj::stylebar
 
 namespace {
 using xoj::test::waitFor;
@@ -1143,6 +1133,35 @@ TEST_F(StyleBarTest, SwatchPopoverDoesNotGrowHandlers) {
     }
     EXPECT_EQ(bar->handlerCount(), handlers);
     EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(StyleBarTest, AHeldSliderStoresItsPlaceWhenItsPopoverCloses) {
+    setState(rectangles());
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    auto* range = GTK_RANGE(findFirst(GTK_WIDGET(gtk_menu_button_get_popover(button)), GTK_TYPE_RANGE));
+    const auto showOpacity = [this](double opacity) {
+        auto st = rectangles();
+        st.opacity = opacity;
+        setState(st);
+    };
+    gtk_menu_button_popup(button);
+    pump(50);
+    StyleBarTestPeer::hold(*bar, range, true);
+    gtk_range_set_value(range, 50);
+    EXPECT_EQ(source.applyCount, 0);
+    gtk_popover_popdown(gtk_menu_button_get_popover(button));
+    EXPECT_EQ(source.applyCount, 1);
+    EXPECT_EQ(source.lastEdit.opacity, 0.5);
+    showOpacity(0.7);
+    EXPECT_DOUBLE_EQ(gtk_range_get_value(range), 70);
+
+    // What comes while it is held waits until it is let go
+    StyleBarTestPeer::hold(*bar, range, true);
+    showOpacity(0.2);
+    EXPECT_DOUBLE_EQ(gtk_range_get_value(range), 70);
+    StyleBarTestPeer::hold(*bar, range, false);
+    EXPECT_DOUBLE_EQ(gtk_range_get_value(range), 20);
+    EXPECT_EQ(source.applyCount, 1);
 }
 
 TEST_F(StyleBarTest, SyncShowsExactSliderValue) {
