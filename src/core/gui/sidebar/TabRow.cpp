@@ -276,14 +276,17 @@ void TabRow::allocate(int width, int height) {
     const bool refreshMenu = left != inMenu && gtk_widget_get_visible(GTK_WIDGET(menu));
     inMenu = std::move(left);
     if ((refreshMenu || !toFocus.empty()) && !allocated) {
-        allocated = g_idle_add(
+        // Before the next frame: the buttons fade for some time, and a slow computer is busy with nothing but drawing
+        // then
+        allocated = g_idle_add_full(
+                G_PRIORITY_HIGH_IDLE,
                 [](gpointer d) -> gboolean {
                     auto* self = static_cast<TabRow*>(d);
                     self->allocated.consume();
                     self->afterAllocation();
                     return G_SOURCE_REMOVE;
                 },
-                this);
+                this, nullptr);
     }
 }
 
