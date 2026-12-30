@@ -350,6 +350,8 @@ void RowLayout::allocate(GtkWidget* box, int width, int) {
     const Padding pad = paddingOf(host->getPanelWidth());
     const int gap = STEPS[look.gap].pixels;
     const int inner = std::max(0, width - pad.start - pad.end);
+    const bool buttonsOnly =
+            std::all_of(children.begin(), children.end(), [](const Child& c) { return c.traits.isAction; });
     int y = pad.top;
     for (const Line& line: linesOf(children, inner, gap, look.align)) {
         const int used =
@@ -357,7 +359,12 @@ void RowLayout::allocate(GtkWidget* box, int width, int) {
         const int free = std::max(0, inner - used);
         int x = pad.start + (look.align == Align::CENTER ? free / 2 : look.align == Align::END ? free : 0);
         for (size_t n = 0; n < line.children.size(); ++n) {
-            place(box, children[line.children[n]].widget, x, y, line.widths[n], line.height, width);
+            const Child& child = children[line.children[n]];
+            // A button beside a long text stays a button
+            const int high = !buttonsOnly && child.traits.isAction ?
+                                     measured(child.widget, GTK_ORIENTATION_VERTICAL, line.widths[n]).natural :
+                                     line.height;
+            place(box, child.widget, x, y + (line.height - high) / 2, line.widths[n], high, width);
             x += line.widths[n] + gap;
         }
         y += line.height + gap;

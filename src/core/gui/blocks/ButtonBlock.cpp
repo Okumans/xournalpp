@@ -68,7 +68,7 @@ private:
     xoj::util::WidgetSPtr button;
     BlockHost& host;
     const std::string key;
-    const gint64 madeAt;
+    gint64 madeAt;  ///< Since when it is what it is
     ButtonLook shown;
     bool made = false;
 };
@@ -93,6 +93,10 @@ public:
 
 void ButtonWidget::update(const Block& now) {
     const ButtonLook& look = static_cast<const Button&>(now).look;
+    // Without an id, other words are another button in the same place: it too takes no click at once
+    if (made && look.label != shown.label && key.find('/') != std::string::npos) {
+        madeAt = g_get_monotonic_time();
+    }
     if (!made || !(look == shown)) {
         show(look);
         shown = look;
