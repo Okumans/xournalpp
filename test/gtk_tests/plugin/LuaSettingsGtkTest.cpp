@@ -393,6 +393,20 @@ TEST_F(LuaSettingsPageTest, aRefusedValueIsToldAndNotStored) {
     EXPECT_EQ(toastText(overlay), "\"Name\" of calltest was not changed: Not with 48");
 }
 
+TEST_F(LuaSettingsPageTest, aTextWhichIsTooLargeIsToldAndNotStored) {
+    startWith(STAMP);
+    stored().set("name", "\"before\"");
+    const PageDriver driver(*control);
+    // An entry takes less than the limit, but each of these needs two bytes when it is stored
+    driver.type("Name", std::string(xoj::plugin::PluginSettings::MAX_VALUE_BYTES / 2, '"'));
+    driver.close();
+    EXPECT_EQ(stored().get("name"), "\"before\"");
+    EXPECT_EQ(output(), Strings{});
+    auto* overlay = GTK_WIDGET(window->getToastOverlay());
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return !toastText(overlay).empty(); }));
+    EXPECT_EQ(toastText(overlay), "\"Name\" of calltest was not changed: It is too large to be stored");
+}
+
 TEST_F(LuaSettingsPageTest, aRefusedValueIsMarkedOnThePage) {
     startWith(STAMP);
     const PageDriver driver(*control);
