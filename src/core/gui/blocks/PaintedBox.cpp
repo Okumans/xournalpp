@@ -10,6 +10,9 @@
 
 #include "Colors.h"  // for inkOn
 
+// A color of one's own is drawn by the block: a style provider for each would stay for as long as the app runs
+#pragma GCC poison gtk_css_provider_new gtk_style_context_add_provider gtk_style_context_add_provider_for_display
+
 namespace {
 
 constexpr float CORNER = 9;

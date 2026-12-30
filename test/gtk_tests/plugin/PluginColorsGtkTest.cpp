@@ -101,6 +101,7 @@ class PluginColors: public PanelTest {
 protected:
     void TearDown() override {
         adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_DEFAULT);
+        gtk_widget_set_default_direction(GTK_TEXT_DIR_LTR);
         PanelTest::TearDown();
     }
     void setWidth(int width) {
@@ -371,6 +372,72 @@ cmd('plain', function() show({}, {}) end)
     const Lines classes = classesOf(holder);
     EXPECT_TRUE(std::none_of(classes.begin(), classes.end(),
                              [](const std::string& c) { return c.starts_with("blocks-bg") || c == "blocks-on"; }));
+}
+
+/// Another box around it, and another look at the same time
+TEST_F(PluginColors, aMarkedLabelOnAColorKeepsAllWhereverItGoes) {
+    startWith(withBlocks(R"LUA(
+local b = { kind = 'button', id = 'b', label = 'Go', run = print }
+local function t(color, padding)
+    return { kind = 'label', id = 't', size = 'lg', background = color, padding = padding, text = 'Words which can be marked' }
+end
+local function box(grow, label) return { kind = 'column', id = 'c', background = 'green', grow = grow, label } end
+set{ b, t('#f9f06b') }
+cmd('move', function() set{ b, box(false, t('#1a5fb4', 'lg')) } end)
+cmd('grow', function() set{ b, box(true, t('blue')) } end)
+cmd('back', function() set{ b, t('#f9f06b') } end)
+)LUA"));
+    GtkWidget* holder = block("label t");
+    GtkWidget* label = seen("label t");
+    ASSERT_TRUE(holder && label);
+    gtk_widget_set_focusable(label, true);  // As a click does
+    gtk_widget_grab_focus(label);
+    gtk_label_select_region(GTK_LABEL(label), 5, 9);
+    settle();
+    for (const char* step: {"move", "grow", "back"}) {
+        SCOPED_TRACE(step);
+        run(step);
+        runMainLoop(300);  // GTK may take the keyboard away later
+        EXPECT_EQ(block("label t"), holder);
+        EXPECT_EQ(seen("label t"), label);
+        EXPECT_EQ(gtk_window_get_focus(gtkWindow()), label);
+        int from = 0, to = 0;
+        ASSERT_TRUE(gtk_label_get_selection_bounds(GTK_LABEL(label), &from, &to));
+        EXPECT_EQ(std::make_pair(from, to), std::make_pair(5, 9));
+    }
+}
+
+/// A language which is written from the right
+TEST_F(PluginColors, backgroundsFromRightToLeft) {
+    gtk_widget_set_default_direction(GTK_TEXT_DIR_RTL);
+    startWith(withBlocks(R"LUA(
+set{
+    { kind = 'label', id = 'own', background = '#123456', text = 'Tag' },
+    { kind = 'column', id = 'c', align = 'start', { kind = 'label', id = 'tag', background = 'red', text = 'Tag' } },
+    { kind = 'row', id = 'r', background = 'blue', padding = 'xs', align = 'start',
+      { kind = 'label', id = 'one', text = 'One' }, { kind = 'label', id = 'two', text = 'Two' } },
+}
+)LUA"));
+    GtkWidget* own = block("label own");
+    GtkWidget* column = block("column c");
+    GtkWidget* row = block("row r");
+    ASSERT_TRUE(own && column && row);
+    // The same room on both sides, and the color under both
+    const auto text = boundsIn(seen("label own"), own);
+    EXPECT_EQ(static_cast<int>(text.origin.x), 12);
+    EXPECT_EQ(static_cast<int>(text.size.width), gtk_widget_get_width(own) - 24);
+    const Picture picture(own);
+    for (const int x: {4, gtk_widget_get_width(own) - 5}) {
+        EXPECT_NEAR(picture.at(x, gtk_widget_get_height(own) / 2).b * 255, 0x56, 1.5) << x;
+    }
+    // What stands at the start stands at the right
+    const auto tag = boundsIn(block("label tag"), column);
+    EXPECT_LT(tag.size.width, static_cast<float>(gtk_widget_get_width(column)));
+    EXPECT_NEAR(tag.origin.x + tag.size.width, gtk_widget_get_width(column), 1);
+    const auto one = boundsIn(block("label one"), row);
+    const auto two = boundsIn(block("label two"), row);
+    EXPECT_NEAR(one.origin.x + one.size.width, gtk_widget_get_width(row) - 4, 1);
+    EXPECT_LT(two.origin.x, one.origin.x);
 }
 
 /// A free color is drawn by the block: nothing is made for it which would stay
