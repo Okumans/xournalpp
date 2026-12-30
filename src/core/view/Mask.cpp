@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 
 #include <cairo.h>
@@ -56,6 +57,12 @@ Mask Mask::createForTarget(cairo_surface_t* target, int fallbackDpiScale, const 
         return Mask(fallbackDpiScale, extent, zoom, contentType);
     }
     return Mask(target, extent, zoom, contentType);
+}
+
+Range Mask::drawnPartOf(const Range& extent, cairo_t* targetCr) {
+    Range clip;
+    cairo_clip_extents(targetCr, &clip.minX, &clip.minY, &clip.maxX, &clip.maxY);
+    return extent.intersect(clip);
 }
 
 double Mask::targetDpiScale(cairo_surface_t* target, int fallbackDpiScale) {
@@ -155,6 +162,53 @@ void Mask::paintTo(cairo_t* targetCr, cairo_filter_t filter) const {
     xoj::util::CairoSaveGuard guard(targetCr);
     cairo_scale(targetCr, 1. / zoom, 1. / zoom);
     cairo_set_source_surface(targetCr, cairo_get_target(const_cast<cairo_t*>(cr.get())), xOffset, yOffset);
+    cairo_pattern_set_filter(cairo_get_source(targetCr), filter);
+    cairo_paint(targetCr);
+}
+
+void Mask::paintCopyTo(cairo_t* targetCr, cairo_filter_t filter) const {
+    xoj_assert(isInitialized());
+    cairo_surface_t* source = cairo_get_target(const_cast<cairo_t*>(cr.get()));
+    xoj_assert(cairo_surface_get_type(source) == CAIRO_SURFACE_TYPE_IMAGE &&
+               cairo_image_surface_get_format(source) == CAIRO_FORMAT_ARGB32);
+    const Range area = drawnPartOf(extent, targetCr);
+    if (!area.isValid()) {
+        return;
+    }
+    // In pixels of the mask, with two more on each side for the filter
+    const int scale = std::max(1, static_cast<int>(std::lround(dpiScale)));
+    const auto pixel = [scale](double v, int offset, int padding, int size) {
+        return static_cast<int>(std::clamp((v - offset) * scale + padding, 0.0, static_cast<double>(size)));
+    };
+    const int x0 = pixel(std::floor(area.minX * zoom), xOffset, -2, cairo_image_surface_get_width(source));
+    const int y0 = pixel(std::floor(area.minY * zoom), yOffset, -2, cairo_image_surface_get_height(source));
+    const int width = pixel(std::ceil(area.maxX * zoom), xOffset, 2, cairo_image_surface_get_width(source)) - x0;
+    const int height = pixel(std::ceil(area.maxY * zoom), yOffset, 2, cairo_image_surface_get_height(source)) - y0;
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+
+    cairo_surface_flush(source);
+    const xoj::util::CairoSurfaceSPtr copy(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height),
+                                           xoj::util::adopt);
+    if (cairo_surface_status(copy.get()) != CAIRO_STATUS_SUCCESS) {
+        return;
+    }
+    const auto sourceStride = static_cast<size_t>(cairo_image_surface_get_stride(source));
+    const auto stride = static_cast<size_t>(cairo_image_surface_get_stride(copy.get()));
+    const unsigned char* from = cairo_image_surface_get_data(source) + static_cast<size_t>(y0) * sourceStride +
+                                static_cast<size_t>(x0) * 4U;
+    unsigned char* to = cairo_image_surface_get_data(copy.get());
+    for (size_t y = 0; y < static_cast<size_t>(height); ++y) {
+        std::memcpy(to + y * stride, from + y * sourceStride, static_cast<size_t>(width) * 4U);
+    }
+    cairo_surface_mark_dirty(copy.get());
+    cairo_surface_set_device_scale(copy.get(), scale, scale);
+
+    xoj::util::CairoSaveGuard guard(targetCr);
+    cairo_scale(targetCr, 1. / zoom, 1. / zoom);
+    cairo_set_source_surface(targetCr, copy.get(), xOffset + static_cast<double>(x0) / scale,
+                             yOffset + static_cast<double>(y0) / scale);
     cairo_pattern_set_filter(cairo_get_source(targetCr), filter);
     cairo_paint(targetCr);
 }

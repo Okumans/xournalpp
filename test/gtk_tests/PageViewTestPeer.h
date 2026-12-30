@@ -67,6 +67,8 @@ struct PageViewTestPeer {
         std::lock_guard lock(v->repaintRectMutex);
         return v->rerenderRects;
     }
+    /// Neither the canvas nor a render job changes the buffers meanwhile
+    static std::unique_lock<std::mutex> holdDrawing(XojPageView* v) { return std::unique_lock(v->drawingMutex); }
     /// The whole page is to be rendered again
     static bool rendersAll(XojPageView* v) {
         std::lock_guard lock(v->repaintRectMutex);
