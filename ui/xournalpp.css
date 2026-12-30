@@ -871,7 +871,8 @@ button.blocks-button.text-button, button.blocks-button:not(.image-button) {
 /* A list beside other blocks: its rows begin where the other blocks do */
 .blocks-list listview.navigation-sidebar { padding: 0; background: none; }
 .blocks-list listview.navigation-sidebar > row { margin: 0; padding: 0 8px; }
-.blocks-list .sidebar-list > row > box { padding: 6px 0; border-spacing: 8px; }
+/* The box has 6 px of its own between its children, and this adds to them */
+.blocks-list .sidebar-list > row > box { padding: 6px 0; border-spacing: 2px; }
 .blocks-list .sidebar-list .dim-label { opacity: 0.72; }
 .blocks-list .sidebar-list .caption { font-size: 90%; }
 /* The scrollbar lies in the free room at the end while nobody touches it */
