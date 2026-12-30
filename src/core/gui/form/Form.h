@@ -17,8 +17,7 @@
 
 #include <adwaita.h>  // for AdwPreferencesGroup
 
-#include "util/Json.h"              // for Object, Value
-#include "util/raii/GSourceURef.h"  // for GSourceURef
+#include "util/Json.h"  // for Object, Value
 
 #include "Field.h"  // for Field, PickedFile
 
@@ -72,11 +71,7 @@ public:
 
 private:
     struct Item;
-    void onChanged(Item& item);
-    void onLeft(Item& item);
-    std::string refusalOf(const Item& item, const json::Object& values) const;
-    void showMessage(Item& item, const std::string& text, bool announce);
-    static void scrollToMessage(Item& item);
+    void onChanged();
     json::Object collect() const;
 
     std::vector<std::unique_ptr<Item>> items;
