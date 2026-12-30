@@ -16,6 +16,7 @@
 #include "control/PageBackgroundChangeController.h"
 #include "control/toolstyle/StyleDialogs.h"    // for StyleDialogs
 #include "control/toolstyle/ToolController.h"  // for ToolController
+#include "gui/Toast.h"
 #include "gui/XournalView.h"
 #include "model/LinkTarget.h"
 #include "model/XojPage.h"
@@ -71,6 +72,40 @@ TEST_F(ToastTest, aFollowedLinkOffersTheWayBack) {
     LinkFollower follower(control.get());
     follower.showPage(second);
     EXPECT_EQ(shown(), (Texts{"Page 2", "Back"}));
+}
+
+/// The toast is not wider than its lines need, and they are centered: no empty space before the button which closes it
+TEST_F(ToastTest, aLongMessageFillsItsToast) {
+    AdwToastOverlay* overlay = window->getToastOverlay();
+    AdwToast* toast =
+            xoj::gui::showLongToast(overlay, "The pages were copied to the folder of this week, all of them.", 0);
+    GtkWidget* label = adw_toast_get_custom_title(toast);
+    const auto boundsIn = [](GtkWidget* of, GtkWidget* parent) {
+        graphene_rect_t bounds{};
+        EXPECT_TRUE(gtk_widget_compute_bounds(of, parent, &bounds));
+        return bounds;
+    };
+    GtkWidget* bubble = label;
+    while (bubble && std::string(gtk_widget_get_css_name(bubble)) != "toast") {
+        bubble = gtk_widget_get_parent(bubble);
+    }
+    ASSERT_NE(bubble, nullptr);
+    ASSERT_TRUE(xoj::test::waitFor([&] { return gtk_widget_get_width(label) > 0; }));
+
+    for (const char* text: {"The pages were copied to the folder of this week, all of them.",
+                            "Export finished: 12 pages were written to the folder for this week, 2 pages without any "
+                            "ink were left out, and the old copy was kept beside the new one until you remove it.",
+                            "Saved."}) {
+        xoj::gui::setLongToastText(toast, GTK_WIDGET(overlay), text);
+        xoj::test::runMainLoop(100);
+        const graphene_rect_t inside = boundsIn(label, bubble);
+        const double after = gtk_widget_get_width(bubble) - inside.origin.x - inside.size.width;
+        EXPECT_LT(after, 80) << text << ": only the button and its margins";
+        PangoRectangle lines{};
+        pango_layout_get_pixel_extents(gtk_label_get_layout(GTK_LABEL(label)), nullptr, &lines);
+        EXPECT_LT(inside.size.width - lines.width, 30) << text;
+        EXPECT_EQ(pango_layout_get_alignment(gtk_label_get_layout(GTK_LABEL(label))), PANGO_ALIGN_CENTER);
+    }
 }
 
 }  // namespace
