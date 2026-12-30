@@ -34,10 +34,7 @@ GType layerDragPayloadType() {
 }  // namespace
 
 SidebarPreviewLayers::SidebarPreviewLayers(Control* control, bool stacked):
-        SidebarPreviewBase(control, MENU_ID, TOOLBAR_ID),
-        lc(control->getLayerController()),
-        stacked(stacked),
-        iconNameHelper(control->getSettings()) {
+        SidebarPreviewBase(control, MENU_ID, TOOLBAR_ID), lc(control->getLayerController()), stacked(stacked) {
     gtk_widget_add_css_class(this->mainBox.get(), "layers-sidebar");
 
     this->listBox = GTK_LIST_BOX(gtk_list_box_new());
@@ -119,13 +116,6 @@ SidebarPreviewLayers::~SidebarPreviewLayers() {
 void SidebarPreviewLayers::enableSidebar() {
     SidebarPreviewBase::enableSidebar();
     rebuildLayerMenu();
-}
-
-auto SidebarPreviewLayers::getName() -> std::string { return stacked ? _("Layerstack Preview") : _("Layer Preview"); }
-
-auto SidebarPreviewLayers::getIconName() -> std::string {
-    const char* icon = stacked ? "sidebar-layerstack" : "sidebar-layer";
-    return this->iconNameHelper.iconName(icon);
 }
 
 void SidebarPreviewLayers::pageSizeChanged(size_t page) {

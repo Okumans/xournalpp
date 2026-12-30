@@ -6,7 +6,9 @@
  * @license GNU GPLv2 or later
  */
 
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +18,9 @@
 #include <gtk/gtk.h>
 
 #include "control/pages/PageController.h"
+#include "gui/XournalView.h"
+#include "gui/sidebar/AbstractSidebarPage.h"
+#include "gui/sidebar/SidebarTabs.h"
 #include "undo/UndoRedoHandler.h"
 
 #include "SidebarGtkFixture.h"
@@ -223,6 +228,183 @@ TEST_F(SidebarTabsGtkTest, aJobWhichBlocksTheProgramGreysAllTabs) {
          w = gtk_widget_get_next_sibling(w)) {
         EXPECT_TRUE(gtk_widget_is_sensitive(w));
     }
+}
+
+/// A tab as a plugin can have it: it knows nothing of the document
+class PanelPage final: public AbstractSidebarPage {
+public:
+    struct State {
+        GtkWidget* entry = nullptr;
+        bool enabled = false;
+        int alive = 0;
+    };
+    PanelPage(Control* control, State& state):
+            AbstractSidebarPage(control), widget(gtk_entry_new(), xoj::util::refsink), state(state) {
+        state.entry = widget.get();
+        ++state.alive;
+    }
+    ~PanelPage() override { --state.alive; }
+    void enableSidebar() override { state.enabled = true; }
+    void disableSidebar() override { state.enabled = false; }
+    void layout() override {}
+    bool hasData() override { return true; }
+    GtkWidget* getWidget() override { return widget.get(); }
+
+private:
+    xoj::util::WidgetSPtr widget;
+    State& state;
+};
+
+class ChangingTabsGtkTest: public SidebarTabsGtkTest {
+protected:
+    void TearDown() override {
+        added.clear();
+        SidebarTabsGtkTest::TearDown();
+    }
+
+    /// The tab is there until its entry in `added` is gone
+    void addPanel(const std::string& id, CommandPlace place = {}) {
+        added[id] = control->getSidebarTabs().add({id, id, "view-list-symbolic", place, [this, id] {
+                                                       return std::make_unique<PanelPage>(control.get(), states[id]);
+                                                   }});
+        ASSERT_TRUE(added[id]);
+        runMainLoop();
+    }
+    /// One more of a built-in tab, with another id
+    void addCopy(const std::string& builtIn, const std::string& id) {
+        for (const auto& tab: control->getSidebarTabs().getTabs()) {
+            if (tab->id == builtIn) {
+                SidebarTab copy = *tab;
+                copy.id = copy.name = id;
+                copy.place = {};
+                added[id] = control->getSidebarTabs().add(std::move(copy));
+                break;
+            }
+        }
+        ASSERT_TRUE(added[id]);
+        runMainLoop();
+    }
+    void remove(const std::string& id) {
+        const PoisonFreedMemory poison;
+        added.erase(id);
+        runMainLoop();
+    }
+    GtkWidget* focus() const { return gtk_window_get_focus(control->getGtkWindow()); }
+
+    std::map<std::string, PanelPage::State> states;
+    std::map<std::string, std::optional<xoj::util::Registration>> added;
+};
+
+TEST_F(ChangingTabsGtkTest, aTabComesAndGoes) {
+    const Names builtIn = tabs();
+    click(LAYERS);
+    addPanel("b", {CommandPlace::LOADING, 1});
+    addPanel("later");
+    addPanel("a", {CommandPlace::LOADING, 0});
+    EXPECT_EQ(tabs(), (Names{PAGES, LAYERS, LAYERSTACK, "a", "b", "later"}));
+    EXPECT_EQ(openTab(), LAYERS) << "a new one does not open by itself";
+    EXPECT_FALSE(states["a"].enabled);
+
+    click("a");
+    EXPECT_EQ(openTab(), "a");
+    EXPECT_TRUE(states["a"].enabled);
+    remove("b");
+    EXPECT_EQ(tabs(), (Names{PAGES, LAYERS, LAYERSTACK, "a", "later"}));
+    EXPECT_EQ(openTab(), "a") << "another one has gone";
+    EXPECT_EQ(states["b"].alive, 0);
+    addPanel("b", {CommandPlace::LOADING, 1});
+    EXPECT_EQ(tabs(), (Names{PAGES, LAYERS, LAYERSTACK, "a", "b", "later"})) << "its old place";
+
+    remove("later");
+    remove("b");
+    remove("a");
+    EXPECT_EQ(tabs(), builtIn);
+    EXPECT_EQ(openTab(), PAGES);
+}
+
+TEST_F(ChangingTabsGtkTest, theFirstOneOpensWhenTheOpenOneGoes) {
+    open("book.pdf");
+    addPanel("a");
+    click("a");
+    remove("a");
+    EXPECT_EQ(openTab(), CONTENTS);
+    click(LAYERS);
+    EXPECT_EQ(openTab(), LAYERS);
+
+    addPanel("a");
+    click("a");
+    control->getPageController().rotatePages({0}, 90);
+    runMainLoop();
+    EXPECT_EQ(openTab(), "a");
+    open("plain.pdf");
+    EXPECT_EQ(openTab(), PAGES);
+}
+
+TEST_F(ChangingTabsGtkTest, theKeyboardGoesToTheCanvasWithTheTab) {
+    addPanel("a");
+    addPanel("b");
+    click("a");
+    gtk_widget_grab_focus(states["a"].entry);
+    ASSERT_TRUE(focus() && gtk_widget_is_ancestor(focus(), states["a"].entry));
+    remove("b");
+    ASSERT_TRUE(focus() && gtk_widget_is_ancestor(focus(), states["a"].entry)) << "another one has gone";
+    remove("a");
+    EXPECT_EQ(focus(), window->getXournal()->getWidget());
+}
+
+TEST_F(ChangingTabsGtkTest, aTabWhichComesWhileAJobRunsIsGreyToo) {
+    control->block("working");
+    addPanel("a");
+    EXPECT_FALSE(gtk_widget_is_sensitive(states["a"].entry));
+    control->unblock("working");
+    EXPECT_TRUE(gtk_widget_is_sensitive(states["a"].entry));
+    addPanel("b");
+    EXPECT_TRUE(gtk_widget_is_sensitive(states["b"].entry));
+}
+
+TEST_F(ChangingTabsGtkTest, tabsChangeWhileTheSidebarIsHidden) {
+    control->setShowSidebar(false);
+    runMainLoop(300);
+    addPanel("a");
+    addPanel("b");
+    remove("a");
+    control->setShowSidebar(true);
+    runMainLoop(300);
+    EXPECT_EQ(tabs(), (Names{PAGES, LAYERS, LAYERSTACK, "b"}));
+    EXPECT_EQ(openTab(), PAGES);
+}
+
+TEST_F(ChangingTabsGtkTest, aLateTabKnowsTheDocument) {
+    open("book.pdf");
+    addCopy(CONTENTS_TAB, "late contents");
+    addCopy(PAGES_TAB, "late pages");
+    EXPECT_EQ(tabs(), (Names{CONTENTS, PAGES, LAYERS, LAYERSTACK, "late contents", "late pages"}));
+    click("late pages");
+    EXPECT_NE(card(2), nullptr);
+    EXPECT_EQ(card(3), nullptr);
+    pressKey(card(1), GDK_KEY_space, GDK_CONTROL_MASK);
+    EXPECT_EQ(sidebar()->getSelectedPages(), (std::vector<size_t>{0, 1}))
+            << "it has the current page, and is the one which is asked";
+    remove("late pages");
+    EXPECT_TRUE(sidebar()->getSelectedPages().empty());
+    EXPECT_EQ(openTab(), CONTENTS);
+
+    // Whether it has content is asked after it has heard of the document itself
+    open("plain.pdf");
+    EXPECT_EQ(tabs(), (Names{PAGES, LAYERS, LAYERSTACK}));
+    open("book.pdf");
+    EXPECT_EQ(tabs(), (Names{CONTENTS, PAGES, LAYERS, LAYERSTACK, "late contents"}));
+}
+
+/// The miniatures are drawn by other threads
+TEST_F(ChangingTabsGtkTest, aTabGoesWhileItsMiniaturesAreDrawn) {
+    makePages(20);
+    for (int i = 0; i < 5; ++i) {
+        addCopy(PAGES_TAB, "late");
+        sidebar()->selectTab("late");
+        remove("late");
+    }
+    EXPECT_EQ(openTab(), PAGES);
 }
 
 }  // namespace

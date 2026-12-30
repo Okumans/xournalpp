@@ -45,6 +45,7 @@ class FileDialogs;
 class FullscreenHandler;
 class GuiLoadBenchmark;
 class Sidebar;
+class SidebarTabs;
 class XojPageView;
 class GladeSearchpath;
 class MetadataManager;
@@ -358,6 +359,8 @@ public:
     WindowTitle& getWindowTitle() const { return *windowTitle; }
     /// The commands which are added while the program runs, for example by plugins
     CommandRegistry& getCommands() const { return *commands; }
+    /// The tabs of the sidebar. Plugins are loaded before there is a window
+    SidebarTabs& getSidebarTabs() const { return *sidebarTabs; }
     /// For everything which changes the document at once. A gesture uses an EditRecorder
     xoj::edit::DocumentEditor& getDocumentEditor() const { return *documentEditor; }
     xoj::events::AppEvents& getEvents() const { return *events; }
@@ -525,6 +528,9 @@ private:
     /// After the commands: it adds to them
     std::unique_ptr<xoj::canvastool::ToolCommands> toolCommands;
     std::unique_ptr<PlaceholderRegistry> placeholders;
+    std::unique_ptr<SidebarTabs> sidebarTabs;
+    /// While there is a window
+    std::vector<xoj::util::Registration> builtInTabs;
 
     /**
      * Manage all Xournal++ plugins

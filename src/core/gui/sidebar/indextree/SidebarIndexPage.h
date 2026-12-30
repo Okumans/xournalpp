@@ -19,7 +19,6 @@
 #include <glib.h>         // for gulong
 #include <gtk/gtk.h>      // for GtkWidget, GtkTreeListModel, GtkSingleSelection
 
-#include "gui/IconNameHelper.h"               // for IconNameHelper
 #include "gui/sidebar/AbstractSidebarPage.h"  // for AbstractSidebarPage
 #include "model/DocumentChangeType.h"         // for DocumentChangeType
 #include "util/Registration.h"
@@ -37,16 +36,6 @@ public:
     void disableSidebar() override;
 
     void layout() override;
-
-    /**
-     * @overwrite
-     */
-    std::string getName() override;
-
-    /**
-     * @overwrite
-     */
-    std::string getIconName() override;
 
     /**
      * @overwrite
@@ -100,7 +89,6 @@ private:
      */
     bool hasContents = false;
 
-    IconNameHelper iconNameHelper;
 
     xoj::util::Registration editsSubscription;
 };

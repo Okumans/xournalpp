@@ -98,7 +98,9 @@
 #include "gui/inputdevices/HandRecognition.h"           // for Hand...
 #include "gui/inputdevices/SetsquareInputHandler.h"     // for Sets...
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
+#include "gui/sidebar/BuiltInTabs.h"                    // for addBuiltInTabs
 #include "gui/sidebar/Sidebar.h"                        // for Sidebar
+#include "gui/sidebar/SidebarTabs.h"                    // for SidebarTabs
 #include "gui/toolbarMenubar/SizeOrFontItem.h"          // for setTextEditing
 #include "gui/toolbarMenubar/ToolMenuHandler.h"         // for Tool...
 #include "gui/toolbarMenubar/model/ToolbarData.h"       // for Tool...
@@ -222,6 +224,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->documentEditor = std::make_unique<xoj::edit::DocumentEditor>(*this->doc, *this->undoRedo, *this->windowWork);
     this->commands = std::make_unique<CommandRegistry>([this]() { endGesturesHoldingElements(); });
     this->placeholders = std::make_unique<PlaceholderRegistry>();
+    this->sidebarTabs = std::make_unique<SidebarTabs>();
     this->toolCommands = std::make_unique<xoj::canvastool::ToolCommands>(
             *this->toolHandler, *this->commands,
             [this](const std::string& id) { this->toolController->selectTool(std::string_view(id)); });
@@ -432,7 +435,8 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
     this->navHistory = std::make_unique<NavigationHistory>(this);
 
     toolController->selectTool(std::string_view(toolHandler->activeCanvasTool().id()));
-    this->sidebar = new Sidebar(win, this);
+    this->builtInTabs = xoj::sidebar::addBuiltInTabs(*this->sidebarTabs, *this);
+    this->sidebar = new Sidebar(win, this, *this->sidebarTabs);
 
     XojMsgBox::setDefaultWindow(getGtkWindow());
 
@@ -476,6 +480,7 @@ void Control::detachWindow() {
     settingsSubscription.reset();
     delete this->sidebar;
     this->sidebar = nullptr;
+    this->builtInTabs.clear();
     delete this->searchBar;
     this->searchBar = nullptr;
     this->statusbar = nullptr;
