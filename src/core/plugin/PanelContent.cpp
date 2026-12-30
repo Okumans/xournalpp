@@ -11,6 +11,7 @@
 #ifdef ENABLE_PLUGINS
 
 #include <algorithm>      // for min
+#include <chrono>         // for milliseconds
 #include <string_view>    // for string_view
 #include <unordered_map>  // for unordered_map
 #include <unordered_set>  // for unordered_set
@@ -18,10 +19,11 @@
 #include <variant>        // for holds_alternative
 
 #include "api/Common.h"
-#include "api/Forms.h"               // for lengthOfList
+#include "api/Forms.h"               // for lengthOfList, makeCheck
 #include "api/Tables.h"              // for toDocumentTarget
+#include "control/Control.h"         // for Control
 #include "gui/blocks/BlockReader.h"  // for BlockSource, readContent
-#include "gui/form/Field.h"          // for FormError
+#include "gui/form/Field.h"          // for FormError, Field
 #include "plugin/LuaJson.h"          // for pushJson, JSON_STACK
 #include "plugin/Plugin.h"           // for Plugin, LuaFunction
 #include "util/StringUtils.h"        // for StringUtils
@@ -154,22 +156,63 @@ public:
     ScriptAction(Plugin& plugin, std::weak_ptr<const void> owner, std::shared_ptr<const LuaFunction> function):
             plugin(plugin), owner(std::move(owner)), function(std::move(function)) {}
 
-    void call(const xoj::json::Object& values) const override {
+    bool call(const Call& how) const override {
         if (owner.expired()) {
-            return;
+            return true;
         }
-        plugin.callForUser(function, [values](lua_State* L) {
-            luaL_checkstack(L, xoj::plugin::JSON_STACK + 1, nullptr);
+        const xoj::json::Object values = how.values;
+        std::optional<xoj::json::Value> value;
+        if (how.value) {
+            value = *how.value;
+        }
+        const auto arguments = [values, value](lua_State* L) {
+            luaL_checkstack(L, xoj::plugin::JSON_STACK + 2, nullptr);
+            if (value) {
+                xoj::plugin::pushJson(L, *value);
+            }
             xoj::plugin::pushJson(L, {values});
-            return 1;
-        });
+            return value ? 2 : 1;
+        };
+        if (!how.isChange) {
+            return plugin.callForUser(function, arguments);
+        }
+        if (plugin.getControl()->isBlocked()) {
+            return true;  // Nothing is run now, which is no fault of the function
+        }
+        std::string problem;
+        ScriptCall call;
+        call.kind = PluginCall::COMMAND;
+        call.arguments = arguments;
+        call.limit = CHANGE_LIMIT;
+        call.error = &problem;
+        const bool ok = plugin.call(function, call);
+        if (!ok && how.tellError && !problem.empty()) {
+            plugin.reportAgain(problem);
+        }
+        return ok;
+    }
+
+    /// The function itself: a script which sets the same content again gives the same one
+    const void* identity() const override {
+        lua_State* L = plugin.getLuaState();
+        if (!L) {
+            return this;
+        }
+        function->push(L);
+        const void* found = lua_topointer(L, -1);
+        lua_pop(L, 1);
+        return found;
     }
 
 private:
+    static constexpr auto CHANGE_LIMIT = std::chrono::milliseconds(200);
+
     Plugin& plugin;
     const std::weak_ptr<const void> owner;
     const std::shared_ptr<const LuaFunction> function;
 };
+
+constexpr size_t MAX_FIELD_BYTES = 256 * 1024;
 
 /// A table of a script, which stays where it is on the stack while this is there. Runs no code of the script
 class LuaBlockSource final: public xoj::blocks::BlockSource {
@@ -234,6 +277,88 @@ public:
     std::shared_ptr<const xoj::blocks::Action> takeAction(std::string_view name) override {
         auto function = takeFunction(name);
         return function ? std::make_shared<ScriptAction>(plugin, owner, std::move(function)) : nullptr;
+    }
+
+    std::function<std::string(const xoj::json::Value&, const xoj::json::Object&)> takeCheck(
+            std::string_view name) override {
+        auto function = takeFunction(name);
+        if (!function) {
+            return {};
+        }
+        return [check = xoj::plugin::api::makeCheck(plugin, std::move(function)), owner = owner](
+                       const xoj::json::Value& value, const xoj::json::Object& values) {
+            return owner.expired() ? std::string() : check(value, values);
+        };
+    }
+
+    std::function<void(const xoj::form::PickedFile&)> pickedFiles() override {
+        return [&plugin = plugin, owner = owner](const xoj::form::PickedFile& file) {
+            if (!owner.expired()) {
+                plugin.allowPicture(file);
+            }
+        };
+    }
+
+    xoj::json::Object takeRest() override {
+        const int top = lua_gettop(L);
+        lua_newtable(L);
+        lua_pushnil(L);
+        while (lua_next(L, index) != 0) {
+            // What is no data stays unknown: a function, a key which is a number
+            if (lua_type(L, -2) != LUA_TSTRING || lua_isfunction(L, -1)) {
+                lua_pop(L, 1);
+                continue;
+            }
+            size_t length = 0;
+            const char* text = lua_tolstring(L, -2, &length);
+            if (!taken.emplace(text, length).second) {
+                lua_pop(L, 1);
+                continue;
+            }
+            lua_pushvalue(L, -2);
+            lua_insert(L, -2);
+            lua_rawset(L, top + 1);
+        }
+        std::string problem;
+        auto data = xoj::plugin::toJsonValue(L, top + 1, MAX_FIELD_BYTES, problem);
+        lua_settop(L, top);
+        if (!data) {
+            throw FormError(problem);
+        }
+        auto* object = std::get_if<xoj::json::Object>(&data->data);
+        return object ? std::move(*object) : xoj::json::Object();
+    }
+
+    std::optional<std::string> settingName() const override {
+        if (lua_type(L, index) != LUA_TSTRING) {
+            return std::nullopt;
+        }
+        size_t length = 0;
+        const char* name = lua_tolstring(L, index, &length);
+        return std::string(name, length);
+    }
+
+    std::optional<xoj::blocks::FieldPart> takeSetting(const std::string& name) override {
+        const auto group = plugin.findGroupOf(name);
+        if (!group || !group->inPreferences) {
+            return std::nullopt;
+        }
+        const xoj::form::FormField* entry = group->find(name);
+        xoj::blocks::FieldPart part;
+        part.spec.field = entry->field;
+        const std::weak_ptr<const PluginFieldGroup> weak = group;
+        const std::shared_ptr<const xoj::form::Field> field = entry->field;
+        Plugin& of = plugin;
+        part.spec.check = [&of, weak, field, owner = owner](const xoj::json::Value& value, const xoj::json::Object&) {
+            const auto now = weak.lock();
+            return now && !owner.expired() ? of.findRefusal(*now, *field, value) : std::string();
+        };
+        part.store = [&of, field, owner = owner](const xoj::json::Value& value, const xoj::form::PickedFile* picked) {
+            return owner.expired() ? std::string() : of.storeFieldValue(*field, value, picked);
+        };
+        part.stored = plugin.getFieldValue(*field);
+        part.control = "setting " + name;
+        return part;
     }
 
     std::optional<std::string> takeIcon(std::string_view name) override {
@@ -301,7 +426,7 @@ public:
         luaL_checkstack(L, 8, nullptr);
         lua_rawgeti(L, index, static_cast<lua_Integer>(at + 1));
         auto source = std::make_unique<LuaBlockSource>(L, -1, plugin, owner, true);
-        if (!lua_istable(L, -1)) {
+        if (!lua_istable(L, -1) && lua_type(L, -1) != LUA_TSTRING) {
             throw FormError("a block is a table");
         }
         return source;

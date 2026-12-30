@@ -19,9 +19,11 @@
 #include <vector>       // for vector
 
 #include "control/Control.h"           // for Control
+#include "gui/blocks/BlockContents.h"  // for BlockContents, FieldState
 #include "gui/blocks/BlockReader.h"    // for BlockReader
 #include "gui/blocks/Containers.h"     // for ListState
 #include "gui/widgets/ListContents.h"  // for ListContents
+#include "plugin/LuaJson.h"            // for toJsonValue, pushJson
 #include "plugin/PanelContent.h"       // for readRows, readContent, readId, findIcon
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/PluginPermissions.h"  // for PluginCallScope
@@ -52,6 +54,8 @@ constexpr const char* OPTIONS[] = {"id", "label", "icon", "run", "toggle", "empt
 constexpr size_t MAX_BUTTONS = 4;
 constexpr size_t MAX_ROWS = 10000;
 constexpr size_t MAX_LETTERS = 1000;
+/// As a setting of a plugin
+constexpr size_t MAX_VALUE_BYTES = 256 * 1024;
 
 /// The full id of the handle at index 1
 std::string idOfHandle(lua_State* L) {
@@ -249,13 +253,22 @@ static int applib_panelSetRows(lua_State* L) {
  * kind as before keep their widget: the marked row and the keyboard stay, and the panel does not scroll. Without an id,
  * kind and place count.
  *
+ * Fields, in which the user types or chooses: "text", "number", "switch", "choice", "color", "font", "file", with the
+ * options of xoj.dialog, and label (the name) and id (needed). Also: change = function(value, values), called after
+ * the user changed it (a text: a moment after the last key, and before each run); run = function(value, values) for
+ * Enter in a text or number; lines = 2 to 10 for a text of several lines (then Shift+Enter is a new line, and Enter
+ * too without run); enabled; check. What is typed belongs to the user: it stays when the content is set again, only
+ * panel:setValue() goes over it. `default` counts when the field appears for the first time. A text in place of a
+ * block, such as "stampWidth", shows the setting of that name of xoj.settings.add and stores it at once.
+ * A button with needsValid = true runs only if no field is refused. All functions get `values`, those of all fields.
+ *
  * Kinds, and their options:
  *  - label: a text to read. text (needed). size: "xs", "sm", "md" (default), "lg", "xl", "2xl", "3xl"; a large text
  *    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error"
- *  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
- *    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
- *    A button without an id whose label changes counts as a new one, which takes no click in the first moment: give
- *    an id to a button which is to stay. A held key runs one button or row only
+ *  - button: label and run (needed). needsValid: it first asks all fields. icon: then only the icon is shown, and the
+ * label is its name. description: a longer tooltip. style: "primary", "danger". enabled: false greys it. run:
+ * function(values), an action of the user A button without an id whose label changes counts as a new one, which takes
+ * no click in the first moment: give an id to a button which is to stay. A held key runs one button or row only
  *  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
  *    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in
  *    a column with another align; its own align places them
@@ -325,6 +338,84 @@ static int applib_panelSelect(lua_State* L) {
     return 0;
 }
 
+/// The field of the id at index 2, or an error which names it
+const xoj::blocks::Block& fieldOf(lua_State* L, const ScriptPanel& panel, const char* function) {
+    const std::string id = readId(L, 2);
+    const xoj::blocks::Block* block = id.empty() ? nullptr : panel.getContents().findField(id);
+    if (!block) {
+        throw ScriptError(std::string(function) + ": there is no field with the id \"" + BlockReader::shortened(id) +
+                          "\"");
+    }
+    return *block;
+}
+
+/**
+ * What is in this field now. The value of a number is the last one which was taken over, with Enter or by leaving the
+ * field. An unknown id is an error.
+ *
+ * @param id string the id of a field, which is the name of a setting for a setting
+ * @return any as the values of xoj.dialog
+ *
+ * Example: local formula = panel:value("formula")
+ */
+static int applib_panelValue(lua_State* L) {
+    lua_settop(L, 2);
+    const auto panel = checkPanel(L);
+    const xoj::blocks::Block& block = fieldOf(L, *panel, "Panel:value");
+    const auto state = std::static_pointer_cast<xoj::blocks::FieldState>(panel->getContents().getState(block));
+    luaL_checkstack(L, xoj::plugin::JSON_STACK + 1, nullptr);
+    xoj::plugin::pushJson(L, state->value);
+    return 1;
+}
+
+/**
+ * Puts a value into a field, also over what the user typed. Nothing is called. A value which the field cannot have is
+ * an error.
+ *
+ * @param id string
+ * @param value any
+ *
+ * Example: panel:setValue("formula", "x^2")
+ */
+static int applib_panelSetValue(lua_State* L) {
+    lua_settop(L, 3);
+    const auto panel = checkPanel(L);
+    std::string problem;
+    auto value = xoj::plugin::toJsonValue(L, 3, MAX_VALUE_BYTES, problem);
+    const xoj::blocks::Block& block = fieldOf(L, *panel, "Panel:setValue");
+    if (!value) {
+        throw ScriptError("Panel:setValue (\"" + block.id + "\"): " + problem);
+    }
+    if (const std::string refusal = panel->getContents().setValue(block, *value); !refusal.empty()) {
+        throw ScriptError("Panel:setValue (\"" + block.id + "\"): " + refusal);
+    }
+    return 0;
+}
+
+/**
+ * Gives the keyboard to this block, such as a field which the user is to fill in next. Only after an action of the
+ * user. The panel has to be seen: else nothing happens.
+ *
+ * @param id string the id of a block
+ *
+ * Example: panel:focus("formula")
+ */
+static int applib_panelFocus(lua_State* L) {
+    lua_settop(L, 2);
+    const auto panel = checkPanel(L);
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    if (!plugin->getControl()->getWindow() || !xoj::plugin::PluginCallScope::isUserCallActive(plugin->getControl())) {
+        throw ScriptError("Panel:focus: the keyboard is given after an action of the user only");
+    }
+    const std::string id = readId(L, 2);
+    const xoj::blocks::Block* block = id.empty() ? nullptr : panel->getContents().findId(id);
+    if (!block) {
+        throw ScriptError("Panel:focus: there is no block with the id \"" + BlockReader::shortened(id) + "\"");
+    }
+    panel->getContents().requestFocus(*block);
+    return 0;
+}
+
 /**
  * Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
  *
@@ -387,6 +478,9 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::panelMethods[] = {
         {"setRows", applib_panelSetRows},
         {"setContent", applib_panelSetContent},
         {"select", applib_panelSelect},
+        {"value", applib_panelValue},
+        {"setValue", applib_panelSetValue},
+        {"focus", applib_panelFocus, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"show", applib_panelShow, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"remove", applib_panelRemove, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {nullptr, nullptr}};

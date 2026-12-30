@@ -59,14 +59,26 @@ private:
     using Fates = std::unordered_map<std::string, Fate>;
 
     void activate(const std::string& key) override;
+    void userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) override;
+    void recheckFields() override;
+    json::Object values() const override;
     void leave() override { leaveView(); }
     void lostKeyboard() override;
     int getPanelWidth() const override { return panelWidth; }
-    void notePanelWidth(int width) override { panelWidth = width; }
+    void notePanelWidth(int width) override;
 
     /// Escape leaves the view, and a held key presses one button only
     void addKeys();
     bool keyPressed(guint key);
+
+    /// Calls `fn` for the field of each block which has one, in their order
+    void forEachField(const Block& block, const std::function<void(form::FormItem&)>& fn) const;
+    /// What is typed and not finished becomes the value
+    void commitFields();
+    /// Asks all fields. @return whether none is refused; else the first such one has the keyboard
+    bool validateFields();
+    /// The block which was asked to have the keyboard gets it
+    void giveRequestedFocus();
 
     void scheduleUpdate();
     void update();

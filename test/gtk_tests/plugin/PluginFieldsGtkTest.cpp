@@ -1,0 +1,813 @@
+/*
+ * Xournal++
+ *
+ * The fields in the panel of a plugin: what the user types stays, what the script hears of it
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "../gui/SidebarGtkFixture.h"  // for PoisonFreedMemory
+#include "control/Control.h"
+#include "control/settings/Settings.h"
+#include "control/tools/EditSelection.h"
+#include "control/toolstyle/ToolController.h"
+#include "gui/form/Field.h"
+
+#include "BlocksDriver.h"
+#include "RealInput.h"
+
+#ifdef ENABLE_PLUGINS
+
+using xoj::test::runMainLoop;
+using xoj::test::waitFor;
+
+namespace {
+
+/// A field of each kind, with the least which it needs
+const std::map<std::string, std::string> SAMPLES = {
+        {"switch", "{ kind = 'switch', id = 'switch', label = 'Switch' }"},
+        {"text", "{ kind = 'text', id = 'text', label = 'Text', default = 'a' }"},
+        {"number", "{ kind = 'number', id = 'number', label = 'Number', min = 1, max = 50, default = 3 }"},
+        {"choice", "{ kind = 'choice', id = 'choice', label = 'Choice', choices = { 'cm', 'in' } }"},
+        {"color", "{ kind = 'color', id = 'color', label = 'Color', default = 0x102030 }"},
+        {"font", "{ kind = 'font', id = 'font', label = 'Font', default = { name = 'Sans Bold', size = 12 } }"},
+        {"file", "{ kind = 'file', id = 'file', label = 'File' }"},
+};
+
+/// An input method of the test: while `composing`, letters are marked text, and Enter takes it into the field
+struct TestInput {
+    GtkIMContextSimple parent;
+};
+struct TestInputClass {
+    GtkIMContextSimpleClass parent;
+};
+bool composing = false;
+std::string imText;  ///< What is composed
+int givenUp = 0;     ///< How often the marked text was thrown away
+
+GType testInputType() {
+    static const GType type = []() {
+        const GType made = g_type_register_static_simple(
+                GTK_TYPE_IM_CONTEXT_SIMPLE, "XojTestInput", sizeof(TestInputClass),
+                +[](gpointer given, gpointer) {
+                    auto* context = GTK_IM_CONTEXT_CLASS(given);
+                    static gboolean (*usual)(GtkIMContext*, GdkEvent*) = nullptr;
+                    usual = context->filter_keypress;
+                    context->filter_keypress = +[](GtkIMContext* self, GdkEvent* event) -> gboolean {
+                        const guint key = gdk_key_event_get_keyval(event);
+                        const bool down = gdk_event_get_event_type(event) == GDK_KEY_PRESS;
+                        if (down && composing && key >= GDK_KEY_a && key <= GDK_KEY_z) {
+                            if (imText.empty()) {
+                                g_signal_emit_by_name(self, "preedit-start");
+                            }
+                            imText += static_cast<char>(key);
+                            g_signal_emit_by_name(self, "preedit-changed");
+                            return true;
+                        }
+                        if (down && !imText.empty() && key == GDK_KEY_Return) {
+                            const std::string taken = std::exchange(imText, {});
+                            g_signal_emit_by_name(self, "preedit-changed");
+                            g_signal_emit_by_name(self, "preedit-end");
+                            g_signal_emit_by_name(self, "commit", taken.c_str());
+                            return true;
+                        }
+                        return usual(self, event);
+                    };
+                    context->get_preedit_string =
+                            +[](GtkIMContext*, char** text, PangoAttrList** attributes, int* cursor) {
+                                if (text) {
+                                    *text = g_strdup(imText.c_str());
+                                }
+                                if (attributes) {
+                                    *attributes = pango_attr_list_new();
+                                }
+                                if (cursor) {
+                                    *cursor = static_cast<int>(imText.size());
+                                }
+                            };
+                    context->reset = +[](GtkIMContext* self) {
+                        if (!imText.empty()) {
+                            ++givenUp;
+                            imText.clear();
+                            g_signal_emit_by_name(self, "preedit-changed");
+                        }
+                    };
+                },
+                sizeof(TestInput), nullptr, GTypeFlags(0));
+        g_io_extension_point_implement("gtk-im-module", made, "xoj-test", 0);
+        return made;
+    }();
+    return type;
+}
+
+class PluginFields: public PluginBlocks {
+protected:
+    /// The first widget inside of the block which `is` matches
+    template <class Is>
+    GtkWidget* inField(const std::string& key, Is is) const {
+        GtkWidget* b = block(key);
+        GtkWidget* found = b ? findWidget(b, is) : nullptr;
+        EXPECT_TRUE(found) << key;
+        return found;
+    }
+    GtkWidget* textOfField(const std::string& key) const {
+        return inField(key, [](GtkWidget* w) { return GTK_IS_TEXT(w) || GTK_IS_TEXT_VIEW(w); });
+    }
+    std::string typed(const std::string& key) const {
+        GtkWidget* w = textOfField(key);
+        if (GTK_IS_TEXT(w)) {
+            return gtk_editable_get_text(GTK_EDITABLE(w));
+        }
+        GtkTextBuffer* buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w));
+        GtkTextIter from, to;
+        gtk_text_buffer_get_bounds(buffer, &from, &to);
+        g_autofree char* text = gtk_text_buffer_get_text(buffer, &from, &to, true);
+        return text;
+    }
+    /// As typing at the end does
+    void type(const std::string& key, const std::string& text) {
+        GtkWidget* w = textOfField(key);
+        if (GTK_IS_TEXT(w)) {
+            int at = static_cast<int>(g_utf8_strlen(gtk_editable_get_text(GTK_EDITABLE(w)), -1));
+            gtk_editable_insert_text(GTK_EDITABLE(w), text.c_str(), -1, &at);
+            gtk_editable_set_position(GTK_EDITABLE(w), at);
+        } else {
+            gtk_text_buffer_insert_at_cursor(gtk_text_view_get_buffer(GTK_TEXT_VIEW(w)), text.c_str(), -1);
+        }
+        pump();
+    }
+    void enter(const std::string& key) {
+        g_signal_emit_by_name(textOfField(key), "activate");
+        settle();
+    }
+    /// Enter in a text of several lines: its controller takes it, and there is no event which GTK would know
+    void enterInLines(const std::string& key, GdkModifierType mods = GdkModifierType(0)) {
+        GtkWidget* view = textOfField(key);
+        gtk_widget_grab_focus(view);
+        gboolean handled = false;
+        GListModel* all = gtk_widget_observe_controllers(view);
+        for (guint i = 0; i < g_list_model_get_n_items(all); ++i) {
+            auto* c = static_cast<GtkEventController*>(g_list_model_get_item(all, i));
+            if (!handled && GTK_IS_EVENT_CONTROLLER_KEY(c) &&
+                gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_CAPTURE) {
+                g_signal_emit_by_name(c, "key-pressed", GDK_KEY_Return, 0U, mods, &handled);
+            }
+            g_object_unref(c);
+        }
+        g_object_unref(all);
+        settle();
+    }
+    std::string messageOf(const std::string& key) const {
+        GtkWidget* label = findWidget(block(key), [](GtkWidget* w) {
+            return GTK_IS_LABEL(w) && gtk_widget_has_css_class(w, "error") && gtk_widget_get_visible(w);
+        });
+        return label ? gtk_label_get_text(GTK_LABEL(label)) : "";
+    }
+};
+
+TEST_F(PluginFields, everyKindOfFieldIsABlock) {
+    std::string content;
+    for (const xoj::form::FieldKind& kind: xoj::form::fieldKinds()) {
+        ASSERT_TRUE(SAMPLES.contains(kind.name)) << "say here what a " << kind.name << " needs";
+        content += SAMPLES.at(kind.name) + ",\n";
+    }
+    startWith(withBlocks("set{" + content + R"LUA(}
+for _, id in ipairs{ 'switch', 'text', 'number', 'choice', 'color', 'font', 'file' } do
+    local v = p:value(id)
+    report(id .. ' ' .. tostring(type(v) == 'table' and v.name or v))
+end
+)LUA"));
+    for (const xoj::form::FieldKind& kind: xoj::form::fieldKinds()) {
+        EXPECT_TRUE(block(std::string(kind.name) + " " + kind.name)) << kind.name;
+    }
+    EXPECT_EQ(output(), (Lines{"switch false", "text a", "number 3", "choice cm", "color 1056816", "font Sans Bold",
+                               "file false"}));
+    expectInside();
+}
+
+TEST_F(PluginFields, errorsNameThePlaceAndTheId) {
+    const std::vector<std::pair<std::string, std::string>> WRONG = {
+            {"{ { kind = 'text', label = 'A' } }",
+             "block 1: \"text\" is a field in which the user types and needs an \"id\"; a text to read is a \"label\""},
+            {"{ { kind = 'switch', label = 'A' } }", "block 1: a switch needs an \"id\""},
+            {"{ { kind = 'switch', id = 'a' } }", "block 1 (\"a\"): it needs a \"label\""},
+            {"{ { kind = 'number', id = 'a', label = 'A' } }", "block 1 (\"a\"): it needs a \"default\""},
+            {"{ { kind = 'switch', id = 'a', label = 'A', run = print } }",
+             "block 1 (\"a\"): a switch has no option \"run\""},
+            {"{ { kind = 'switch', id = 'a', label = 'A', txt = 1 } }",
+             "block 1 (\"a\"): a switch has no option \"txt\""},
+            {"{ { kind = 'switch', id = 'a', label = 'A', change = 1 } }",
+             "block 1 (\"a\"): \"change\" must be a function"},
+            {"{ { kind = 'switch', id = 'a', label = 'A', check = 1 } }",
+             "block 1 (\"a\"): \"check\" must be a function"},
+            {"{ { kind = 'text', id = 'a', label = 'A', lines = 11 } }",
+             "block 1 (\"a\"): \"lines\" must be a whole number from 2 to 10"},
+            {"{ { kind = 'number', id = 'a', label = 'A', lines = 2, default = 1 } }",
+             "a number has no option \"lines\""},
+            {"{ { kind = 'row', { kind = 'choice', id = 'a', label = 'A' } } }",
+             "block 1, 1 (\"a\"): it needs \"choices\""},
+            {"{ { kind = 'switch', id = 'a', label = 'A' }, { kind = 'switch', id = 'a', label = 'B' } }",
+             "block 2 (\"a\"): there is another block with this id"},
+            {"{ 'nothing' }",
+             "block 1 (\"nothing\"): there is no setting with this name: add it with xoj.settings.add"},
+            {"{ { kind = 'button', label = 'B', run = print, needsValid = 1 } }",
+             "block 1: \"needsValid\" must be true or false"},
+    };
+    std::string script = "set{ { kind = 'label', text = 'Kept' } }\n";
+    for (const auto& [given, message]: WRONG) {
+        script += "try(" + given + ")\n";
+    }
+    startWith(withBlocks(script + R"LUA(
+for _, f in ipairs{ function() p:value('x') end, function() p:setValue('x', 1) end,
+                    function() p:focus('x') end } do
+    local ok, message = pcall(f)
+    report(message)
+end
+local ok, message = pcall(xoj.settings.add, { fields = { { kind = 'text', id = 'a', label = 'A', lines = 3 } } })
+report(message)
+)LUA"));
+    const Lines messages = output();
+    ASSERT_EQ(messages.size(), WRONG.size() + 4);
+    for (size_t i = 0; i < WRONG.size(); ++i) {
+        EXPECT_NE(messages[i].find(WRONG[i].second), std::string::npos)
+                << WRONG[i].first << "\n  said: " << messages[i];
+    }
+    EXPECT_NE(messages[WRONG.size()].find("there is no field with the id \"x\""), std::string::npos);
+    EXPECT_NE(messages[WRONG.size() + 1].find("there is no field with the id \"x\""), std::string::npos);
+    EXPECT_NE(messages[WRONG.size() + 2].find("after an action of the user"), std::string::npos);
+    EXPECT_NE(messages[WRONG.size() + 3].find("\"lines\" is for a panel"), std::string::npos) << messages.back();
+    EXPECT_TRUE(text("Kept"));
+}
+
+/// The content with a field to type in; `how` says what is around it
+constexpr const char* TYPING = R"LUA(
+local function field(extra) local f = { kind = 'text', id = 'q', label = 'Question', default = 'start' }
+    for k, v in pairs(extra or {}) do f[k] = v end return f end
+function plain() set{ field() } end
+plain()
+cmd('again', function() set{ { kind = 'label', id = 't', text = 'New' }, field{ label = 'Ask', default = 'other' } } end)
+cmd('moved', function() set{ { kind = 'row', id = 'r', field{ default = 'other' } } } end)
+cmd('lines', function() set{ field{ lines = 4 } } end)
+cmd('linesMoved', function() set{ { kind = 'column', id = 'c', field{ lines = 4 } } } end)
+cmd('gone', function() set{ { kind = 'button', id = 'b', label = 'B', run = print } } end)
+cmd('ask', function() report(p:value('q')) end)
+cmd('put', function() p:setValue('q', 'put') end)
+)LUA";
+
+TEST_F(PluginFields, whatTheUserTypesStaysWithItsCursorAndMarkedText) {
+    startWith(withBlocks(TYPING));
+    GtkWidget* w = textOfField("text q");
+    ASSERT_TRUE(gtk_text_grab_focus_without_selecting(GTK_TEXT(w)));
+    gtk_editable_set_position(GTK_EDITABLE(w), -1);
+    type("text q", " more");
+    gtk_editable_select_region(GTK_EDITABLE(w), 8, 2);
+    for (const char* how: {"again", "moved", "again"}) {
+        SCOPED_TRACE(how);
+        run(how);
+        w = textOfField("text q");
+        EXPECT_EQ(typed("text q"), "start more");
+        EXPECT_EQ(focusedKey(), "text q");
+        int from = 0, to = 0;
+        ASSERT_TRUE(gtk_editable_get_selection_bounds(GTK_EDITABLE(w), &from, &to));
+        EXPECT_EQ(from, 2);
+        EXPECT_EQ(to, 8);
+        EXPECT_EQ(gtk_editable_get_position(GTK_EDITABLE(w)), 2) << "the cursor is where it was";
+    }
+    run("ask");
+    EXPECT_EQ(output(), Lines{"start more"});
+    run("put");
+    EXPECT_EQ(typed("text q"), "put") << "setValue goes over what is typed";
+}
+
+TEST_F(PluginFields, aTextOfSeveralLinesKeepsItsCursorToo) {
+    startWith(withBlocks(TYPING));
+    run("lines");
+    GtkWidget* w = textOfField("text q");
+    ASSERT_TRUE(GTK_IS_TEXT_VIEW(w));
+    gtk_widget_grab_focus(w);
+    type("text q", "\nsecond");
+    GtkTextBuffer* buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w));
+    const int length = gtk_text_buffer_get_char_count(buffer);
+    GtkTextIter at;
+    gtk_text_buffer_get_iter_at_offset(buffer, &at, 3);
+    gtk_text_buffer_place_cursor(buffer, &at);
+    run("linesMoved");
+    EXPECT_EQ(typed("text q"), "start\nsecond");
+    EXPECT_EQ(focusedKey(), "text q");
+    buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(textOfField("text q")));
+    gtk_text_buffer_get_iter_at_mark(buffer, &at, gtk_text_buffer_get_insert(buffer));
+    EXPECT_EQ(gtk_text_iter_get_offset(&at), 3);
+    EXPECT_EQ(gtk_text_buffer_get_char_count(buffer), length);
+}
+
+/// Digits which are not yet the value: the user is at it
+TEST_F(PluginFields, aHalfTypedNumberStaysWhenTheContentIsSet) {
+    startWith(withBlocks(R"LUA(
+local function show(label) set{ { kind = 'number', id = 'n', label = label, max = 500, default = 1 } } end
+show('N')
+cmd('again', function() show('Number') end)
+)LUA"));
+    GtkWidget* number = inField("number n", [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); });
+    ASSERT_TRUE(gtk_widget_grab_focus(number));
+    gtk_editable_set_text(GTK_EDITABLE(number), "42");
+    run("again");
+    EXPECT_STREQ(gtk_editable_get_text(GTK_EDITABLE(number)), "42");
+    EXPECT_EQ(focusedKey(), "number n");
+}
+
+/// As in the design: a number is no wider than its bounds need, so a short name stands beside it at 180 px
+TEST_F(PluginFields, aShortNameStandsBesideASmallNumberAt180Pixels) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'number', id = 'from', label = 'To', min = -10, max = 10, default = -10 },
+     { kind = 'number', id = 'count', label = 'At', min = 1, max = 40, default = 12 } }
+)LUA"));
+    setWidth(180);
+    for (const char* key: {"number from", "number count"}) {
+        SCOPED_TRACE(key);
+        GtkWidget* number = inField(key, [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); });
+        graphene_rect_t at;
+        ASSERT_TRUE(gtk_widget_compute_bounds(number, block(key), &at));
+        EXPECT_GT(at.origin.x, 0) << "the name is beside it";
+    }
+}
+
+TEST_F(PluginFields, valuesAreThereWithoutAWidget) {
+    startWith(withBlocks(TYPING));
+    control->getSidebar()->selectTab("page-preview");
+    settle();
+    run("put");
+    run("ask");
+    openPanel();
+    EXPECT_EQ(typed("text q"), "put");
+    type("text q", "!");
+    control->getSidebar()->selectTab("page-preview");
+    settle();
+    run("again");
+    run("ask");
+    EXPECT_EQ(output(), (Lines{"put", "put!"}));
+}
+
+TEST_F(PluginFields, otherOptionsRepairTheValue) {
+    startWith(withBlocks(R"LUA(
+local function show(max, choices)
+    set{ { kind = 'number', id = 'n', label = 'N', max = max, default = 3 },
+         { kind = 'choice', id = 'c', label = 'C', choices = choices },
+         { kind = 'text', id = 't', label = 'T', default = 'x' } }
+end
+show(10, { 'a', 'b' })
+cmd('less', function() show(5, { 'z', 'y' }) end)
+cmd('change', function() p:setValue('c', 'b') p:setValue('n', 7) end)
+cmd('ask', function() report(p:value('n') .. ' ' .. p:value('c') .. ' ' .. p:value('t')) end)
+)LUA"));
+    run("change");
+    gtk_widget_grab_focus(textOfField("text t"));
+    type("text t", "y");
+    run("less");
+    run("ask");
+    EXPECT_EQ(output(), Lines{"5 z xy"});
+    EXPECT_EQ(typed("text t"), "xy");
+    EXPECT_EQ(focusedKey(), "text t");
+    GtkWidget* number = inField("number n", [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); });
+    EXPECT_EQ(gtk_spin_button_get_value(GTK_SPIN_BUTTON(number)), 5);
+}
+
+constexpr const char* ENTER = R"LUA(
+local function run(value, values) report('run ' .. (value:gsub('\n', '/')) .. ' ' .. (values.other or '-')) end
+set{ { kind = 'text', id = 'one', label = 'One', run = run },
+     { kind = 'text', id = 'no', label = 'No' },
+     { kind = 'text', id = 'many', label = 'Many', lines = 3, run = run },
+     { kind = 'text', id = 'other', label = 'Other', default = 'o' },
+     { kind = 'number', id = 'n', label = 'N', default = 1, run = function(value, values) report('n ' .. value) end } }
+)LUA";
+
+TEST_F(PluginFields, enterRunsAndShiftEnterMakesALine) {
+    startWith(withBlocks(ENTER));
+    gtk_widget_grab_focus(textOfField("text one"));
+    type("text one", "x");
+    enter("text one");
+    enter("text no");
+    EXPECT_EQ(output(), Lines{"run x o"});
+
+    gtk_widget_grab_focus(textOfField("text many"));
+    type("text many", "a");
+    enterInLines("text many");
+    EXPECT_EQ(output(), (Lines{"run x o", "run a o"}));
+
+    // What is typed in the number and not finished is taken first
+    GtkWidget* number = inField("number n", [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); });
+    gtk_editable_set_text(GTK_EDITABLE(number), "7");
+    enter("number n");
+    EXPECT_EQ(output().back(), "n 7");
+}
+
+TEST_F(PluginFields, aHeldEnterRunsOnce) {
+    startWith(withBlocks(ENTER));
+    gtk_widget_grab_focus(textOfField("text many"));
+    for (int i = 0; i < 3; ++i) {
+        keyDown(GDK_KEY_Return);
+        runMainLoop(50);
+    }
+    keyUp(GDK_KEY_Return);
+    EXPECT_EQ(output(), Lines{"run  o"});
+}
+
+constexpr const char* CHANGES = R"LUA(
+local n = 0
+local function change(value, values) n = n + 1 report('change ' .. tostring(value) .. ' ' .. tostring(values.s)) if fail then error('broken') end end
+function show(fn)
+    set{ { kind = 'text', id = 't', label = 'T', change = fn },
+         { kind = 'switch', id = 's', label = 'S', change = fn },
+         { kind = 'button', id = 'b', label = 'Go', run = function(values) report('run ' .. values.t) end } }
+end
+show(change)
+cmd('fail', function() fail = true end)
+cmd('same', function() show(change) end)
+cmd('other', function() show(function(v) report('new ' .. tostring(v)) end) end)
+)LUA";
+
+TEST_F(PluginFields, changeComesAfterTheLastKeyAndBeforeRun) {
+    startWith(withBlocks(CHANGES));
+    letButtonsAge();
+    for (const char* c: {"a", "b", "c"}) {
+        type("text t", c);
+        runMainLoop(100);
+    }
+    EXPECT_EQ(output(), Lines{}) << "not while the user types";
+    EXPECT_TRUE(waitFor([&]() { return output().size() == 1; }, 2));
+    EXPECT_EQ(output(), Lines{"change abc false"});
+    type("text t", "d");
+    click("Go");
+    EXPECT_EQ(output(), (Lines{"change abc false", "change abcd false", "run abcd"}));
+    gtk_switch_set_active(GTK_SWITCH(inField("switch s", [](GtkWidget* w) { return GTK_IS_SWITCH(w); })), true);
+    settle();
+    EXPECT_EQ(output().back(), "change true true") << "a switch is heard of at once";
+}
+
+TEST_F(PluginFields, aChangeWhichFailsIsShownOnceAndStopsAfterThree) {
+    startWith(withBlocks(CHANGES));
+    letButtonsAge();
+    run("fail");
+    GtkWidget* on = inField("switch s", [](GtkWidget* w) { return GTK_IS_SWITCH(w); });
+    for (int i = 0; i < 6; ++i) {
+        gtk_switch_set_active(GTK_SWITCH(on), !gtk_switch_get_active(GTK_SWITCH(on)));
+        settle();
+    }
+    EXPECT_EQ(output().size(), 3U);
+    EXPECT_EQ(messageDialogs().size(), 1U);
+    destroyMessageDialogs();
+    run("same");
+    gtk_switch_set_active(GTK_SWITCH(on), !gtk_switch_get_active(GTK_SWITCH(on)));
+    settle();
+    EXPECT_EQ(output().size(), 3U) << "the same function again";
+    run("other");
+    gtk_switch_set_active(GTK_SWITCH(on), !gtk_switch_get_active(GTK_SWITCH(on)));
+    settle();
+    EXPECT_EQ(output().size(), 4U);
+    EXPECT_EQ(output().back().substr(0, 4), "new ");
+}
+
+TEST_F(PluginFields, aChangeMaySetTheContentAgainOrTakeThePanelAway) {
+    startWith(withBlocks(R"LUA(
+local function show(extra, value)
+    set{ { kind = 'label', id = 'l', text = extra }, { kind = 'text', id = 't', label = 'T', change = function(v)
+        if v == 'away' then p:remove() report('gone')
+        else show('after ' .. v) p:setValue('t', v) report(v) end
+    end } }
+end
+show('before')
+)LUA"));
+    gtk_widget_grab_focus(textOfField("text t"));
+    type("text t", "x");
+    EXPECT_TRUE(waitFor([&]() { return output() == Lines{"x"}; }, 2));
+    settle();
+    EXPECT_TRUE(text("after x"));
+    EXPECT_EQ(focusedKey(), "text t");
+    gtk_editable_set_text(GTK_EDITABLE(textOfField("text t")), "away");
+    EXPECT_TRUE(waitFor([&]() { return output().size() == 2; }, 2));
+    settle();
+    EXPECT_EQ(output().back(), "gone");
+    EXPECT_FALSE(content());
+}
+
+TEST_F(PluginFields, needsValidAsksTheFieldsAndGoesToTheFirstRefused) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 'name', label = 'Name', required = true },
+     { kind = 'number', id = 'from', label = 'From', default = 1 },
+     { kind = 'number', id = 'to', label = 'To', default = 5,
+       check = function(v, all) if v < all.from then return 'From ' .. all.from .. ' to ' .. v .. ' is empty' end end },
+     { kind = 'button', id = 'strict', label = 'Draw', needsValid = true, run = function(v) report('draw ' .. v.name) end },
+     { kind = 'button', id = 'any', label = 'Stop', run = function() report('stop') end } }
+)LUA"));
+    letButtonsAge();
+    GtkWidget* from = inField("number from", [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); });
+    gtk_editable_set_text(GTK_EDITABLE(from), "9");  // Not finished
+    click("Stop");
+    EXPECT_EQ(output(), Lines{"stop"}) << "a button does not ask the fields";
+    click("Draw");
+    EXPECT_EQ(output(), Lines{"stop"});
+    EXPECT_EQ(messageOf("text name"), "Enter something here");
+    EXPECT_EQ(messageOf("number to"), "From 9 to 5 is empty");
+    EXPECT_EQ(focusedKey(), "text name");
+    type("text name", "x");
+    EXPECT_EQ(messageOf("text name"), "");
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(from), 2);
+    pump();
+    EXPECT_EQ(messageOf("number to"), "") << "another field was why it was refused";
+    click("Draw");
+    EXPECT_EQ(output(), (Lines{"stop", "draw x"}));
+    // The message stays with a new content, and goes when the panel is built anew
+    gtk_editable_set_text(GTK_EDITABLE(textOfField("text name")), "");
+    control->getSidebar()->selectTab("page-preview");
+    settle();
+    openPanel();
+    EXPECT_EQ(messageOf("text name"), "Enter something here");
+}
+
+TEST_F(PluginFields, aDisabledFieldCannotBeUsed) {
+    startWith(withBlocks("set{ { kind = 'text', id = 't', label = 'T', enabled = false } }"));
+    EXPECT_FALSE(gtk_widget_is_sensitive(textOfField("text t")));
+}
+
+TEST_F(PluginFields, focusAfterAnActionOfTheUser) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'button', id = 'b', label = 'B', run = function() set{ { kind = 'button', id = 'b', label = 'B', run = print },
+                                                                   { kind = 'text', id = 't', label = 'T' } } p:focus('t') end } }
+cmd('go', function() p:focus('t') end)
+)LUA"));
+    letButtonsAge();
+    click("B");
+    EXPECT_EQ(focusedKey(), "text t");
+    gtk_widget_grab_focus(xournal->getWidget());
+    run("go");
+    EXPECT_EQ(focusedKey(), "text t");
+}
+
+constexpr const char* SETTINGS_SCRIPT = R"LUA(
+xoj.settings.add{ title = 'Stamp', fields = {
+    { kind = 'text', id = 'word', label = 'Word', default = 'Paid', required = true },
+    { kind = 'number', id = 'width', label = 'Width', min = 1, max = 100, default = 10 } } }
+set{ 'word', 'width' }
+cmd('again', function() set{ { kind = 'label', id = 'l', text = 'x' }, 'word', 'width' } end)
+cmd('ask', function() report(xoj.settings.get('word') .. ' ' .. p:value('word') .. ' ' .. xoj.settings.get('width')) end)
+cmd('script', function() xoj.settings.set('word', 'Seen') end)
+cmd('put', function() p:setValue('width', 40) end)
+)LUA";
+
+TEST_F(PluginFields, aSettingIsShownAndStoredAtOnce) {
+    startWith(withBlocks(SETTINGS_SCRIPT));
+    EXPECT_EQ(typed("text word"), "Paid");
+    type("text word", "!");
+    run("ask");
+    EXPECT_EQ(output(), Lines{"Paid! Paid! 10"});
+    run("script");
+    EXPECT_EQ(typed("text word"), "Seen") << "what was stored elsewhere is shown";
+    run("put");
+    run("ask");
+    EXPECT_EQ(output().back(), "Seen Seen 40");
+
+    // A refused value is not stored, and stays in the field
+    gtk_editable_set_text(GTK_EDITABLE(textOfField("text word")), "");
+    pump();
+    run("again");
+    run("ask");
+    EXPECT_EQ(output().back(), "Seen  40");
+    EXPECT_EQ(typed("text word"), "");
+}
+
+TEST_F(PluginFields, aSettingFollowsThePreferences) {
+    startWith(withBlocks(SETTINGS_SCRIPT));
+    control->showSettings();
+    pump();
+    GtkWidget* preferences = nullptr;
+    GListModel* windows = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
+        auto* w = static_cast<GtkWidget*>(g_list_model_get_item(windows, i));
+        if (ADW_IS_PREFERENCES_WINDOW(w)) {
+            preferences = w;
+        }
+        g_object_unref(w);
+    }
+    ASSERT_TRUE(preferences);
+    GtkWidget* row = findWidget(preferences, [](GtkWidget* w) {
+        return ADW_IS_ENTRY_ROW(w) && std::string(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w))) == "Word";
+    });
+    ASSERT_TRUE(row);
+    // In the panel while the window is open: it shows that too
+    type("text word", "?");
+    settle();
+    EXPECT_STREQ(gtk_editable_get_text(GTK_EDITABLE(row)), "Paid?");
+    gtk_editable_set_text(GTK_EDITABLE(row), "Final");
+    gtk_window_close(GTK_WINDOW(preferences));
+    settle();
+    EXPECT_EQ(typed("text word"), "Final");
+}
+
+TEST_F(PluginFields, at180PixelsAndWithLargeTextAndRightToLeft) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'number', id = 'from', label = 'From', default = -10 },
+     { kind = 'number', id = 'to', label = 'To', default = 10 },
+     { kind = 'text', id = 't', label = 'A very long name of a field which needs lines', default = 'sin(x)' },
+     { kind = 'switch', id = 's', label = 'Write the formula beside the graph', description = 'In small letters' },
+     { kind = 'color', id = 'c', label = 'Color', default = 0x3584e4 },
+     { kind = 'choice', id = 'o', label = 'Line', choices = { 'A very long choice which does not fit in the panel' } },
+     { kind = 'font', id = 'f', label = 'Font', default = { name = 'Sans Bold Italic Condensed', size = 12 } },
+     { kind = 'file', id = 'i', label = 'Picture' },
+     { kind = 'row', id = 'r', { kind = 'text', id = 'w', label = 'Add', lines = 3 },
+       { kind = 'button', id = 'add', label = 'Add', icon = 'list-add-symbolic', run = print } } }
+)LUA"));
+    const auto checkNumbers = [&]() {
+        const auto a = boundsOf(inField("number from", [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); }));
+        const auto b = boundsOf(inField("number to", [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); }));
+        EXPECT_EQ(a.origin.x, b.origin.x) << "numbers which follow each other stand alike";
+        EXPECT_EQ(a.size.width, b.size.width);
+    };
+    for (const int width: {180, 240, 320}) {
+        SCOPED_TRACE(width);
+        setWidth(width);
+        expectInside();
+        checkNumbers();
+    }
+    setWidth(180);
+    // In a row, a field is not narrower than 100 px
+    EXPECT_GE(gtk_widget_get_width(block("text w")), 100);
+    int dpi = 0;
+    GtkSettings* settings = gtk_settings_get_default();
+    g_object_get(settings, "gtk-xft-dpi", &dpi, nullptr);
+    g_object_set(settings, "gtk-xft-dpi", dpi * 3 / 2, nullptr);
+    settle();
+    expectInside();
+    checkNumbers();
+    gtk_widget_set_default_direction(GTK_TEXT_DIR_RTL);
+    settle();
+    expectInside();
+    const auto name = boundsOf(text("Color"));
+    const auto button = boundsOf(inField("color c", [](GtkWidget* w) { return GTK_IS_COLOR_DIALOG_BUTTON(w); }));
+    EXPECT_GT(name.origin.x, button.origin.x) << "the name is at the start, which is on the right";
+    gtk_widget_set_default_direction(GTK_TEXT_DIR_LTR);
+    g_object_set(settings, "gtk-xft-dpi", dpi, nullptr);
+    settle();
+}
+
+/// With the keys of the X server, which go through the window, its accelerators and the input method
+TEST_F(PluginFields, keysInAFieldChooseNoToolAndEnterOfTheInputMethodRunsNothing) {
+    startWith(withBlocks(ENTER));
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server";
+    }
+    testInputType();
+    composing = false;
+    imText.clear();
+    const auto tool = control->getToolHandler()->getToolType();
+    for (const char* key: {"text one", "text many"}) {
+        g_object_set(textOfField(key), "im-module", "xoj-test", nullptr);
+    }
+    gtk_widget_grab_focus(textOfField("text one"));
+    for (const unsigned long k: {'e', 'h', 'p'}) {
+        input.tap(k);
+    }
+    EXPECT_EQ(typed("text one"), "ehp");
+    EXPECT_EQ(control->getToolHandler()->getToolType(), tool);
+    constexpr unsigned long CONTROL = 0xffe3;
+    input.key(CONTROL, true);
+    input.tap('z');
+    input.key(CONTROL, false);
+    EXPECT_NE(typed("text one"), "ehp") << "Ctrl+Z works in the text";
+
+    for (const char* key: {"text one", "text many"}) {
+        SCOPED_TRACE(key);
+        gtk_widget_grab_focus(textOfField(key));
+        gtk_editable_set_text(GTK_EDITABLE(textOfField("text one")), "");
+        pump();
+        const size_t heard = output().size();
+        composing = true;
+        input.tap('a');
+        input.tap('b');
+        input.tap(xoj::test::RealInput::RETURN);
+        composing = false;
+        EXPECT_EQ(typed(key), "ab") << "composed";
+        EXPECT_EQ(output().size(), heard) << "no run";
+        input.tap(xoj::test::RealInput::RETURN);
+        EXPECT_EQ(output().size(), heard + 1) << "the next Enter is the field's";
+    }
+}
+
+/// Marked text of an input method, while the script sets the content
+TEST_F(PluginFields, markedTextStaysWhenTheContentIsSet) {
+    startWith(withBlocks(TYPING));
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server";
+    }
+    testInputType();
+    imText.clear();
+    GtkWidget* w = textOfField("text q");
+    g_object_set(w, "im-module", "xoj-test", nullptr);
+    gtk_widget_grab_focus(w);
+    composing = true;
+    input.tap('a');
+    input.tap('b');
+    composing = false;
+    ASSERT_EQ(imText, "ab");
+    givenUp = 0;
+    run("again");
+    EXPECT_EQ(imText, "ab");
+    EXPECT_EQ(givenUp, 0);
+    EXPECT_EQ(textOfField("text q"), w);
+    EXPECT_EQ(focusedKey(), "text q");
+}
+
+/// A key which is held in a field which goes away runs nothing in what comes under the keyboard
+TEST_F(PluginFields, aHeldKeyDoesNotRunOn) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 't', label = 'T', run = function()
+    report('run')
+    set{ { kind = 'button', id = 'b', label = 'Next', run = function() report('next') end } }
+end } }
+)LUA"));
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server";
+    }
+    gtk_widget_grab_focus(textOfField("text t"));
+    input.hold(xoj::test::RealInput::RETURN, 1500);
+    EXPECT_EQ(output(), Lines{"run"});
+}
+
+
+/// Each kind: the block moves and gets other words while the user is at it
+TEST_F(PluginFields, everyKindKeepsValueAndKeyboardWhenItMovesAndChanges) {
+    // What the user has chosen; a file cannot be chosen by a script
+    const std::map<std::string, std::string> CHOSEN = {{"switch", "true"}, {"text", "'t'"},
+                                                       {"number", "4"},    {"choice", "'in'"},
+                                                       {"color", "255"},   {"font", "{ name = 'Serif', size = 10 }"}};
+    std::string script;
+    for (const xoj::form::FieldKind& kind: xoj::form::fieldKinds()) {
+        const std::string name(kind.name);
+        const std::string value = CHOSEN.contains(name) ? CHOSEN.at(name) : "";
+        const std::string f = SAMPLES.at(name);
+        script += "cmd('one_" + name + "', function() set{ " + f + " } " +
+                  (value.empty() ? "" : "p:setValue('" + name + "', " + value + ") ") + "end)\n";
+        script += "cmd('moved_" + name + "', function() set{ { kind = 'column', id = 'c', " + f + " } } end)\n";
+        script += "cmd('words_" + name + "', function() local f = " + f +
+                  " f.label = 'Other words' f.description = 'and more' set{ { kind = 'label', text = 'New' }, f } "
+                  "end)\n";
+        script += "cmd('ask_" + name + "', function() local v = p:value('" + name +
+                  "') report(tostring(type(v) == 'table' and v.name or v)) end)\n";
+    }
+    startWith(withBlocks(script));
+    for (const xoj::form::FieldKind& kind: xoj::form::fieldKinds()) {
+        const std::string name(kind.name);
+        SCOPED_TRACE(name);
+        const std::string key = name + " " + name;
+        run("one_" + name);
+        ASSERT_TRUE(block(key));
+        if (focusedKey() != key) {  // It may have been taken over from the block which went
+            ASSERT_TRUE(gtk_widget_child_focus(block(key), GTK_DIR_TAB_FORWARD));
+        }
+        ASSERT_EQ(focusedKey(), key);
+        const size_t before = output().size();
+        run("ask_" + name);
+        for (const char* how: {"moved_", "words_", "one_"}) {
+            SCOPED_TRACE(how);
+            run(how + name);
+            run("ask_" + name);
+            EXPECT_EQ(focusedKey(), key);
+            expectInside();
+        }
+        const Lines all = output();
+        const Lines said(all.begin() + static_cast<long>(before), all.end());
+        ASSERT_EQ(said.size(), 4U);
+        EXPECT_EQ(said[1], said[0]);
+        EXPECT_EQ(said[2], said[0]);
+        EXPECT_EQ(said[3], said[0]);
+    }
+}
+
+/// A key held on a switch whose `change` puts a button in its place presses nothing
+TEST_F(PluginFields, aHeldKeyOnASwitchPressesNoButtonWhichComesInItsPlace) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'switch', id = 's', label = 'S', change = function()
+    report('change')
+    set{ { kind = 'button', id = 'b', label = 'Next', run = function() report('next') end } }
+end } }
+)LUA"));
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server";
+    }
+    ASSERT_TRUE(gtk_widget_child_focus(block("switch s"), GTK_DIR_TAB_FORWARD));
+    input.hold(' ', 1500);
+    EXPECT_EQ(output(), Lines{"change"});
+}
+
+}  // namespace
+
+#endif

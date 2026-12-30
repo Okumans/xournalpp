@@ -10,6 +10,8 @@
 
 #include <utility>  // for move
 
+#include "gui/form/FieldRow.h"     // for FieldRow
+#include "gui/form/FormItem.h"     // for FormItem
 #include "gui/widgets/HeldKeys.h"  // for HeldKeys
 #include "util/Assert.h"           // for xoj_assert
 #include "util/GtkUtil.h"          // for announce
@@ -83,19 +85,97 @@ void BlockView::addKeys() {
 }
 
 bool BlockView::keyPressed(guint key) {
-    // Only what presses a button is stopped here: a list asks for itself, and text takes repeats
-    return GTK_IS_BUTTON(focusOf(root.get())) && xoj::gui::HeldKeys::isRepeat(root.get(), key);
+    // Only what presses or turns something is stopped here: a list asks for itself, and text takes repeats
+    GtkWidget* focus = focusOf(root.get());
+    return (GTK_IS_BUTTON(focus) || GTK_IS_SWITCH(focus)) && xoj::gui::HeldKeys::isRepeat(root.get(), key);
 }
 
 void BlockView::activate(const std::string& key) {
     // From the main loop: what is called may take this view away
     alive.post([this, key]() {
-        const auto content = contents->getContent();  // Held: the action may set another one
-        const Block* block = contents->find(key);
-        if (const Action* action = block ? block->action() : nullptr) {
-            action->call({});
+        const auto held = contents;  // What is called may take this view away
+        commitFields();
+        const Block* block = held->find(key);
+        if (!block || (block->needsValid() && !validateFields())) {
+            return;
+        }
+        held->activate(key);
+    });
+}
+
+void BlockView::userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) {
+    contents->userChanged(key, value, picked);
+}
+
+json::Object BlockView::values() const { return contents->values(); }
+
+void BlockView::notePanelWidth(int width) {
+    // Below this there is less room inside of the fields, see section 7 of the look
+    constexpr int NARROW = 220;
+    if ((width < NARROW) != (panelWidth < NARROW)) {
+        // Not in the middle of a layout
+        alive.post([this]() {
+            if (panelWidth < NARROW) {
+                gtk_widget_add_css_class(holder, "blocks-narrow");
+            } else {
+                gtk_widget_remove_css_class(holder, "blocks-narrow");
+            }
+        });
+    }
+    panelWidth = width;
+}
+
+void BlockView::forEachField(const Block& block, const std::function<void(form::FormItem&)>& fn) const {
+    const auto found = widgets.find(keyOf(block));
+    if (found != widgets.end()) {
+        if (form::FormItem* item = found->second.widget->item()) {
+            fn(*item);
+        }
+    }
+    for (const auto& child: block.children()) {
+        forEachField(*child, fn);
+    }
+}
+
+void BlockView::recheckFields() {
+    if (shown) {
+        const json::Object all = values();
+        forEachField(*shown, [&all](form::FormItem& item) { item.recheck(all); });
+    }
+}
+
+void BlockView::commitFields() {
+    if (shown) {
+        forEachField(*shown, [](form::FormItem& item) { item.getRow().commit(); });
+    }
+}
+
+bool BlockView::validateFields() {
+    if (!shown) {
+        return true;
+    }
+    const json::Object all = values();
+    form::FormItem* first = nullptr;
+    forEachField(*shown, [&](form::FormItem& item) {
+        if (!item.validate(all) && !first) {
+            first = &item;
         }
     });
+    if (first) {
+        first->goTo();
+    }
+    return !first;
+}
+
+void BlockView::giveRequestedFocus() {
+    if (!gtk_widget_get_mapped(root.get())) {
+        return;
+    }
+    const std::string key = contents->takeFocusRequest();
+    const auto found = widgets.find(key);
+    if (found != widgets.end()) {
+        focusFirst(found->second.widget->widget());
+    }
 }
 
 void BlockView::scheduleUpdate() {
@@ -145,13 +225,21 @@ void BlockView::update() {
         sayNews(*content);
     }
 
+    recheckFields();
     if (!hadKeyboard) {
+        giveRequestedFocus();
         return;
     }
     const auto fate = fates.find(focused);
-    // Its widget may have others inside than before: a list, other rows
+    // A block which needs another widget keeps the keyboard. Its widget may also have others inside than before: a
+    // list, other rows
+    if (fate != fates.end() && fate->second == Fate::MADE && focusFirst(widgets.at(focused).widget->widget())) {
+        giveRequestedFocus();
+        return;
+    }
     if (fate == fates.end() || fate->second == Fate::MADE || !isInside(focus, root.get())) {
         lostKeyboard();
+        giveRequestedFocus();
         return;
     }
     if (fate->second != Fate::STAYS) {
@@ -161,6 +249,7 @@ void BlockView::update() {
     if (focusOf(root.get()) != focus && !giveBack()) {
         lostKeyboard();
     }
+    giveRequestedFocus();
 }
 
 BlockView::Fates BlockView::decide(const Block* content) const {

@@ -37,6 +37,7 @@ struct ButtonLook {
     std::string icon;
     const ButtonStyle* style = nullptr;
     bool enabled = true;
+    bool needsValid = false;
 
     bool operator==(const ButtonLook&) const = default;
 };
@@ -86,6 +87,7 @@ public:
         return traits;
     }
     const Action* action() const override { return look.enabled ? run.get() : nullptr; }
+    bool needsValid() const override { return look.needsValid; }
 
     ButtonLook look;
     std::shared_ptr<const Action> run;
@@ -143,6 +145,7 @@ std::shared_ptr<Block> readButton(BlockReader& reader) {
     button->look.icon = source.takeIcon("icon").value_or("");
     button->look.style = reader.takeName("style", STYLES);
     button->look.enabled = source.takeBool("enabled").value_or(true);
+    button->look.needsValid = source.takeBool("needsValid").value_or(false);
     return button;
 }
 
