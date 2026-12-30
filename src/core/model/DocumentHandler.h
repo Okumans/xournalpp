@@ -13,14 +13,16 @@
 
 #include <cstddef>     // for size_t
 #include <functional>  // for function
-#include <list>        // for list
 #include <optional>    // for optional
+
+#include "util/ListenerList.h"  // for ListenerList
 
 #include "DocumentChangeType.h"  // for DocumentChangeType
 #include "PageRef.h"             // for PageRef
 
 class DocumentListener;
 
+/// Listeners may come and go while they are told something, see ListenerList
 class DocumentHandler {
 public:
     DocumentHandler() = default;
@@ -59,7 +61,7 @@ private:
     void removeListener(DocumentListener* l);
 
 private:
-    std::list<DocumentListener*> listener;
+    xoj::util::ListenerList<DocumentListener> listeners;
     bool announcing = false;
     bool announcingTogether = false;
     bool pageListChanged = false;  ///< meanwhile

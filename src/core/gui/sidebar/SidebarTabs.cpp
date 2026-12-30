@@ -27,12 +27,10 @@ void SidebarTabs::remove(const std::shared_ptr<const SidebarTab>& tab) {
 }
 
 auto SidebarTabs::listen(SidebarTabListener& listener) -> xoj::util::Registration {
-    listeners.push_back(&listener);
-    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { std::erase(listeners, l); }));
+    listeners.add(&listener);
+    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { listeners.remove(l); }));
 }
 
 void SidebarTabs::notify(void (SidebarTabListener::*message)(const SidebarTab&), const SidebarTab& tab) {
-    for (SidebarTabListener* listener: listeners) {
-        (listener->*message)(tab);
-    }
+    listeners.tell([&](SidebarTabListener& listener) { (listener.*message)(tab); });
 }

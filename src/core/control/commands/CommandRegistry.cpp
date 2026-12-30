@@ -277,12 +277,10 @@ bool CommandRegistry::handleKey(const KeyEvent& event) {
 }
 
 auto CommandRegistry::listen(CommandListener& listener) -> xoj::util::Registration {
-    listeners.push_back(&listener);
-    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { std::erase(listeners, l); }));
+    listeners.add(&listener);
+    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { listeners.remove(l); }));
 }
 
 void CommandRegistry::notify(void (CommandListener::*message)(const Command&), const Command& command) {
-    for (CommandListener* listener: listeners) {
-        (listener->*message)(command);
-    }
+    listeners.tell([&](CommandListener& listener) { (listener.*message)(command); });
 }

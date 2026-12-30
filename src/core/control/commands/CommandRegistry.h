@@ -21,6 +21,7 @@
 
 #include <gtk/gtk.h>  // for GtkApplicationWindow
 
+#include "util/ListenerList.h"    // for ListenerList
 #include "util/Registration.h"    // for Registration
 #include "util/raii/AliveFlag.h"  // for AliveFlag
 
@@ -160,7 +161,7 @@ private:
     std::function<void()> prepareRun;
     std::vector<std::shared_ptr<Entry>> entries;
     std::vector<std::string> actionsBefore;  ///< Those which had accelerators when the window got the commands
-    std::vector<CommandListener*> listeners;
+    xoj::util::ListenerList<CommandListener> listeners;
     GtkApplicationWindow* window = nullptr;  ///< A weak pointer, see setWindow()
     bool blocked = false;
     xoj::util::AliveFlag aliveFlag;

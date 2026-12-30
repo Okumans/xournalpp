@@ -13,6 +13,7 @@
 
 #include <cstddef>     // for size_t
 #include <functional>  // for function
+#include <list>        // for list
 #include <memory>      // for unique_ptr
 #include <optional>    // for optional
 #include <string>      // for string, allocator

@@ -15,6 +15,7 @@
 #include <vector>      // for vector
 
 #include "control/commands/CommandRegistry.h"  // for CommandPlace
+#include "util/ListenerList.h"                 // for ListenerList
 #include "util/Registration.h"                 // for Registration
 #include "util/raii/AliveFlag.h"               // for AliveFlag
 
@@ -23,7 +24,7 @@ class AbstractSidebarPage;
 struct SidebarTab {
     std::string id;      ///< Unique
     std::string name;    ///< For the user
-    std::string icon;    ///< The name of an icon
+    std::string icon;    ///< The name of an icon, or the absolute path of an image
     CommandPlace place;  ///< As for commands: a tab which is added again gets its old place
     /// Makes the contents, for each window
     std::function<std::unique_ptr<AbstractSidebarPage>()> makePage;
@@ -45,7 +46,7 @@ protected:
 
 /**
  * Knows the tabs also while there is no window. The built-in ones are added like all others, see BuiltInTabs.h.
- * Tabs must not come or go while a DocumentHandler tells its listeners something: their pages are among them.
+ * A tab may come and go at any time, also while the listeners of a DocumentHandler, among them its page, are told.
  */
 class SidebarTabs final {
 public:
@@ -70,6 +71,6 @@ private:
     void notify(void (SidebarTabListener::*message)(const SidebarTab&), const SidebarTab& tab);
 
     std::vector<std::shared_ptr<const SidebarTab>> tabs;
-    std::vector<SidebarTabListener*> listeners;
+    xoj::util::ListenerList<SidebarTabListener> listeners;
     xoj::util::AliveFlag aliveFlag;
 };

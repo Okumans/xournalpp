@@ -7,33 +7,29 @@
 #include "DocumentListener.h"  // for DocumentListener
 
 DocumentHandler::~DocumentHandler() {
-    for (DocumentListener* dl: this->listener) {
-        dl->handler = nullptr;
-    }
+    this->listeners.tell([](DocumentListener& dl) { dl.handler = nullptr; });
 }
 
-void DocumentHandler::addListener(DocumentListener* l) { this->listener.push_back(l); }
+void DocumentHandler::addListener(DocumentListener* l) { this->listeners.add(l); }
 
-void DocumentHandler::removeListener(DocumentListener* l) { this->listener.remove(l); }
+void DocumentHandler::removeListener(DocumentListener* l) { this->listeners.remove(l); }
 
 void DocumentHandler::fireDocumentChanged(DocumentChangeType type) {
-    for (DocumentListener* dl: this->listener) { dl->documentChanged(type); }
+    this->listeners.tell([type](DocumentListener& dl) { dl.documentChanged(type); });
 }
 
 void DocumentHandler::firePageSizeChanged(size_t page) {
-    for (DocumentListener* dl: this->listener) { dl->pageSizeChanged(page); }
+    this->listeners.tell([page](DocumentListener& dl) { dl.pageSizeChanged(page); });
 }
 
 void DocumentHandler::firePageChanged(size_t page) {
-    for (DocumentListener* dl: this->listener) { dl->pageChanged(page); }
+    this->listeners.tell([page](DocumentListener& dl) { dl.pageChanged(page); });
 }
 
 template <class Notification>
 void DocumentHandler::announcePageStructure(Notification notify) {
     const bool outer = std::exchange(this->announcing, true);
-    for (DocumentListener* dl: this->listener) {
-        notify(dl);
-    }
+    this->listeners.tell([&](DocumentListener& dl) { notify(dl); });
     this->announcing = outer;
     if (outer) {
         return;
@@ -49,9 +45,7 @@ void DocumentHandler::firePageListChanged() {
         this->pageListChanged = true;
         return;
     }
-    for (DocumentListener* dl: this->listener) {
-        dl->pageListChanged();
-    }
+    this->listeners.tell([](DocumentListener& dl) { dl.pageListChanged(); });
 }
 
 void DocumentHandler::announceTogether(const std::function<void()>& announcements) {
@@ -64,15 +58,15 @@ void DocumentHandler::announceTogether(const std::function<void()>& announcement
 }
 
 void DocumentHandler::firePageInserted(size_t number, const PageRef& page) {
-    announcePageStructure([&](DocumentListener* dl) { dl->pageInserted(number, page); });
+    announcePageStructure([&](DocumentListener& dl) { dl.pageInserted(number, page); });
 }
 
 void DocumentHandler::firePageDeleted(size_t page) {
-    announcePageStructure([page](DocumentListener* dl) { dl->pageDeleted(page); });
+    announcePageStructure([page](DocumentListener& dl) { dl.pageDeleted(page); });
 }
 
 void DocumentHandler::firePageMoved(size_t oldPos, size_t newPos) {
-    announcePageStructure([oldPos, newPos](DocumentListener* dl) { dl->pageMoved(oldPos, newPos); });
+    announcePageStructure([oldPos, newPos](DocumentListener& dl) { dl.pageMoved(oldPos, newPos); });
 }
 
 void DocumentHandler::firePageSelected(size_t page) {
@@ -80,5 +74,5 @@ void DocumentHandler::firePageSelected(size_t page) {
         this->pendingSelection = page;
         return;
     }
-    for (DocumentListener* dl: this->listener) { dl->pageSelected(page); }
+    this->listeners.tell([page](DocumentListener& dl) { dl.pageSelected(page); });
 }
