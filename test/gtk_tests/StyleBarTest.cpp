@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>  // for find
 #include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr, make_unique
@@ -39,6 +40,14 @@
 
 using namespace xoj::stylebar;
 
+/// Lets a test take a group out of the bar and put it back
+namespace xoj::stylebar {
+struct StyleBarTestPeer {
+    static void add(StyleBar& bar, StyleGroup group) { bar.addGroup(group); }
+    static void remove(StyleBar& bar, StyleGroup group) { bar.removeGroup(group); }
+};
+}  // namespace xoj::stylebar
+
 namespace {
 using xoj::test::waitFor;
 
@@ -53,7 +62,11 @@ public:
     void apply(const StyleEdit& edit) override {
         ++applyCount;
         lastEdit = edit;
+        if (onApply) {
+            onApply();
+        }
     }
+    std::function<void()> onApply;
     void setStateListener(std::function<void()> cb) override { listener = std::move(cb); }
 };
 
@@ -849,6 +862,247 @@ TEST_F(StyleBarTest, OverflowMovesLowestPriorityGroups) {
     allocateRow(row, 1100);
     EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::DrawingMode)));
     EXPECT_EQ(source.applyCount, 0);
+}
+
+// At every width: the first groups are in the row, the others in the menu, both in the order of the state
+TEST_F(StyleBarTest, GroupsMoveIntoTheMenuOneByOneFromTheLast) {
+    const auto barX = [this](GtkWidget* w) {
+        graphene_rect_t r;
+        EXPECT_TRUE(gtk_widget_compute_bounds(w, findByName(GTK_WIDGET(slot), "styleBarRow"), &r));
+        return r.origin.x;
+    };
+    for (const GtkTextDirection direction: {GTK_TEXT_DIR_LTR, GTK_TEXT_DIR_RTL}) {
+        for (const StyleBarState& st:
+             {rectangles(), arrows(), labelled(), penTool(), eraserTool(), textEditorState()}) {
+            setState(st);
+            GtkWidget* row = findByName(GTK_WIDGET(slot), "styleBarRow");
+            gtk_widget_set_direction(row, direction);
+            size_t before = st.groups.size();
+            std::vector<size_t> counts;
+            for (int width = 1400; width >= 60; width -= 10) {
+                SCOPED_TRACE("group " + std::to_string(static_cast<int>(st.groups[0])) + ", width " +
+                             std::to_string(width));
+                allocateRow(row, width);
+                size_t fitting = 0;
+                while (fitting < st.groups.size() && inRow(bar->groupWidget(st.groups[fitting]))) {
+                    ++fitting;
+                }
+                ASSERT_LE(fitting, before);
+                if (fitting != before) {
+                    counts.push_back(fitting);
+                }
+                before = fitting;
+                ASSERT_EQ(inRow(bar->moreButton()), fitting < st.groups.size());
+                for (size_t i = 0; i < STYLE_GROUP_COUNT; ++i) {
+                    const auto group = static_cast<StyleGroup>(i);
+                    const auto at = std::find(st.groups.begin(), st.groups.end(), group);
+                    const bool applies = at != st.groups.end();
+                    const bool fits = applies && static_cast<size_t>(at - st.groups.begin()) < fitting;
+                    ASSERT_EQ(inRow(bar->groupWidget(group)), fits) << i;
+                    ASSERT_EQ(gtk_widget_get_visible(bar->menuGroupWidget(group)), applies && !fits) << i;
+                }
+                for (size_t i = 1; i < fitting; ++i) {
+                    const float left = barX(bar->groupWidget(st.groups[i - 1]));
+                    const float right = barX(bar->groupWidget(st.groups[i]));
+                    ASSERT_EQ(left < right, direction == GTK_TEXT_DIR_LTR);
+                }
+            }
+            // The first step may take two groups, because "..." needs room itself
+            for (size_t i = 1; i < counts.size(); ++i) {
+                EXPECT_EQ(counts[i], counts[i - 1] - 1);
+            }
+            EXPECT_EQ(before, 0U) << "at 60 pixels only the menu is left";
+            std::vector<GtkWidget*> entries;
+            collectWithClass(findFirst(bar->moreButton(), GTK_TYPE_POPOVER), "style-bar-menu-entry", entries);
+            std::vector<GtkWidget*> expected;
+            for (size_t i = 0; i < STYLE_GROUP_COUNT; ++i) {
+                expected.push_back(bar->menuGroupWidget(static_cast<StyleGroup>(i)));
+            }
+            EXPECT_EQ(entries, expected);
+        }
+    }
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+TEST_F(StyleBarTest, ChangingTheTargetLeavesNoHandlersAndWidgetsBehind) {
+    const auto widgets = [](auto&& self, GtkWidget* root) -> size_t {
+        size_t n = 1;
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            n += self(self, c);
+        }
+        return n;
+    };
+    const auto openAndClose = [this](StyleGroup group) {
+        auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(group), GTK_TYPE_MENU_BUTTON));
+        ASSERT_NE(button, nullptr);
+        gtk_menu_button_popup(button);
+        pump(0);
+    };
+    size_t key = 100;
+    const auto round = [&] {
+        for (StyleBarState st: {rectangles(), arrows(), labelled(), penTool(), highlighterTool(), textEditorState()}) {
+            st.targetKey = ++key;
+            source.st = st;
+            bar->refresh();
+            pump(0);
+            openAndClose(st.showStroke ? StyleGroup::Stroke : StyleGroup::TextColor);  // the next target closes it
+        }
+        source.st = StyleBarState{};
+        bar->refresh();
+        pump(0);
+    };
+    round();
+    const size_t handlersBefore = bar->handlerCount();
+    const size_t widgetsBefore = widgets(widgets, GTK_WIDGET(slot));
+    EXPECT_GT(handlersBefore, 0U);
+    EXPECT_GT(widgetsBefore, 500U) << "the popovers count as well";
+    for (int i = 0; i < 10; ++i) {
+        round();
+    }
+    EXPECT_EQ(bar->handlerCount(), handlersBefore);
+    EXPECT_EQ(widgets(widgets, GTK_WIDGET(slot)), widgetsBefore);
+    EXPECT_EQ(source.applyCount, 0);
+}
+
+// Groups which come and go, more of them than the bar has today
+TEST_F(StyleBarTest, TheRowTakesGroupsInAndOut) {
+    bar.reset();
+    GtkWidget* row = xoj_style_row_box_new();
+    gtk_window_set_child(GTK_WINDOW(window), row);
+    auto* box = XOJ_STYLE_ROW_BOX(row);
+    GtkWidget* more = gtk_button_new();
+    gtk_widget_set_size_request(more, 40, -1);
+    xoj_style_row_box_set_more(box, more);
+    std::vector<GtkWidget*> groups;
+    const auto append = [&] {
+        GtkWidget* group = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_size_request(group, 50, 20);
+        xoj_style_row_box_append_group(box, group);
+        groups.push_back(group);
+    };
+    int notified = 0;
+    xoj_style_row_box_set_overflow_callback(box, [&] { ++notified; });
+    const auto expectSplitAt = [&](size_t fitting) {
+        for (size_t i = 0; i < groups.size(); ++i) {
+            EXPECT_EQ(inRow(groups[i]), i < fitting) << i;
+        }
+        const auto first = groups.begin() + static_cast<std::ptrdiff_t>(fitting);
+        EXPECT_EQ(xoj_style_row_box_get_overflow(box), std::vector<GtkWidget*>(first, groups.end()));
+        EXPECT_EQ(inRow(more), fitting < groups.size());
+    };
+    for (int i = 0; i < 40; ++i) {
+        append();
+    }
+    allocateRow(row, 10000);
+    expectSplitAt(40);
+    EXPECT_EQ(notified, 0);
+    allocateRow(row, 45);
+    expectSplitAt(0);
+    EXPECT_EQ(notified, 1);
+
+    // The first, one in the middle and the last. The separators go with them
+    for (const size_t at: {size_t{0}, size_t{20}, size_t{37}}) {
+        xoj_style_row_box_remove_group(box, groups[at]);
+        groups.erase(groups.begin() + static_cast<std::ptrdiff_t>(at));
+        EXPECT_EQ(xoj_style_row_box_get_overflow(box), groups) << "at once, not only after the next allocation";
+    }
+    allocateRow(row, 10000);
+    expectSplitAt(37);
+    const auto children = [row] {
+        size_t n = 0;
+        for (GtkWidget* c = gtk_widget_get_first_child(row); c; c = gtk_widget_get_next_sibling(c)) {
+            ++n;
+        }
+        return n;
+    };
+    EXPECT_EQ(children(), 37U * 2 + 2) << "a separator each, also for the first since another one was before it";
+    while (!groups.empty()) {
+        xoj_style_row_box_remove_group(box, groups.back());
+        groups.pop_back();
+    }
+    EXPECT_EQ(children(), 2U);
+    allocateRow(row, 45);
+    append();
+    append();
+    allocateRow(row, 10000);
+    expectSplitAt(2);
+    EXPECT_GT(xoj_style_row_box_content_natural_width(box), 100) << "with a separator";
+}
+
+TEST_F(StyleBarTest, AGroupTakesEverythingOfItAway) {
+    const auto liveWidgets = [this] {
+        const auto count = [](auto&& self, GtkWidget* root) -> size_t {
+            size_t n = 1;
+            for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+                n += self(self, c);
+            }
+            return n;
+        };
+        return count(count, GTK_WIDGET(slot));
+    };
+    setState(rectangles());
+    const size_t handlers = bar->handlerCount();
+    // The first group of the row has no separator until it comes behind another one
+    StyleBarTestPeer::remove(*bar, StyleGroup::Stroke);
+    StyleBarTestPeer::add(*bar, StyleGroup::Stroke);
+    setState(rectangles());
+    const size_t widgets = liveWidgets();
+    for (const StyleGroup group: {StyleGroup::Fill, StyleGroup::Opacity, StyleGroup::Stroke, StyleGroup::LineStyle}) {
+        StyleBarTestPeer::remove(*bar, group);
+        EXPECT_EQ(bar->groupWidget(group), nullptr);
+        EXPECT_EQ(bar->menuGroupWidget(group), nullptr);
+        EXPECT_LT(bar->handlerCount(), handlers);
+        EXPECT_LT(liveWidgets(), widgets);
+        setState(arrows());
+        setState(rectangles());
+        StyleBarTestPeer::add(*bar, group);
+        setState(rectangles());
+        EXPECT_TRUE(gtk_widget_get_visible(bar->groupWidget(group)));
+        EXPECT_EQ(bar->handlerCount(), handlers);
+        EXPECT_EQ(liveWidgets(), widgets);
+    }
+    // They work, and are the last ones now
+    std::vector<GtkToggleButton*> styles;
+    collectToggles(bar->groupWidget(StyleGroup::LineStyle), styles);
+    ASSERT_EQ(styles.size(), 4U);
+    gtk_toggle_button_set_active(styles[1], true);
+    ASSERT_EQ(source.applyCount, 1);
+    EXPECT_TRUE(source.lastEdit.lineStyle.has_value());
+    GtkWidget* row = findByName(GTK_WIDGET(slot), "styleBarRow");
+    allocateRow(row, 300);
+    EXPECT_TRUE(gtk_widget_get_visible(bar->menuGroupWidget(StyleGroup::LineStyle)));
+    EXPECT_TRUE(inRow(bar->groupWidget(StyleGroup::Width)));
+}
+
+TEST_F(StyleBarTest, AGroupGoesWithItsOpenPopoverAndAValueNotStored) {
+    int canvas = 0;
+    bar->setFocusCanvasCallback([&canvas] { ++canvas; });
+    setState(rectangles());
+    auto* button = GTK_MENU_BUTTON(findFirst(bar->groupWidget(StyleGroup::Opacity), GTK_TYPE_MENU_BUTTON));
+    gtk_menu_button_popup(button);
+    pump(50);
+    xoj::util::GObjectSPtr<GtkWidget> popover(GTK_WIDGET(gtk_menu_button_get_popover(button)), xoj::util::ref);
+    ASSERT_TRUE(gtk_widget_get_visible(popover.get()));
+    xoj::util::GObjectSPtr<GtkWidget> range(findFirst(popover.get(), GTK_TYPE_RANGE), xoj::util::ref);
+    ASSERT_TRUE(gtk_widget_grab_focus(range.get()));
+
+    // In a handler of its own, as when a script answers to the change: the function goes on to its end
+    source.onApply = [this] { StyleBarTestPeer::remove(*bar, StyleGroup::Opacity); };
+    gtk_range_set_value(GTK_RANGE(range.get()), 40);
+    EXPECT_EQ(source.applyCount, 1);
+    source.onApply = {};
+    EXPECT_FALSE(gtk_widget_get_visible(popover.get()));
+    EXPECT_EQ(canvas, 1) << "the keyboard goes back to the canvas";
+
+    // Whoever still holds a widget cannot reach the bar through it
+    gtk_range_set_value(GTK_RANGE(range.get()), 70);
+    g_signal_emit_by_name(popover.get(), "closed");
+    pump(50);
+    EXPECT_EQ(source.applyCount, 1);
+    EXPECT_EQ(bar->groupWidget(StyleGroup::Opacity), nullptr);
+    bar.reset();
+    gtk_range_set_value(GTK_RANGE(range.get()), 20);
+    EXPECT_EQ(source.applyCount, 1);
 }
 
 TEST_F(StyleBarTest, CanTargetFollowsRevealStateImmediately) {

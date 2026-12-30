@@ -55,7 +55,7 @@ enum class OrderChange { BringToFront, BringForward, SendBackward, SendToBack };
 
 /**
  * Declaration order is the display order, and the priority order: the last groups collapse into the overflow menu
- * first. At most 32 groups (XojStyleRowBox keeps a bit mask of them).
+ * first.
  */
 enum class StyleGroup {
     Stroke,
@@ -79,7 +79,6 @@ enum class StyleGroup {
 
 /// The number of groups: size every per-group array from it
 constexpr size_t STYLE_GROUP_COUNT = static_cast<size_t>(StyleGroup::Order) + 1;
-static_assert(STYLE_GROUP_COUNT <= 32, "XojStyleRowBox stores the groups in a 32 bit mask");
 
 /// What the bar is about. TextEditor > Selection > Tool.
 enum class ContextKind { Hidden, TextEditor, Selection, Tool };
