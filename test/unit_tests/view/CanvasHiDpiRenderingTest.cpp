@@ -510,8 +510,8 @@ TEST_P(CanvasHiDpiRenderingTest, takingTheLowerHighlighterAwayRepaintsTheOverlap
         const auto layoutPos = pv->getPixelPosition();
         const int px = layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal()));
         const int py = layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()));
-        return crop(img, static_cast<int>((px + x0 * zoom) * scale) - 2,
-                    static_cast<int>((py + y0 * zoom) * scale) - 2, 4, 4);
+        return crop(img, static_cast<int>((px + x0 * zoom) * scale) - 2, static_cast<int>((py + y0 * zoom) * scale) - 2,
+                    4, 4);
     };
     // The upper highlighter alone, on white paper
     const auto upperAlone = [&]() {
@@ -559,9 +559,8 @@ TEST_P(CanvasHiDpiRenderingTest, takingTheLowerHighlighterAwayRepaintsTheOverlap
         pv->rerenderPage();
         pump(500);
         // The lower one, painted the usual way, so that it can be undone
-        drawStroke(pv, zoom, scale, 40, [&](int i) {
-            return std::tuple{x0, y0 - 50 + i * 100.0 / 39.0, Point::NO_PRESSURE};
-        });
+        drawStroke(pv, zoom, scale, 40,
+                   [&](int i) { return std::tuple{x0, y0 - 50 + i * 100.0 / 39.0, Point::NO_PRESSURE}; });
         pump(600);
         const Image overlapped = patch(renderCanvas(scale));
         ASSERT_GT(diff(overlapped, upperAlone).max, 10) << "no overlap to begin with";
@@ -570,9 +569,8 @@ TEST_P(CanvasHiDpiRenderingTest, takingTheLowerHighlighterAwayRepaintsTheOverlap
             control->getToolController().selectTool(TOOL_ERASER);
             control->getToolHandler()->setEraserType(ERASER_TYPE_DEFAULT);
             // Across the lower highlighter where the upper one lies over it
-            drawStroke(pv, zoom, scale, 40, [&](int i) {
-                return std::tuple{x0 - 20 + i * 40.0 / 39.0, y0, Point::NO_PRESSURE};
-            });
+            drawStroke(pv, zoom, scale, 40,
+                       [&](int i) { return std::tuple{x0 - 20 + i * 40.0 / 39.0, y0, Point::NO_PRESSURE}; });
         } else {
             control->getUndoRedoHandler()->undo();
         }
