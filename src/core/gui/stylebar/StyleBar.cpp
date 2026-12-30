@@ -974,6 +974,15 @@ public:
                 tooltip, [current = std::move(current)](const StyleBarState&) { return std::optional(current()); },
                 std::move(picked));
     }
+    std::string nameOf(Color color) const override {
+        const Palette& p = bar.palette();
+        for (size_t i = 0; i < p.size(); ++i) {
+            if (opaque(p.getColorAt(i).getColor()) == opaque(color)) {
+                return p.getColorAt(i).getName();
+            }
+        }
+        return Util::rgb_to_hex_string(color);
+    }
     Slider newSlider(double min, double max, double step, std::function<void(double)> live,
                      std::function<void(double)> commit) override {
         const auto slider = bar.newSlider(min, max, step, std::move(live), std::move(commit));
