@@ -20,7 +20,8 @@ class HighlightsDrawn {
 public:
     void add(const Stroke* s);
 
-    /// Those which `color` darkens where `box` lies over them: of another color, their box touching `box`
+    /// Those which `color` darkens where `box` lies over them: of another color, their box touching `box`. None of the
+    /// two may be a color which is not seen on a light page
     std::vector<const Stroke*> toDarken(Color color, const Range& box) const;
 
 private:

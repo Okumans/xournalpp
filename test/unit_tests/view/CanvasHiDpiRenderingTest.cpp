@@ -48,6 +48,7 @@
 #include "model/Point.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
+#include "undo/UndoRedoHandler.h"
 #include "util/Color.h"
 #include "view/DocumentView.h"
 
@@ -488,6 +489,95 @@ TEST_P(CanvasHiDpiRenderingTest, highlighterOverlapLooksWhileDrawingAsWhenFinish
         pump(600);
         const Image committed = renderCanvas(scale);
         EXPECT_LE(diff(patch(drawing), patch(committed)).max, 3) << "the overlap jumps when the pen is lifted";
+    }
+}
+
+// Without its lower highlighter, or a part of it, an overlap is none any more: the canvas must show that
+TEST_P(CanvasHiDpiRenderingTest, takingTheLowerHighlighterAwayRepaintsTheOverlap) {
+    const double zoom = GetParam();
+    control->getToolController().selectTool(TOOL_HIGHLIGHTER);
+    control->getZoomControl()->setZoomFitMode(false);
+    control->getZoomControl()->setZoom(zoom);
+    pump(300);
+    auto* xv = window->getXournal();
+    auto* pv = xv->getViewFor(0);
+    ASSERT_NE(pv, nullptr);
+    const int scale = gtk_widget_get_scale_factor(canvas());
+    const double x0 = 100;
+    const double y0 = 100;
+    const auto patch = [&](const Image& img) {
+        auto* scroll = xv->getScrollHandling();
+        const auto layoutPos = pv->getPixelPosition();
+        const int px = layoutPos.x - static_cast<int>(gtk_adjustment_get_value(scroll->getHorizontal()));
+        const int py = layoutPos.y - static_cast<int>(gtk_adjustment_get_value(scroll->getVertical()));
+        return crop(img, static_cast<int>((px + x0 * zoom) * scale) - 2,
+                    static_cast<int>((py + y0 * zoom) * scale) - 2, 4, 4);
+    };
+    // The upper highlighter alone, on white paper
+    const auto upperAlone = [&]() {
+        cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 4, 4);
+        cairo_t* cr = cairo_create(s);
+        cairo_set_source_rgb(cr, 1, 1, 1);
+        cairo_paint(cr);
+        cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
+        cairo_set_source_rgba(cr, 0xff / 255.0, 0xc0 / 255.0, 0x78 / 255.0, 0.47);
+        cairo_paint(cr);
+        cairo_destroy(cr);
+        cairo_surface_flush(s);
+        return Image(s);
+    }();
+
+    for (bool erase: {false, true}) {
+        SCOPED_TRACE(erase ? "erasing a part" : "undo");
+        {
+            DocumentWrite write(*control->getDocument());
+            page->setBackgroundType(write, PageType("plain"));  // no dots in the pixels which are compared
+            page->setBackgroundColor(write, Color(0xff, 0xff, 0xff));
+            while (page->getLayerCount() < 2) {
+                page->addLayer(write, new Layer());
+            }
+            for (Layer* layer: page->getLayers()) {
+                std::vector<const Element*> old;
+                for (const Element* e: layer->getElementsView()) {
+                    old.push_back(e);
+                }
+                for (const Element* e: old) {
+                    layer->removeElement(write, e);
+                }
+            }
+            auto upper = std::make_unique<Stroke>();
+            upper->setToolType(StrokeTool::HIGHLIGHTER);
+            upper->setColor(Color(0xff, 0xc0, 0x78));
+            upper->setWidth(30);
+            upper->addPoint(Point(x0 - 60, y0));
+            upper->addPoint(Point(x0 + 60, y0));
+            page->getLayers()[1]->addElement(write, std::move(upper));
+            page->setSelectedLayerId(write, 1);  // layers count from 1 here: the lower one
+        }
+        control->getToolController().selectTool(TOOL_HIGHLIGHTER);
+        control->getToolHandler()->setColor(Color(0xff, 0xe0, 0x66), false);
+        pv->rerenderPage();
+        pump(500);
+        // The lower one, painted the usual way, so that it can be undone
+        drawStroke(pv, zoom, scale, 40, [&](int i) {
+            return std::tuple{x0, y0 - 50 + i * 100.0 / 39.0, Point::NO_PRESSURE};
+        });
+        pump(600);
+        const Image overlapped = patch(renderCanvas(scale));
+        ASSERT_GT(diff(overlapped, upperAlone).max, 10) << "no overlap to begin with";
+
+        if (erase) {
+            control->getToolController().selectTool(TOOL_ERASER);
+            control->getToolHandler()->setEraserType(ERASER_TYPE_DEFAULT);
+            // Across the lower highlighter where the upper one lies over it
+            drawStroke(pv, zoom, scale, 40, [&](int i) {
+                return std::tuple{x0 - 20 + i * 40.0 / 39.0, y0, Point::NO_PRESSURE};
+            });
+        } else {
+            control->getUndoRedoHandler()->undo();
+        }
+        pump(600);
+        EXPECT_LE(diff(patch(renderCanvas(scale)), upperAlone).max, 2) << "the darkening stayed";
     }
 }
 

@@ -37,6 +37,7 @@
 #include "model/XojPage.h"
 #include "util/Color.h"
 #include "view/DocumentView.h"
+#include "view/HighlighterLook.h"
 
 namespace {
 
@@ -203,6 +204,36 @@ TEST(HighlighterLook, onceForEachStrokeWhateverLiesBelow) {
     // Orange darkens once over yellow, green once over both
     EXPECT_RGB_NEAR(sheet.draw().at(100, 60),
                     darkened(multiplied(darkened(multiplied(multiplied(PAPER, YELLOW), ORANGE)), GREEN)));
+}
+
+// One which is not seen on the paper must not show by what it does to another
+TEST(HighlighterLook, invisibleHighlighterTakesNoPartBelowOrAbove) {
+    constexpr Color NEARLY_WHITE{0xfc, 0xfb, 0xfa};
+    for (Color invisible: {WHITE, NEARLY_WHITE}) {
+        for (bool invisibleBelow: {true, false}) {
+            const Color first = invisibleBelow ? invisible : ORANGE;
+            const Color second = invisibleBelow ? ORANGE : invisible;
+            Sheet sheet;
+            sheet.highlight(first, 20, 60, 120, 60);
+            sheet.highlight(second, 80, 60, 180, 60);
+            SCOPED_TRACE(invisibleBelow ? "below" : "above");
+            EXPECT_RGB_NEAR(sheet.draw().at(100, 60), multiplied(multiplied(PAPER, first), second));
+
+            // The previews of the tools ask the page
+            const Range box(20, 50, 180, 70);
+            EXPECT_TRUE(xoj::view::highlightsToDarken(*sheet.page, second, box).empty() ||
+                        xoj::view::highlightsToDarken(*sheet.page, second, box).front()->getColor() == second);
+            EXPECT_TRUE(xoj::view::highlightsToDarken(*sheet.page, invisible, box).empty());
+        }
+    }
+}
+
+TEST(HighlighterLook, aPaleHighlighterWhichIsSeenStillCounts) {
+    constexpr Color PALE{0xf0, 0xf0, 0xf0};
+    Sheet sheet;
+    sheet.highlight(PALE, 20, 60, 120, 60);
+    sheet.highlight(ORANGE, 80, 60, 180, 60);
+    EXPECT_RGB_NEAR(sheet.draw().at(100, 60), darkened(multiplied(multiplied(PAPER, PALE), ORANGE)));
 }
 
 TEST(HighlighterLook, filledHighlighterDarkensWhereItLiesOver) {

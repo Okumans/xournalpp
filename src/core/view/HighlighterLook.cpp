@@ -18,6 +18,12 @@ namespace {
 constexpr double OVERLAP_BLACK = 0.12;
 
 /*
+ * A highlighter with all channels this light changes next to nothing on white paper, multiplied: it takes no part in
+ * the rule, or it would be seen by what another one does over it.
+ */
+constexpr int INVISIBLE_ON_LIGHT = 250;
+
+/*
  * On a dark page, colors darker than this darken. A step and no smooth passage: a passage from darkening to lightening
  * would leave one grey in between which does nothing on a white highlight.
  */
@@ -28,6 +34,8 @@ constexpr double DARK_INK_OPACITY = 0.6;
 /// Between the brightness of the brightest channel, by which a saturated red or blue is light, and the luma, by which a
 /// navy blue is dark
 double brightness(Color c) { return (std::max({c.red, c.green, c.blue}) / 255.0 + c.getRelativeLuminance()) / 2; }
+
+bool invisibleOnLight(Color c) { return std::min({c.red, c.green, c.blue}) >= INVISIBLE_ON_LIGHT; }
 
 bool sameRgb(Color a, Color b) { return a.red == b.red && a.green == b.green && a.blue == b.blue; }
 
@@ -62,8 +70,11 @@ void HighlightsDrawn::add(const Stroke* s) { this->strokes.push_back(s); }
 
 auto HighlightsDrawn::toDarken(Color color, const Range& box) const -> std::vector<const Stroke*> {
     std::vector<const Stroke*> below;
+    if (invisibleOnLight(color)) {
+        return below;
+    }
     for (const Stroke* s: this->strokes) {
-        if (!sameRgb(s->getColor(), color)) {
+        if (!sameRgb(s->getColor(), color) && !invisibleOnLight(s->getColor())) {
             const Range common = Range(s->getBoundingBox()).intersect(box);
             if (common.isValid() && !common.empty()) {
                 below.push_back(s);
