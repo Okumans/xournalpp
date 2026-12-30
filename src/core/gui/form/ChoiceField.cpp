@@ -4,6 +4,8 @@
 
 #include <adwaita.h>
 
+#include "util/GtkUtil.h"  // for setAccessibleNameAndValue
+
 #include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
@@ -72,7 +74,7 @@ public:
         chosen = indexOf(choices, value);
         const std::string& text = choices[chosen].label;
         gtk_label_set_text(GTK_LABEL(label), text.c_str());
-        nameWithValue(widget, field, text);
+        xoj::util::gtk::setAccessibleNameAndValue(widget, field.getLabel(), text);
         mark();
     }
 

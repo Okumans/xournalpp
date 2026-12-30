@@ -168,6 +168,9 @@ public:
     static bool canEditDocument(const Control* control, const Plugin& plugin);
     /// Whether `plugin` may run a user-only action right now (user-asked chain, or every caller has `everything`)
     static bool canRunUserAction(const Control* control, const Plugin& plugin);
+    /// Whether the running chain may record a place for "Back". Only a chain which the user started may, and it may
+    /// once: a script which scrolls in a loop, or from a timer, does not push the places of the user out of the history
+    static bool takeBackPlace(const Control* control);
 
 private:
     const Control* control;

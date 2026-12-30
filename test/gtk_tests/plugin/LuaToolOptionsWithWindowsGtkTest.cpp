@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "gui/FontWindows.h"
+
 #include "ToolOptionsFixture.h"
 
 #ifdef ENABLE_PLUGINS
@@ -92,7 +94,7 @@ GtkWindow* fontWindow() {
             [](GtkWindow* w) -> bool { return g_strcmp0(G_OBJECT_TYPE_NAME(w), "GtkFontChooserDialog") == 0; });
 }
 
-/// Chooses an installed font in 20 points and returns its family. The window has none for a name such as "Sans"
+/// Chooses an installed font in 20 points and returns its family
 std::string answerFontWindow() {
     GtkWindow* window = fontWindow();
     PangoFontFamily** families = nullptr;
@@ -113,6 +115,34 @@ std::string answerFontWindow() {
     gtk_dialog_response(GTK_DIALOG(window), GTK_RESPONSE_OK);
     G_GNUC_END_IGNORE_DEPRECATIONS
     return chosen;
+}
+
+TEST_F(LuaToolOptionsWithWindows, theFontWindowHasTheFontWhichIsDrawnAndKeepsTheName) {
+    if (!xoj::fonts::windowSelectsTheFont()) {
+        GTEST_SKIP() << "this GTK selects the first family of its list, whatever it is given";
+    }
+    startWith(toolWith(THREE));
+    press(option("font"), "Sans 12");
+    ASSERT_TRUE(waitFor([]() { return fontWindow() != nullptr; }));
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    // The window fills its list bit by bit, and has a font when it gets to the one it was given
+    std::string family;
+    waitFor(
+            [&]() {
+                PangoFontDescription* chosen = gtk_font_chooser_get_font_desc(GTK_FONT_CHOOSER(fontWindow()));
+                family = chosen ? pango_font_description_get_family(chosen) : "";
+                pango_font_description_free(chosen);
+                return !family.empty();
+            },
+            20);
+    const xoj::fonts::Description sans(pango_font_description_from_string("Sans"));
+    EXPECT_EQ(family, pango_font_description_get_family(xoj::fonts::shownFont(sans.get()).get()));
+    EXPECT_NE(family, "Sans");
+    gtk_dialog_response(GTK_DIALOG(fontWindow()), GTK_RESPONSE_OK);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    EXPECT_TRUE(waitFor([&]() { return fontWindow() == nullptr; }));
+    pump();
+    EXPECT_EQ(text("font"), "Letters|Sans 12") << "no other was chosen";
 }
 
 TEST_F(LuaToolOptionsWithWindows, aFont) {

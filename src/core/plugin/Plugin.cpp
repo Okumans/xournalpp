@@ -67,6 +67,7 @@ constexpr int MAX_FAILURES = 3;
 constexpr unsigned BUSY_POLL_MS = 50;
 constexpr unsigned TOAST_SECONDS = 4;
 constexpr glong MAX_TOAST_CHARACTERS = 200;
+constexpr int MAX_TOAST_LINES = 5;
 
 /// Calls `fn` once after `ms`; `source` holds it until then
 void callAfter(xoj::util::GSourceURef& source, unsigned ms, std::function<void()> fn) {
@@ -1095,16 +1096,24 @@ void Plugin::showToast(std::string text) {
                 xoj::util::OwnedCString::assumeOwnership(g_utf8_substring(text.c_str(), 0, MAX_TOAST_CHARACTERS));
         text = std::string(cut.get()) + "\u2026";
     }
+    // All of it is shown, on as many lines as it needs: a script could fill the window with line breaks
+    int lines = 1;
+    for (size_t end = text.find('\n'); end != std::string::npos; end = text.find('\n', end + 1)) {
+        if (++lines > MAX_TOAST_LINES) {
+            text = text.substr(0, end) + "\u2026";
+            break;
+        }
+    }
     control->runWhenWindowIsShown(bind([this, text]() {
         MainWindow* win = control->getWindow();
         if (!win) {
             return;
         }
         if (toast && !g_object_get_data(G_OBJECT(toast.get()), "xoj-dismissed")) {
-            adw_toast_set_title(toast.get(), text.c_str());
+            xoj::gui::setLongToastText(toast.get(), GTK_WIDGET(win->getToastOverlay()), text);
             return;
         }
-        AdwToast* made = xoj::gui::showToast(win->getToastOverlay(), text, TOAST_SECONDS);
+        AdwToast* made = xoj::gui::showLongToast(win->getToastOverlay(), text, TOAST_SECONDS);
         if (!made) {
             return;
         }

@@ -6,6 +6,7 @@
 #include "control/ToolHandler.h"             // for ToolHandler
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "control/settings/Settings.h"       // for Settings
+#include "gui/FontWindows.h"                 // for shownFont, chosenFont
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/Toast.h"                       // for showToast
 #include "gui/XournalView.h"                 // for XournalView
@@ -75,11 +76,13 @@ void StyleDialogs::showFontDialog() {
     struct FontDialogState {
         xoj::util::AliveToken alive;
         StyleDialogs* self;
+        xoj::fonts::Description stored;
     };
 
-    PangoFontDescription* initialFont = pango_font_description_from_string(settings.getFont().asString().c_str());
+    xoj::fonts::Description stored(pango_font_description_from_string(settings.getFont().asString().c_str()));
+    const auto initialFont = xoj::fonts::shownFont(stored.get());
     gtk_font_dialog_choose_font(
-            dlg.get(), parentWindow(), initialFont, fontDialogCancellable.get(),
+            dlg.get(), parentWindow(), initialFont.get(), fontDialogCancellable.get(),
             +[](GObject* source, GAsyncResult* res, gpointer data) {
                 std::unique_ptr<FontDialogState> state(static_cast<FontDialogState*>(data));
                 xoj::util::GErrorGuard err{};
@@ -93,7 +96,8 @@ void StyleDialogs::showFontDialog() {
                 }
                 auto* self = state->self;
                 if (chosen) {
-                    auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(chosen));
+                    auto font = xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(
+                            xoj::fonts::chosenFont(state->stored.get(), chosen).get()));
                     pango_font_description_free(chosen);
                     self->host.actions()->fireChangeActionState(Action::FONT, font.get());
                 } else if (err && !g_error_matches(err.get(), GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
@@ -103,8 +107,7 @@ void StyleDialogs::showFontDialog() {
                 self->fontDialogCancellable.reset();
                 self->host.actions()->enableAction(Action::SELECT_FONT, true);
             },
-            new FontDialogState{aliveFlag.token(), this});
-    pango_font_description_free(initialFont);
+            new FontDialogState{aliveFlag.token(), this, std::move(stored)});
 }
 
 void StyleDialogs::beginColorPick() {

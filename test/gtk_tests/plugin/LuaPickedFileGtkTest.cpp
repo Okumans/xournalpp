@@ -282,6 +282,21 @@ TEST_F(LuaPickedFile, notAnotherFileInItsPlace) {
     EXPECT_NE(read(picked).rfind("true", 0), 0U);
 }
 
+#ifndef _WIN32
+TEST_F(LuaPickedFile, aLinkToAFileWhoseNameIsNoText) {
+    startWith(FIELD);
+    // Neither can stand in the settings file as it is: the first is no UTF-8, the second is not allowed in XML
+    for (const std::string odd: {"odd\xff.png", "odd\xef\xbf\xbf.png"}) {
+        SCOPED_TRACE(odd);
+        fs::copy_file(folder / "picked.png", folder / odd);
+        const fs::path link = folder / ("to" + std::to_string(odd.size()) + ".png");
+        fs::create_symlink(odd, link);
+        pickInPreferences(link);
+        EXPECT_EQ(read(link), "true 7x5\"]");
+    }
+}
+#endif
+
 TEST_F(LuaPickedFile, notAFileWhichIsNoPicture) {
     startWith(FIELD);
     pickInPreferences(folder / "words.png");

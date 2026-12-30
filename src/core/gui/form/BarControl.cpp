@@ -48,10 +48,6 @@ GtkWidget* newCutLabel() {
     return label;
 }
 
-void nameWithValue(GtkWidget* button, const Field& field, const std::string& value) {
-    xoj::util::gtk::setAccessibleLabel(button, (field.getLabel() + ", " + value).c_str());
-}
-
 BarEntry::BarEntry(BarHost& host, const Field& field, std::function<Reading(const std::string&)> read):
         host(host),
         read(std::move(read)),
