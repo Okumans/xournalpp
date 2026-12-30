@@ -118,10 +118,10 @@ TEST_F(PluginBlocks, aReleaseAfterThePanelWasClosedCounts) {
 
 #ifndef _WIN32
 
-#define NEEDS_REAL_INPUT(input)                      \
-    xoj::test::RealInput input;                      \
-    if (!input.open(gtkWindow())) {                  \
-        GTEST_SKIP() << "no X server with XTEST";    \
+#define NEEDS_REAL_INPUT(input)                   \
+    xoj::test::RealInput input;                   \
+    if (!input.open(gtkWindow())) {               \
+        GTEST_SKIP() << "no X server with XTEST"; \
     }
 
 using xoj::test::RealInput;

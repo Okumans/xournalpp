@@ -35,14 +35,14 @@ void listenTo(GtkRoot* window) {
                          return gboolean(false);
                      }),
                      nullptr);
-    g_signal_connect(keys, "key-released",
-                     G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint, GdkModifierType, gpointer) {
-                         if (Held* held =
-                                     heldIn(GTK_ROOT(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys))))) {
-                             held->erase(key);
-                         }
-                     }),
-                     nullptr);
+    g_signal_connect(
+            keys, "key-released",
+            G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint, GdkModifierType, gpointer) {
+                if (Held* held = heldIn(GTK_ROOT(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys))))) {
+                    held->erase(key);
+                }
+            }),
+            nullptr);
     gtk_widget_add_controller(GTK_WIDGET(window), keys);
 
     if (GTK_IS_WINDOW(window)) {

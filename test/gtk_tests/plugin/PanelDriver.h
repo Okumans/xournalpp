@@ -284,7 +284,7 @@ private:
         return way;
     }
     static std::vector<xoj::util::GObjectSPtr<GtkEventController>> keyControllers(GtkWidget* widget,
-                                                                                 GtkPropagationPhase phase) {
+                                                                                  GtkPropagationPhase phase) {
         std::vector<xoj::util::GObjectSPtr<GtkEventController>> found;
         const xoj::util::GObjectSPtr<GListModel> all(gtk_widget_observe_controllers(widget), xoj::util::adopt);
         for (guint i = 0; i < g_list_model_get_n_items(all.get()); ++i) {
