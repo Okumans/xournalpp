@@ -25,8 +25,8 @@ public:
 
     size_t pdfPageNo;
     bool whole;
-    /// The PDF page itself is not kept: asking it, and releasing it, waits for the PDF library. That must not happen
-    /// with the mutex of the cache, for which the UI thread waits
+    /// The PDF page itself is not kept: asking it waits for the PDF library. That must not happen with the mutex of the
+    /// cache, for which the UI thread waits
     Range pageRange;
     xoj::view::Mask buffer;
 };
@@ -94,7 +94,6 @@ void PdfCache::updateSettings(Settings* settings) {
 }
 
 void PdfCache::setDocument(const XojPdfDocument& doc) {
-    // Copied, and the old one released, without the mutex: both wait for the PDF library
     auto document = std::make_shared<const XojPdfDocument>(doc);
     std::lock_guard lock(this->cacheMutex);
     this->data.clear();

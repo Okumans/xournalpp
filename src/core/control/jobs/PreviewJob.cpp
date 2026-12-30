@@ -92,7 +92,8 @@ bool PreviewJob::drawPage() {
                 clipToPage();
                 return xoj::view::PdfPartRequest::of(*this->sidebarPreview->page, cr.get(), flags);
             },
-            [&] { drawn = drawLocked(pdf); });
+            [&] { drawn = drawLocked(pdf); },
+            [this](const std::function<void()>& work) { return runOutsideLane(work); });
     if (!finished || !drawn) {
         return false;
     }

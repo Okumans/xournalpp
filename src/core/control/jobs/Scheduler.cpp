@@ -256,6 +256,33 @@ auto Scheduler::jobRenderThreadTimer(Scheduler* scheduler) -> bool {
     return false;
 }
 
+void Scheduler::execute(Lane& lane, Job* job) {
+    job->setOutsideLane([this, &lane](const std::function<void()>& work) { return runOutside(lane, work); });
+    job->execute();
+    job->setOutsideLane({});  // Its callback in the UI thread may keep it longer than the scheduler is there
+    job->unref();
+}
+
+bool Scheduler::runOutside(Lane& lane, const std::function<void()>& work) {
+    {
+        std::lock_guard lock(this->jobQueueMutex);
+        lane.outsideSource = std::exchange(lane.runningSource, nullptr);
+        lane.isOutside = true;
+    }
+    lane.jobRunningMutex.unlock();
+    lane.schedulerMutex.unlock();
+
+    work();
+
+    lane.schedulerMutex.lock();
+    std::lock_guard lock(this->jobQueueMutex);
+    lane.jobRunningMutex.lock();
+    lane.runningSource = std::exchange(lane.outsideSource, nullptr);
+    lane.isOutside = false;
+    lane.backCond.notify_all();
+    return lane.runningSource != nullptr;
+}
+
 auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
     while (true) {
         std::unique_lock schedulerLock{scheduler->renderLane.schedulerMutex};
@@ -312,8 +339,7 @@ auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
         }
 
         SDEBUG("do render job: %" PRId64, (uint64_t)job);
-        job->execute();
-        job->unref();
+        scheduler->execute(scheduler->renderLane, job);
     }
 
     SDEBUG("render thread finished");
@@ -349,8 +375,7 @@ auto Scheduler::backgroundThreadCallback(Scheduler* scheduler) -> gpointer {
         }
 
         SDEBUG("do background job: %" PRId64, (uint64_t)job);
-        job->execute();
-        job->unref();
+        scheduler->execute(scheduler->backgroundLane, job);
     }
 
     SDEBUG("background thread finished");

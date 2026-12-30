@@ -14,12 +14,12 @@
 #include <cstddef>   // for size_t
 #include <memory>    // for shared_ptr
 #include <optional>  // for optional
-#include <thread>    // for thread
 
 #include <gtk/gtk.h>  // for GtkDrawingArea
 
 #include "model/PageRef.h"            // for PageRef
 #include "model/PageTransform.h"      // for PageChange
+#include "util/LeavableThread.h"      // for LeavableThread
 #include "util/Rectangle.h"           // for Rectangle
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 
@@ -70,7 +70,7 @@ private:
     std::optional<Picture> picture;
 
     std::shared_ptr<WorkerState> state;
-    std::thread worker;
+    xoj::util::LeavableThread worker;
 };
 
 }  // namespace xoj::popup

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 
 enum JobType { JOB_TYPE_BLOCKING, JOB_TYPE_PREVIEW, JOB_TYPE_RENDER, JOB_TYPE_AUTOSAVE };
@@ -61,7 +62,20 @@ public:
 
     virtual void* getSource();
 
+    /// Runs the work it is given, and returns false if the source of the job is gone afterwards
+    using OutsideLane = std::function<bool(const std::function<void()>&)>;
+    /// Set by the scheduler which executes the job
+    void setOutsideLane(OutsideLane outside);
+
 protected:
+    /**
+     * For long work in run() which uses neither the source of the job nor the document: meanwhile nobody waits for this
+     * job, and its source may be deleted. Then it returns false, and the job has to end without touching the source.
+     */
+    bool runOutsideLane(const std::function<void()>& work);
+    /// Whether runOutsideLane() has returned false
+    bool isSourceGone() const { return this->sourceGone; }
+
     /**
      * override this method
      */
@@ -100,6 +114,9 @@ private:
     static bool callAfterCallback(Job* job);
 
 private:
+    OutsideLane outsideLane;
+    bool sourceGone = false;
+
     /// The UI thread may run the callback before g_idle_add() has returned its id to the worker: covers afterRunId
     std::mutex afterRunMutex;
     unsigned int afterRunId = 0;

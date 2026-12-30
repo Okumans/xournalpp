@@ -18,6 +18,7 @@
 #include <condition_variable>  // for condition_variable
 #include <cstdint>             // for uint64_t
 #include <deque>               // for deque
+#include <functional>          // for function
 #include <mutex>               // for mutex
 #include <string>              // for string
 
@@ -94,7 +95,8 @@ public:
      */
     void unlock();
 
-    /// Waits for the running render job, and holds the next one back. The background jobs carry on.
+    /// Waits for the running render job, unless that is at work outside of the lane, which it cannot come back to then.
+    /// Holds the next one back. The background jobs carry on.
     void lockRenderLane();
     void unlockRenderLane();
 
@@ -141,7 +143,16 @@ protected:
         std::condition_variable queueCond{};
         /// getSource() of the job taken last. Protected by jobQueueMutex
         void* runningSource = nullptr;
+        /// That of the job which works outside of the lane (see runOutside()). Null as soon as the source is gone
+        void* outsideSource = nullptr;
+        /// A job works outside of the lane. Protected by jobQueueMutex
+        bool isOutside = false;
+        std::condition_variable backCond{};
     };
+
+    void execute(Lane& lane, Job* job);
+    /// The running job of the lane gives back the mutexes of it for this work. See Job::runOutsideLane()
+    bool runOutside(Lane& lane, const std::function<void()>& work);
 
     Lane renderLane{};
     Lane backgroundLane{};

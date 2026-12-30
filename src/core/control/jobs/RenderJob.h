@@ -77,7 +77,8 @@ private:
     void rerenderRectangle(xoj::gui::RenderedPart& part, xoj::util::Rectangle<double> const& rect,
                            const RenderInputs& inputs);
 
-    /// Not initialized if nothing was drawn, see xoj::drawWithPdf(): the canvas keeps what it has
+    /// Not initialized if nothing was drawn, see xoj::drawWithPdf(): the canvas keeps what it has.
+    /// Whoever calls it, or one of the next two, has to ask isSourceGone() before using the view again
     xoj::view::Mask renderArea(const Range& area, double zoom, int dpiScale, const RenderInputs& inputs);
     /// The area with the fringe of what is drawn in it, but nothing outside of the part. Not initialized if that is all
     xoj::view::Mask renderAreaOf(const PartInfo& part, Range area, const RenderInputs& inputs);

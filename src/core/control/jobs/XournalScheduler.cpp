@@ -62,8 +62,17 @@ void XournalScheduler::removeAllJobs() {
 
 void XournalScheduler::finishTask() {
     // One after the other: the render worker waits for its mutex with the queue locked, which a background job may need
-    { std::lock_guard renderLock{this->renderLane.jobRunningMutex}; }
-    { std::lock_guard bgLock{this->backgroundLane.jobRunningMutex}; }
+    for (Lane* lane: {&this->renderLane, &this->backgroundLane}) {
+        bool again = true;
+        while (again) {
+            {
+                std::lock_guard running{lane->jobRunningMutex};
+            }
+            std::unique_lock queueLock{this->jobQueueMutex};
+            again = lane->isOutside;  // Then it comes back to the lane
+            lane->backCond.wait(queueLock, [lane] { return !lane->isOutside; });
+        }
+    }
 }
 
 void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask) {
@@ -89,6 +98,9 @@ void XournalScheduler::removeSource(void* source, JobType type, JobPriority prio
             }
         }
         running = lane.runningSource == source;
+        if (lane.outsideSource == source) {
+            lane.outsideSource = nullptr;  // The job uses nothing of it now, and hears that it is gone
+        }
     }
 
     // Only a job of this source may be using it: any other one is not waited for

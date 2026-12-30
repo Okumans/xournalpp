@@ -114,7 +114,7 @@ void PageTransformPreview::show(size_t newPage, const xoj::PageChange& newChange
         std::shared_lock lock(*this->doc);
         this->pageRef = this->doc->getPage(newPage);
     }
-    if (!this->worker.joinable()) {
+    if (!this->worker.isRunning()) {
         startWorker();
     }
     {
@@ -179,7 +179,8 @@ auto PageTransformPreview::render(const ConstPageRef& page, DocumentView& view) 
 
 void PageTransformPreview::startWorker() {
     // The worker must not touch the preview: it only hands the pictures over to the UI thread
-    this->worker = std::thread([this, state = this->state, doc = this->doc, settings = this->settings] {
+    this->worker.start([this, state = this->state, doc = this->doc,
+                        settings = this->settings](xoj::util::LeavableThread::Owner& owner) {
         std::shared_ptr<PdfCache> cache;
         {
             std::shared_lock lock(*doc);
@@ -203,7 +204,8 @@ void PageTransformPreview::startWorker() {
                                 result = render(doc->getPage(*number), view);
                                 drawn = true;
                             }
-                        });
+                        },
+                        [&owner](const std::function<void()>& work) { return owner.workWithout(work); });
                 if (!finished || !drawn) {
                     continue;
                 }
@@ -230,9 +232,7 @@ void PageTransformPreview::stop() {
         this->state->cancelled = true;
     }
     this->state->wakeUp.notify_all();
-    if (this->worker.joinable()) {
-        this->worker.join();
-    }
+    this->worker.leave();
     this->doc = nullptr;
 }
 

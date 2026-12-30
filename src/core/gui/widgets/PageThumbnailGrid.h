@@ -16,12 +16,12 @@
 #include <memory>      // for shared_ptr
 #include <optional>    // for optional
 #include <string>      // for string
-#include <thread>      // for thread
 #include <vector>      // for vector
 
 #include <cairo.h>    // for cairo_t
 #include <gtk/gtk.h>  // for GtkFlowBox, GtkWidget
 
+#include "util/LeavableThread.h"      // for LeavableThread
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 #include "util/raii/GObjectSPtr.h"    // for GObjectSPtr, WidgetSPtr
 
@@ -39,8 +39,9 @@ public:
         double width;
         double height;
     };
-    /// Draws a page (0-based) onto a white page, in page coordinates
-    using Renderer = std::function<void(size_t page, cairo_t* cr)>;
+    /// Draws a page (0-based) onto a white page, in page coordinates. What takes long, and needs nothing that goes away
+    /// after stop(), is to be done without the owner
+    using Renderer = std::function<void(size_t page, cairo_t* cr, xoj::util::LeavableThread::Owner& owner)>;
     /// Called once, in the worker thread, which is also where the Renderer is called and destroyed
     using RendererFactory = std::function<Renderer()>;
 
@@ -120,7 +121,7 @@ private:
 
     RendererFactory rendererFactory;
     std::shared_ptr<WorkerState> state;
-    std::thread worker;
+    xoj::util::LeavableThread worker;
 };
 
 }  // namespace xoj::popup

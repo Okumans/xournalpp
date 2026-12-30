@@ -43,7 +43,7 @@ xoj::popup::PageThumbnailGrid::Renderer makeRenderer(Document* doc, Settings* se
     }
     doc->unlock_shared();
 
-    return [doc, cache](size_t n, cairo_t* cr) {
+    return [doc, cache](size_t n, cairo_t* cr, xoj::util::LeavableThread::Owner& owner) {
         const auto page = [&]() -> ConstPageRef { return n < doc->getPageCount() ? doc->getPage(n) : nullptr; };
         xoj::view::PdfPart pdf;
         DocumentView view;
@@ -59,7 +59,8 @@ xoj::popup::PageThumbnailGrid::Renderer makeRenderer(Document* doc, Settings* se
                     if (const auto p = page()) {
                         view.drawPage(p, cr, true);
                     }
-                });
+                },
+                [&owner](const std::function<void()>& work) { return owner.workWithout(work); });
     };
 }
 }  // namespace

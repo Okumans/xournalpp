@@ -13,6 +13,31 @@
 namespace {
 using namespace std::chrono_literals;
 
+/// Does work outside of its lane until released
+class OutsideJob: public Job {
+public:
+    explicit OutsideJob(void* source): source(source) {}
+    JobType getType() override { return JOB_TYPE_PREVIEW; }
+    void* getSource() override { return source; }
+
+    std::promise<void> reached;
+    std::promise<void> release;
+    std::promise<bool> sourceIsThere;
+
+protected:
+    void run() override {
+        const bool there = runOutsideLane([this] {
+            reached.set_value();
+            release.get_future().wait_for(10s);
+        });
+        EXPECT_NE(there, isSourceGone());
+        sourceIsThere.set_value(there);
+    }
+
+private:
+    void* source;
+};
+
 class SignallingJob: public Job {
 public:
     SignallingJob(JobType type, std::promise<void>& completed): type(type), completed(completed) {}
@@ -90,6 +115,53 @@ int jobsOutlivingTheirSource(JobType type, JobPriority priority, Remove remove) 
     return lateRuns;
 }
 }  // namespace
+
+class OutsideJobTest: public ::testing::Test {
+protected:
+    OutsideJobTest() {
+        scheduler.start();
+        scheduler.addJob(job, JOB_PRIORITY_HIGH);
+        job->reached.get_future().wait();
+    }
+    ~OutsideJobTest() override {
+        scheduler.stop();
+        job->unref();
+    }
+    static SidebarPreviewBaseEntry* entry(int& source) { return reinterpret_cast<SidebarPreviewBaseEntry*>(&source); }
+
+    XournalScheduler scheduler;
+    int source = 0;
+    int other = 0;
+    OutsideJob* job = new OutsideJob(&source);
+};
+
+TEST_F(OutsideJobTest, itsSourceIsRemovedWithoutWaitingAndTheJobIsTold) {
+    auto removed = std::async(std::launch::async, [this] {
+        scheduler.lock();
+        scheduler.removeSidebar(entry(source));
+        scheduler.unlock();
+    });
+    EXPECT_EQ(removed.wait_for(5s), std::future_status::ready);
+    job->release.set_value();
+    EXPECT_FALSE(job->sourceIsThere.get_future().get());
+}
+
+TEST_F(OutsideJobTest, itComesBackOnlyWhenTheLaneIsFree) {
+    scheduler.lock();
+    scheduler.removeSidebar(entry(other));
+    job->release.set_value();
+    auto back = job->sourceIsThere.get_future();
+    EXPECT_EQ(back.wait_for(100ms), std::future_status::timeout);
+    scheduler.unlock();
+    EXPECT_TRUE(back.get());
+}
+
+TEST_F(OutsideJobTest, finishTaskWaitsForIt) {
+    auto finished = std::async(std::launch::async, [this] { scheduler.finishTask(); });
+    EXPECT_EQ(finished.wait_for(100ms), std::future_status::timeout);
+    job->release.set_value();
+    EXPECT_EQ(finished.wait_for(5s), std::future_status::ready);
+}
 
 TEST(Scheduler, NoPreviewJobOfARemovedSidebarEntryRunsAfterwards) {
     EXPECT_EQ(jobsOutlivingTheirSource(JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH,

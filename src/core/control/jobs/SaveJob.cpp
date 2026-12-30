@@ -1,7 +1,10 @@
 #include "SaveJob.h"
 
+#include <algorithm>     // for max
 #include <chrono>        // for duration_cast, seconds
 #include <memory>        // for __shared_ptr_access
+#include <optional>      // for optional
+#include <shared_mutex>  // for shared_lock
 #include <system_error>  // for error_code
 #include <vector>        // for vector
 
@@ -10,6 +13,8 @@
 #include <glib.h>     // for g_warning, g_error, g_date_time_*
 
 #include "control/Control.h"                // for Control
+#include "control/PdfCache.h"               // for PdfCache
+#include "control/PdfPageDrawing.h"         // for drawWithPdf
 #include "control/files/DocumentCloser.h"   // for DocumentCloser
 #include "control/files/DocumentSaver.h"    // for DocumentSaver
 #include "control/jobs/BlockingJob.h"       // for BlockingJob
@@ -20,12 +25,13 @@
 #include "model/PageRef.h"                  // for PageRef
 #include "model/PageType.h"                 // for PageType
 #include "model/XojPage.h"                  // for XojPage
-#include "pdf/base/XojPdfPage.h"            // for XojPdfPageSPtr, XojPdfPage
 #include "util/PathUtil.h"                  // for siblingFile, toDisplayName
 #include "util/XojMsgBox.h"                 // for XojMsgBox
 #include "util/i18n.h"                      // for FS, _, _F
 #include "util/raii/CStringWrapper.h"       // for OwnedCString
+#include "util/raii/CairoWrappers.h"        // for CairoSurfaceSPtr, CairoSPtr
 #include "view/DocumentView.h"              // for DocumentView
+#include "view/PdfPart.h"                   // for PdfPart, PdfPartRequest
 
 #include "filesystem.h"  // for path
 
@@ -186,50 +192,50 @@ void SaveJob::updatePreview(Control* control) {
     Document* doc = control->getDocument();
     xoj::util::CairoSurfaceSPtr crBuffer;
 
-    doc->lock_shared();
-    const uint64_t drawnContent = doc->getContentId();
-    if (doc->getPageCount() > 0) {
-        PageRef page = doc->getPage(0);
-
-        double width = page->getWidth();
-        double height = page->getHeight();
-
-        double zoom = 1;
-
-        if (width < height) {
-            zoom = previewSize / height;
-        } else {
-            zoom = previewSize / width;
-        }
-        width *= zoom;
-        height *= zoom;
-
-        crBuffer.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ceil_cast<int>(width), ceil_cast<int>(height)),
-                       xoj::util::adopt);
-
-        cairo_t* cr = cairo_create(crBuffer.get());
-        cairo_scale(cr, zoom, zoom);
-
-        xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL;
-
-        // We don't have access to a PdfCache on which DocumentView relies for PDF backgrounds.
-        // We thus print the PDF background by hand.
-        if (page->getBackgroundType().isPdfPage()) {
-            auto pgNo = page->getPdfPageNr();
-            XojPdfPageSPtr popplerPage = doc->getPdfPage(pgNo);
-            if (popplerPage) {
-                popplerPage->render(cr);
-            }
-            flags.showPDF = xoj::view::HIDE_PDF_BACKGROUND;  // Already printed (if any)
-        } else {
-            flags.forceBackgroundColor = xoj::view::FORCE_AT_LEAST_BACKGROUND_COLOR;
-        }
-
-        DocumentView view;
-        view.drawPage(page, cr, true /* don't render erasable */, flags);
-        cairo_destroy(cr);
+    std::shared_ptr<PdfCache> cache;
+    {
+        std::shared_lock lock(*doc);
+        cache = std::make_shared<PdfCache>(doc->getPdfDocument(), nullptr);
     }
-    doc->unlock_shared();
+    cache->setMinimumRenderZoom(0.01);  // As small as the picture
+    xoj::util::CairoSPtr cr;
+    // Makes the picture anew: the page may have got another size while the PDF was rendered
+    const auto preparePicture = [&](const XojPage& page) {
+        const double zoom = previewSize / std::max(page.getWidth(), page.getHeight());
+        crBuffer.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ceil_cast<int>(page.getWidth() * zoom),
+                                                  ceil_cast<int>(page.getHeight() * zoom)),
+                       xoj::util::adopt);
+        cr.reset(cairo_create(crBuffer.get()), xoj::util::adopt);
+        cairo_scale(cr.get(), zoom, zoom);
+    };
+    uint64_t drawnContent = 0;
+    xoj::view::PdfPart pdf;
+    const bool finished = xoj::drawWithPdf(
+            *doc, cache, pdf,
+            [&]() -> std::optional<xoj::view::PdfPartRequest> {
+                if (doc->getPageCount() == 0) {
+                    return std::nullopt;
+                }
+                preparePicture(*doc->getPage(0));
+                return xoj::view::PdfPartRequest::of(*doc->getPage(0), cr.get());
+            },
+            [&] {
+                drawnContent = doc->getContentId();
+                if (doc->getPageCount() == 0) {
+                    return;
+                }
+                const PageRef page = doc->getPage(0);
+                xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL;
+                if (!page->getBackgroundType().isPdfPage()) {
+                    flags.forceBackgroundColor = xoj::view::FORCE_AT_LEAST_BACKGROUND_COLOR;
+                }
+                DocumentView view;
+                view.setPdfPart(&pdf);
+                view.drawPage(page, cr.get(), true /* don't render erasable */, flags);
+            });
+    if (!finished) {
+        return;
+    }
 
     const DocumentWrite write(*doc);
     if (doc->getContentId() == drawnContent) {
