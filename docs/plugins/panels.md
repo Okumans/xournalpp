@@ -36,15 +36,19 @@ Texts are shown as they are: there is no markup. Line breaks become spaces, and 
 | | |
 |---|---|
 | click on a row, or Enter | goes to `target`, then calls `run(row)`. If the target is gone, the user is told and `run` is not called |
-| click on the box, or Space | calls `toggle(row, on)` |
+| click on the box, or Space | calls `toggle(row, on)`. On a row without a box, Space is a click on the row |
 | arrow keys | mark another row, `panel.selected`. Nothing is called |
+| Tab | leaves the rows and goes on to the buttons below them |
 | Escape | the keyboard goes back to the page |
 
 `run`, `toggle` and `panel.selected` give the table which the script made for the row. The box does not turn by itself:
 it shows the `checked` of the row, so set the rows again after the change. An edit which is refused, and an undo, need
-nothing special then.
+nothing special then. `panel:select` marks a row, given its id or its table: `panel:select(panel.selected)` works.
 
 `run` and `toggle` are actions of the user, as a command is: they may edit the document and open a dialog.
+
+`buttons` are commands of the plugin. The button goes when its command is removed, and does not come back when the
+command is added again.
 
 ## Headings
 
