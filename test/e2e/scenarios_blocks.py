@@ -95,3 +95,42 @@ def keys_and_clicks(t: T) -> None:
     t.check(got == [], "after Escape the keys are the page's", str(got))
     t.snap("end")
     t.check(t.alive(), "application alive")
+
+
+FOLDERS = """
+local xoj = require('xoj')
+local panel = xoj.panels.add{ id = 'p', label = 'Folders', icon = 'view-list-symbolic', accelerator = '<Control><Shift>F9' }
+local function folder(n)
+  panel:setContent{ { kind = 'list', id = 'folder' .. n, rows = { { id = 1, label = 'Folder ' .. n } },
+                      run = function() report('folder ' .. n) folder(n + 1) end } }
+end
+panel:setContent{ { kind = 'button', id = 'open', label = 'Open', style = 'primary',
+                    run = function() report('open') folder(1) end } }
+"""
+
+
+@scenario("blocks.held_key", "plugins")
+def held_key(t: T) -> None:
+    """A held Enter runs one thing, also if another list comes under the keyboard each time."""
+    add_plugin(t, "folders", FOLDERS, ini="api=2\npermissions=files\n")
+    t.start(settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
+    press(t, "ctrl+shift+F9")
+    t.check(t.wait_for(lambda: where(t, PRIMARY) is not None), "the keys open the panel")
+    time.sleep(0.4)  # a button which has just appeared takes no click
+
+    def hold() -> list[str]:
+        seen = len(reported(t))
+        t.sess.inject("kd Return")
+        time.sleep(1.6)
+        t.sess.inject("ku Return")
+        t.sess.inject("sync")
+        t.settle(timeout=3)
+        return reported(t)[seen:]
+
+    got = hold()
+    t.check(got == ["open"], "a key held on a button runs no row", str(got))
+    got = hold()
+    t.check(got == ["folder 1"], "a key held on a row runs no row of the next list", str(got))
+    got = press(t, "Return") + press(t, "Return")
+    t.check(got == ["folder 2", "folder 3"], "each press runs one", str(got))
+    t.check(t.alive(), "application alive")
