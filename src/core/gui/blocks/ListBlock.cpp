@@ -99,7 +99,7 @@ void ListWidget::update(const Block& now) {
 }
 
 std::shared_ptr<Block> readList(BlockReader& reader) {
-    reader.require(reader.id.find('/') == std::string::npos, "a list needs an \"id\"");
+    reader.require(reader.hasOwnId, "a list needs an \"id\"");
     ListSpec list;
     list.name = reader.source.takeText("label", MAX_LABEL, false).value_or("");
     list.empty = reader.source.takeText("empty", MAX_EMPTY, false).value_or(_("Nothing here"));

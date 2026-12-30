@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <functional>
+
 #include <cairo.h>
 
 #include "model/LineStyle.h"
 #include "util/Color.h"
 #include "view/overlays/OverlayView.h"
 
+class Range;
 class Stroke;
 
 namespace xoj::view {
@@ -28,6 +31,9 @@ protected:
     BaseStrokeToolView(Repaintable* parent, const Stroke& stroke);
     ~BaseStrokeToolView() noexcept override;
 
+    /// Darkens where a highlighter which is being painted lies over those of the page, as the finished stroke will
+    void darkenOverlaps(cairo_t* cr, const Range& box, const std::function<void(cairo_t*)>& shape) const;
+
     /**
      * @brief Creates a mask corresponding to the parent's visible area.
      * The mask is optimized (?) to be blitted to a surface of the same type as cairo_get_target(targetCr).
@@ -38,7 +44,7 @@ protected:
     /**
      * @brief Helper function to get a color whose alpha value depends on the tool's properties
      */
-    static Color strokeColorWithAlpha(const Stroke& s);
+    static Color strokeColorWithAlpha(const Stroke& s, cairo_operator_t pageOperator);
 
     /**
      * @brief All that's required to draw a stroke in cairo
@@ -47,5 +53,7 @@ protected:
     const Color strokeColor;
     const LineStyle lineStyle;
     double strokeWidth;
+    /// Whether it is a stroke for the page, and not for example the trail of a laser pointer
+    bool marksPage = true;
 };
 };  // namespace xoj::view

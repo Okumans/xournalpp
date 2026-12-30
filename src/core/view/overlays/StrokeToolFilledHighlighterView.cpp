@@ -83,4 +83,5 @@ void StrokeToolFilledHighlighterView::draw(cairo_t* cr) const {
     cairo_set_operator(cr, this->cairoOp);
 
     this->blitMaskClipped(cr, this->mask);
+    this->darkenOverlapsOfMask(cr);
 }

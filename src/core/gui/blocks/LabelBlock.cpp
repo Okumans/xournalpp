@@ -6,9 +6,10 @@
  * @license GNU GPLv2 or later
  */
 
-#include <string>   // for string
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <functional>  // for function
+#include <string>      // for string
+#include <utility>     // for exchange, move
+#include <vector>      // for vector
 
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr, GObjectSPtr
 
@@ -165,6 +166,8 @@ public:
     GtkWidget* widget() const override { return holder.get(); }
     void update(const Block& now) override;
     void setAlign(Align align) override;
+    std::function<bool()> keepKeyboard(GtkWidget* of) override;
+    std::string takeNews() override { return std::exchange(unsaid, false) ? text : std::string(); }
 
 private:
     static LabelWidget* of(GtkWidget* holder) {
@@ -188,6 +191,7 @@ private:
     std::string text;
     LabelLook look;
     bool made = false;
+    bool unsaid = false;  ///< The text is one which a screen reader says, and it has not yet
     Align align = Align::FILL;
 };
 
@@ -295,9 +299,7 @@ void LabelWidget::update(const Block& now) {
             gtk_widget_add_css_class(l, css.c_str());
         }
     }
-    if (said && changed) {
-        host.say(text);
-    }
+    unsaid = said && (changed || unsaid);
     gtk_widget_queue_resize(holder.get());
 }
 
@@ -327,6 +329,24 @@ void LabelWidget::showBackground(const LabelLook& now) {
         gtk_widget_add_css_class(holder.get(), (std::string("blocks-ink-") + inkOn(color)).c_str());
     }
     setPaint(holder.get(), paint);
+}
+
+std::function<bool()> LabelWidget::keepKeyboard(GtkWidget* of) {
+    // GTK forgets what is marked when a label leaves its box, and marks all of one which gets the keyboard
+    int from = 0, to = 0;
+    if (!GTK_IS_LABEL(of) || !gtk_label_get_selection_bounds(GTK_LABEL(of), &from, &to)) {
+        from = to = 0;
+    }
+    return [of, from, to]() -> bool {
+        gtk_widget_set_focusable(of, true);  // Only while it has the keyboard, see newLabel()
+        if (!gtk_widget_grab_focus(of)) {
+            return false;
+        }
+        if (GTK_IS_LABEL(of)) {
+            gtk_label_select_region(GTK_LABEL(of), from, to);
+        }
+        return true;
+    };
 }
 
 void LabelWidget::setAlign(Align now) {

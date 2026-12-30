@@ -18,10 +18,12 @@
 #include <gtk/gtk.h>
 
 #include "control/commands/CommandRegistry.h"
+#include "gui/MainWindow.h"
 #include "gui/sidebar/Sidebar.h"
 #include "gui/sidebar/SidebarTabs.h"
 #include "plugin/PluginController.h"
 #include "undo/UndoRedoHandler.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "InstalledPluginFixture.h"
 #include "PluginManagerDriver.h"
@@ -189,11 +191,51 @@ protected:
         gtk_widget_grab_focus(row(text));
         settle();
     }
-    /// @return whether the list has used it up
-    bool key(guint keyval, GdkModifierType state = GdkModifierType(0)) const {
+    /**
+     * A key goes down, or repeats itself, on the widget with the keyboard. It takes the way it takes in GTK: from the
+     * window to the widget, and back up to the sidebar.
+     * @return whether someone has used it up
+     */
+    bool keyDown(guint keyval, GdkModifierType state = GdkModifierType(0)) const {
         gboolean handled = false;
-        g_signal_emit_by_name(controller(GTK_TYPE_EVENT_CONTROLLER_KEY), "key-pressed", keyval, 0U, state, &handled);
+        const auto way = wayToKeyboard();
+        for (auto w = way.begin(); w != way.end() && !handled; ++w) {
+            for (const auto& c: keyControllers(w->get(), GTK_PHASE_CAPTURE)) {
+                if (!handled) {
+                    g_signal_emit_by_name(c.get(), "key-pressed", keyval, 0U, state, &handled);
+                }
+            }
+        }
+        for (auto w = way.rbegin(); w != way.rend() && !handled; ++w) {
+            // Those of the window have keys for the page
+            if (GTK_IS_WINDOW(w->get())) {
+                break;
+            }
+            for (const auto& c: keyControllers(w->get(), GTK_PHASE_BUBBLE)) {
+                if (!handled) {
+                    g_signal_emit_by_name(c.get(), "key-pressed", keyval, 0U, state, &handled);
+                }
+            }
+        }
+        if (!handled && state == 0 && !way.empty() && GTK_IS_BUTTON(way.back().get()) &&
+            (keyval == GDK_KEY_Return || keyval == GDK_KEY_space)) {
+            handled = gtk_widget_activate(way.back().get());
+        }
         settle();
+        return handled;
+    }
+    void keyUp(guint keyval) const {
+        for (const auto& w: wayToKeyboard()) {
+            for (const auto& c: keyControllers(w.get(), GTK_PHASE_CAPTURE)) {
+                g_signal_emit_by_name(c.get(), "key-released", keyval, 0U, GdkModifierType(0));
+            }
+        }
+        settle();
+    }
+    /// Down and up. @return whether someone has used it up
+    bool key(guint keyval, GdkModifierType state = GdkModifierType(0)) const {
+        const bool handled = keyDown(keyval, state);
+        keyUp(keyval);
         return handled;
     }
 
@@ -225,6 +267,34 @@ protected:
     void undo() {
         control->getUndoRedoHandler()->undo();
         settle();
+    }
+
+private:
+    /// From the window to the widget with the keyboard. Only the window if that is outside of the sidebar: the page
+    /// wants to see real events
+    std::vector<xoj::util::WidgetSPtr> wayToKeyboard() const {
+        std::vector<xoj::util::WidgetSPtr> way;
+        GtkWidget* focus = gtk_window_get_focus(gtkWindow());
+        if (focus && !gtk_widget_is_ancestor(focus, window->get("sidebarContents"))) {
+            focus = nullptr;
+        }
+        for (GtkWidget* w = focus ? focus : GTK_WIDGET(gtkWindow()); w; w = gtk_widget_get_parent(w)) {
+            way.emplace(way.begin(), w, xoj::util::ref);
+        }
+        return way;
+    }
+    static std::vector<xoj::util::GObjectSPtr<GtkEventController>> keyControllers(GtkWidget* widget,
+                                                                                  GtkPropagationPhase phase) {
+        std::vector<xoj::util::GObjectSPtr<GtkEventController>> found;
+        const xoj::util::GObjectSPtr<GListModel> all(gtk_widget_observe_controllers(widget), xoj::util::adopt);
+        for (guint i = 0; i < g_list_model_get_n_items(all.get()); ++i) {
+            xoj::util::GObjectSPtr<GtkEventController> c(
+                    static_cast<GtkEventController*>(g_list_model_get_item(all.get(), i)), xoj::util::adopt);
+            if (GTK_IS_EVENT_CONTROLLER_KEY(c.get()) && gtk_event_controller_get_propagation_phase(c.get()) == phase) {
+                found.push_back(std::move(c));
+            }
+        }
+        return found;
     }
 };
 

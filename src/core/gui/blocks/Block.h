@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <functional>  // for function
 #include <memory>  // for shared_ptr, unique_ptr
 #include <span>    // for span
 #include <string>  // for string
@@ -66,8 +67,6 @@ public:
     /// Of the panel: the room at the edges depends on it
     virtual int getPanelWidth() const = 0;
     virtual void notePanelWidth(int width) = 0;
-    /// A screen reader says the text once the blocks are on screen
-    virtual void say(const std::string& text) = 0;
 };
 
 /// Stays as long as the id and the kind of its block are the same
@@ -87,6 +86,13 @@ public:
     virtual void setAlign(Align) {}
     /// Whether the keyboard may go there by itself
     virtual bool takesKeyboard() const { return false; }
+    /// Before the block goes to another place, which takes the keyboard away from the widget inside which has it
+    /// @return what gives it back afterwards, if it can, with what the user had there
+    virtual std::function<bool()> keepKeyboard(GtkWidget* of) {
+        return [of]() -> bool { return gtk_widget_grab_focus(of); };
+    }
+    /// What a screen reader is to say of the block as it is now. Once: then it is empty until there is something new
+    virtual std::string takeNews() { return {}; }
 };
 
 /// Checked and unchangeable. It exists without a widget
@@ -96,6 +102,7 @@ public:
 
     std::string kind;  ///< The name in the table
     std::string id;    ///< Once among all blocks of the contents, also if the author gave none
+    bool hasOwnId = false;  ///< The author gave the id. Else it is the place, where another block may stand next time
 
     virtual std::unique_ptr<BlockWidget> makeWidget(BlockHost& host, const std::string& key,
                                                     const std::shared_ptr<BlockState>& state) const = 0;

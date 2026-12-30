@@ -7,6 +7,7 @@
 
 #include "model/Stroke.h"
 #include "util/Range.h"
+#include "view/HighlighterLook.h"
 #include "view/Mask.h"
 #include "view/Repaintable.h"
 #include "view/overlays/OverlayView.h"
@@ -15,18 +16,32 @@ using namespace xoj::view;
 
 BaseStrokeToolView::BaseStrokeToolView(Repaintable* parent, const Stroke& stroke):
         ToolView(parent),
-        cairoOp(stroke.getToolType() == StrokeTool::HIGHLIGHTER ? parent->getHighlighterOperator() :
-                                                                  CAIRO_OPERATOR_OVER),
-        strokeColor(strokeColorWithAlpha(stroke)),
+        cairoOp(stroke.getToolType() == StrokeTool::HIGHLIGHTER ?
+                        highlighterInk(stroke.getColor(), parent->getHighlighterOperator()).op :
+                        CAIRO_OPERATOR_OVER),
+        strokeColor(strokeColorWithAlpha(stroke, parent->getHighlighterOperator())),
         lineStyle(stroke.getLineStyle()),
         strokeWidth(stroke.getWidth()) {}
 
 BaseStrokeToolView::~BaseStrokeToolView() noexcept = default;
 
-Color BaseStrokeToolView::strokeColorWithAlpha(const Stroke& s) {
+void BaseStrokeToolView::darkenOverlaps(cairo_t* cr, const Range& box,
+                                        const std::function<void(cairo_t*)>& shape) const {
+    // Only highlighters on a light page are multiplied
+    if (this->cairoOp != CAIRO_OPERATOR_MULTIPLY || !this->marksPage) {
+        return;
+    }
+    if (const XojPage* page = this->parent->getHighlightedPage()) {
+        xoj::view::darkenOverlaps(cr, box, shape, highlightsToDarken(*page, this->strokeColor, box),
+                                  SHOW_CURRENT_EDITING);
+    }
+}
+
+Color BaseStrokeToolView::strokeColorWithAlpha(const Stroke& s, cairo_operator_t pageOperator) {
     Color c = s.getColor();
     if (s.getToolType() == StrokeTool::HIGHLIGHTER) {
-        c.alpha = s.getFill() == -1 ? 120U : static_cast<uint8_t>(s.getFill());
+        const double alpha = s.getFill() == -1 ? 120 : s.getFill();
+        c.alpha = static_cast<uint8_t>(std::lround(alpha * highlighterInk(c, pageOperator).opacity));
     } else {
         c.alpha = 255U;
     }

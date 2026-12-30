@@ -1,14 +1,13 @@
 /*
  * Xournal++
  *
- * The canvas may still hold a recording painted from a page buffer that a render job replaces
+ * What the canvas keeps of a page buffer, and when the buffers are released
  *
  * @license GNU GPLv2 or later
  */
 
-#include <atomic>
-#include <memory>
-#include <thread>
+#include <cstdint>
+#include <utility>
 
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
@@ -27,33 +26,48 @@ protected:
     XojPageView* pageView() { return window->getXournal()->getViewFor(0); }
 };
 
-// A recording painted from a buffer stays linked to it until the canvas is done with the frame, and cairo does not
-// lock that link against the destruction of the buffer on another thread
-TEST_F(PageBufferReleaseGtkTest, aReplacedBufferThatWasPaintedIsReleasedByTheUiThread) {
-    ASSERT_TRUE(waitFor([this]() { return PageViewTestPeer::buffer(pageView()) != nullptr; }));
-
-    static const cairo_user_data_key_t KEY{};
-    struct Release {
-        std::atomic<bool> done{false};
-        std::thread::id by;
-    };
-    const auto release = std::make_shared<Release>();  // the buffer may be destroyed after a failed test
-    cairo_surface_t* painted = PageViewTestPeer::buffer(pageView());
-    cairo_surface_set_user_data(painted, &KEY, new std::shared_ptr<Release>(release), [](void* data) {
-        const std::unique_ptr<std::shared_ptr<Release>> r(static_cast<std::shared_ptr<Release>*>(data));
-        (*r)->by = std::this_thread::get_id();
-        (*r)->done = true;
-    });
-    xoj::util::CairoSurfaceSPtr recording{cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, nullptr),
-                                          xoj::util::adopt};
+// The overlays are composed in a recording. One which is linked to the page buffer makes cairo copy the whole buffer at
+// its next change or flush, in every frame, and the buffer must not be destroyed on another thread meanwhile
+TEST_F(PageBufferReleaseGtkTest, whatTheCanvasRecordsIsNotLinkedToTheBuffer) {
+    constexpr int X = 40;
+    constexpr int Y = 30;
+    xoj::util::CairoSurfaceSPtr recording;
+    uint32_t before = 0;
+    // A render job may still replace the buffer: it has to be the painted one which is changed
+    ASSERT_TRUE(waitFor([&]() { return PageViewTestPeer::bufferZoom(pageView()) == pageView()->getZoom(); }));
+    runMainLoop(300);
+    ASSERT_TRUE(waitFor([&]() {
+        cairo_surface_t* painted = PageViewTestPeer::buffer(pageView());
+        const xoj::util::CairoSurfaceSPtr reference{painted, xoj::util::ref};
+        recording.reset(cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, nullptr), xoj::util::adopt);
+        {
+            xoj::util::CairoSPtr cr{cairo_create(recording.get()), xoj::util::adopt};
+            pageView()->paintPage(cr.get(), nullptr);
+        }
+        if (PageViewTestPeer::buffer(pageView()) != painted) {
+            return false;
+        }
+        const auto hold = PageViewTestPeer::holdDrawing(pageView());
+        // Behind the back of cairo: whoever is linked to the buffer reads this
+        auto* pixel = reinterpret_cast<uint32_t*>(cairo_image_surface_get_data(painted) +
+                                                  Y * cairo_image_surface_get_stride(painted)) +
+                      X;
+        before = std::exchange(*pixel, 0xff123456U);
+        return true;
+    }));
+    ASSERT_NE(before, 0xff123456U);
+    const int scale = pageView()->getDpiScaleFactor();
+    xoj::util::CairoSurfaceSPtr shown{cairo_image_surface_create(CAIRO_FORMAT_ARGB32, X + 1, Y + 1), xoj::util::adopt};
     {
-        xoj::util::CairoSPtr cr{cairo_create(recording.get()), xoj::util::adopt};
-        pageView()->paintPage(cr.get(), nullptr);
+        xoj::util::CairoSPtr cr{cairo_create(shown.get()), xoj::util::adopt};
+        cairo_scale(cr.get(), scale, scale);
+        cairo_set_source_surface(cr.get(), recording.get(), 0, 0);
+        cairo_paint(cr.get());
     }
-
-    pageView()->rerenderPage();
-    ASSERT_TRUE(waitFor([&release]() { return release->done.load(); }));
-    EXPECT_EQ(release->by, std::this_thread::get_id());
+    cairo_surface_flush(shown.get());
+    EXPECT_EQ(reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(shown.get()) +
+                                                Y * cairo_image_surface_get_stride(shown.get()))[X],
+              before);
 }
 
 TEST_F(PageBufferReleaseGtkTest, pagesOverTheBudgetAreReleasedAndNotPreloaded) {

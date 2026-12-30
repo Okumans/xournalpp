@@ -1,10 +1,13 @@
 #include "BaseShapeOrSplineToolView.h"
 
+#include <memory>
+
 #include "control/tools/InputHandler.h"
 #include "model/LineStyle.h"
 #include "model/Stroke.h"
 #include "util/Assert.h"
 #include "util/Color.h"
+#include "util/Range.h"
 #include "util/Util.h"  // for cairo_set_dash_from_vector
 
 using namespace xoj::view;
@@ -81,7 +84,26 @@ void BaseShapeOrSplineToolView::commitDrawing(cairo_t* cr) const {
     if (mask.isInitialized()) {
         cairo_stroke(mask.get());
         mask.blitTo(cr);
+        this->darkenOverlaps(cr, this->getDrawnRange(), [this](cairo_t* coverage) {
+            cairo_set_operator(coverage, CAIRO_OPERATOR_OVER);
+            cairo_set_source_rgba(coverage, 1, 1, 1, 1);
+            this->mask.blitTo(coverage);
+        });
     } else {
+        // The stroke uses the path up, the darkening needs it once more
+        const std::unique_ptr<cairo_path_t, decltype(&cairo_path_destroy)> path(cairo_copy_path(cr),
+                                                                                cairo_path_destroy);
         cairo_stroke(cr);
+        this->darkenOverlaps(cr, this->getDrawnRange(), [&](cairo_t* coverage) {
+            cairo_set_operator(coverage, CAIRO_OPERATOR_OVER);
+            cairo_set_source_rgba(coverage, 1, 1, 1, 1);
+            cairo_set_line_cap(coverage, CAIRO_LINE_CAP_ROUND);
+            cairo_set_line_join(coverage, CAIRO_LINE_JOIN_ROUND);
+            cairo_set_line_width(coverage, this->strokeWidth);
+            Util::cairo_set_dash_from_vector(coverage, this->lineStyle.getDashes(), 0.0);
+            cairo_new_path(coverage);
+            cairo_append_path(coverage, path.get());
+            cairo_stroke(coverage);
+        });
     }
 }

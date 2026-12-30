@@ -11,6 +11,7 @@
 #include "util/PlaceholderString.h"          // for PlaceholderString
 #include "util/i18n.h"                       // for _, _F, FS
 
+#include "HeldKeys.h"      // for HeldKeys
 #include "ListContents.h"  // for ListContents, ListRow
 
 namespace xoj::gui {
@@ -227,12 +228,8 @@ void RowList::makeList() {
                 return static_cast<RowList*>(self)->keyPressed(key, state);
             }),
             this);
-    g_signal_connect(keys, "key-released",
-                     G_CALLBACK(+[](GtkEventControllerKey*, guint key, guint, GdkModifierType, gpointer self) {
-                         static_cast<RowList*>(self)->held.erase(key);
-                     }),
-                     this);
     gtk_widget_add_controller(GTK_WIDGET(list), keys);
+    HeldKeys::watch(GTK_WIDGET(list));
 
     GtkGesture* click = gtk_gesture_click_new();
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
@@ -388,7 +385,6 @@ std::optional<size_t> RowList::findFirstVisible() const {
 }
 
 void RowList::update() {
-    ++changes;
     const ListRow* focused = getFocusedRow();
     const std::string focusedId = focused ? focused->id : "";
     const auto seen = findFirstVisible();
@@ -496,20 +492,12 @@ bool RowList::keyPressed(guint key, GdkModifierType modifiers) {
         spec.leave();
         return true;
     }
-    const bool space = key == GDK_KEY_space || key == GDK_KEY_KP_Space;
-    if (!space && key != GDK_KEY_Return && key != GDK_KEY_KP_Enter && key != GDK_KEY_ISO_Enter) {
+    if (!HeldKeys::isPress(key)) {
         return false;
     }
     const ListRow* row = getFocusedRow();
-    // A held key repeats itself: it runs a row once, and not the one which takes its place. A new press of the same
-    // key on another row is told apart by the rows not having changed
-    const gint64 now = g_get_monotonic_time();
-    Held& last = held[key];
-    const std::string id = row ? row->id : std::string();
-    const bool repeated = now - last.at < G_TIME_SPAN_SECOND && (last.row == id || last.changes != changes);
-    last = {now, id, changes};
-    if (row && !repeated) {
-        if (space && row->checked) {
+    if (row && !HeldKeys::isRepeat(GTK_WIDGET(list), key)) {
+        if (row->checked && (key == GDK_KEY_space || key == GDK_KEY_KP_Space)) {
             boxClicked(*row);
         } else {
             rowClicked(row->id);
