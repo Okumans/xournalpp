@@ -453,8 +453,7 @@ void ZoomControl::zoomFit() {
 
     this->isZoomFittingNow = true;
     if (this->isZoomFitMode() && !this->zoomPresentationMode && this->zoom != this->zoomFitValue) {
-        // The top of the view stays, not its middle: a document which was just opened is seen from its beginning
-        startZoomSequence({getVisibleRect().width / 2.0, 0});
+        startZoomSequence();
         this->zoomSequenceChange(this->zoomFitValue, false);
         endZoomSequence();
     }
