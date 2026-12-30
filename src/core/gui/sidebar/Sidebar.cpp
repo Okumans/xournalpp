@@ -121,6 +121,12 @@ void Sidebar::selectTab(std::string_view id) {
     }
 }
 
+void Sidebar::focusTab() {
+    if (const Tab* tab = findTab(this->openTab)) {
+        gtk_widget_child_focus(tab->page->getWidget(), GTK_DIR_TAB_FORWARD);
+    }
+}
+
 void Sidebar::showTab(const Tab* shown) {
     this->openTab = shown ? shown->id : "";
     this->tabRow->setOpen(this->openTab);

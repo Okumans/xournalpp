@@ -64,6 +64,8 @@ public:
 
     /// Opens the tab, as the user does. Nothing happens if there is none with this id
     void selectTab(std::string_view id);
+    /// Gives the keyboard to the contents of the open tab
+    void focusTab();
 
 public:
     // DocumentListener interface
