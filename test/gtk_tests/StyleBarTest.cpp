@@ -260,7 +260,10 @@ std::string labelText(GtkWidget* w) {
 
 bool inRow(GtkWidget* w) { return w && gtk_widget_get_visible(w) && gtk_widget_get_child_visible(w); }
 
+/// How the row looks at this width when it is at rest. While its width is animated, it takes what will fit in the end,
+/// and a slow computer may not have drawn one frame of that yet.
 void allocateRow(GtkWidget* row, int width) {
+    xoj_style_row_box_stop_width_animation(XOJ_STYLE_ROW_BOX(row));
     int height = 0;
     gtk_widget_measure(row, GTK_ORIENTATION_VERTICAL, -1, nullptr, &height, nullptr, nullptr);
     gtk_widget_allocate(row, width, height, -1, nullptr);
