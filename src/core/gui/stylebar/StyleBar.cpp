@@ -250,7 +250,7 @@ struct StyleBar::Controls: public std::enable_shared_from_this<StyleBar::Control
 /**
  * One undo step per slider gesture: while the pointer is down only `live` runs (the label follows); the value is
  * committed on release. A value change without a pointer (keyboard step, scroll) commits at once. An uncommitted value
- * is committed when the popover closes, and dropped when the target changes.
+ * is committed when the popover closes (see newMenuButton), and dropped when the target changes.
  */
 struct StyleBar::Slider {
     std::weak_ptr<Controls> owner;
@@ -273,8 +273,12 @@ struct StyleBar::Slider {
     void press() { pressed = true; }
     /// The pointer cannot be down any more, as when the popover closes
     void finish() {
-        pressed = false;
-        flush();
+        const bool held = std::exchange(pressed, false);
+        if (pending) {
+            flush();
+        } else if (const auto controls = owner.lock(); held && controls) {
+            controls->bar->refresh();  // What came meanwhile was not shown
+        }
     }
     /// The value was meant for something else
     void drop() {
@@ -416,6 +420,14 @@ GtkWidget* StyleBar::newMenuButton(GtkWidget* content, const char* tooltip, GtkW
     building->on(popover, "closed", [this]() {
         if (!morePopover || !gtk_widget_get_visible(GTK_WIDGET(morePopover))) {
             scheduleFocusCanvas();
+        }
+    });
+    // Also while the bar shows values: a slider which stays held would show no other value ever again
+    building->onAlways(popover, "closed", [popover, controls = building.get()]() {
+        for (const auto& s: std::vector(controls->sliders)) {
+            if (gtk_widget_is_ancestor(GTK_WIDGET(s->range), popover)) {
+                s->finish();
+            }
         }
     });
 
@@ -1359,10 +1371,6 @@ GtkWidget* StyleBar::buildFill() {
             grid->rebuild();
         }
     });
-    building->onAlways(popover, "closed", [shapeSlider, strokeSlider]() {
-        shapeSlider->finish();
-        strokeSlider->finish();
-    });
 
     auto shownShapeColor = std::make_shared<std::optional<Color>>();
     auto shownStrokeColor = std::make_shared<std::optional<Color>>();
@@ -2044,8 +2052,6 @@ GtkWidget* StyleBar::buildOpacity() {
     GtkWidget* button = newMenuButton(opacity.root, _("Opacity"), &popover);
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), label);
     gtk_box_append(GTK_BOX(group), button);
-
-    building->onAlways(popover, "closed", [slider]() { slider->finish(); });
 
     building->syncers.emplace_back([label, opacity, slider](const StyleBarState& st) {
         if (slider->pressed || slider->pending) {
