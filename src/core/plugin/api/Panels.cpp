@@ -21,6 +21,7 @@
 #include <vector>         // for vector
 
 #include "control/Control.h"           // for Control
+#include "gui/blocks/Containers.h"     // for ListState
 #include "gui/widgets/ListContents.h"  // for ListContents, ListRow
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/PluginPermissions.h"  // for PluginCallScope
@@ -318,8 +319,7 @@ static int applib_panelsAdd(lua_State* L) {
     def.id = plugin->getId() + "." + id;
     def.label = cleanText(label, std::char_traits<char>::length(label));
     def.icon = findIcon(*plugin, icon, "xoj.panels.add: ");
-    def.list.name = def.label;
-    def.list.empty = empty ? cleanText(empty, std::char_traits<char>::length(empty)) : _("Nothing here");
+    def.empty = empty ? cleanText(empty, std::char_traits<char>::length(empty)) : _("Nothing here");
     def.accelerator = accelerator ? accelerator : "";
     if (hasButtons) {
         def.buttons = readButtons(L, buttons, *plugin);
@@ -382,7 +382,7 @@ static int applib_panelSetRows(lua_State* L) {
     ids.reserve(shown);
     // A list of its own: the script may go on with the one it gave
     lua_createtable(L, static_cast<int>(shown), 0);
-    RowReader reader(L, *plugin, panel->getList().definition().toggle != nullptr);
+    RowReader reader(L, *plugin, panel->definition().list.toggle != nullptr);
     for (size_t n = 1; n <= shown; ++n) {
         lua_rawgeti(L, 2, static_cast<lua_Integer>(n));
         reader.read(n);
@@ -393,8 +393,8 @@ static int applib_panelSetRows(lua_State* L) {
         targets.push_back(reader.target);
         lua_rawseti(L, 3, static_cast<lua_Integer>(n));
     }
-    panel->getList().setRows(std::move(rows), std::move(targets), std::make_shared<const LuaFunction>(*plugin, L),
-                             *count - shown);
+    panel->setRows(std::move(rows), std::move(targets), std::make_shared<const LuaFunction>(*plugin, L),
+                   *count - shown);
     return 0;
 }
 
@@ -408,8 +408,11 @@ static int applib_panelSetRows(lua_State* L) {
 static int applib_panelSelect(lua_State* L) {
     lua_settop(L, 2);
     const auto panel = checkPanel(L);
+    const auto list = panel->getList();
     if (lua_isnil(L, 2)) {
-        panel->getList().getContents().select("");
+        if (list) {
+            list->rows->select("");
+        }
         return 0;
     }
     if (lua_istable(L, 2)) {
@@ -421,10 +424,10 @@ static int applib_panelSelect(lua_State* L) {
     if (id.empty()) {
         throw ScriptError("Panel:select needs the id of a row, a row, or nil");
     }
-    if (!panel->getList().getContents().find(id)) {
+    if (!list || !list->rows->find(id)) {
         throw ScriptError("Panel:select: there is no row with the id \"" + id + "\"");
     }
-    panel->getList().getContents().select(id);
+    list->rows->select(id);
     return 0;
 }
 
@@ -459,7 +462,13 @@ static int applib_panelIndex(lua_State* L) {
     lua_settop(L, 2);
     if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "selected") {
         const auto panel = checkPanel(L);
-        panel->getList().pushRow(L, panel->getList().getContents().getSelected());
+        const auto list = panel->getList();
+        if (list && list->actions) {
+            std::static_pointer_cast<const xoj::plugin::ScriptRows>(list->actions)
+                    ->pushRow(L, list->rows->getSelected());
+        } else {
+            lua_pushnil(L);
+        }
         return 1;
     }
     luaL_getmetafield(L, 1, "__methods");

@@ -30,8 +30,10 @@ struct RowListSpec {
     /// Both get the id of a row. They are called from the main loop: the list may go away meanwhile
     std::function<void(const std::string&)> run;
     std::function<void(const std::string&, bool)> toggle;
-    /// Takes the keyboard: the user has pressed Escape, or there are no rows any more
+    /// Takes the keyboard: the user has pressed Escape
     std::function<void()> leave;
+    /// The list had the keyboard and has no rows any more. If empty: leave()
+    std::function<void()> lost;
 };
 
 /**

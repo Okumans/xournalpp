@@ -4,23 +4,52 @@
 
 #include <utility>  // for move
 
-#include "gui/sidebar/PanelPage.h"  // for PanelPage
-#include "gui/widgets/RowList.h"    // for RowList
+#include "control/Control.h"           // for Control
+#include "gui/MainWindow.h"            // for MainWindow
+#include "gui/XournalView.h"           // for XournalView
+#include "gui/blocks/BlockContents.h"  // for BlockContents
+#include "gui/blocks/BlockView.h"      // for BlockView
+#include "gui/blocks/Containers.h"     // for makeColumn, makeList, ListSpec, ListState
+#include "gui/sidebar/PanelPage.h"     // for PanelPage
+#include "gui/widgets/ListContents.h"  // for ListRow
 
 #include "Plugin.h"  // for Plugin
 
 namespace xoj::plugin {
 
 ScriptPanel::ScriptPanel(Plugin& plugin, PanelDefinition definition):
-        plugin(plugin), def(std::move(definition)), list(std::make_shared<ScriptList>(plugin, def.list)) {}
+        plugin(plugin), def(std::move(definition)), contents(std::make_shared<blocks::BlockContents>()) {
+    setRows({}, {}, nullptr, 0);
+}
+
+std::shared_ptr<blocks::ListState> ScriptPanel::getList() const { return contents->firstState<blocks::ListState>(); }
+
+void ScriptPanel::setRows(std::vector<gui::ListRow> rows, std::vector<DocumentTarget> targets,
+                          std::shared_ptr<const LuaFunction> tables, size_t notShown) {
+    std::vector<std::string> ids;
+    ids.reserve(rows.size());
+    for (const gui::ListRow& row: rows) {
+        ids.push_back(row.id);
+    }
+    blocks::ListSpec list;
+    list.name = def.label;
+    list.empty = def.empty;
+    list.rows = std::move(rows);
+    list.notShown = notShown;
+    list.actions = std::make_shared<ScriptRows>(plugin, alive, def.list, ids, std::move(targets), std::move(tables));
+    // No script can give this id
+    contents->set(blocks::makeColumn("", {blocks::makeList("/rows", std::move(list))}));
+}
 
 SidebarTab ScriptPanel::makeTab(CommandPlace place) const {
     return {def.id,
             def.label,
             def.icon,
             place,
-            [control = plugin.getControl(), makeList = list->widgetMaker(), buttons = def.buttons]() {
-                return std::make_unique<sidebar::PanelPage>(control, makeList(), buttons);
+            [control = plugin.getControl(), contents = this->contents, buttons = def.buttons]() {
+                auto leave = [control]() { gtk_widget_grab_focus(control->getWindow()->getXournal()->getWidget()); };
+                return std::make_unique<sidebar::PanelPage>(
+                        control, std::make_unique<blocks::BlockView>(contents, std::move(leave)), buttons);
             },
             true};
 }
