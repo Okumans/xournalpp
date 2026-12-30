@@ -149,7 +149,10 @@ protected:
         }
         FAIL() << "not in the menu: " << name;
     }
-    static std::string nameOf(GtkWidget* button) { return gtk_widget_get_tooltip_text(button); }
+    static std::string nameOf(GtkWidget* button) {
+        const char* name = button ? gtk_widget_get_tooltip_text(button) : nullptr;
+        return name ? name : "";
+    }
     Names tabs() const {
         Names names;
         for (GtkWidget* b: buttons()) {
@@ -531,6 +534,18 @@ TEST_F(ChangingTabsGtkTest, whatDoesNotFitIsInTheMenu) {
     setWidth(180);
     EXPECT_EQ(inRow(), (Names{PAGES, LAYERS, LAYERSTACK}));
     EXPECT_TRUE(hasMenu());
+}
+
+/// As on a slow computer while something fades
+TEST_F(ChangingTabsGtkTest, theKeyboardComesToTheChosenTabWhileTheProgramOnlyDraws) {
+    setWidth(180);
+    addPanels(5);
+    openMenu();
+    const guint drawing = g_idle_add_full(
+            GDK_PRIORITY_REDRAW, +[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr, nullptr);
+    choose("panel 5");
+    EXPECT_TRUE(waitFor([this] { return nameOf(focus()) == "panel 5"; })) << "it is at " << nameOf(focus());
+    g_source_remove(drawing);
 }
 
 TEST_F(ChangingTabsGtkTest, theBuiltInTabsGoIntoTheMenuToo) {
