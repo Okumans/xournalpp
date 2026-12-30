@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from e2elib import AppSettings, Frame, T, count_color, frame_diff, region, scenario, write_solid_png
 from scenarios_canvas_accent import app_settings
-from scenarios_dialogs_prefs import close_prefs, open_prefs
+from scenarios_dialogs_prefs import close_prefs, open_prefs, open_result, search_preferences
 from scenarios_plugins import DRAWING_TOOL_BUTTONS, add_plugin, reported
 
 ASK = """
@@ -141,16 +141,9 @@ end }
 
 def find_setting(t: T, words: str, above: int = 0) -> None:
     """In the open Preferences: Ctrl+F, the words, and Enter on the result which has this many above it."""
-    t.combo("ctrl+f")
-    t.settle(timeout=2)
-    t.type(words)
-    t.settle(timeout=3, quiet=0.5)
-    t.snap("found " + words)
-    t.key("Return")
-    for _ in range(above):
-        t.key("Down")
-    t.key("Return")
-    t.settle(timeout=3, quiet=0.8)
+    _, results = search_preferences(t, words)
+    t.snap("found " + words, results)
+    open_result(t, results, above)
 
 
 @scenario("forms.settings_page", "plugins")
