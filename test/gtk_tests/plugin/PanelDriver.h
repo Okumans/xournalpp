@@ -62,10 +62,18 @@ protected:
         EXPECT_TRUE(control->getCommands().run("calltest." + name)) << name;
         settle();
     }
-    /// On a busy computer one step of the main loop may take the whole time: what is waiting then is done too
-    static void settle() {
+    /**
+     * On a busy computer one step of the main loop may take the whole time: what is waiting then is done too, and new
+     * rows get their places, which GTK gives them with the next frame. Before that they all lie at the top.
+     */
+    void settle() const {
         xoj::test::runMainLoop(60);
         pump();
+        if (GdkFrameClock* clock = gtk_widget_get_frame_clock(GTK_WIDGET(gtkWindow()))) {
+            const gint64 before = gdk_frame_clock_get_frame_counter(clock);
+            gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_LAYOUT);
+            xoj::test::waitFor([&]() { return gdk_frame_clock_get_frame_counter(clock) > before; }, 2);
+        }
     }
 
     /// The list which is on screen, or nullptr
@@ -106,7 +114,8 @@ protected:
                 found.emplace_back(bounds.origin.y, w);
             }
         }
-        std::sort(found.begin(), found.end());
+        // Never by the address of the widget
+        std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         std::vector<GtkWidget*> widgets;
         for (const auto& [y, w]: found) {
             widgets.push_back(w);
