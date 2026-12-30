@@ -61,6 +61,8 @@ protected:
         control->firePageSelected(page);
         control->getZoomControl()->setZoom(zoom);
         pump();
+        // Scrolling at the edge goes by the clock: how far would depend on how fast the machine is
+        control->getSettings()->setEdgePanSpeed(0);
         tool = type;
     }
 
