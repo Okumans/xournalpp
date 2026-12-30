@@ -86,6 +86,18 @@ protected:
         pump();
     }
 
+    /// Three pages of 200x260 points. Neither the size of the screen nor its resolution matters to them
+    void makeSmallPages() {
+        control->getZoomControl()->setZoomFitMode(false);
+        control->getZoomControl()->setZoom100Value(1);
+        control->getPageBackgroundChangeController()->insertNewPage(1, true);
+        control->getPageBackgroundChangeController()->insertNewPage(2, true);
+        auto* doc = control->getDocument();
+        ASSERT_EQ(doc->getPageCount(), 3U);
+        control->getPageController().setPageSize({doc->getPage(0), doc->getPage(1), doc->getPage(2)}, {200, 260});
+        pump();
+    }
+
     GladeSearchpath paths;
     GtkApplication* app = nullptr;
     std::unique_ptr<Control> control;
@@ -158,19 +170,16 @@ TEST_F(LayoutScrollClampGtkTest, deletingTheLastPageAddsNoPage) {
 /// Pages of the same size which all fit into the view are seen equally much. The rounding of their positions must not
 /// decide which one is the current page.
 TEST_F(LayoutScrollClampGtkTest, theCurrentPageStaysWhenAllPagesAreSeen) {
+    makeSmallPages();
     XournalView* xournal = window->getXournal();
     Layout* layout = xournal->getLayout();
     ZoomControl* zoom = control->getZoomControl();
-    zoom->setZoomFitMode(false);
-    control->getPageBackgroundChangeController()->insertNewPage(1, true);
-    control->getPageBackgroundChangeController()->insertNewPage(2, true);
-    ASSERT_EQ(control->getDocument()->getPageCount(), 3U);
     control->getSettings()->setViewColumns(3);  // side by side, which leaves room for many zooms
     xournal->layoutPages();
 
     std::set<double> zooms;
     for (int step = 0; step < 40; ++step) {
-        zoom->setZoom(0.3 + 0.0013 * step);  // 0.3 is the smallest zoom
+        zoom->setZoom(0.4 + 0.0013 * step);
         pump();
         ASSERT_LE(layout->getTotalPixelHeight(), gtk_widget_get_height(xournal->getWidget()));
         ASSERT_LE(layout->getTotalPixelWidth(), gtk_widget_get_width(xournal->getWidget()));
@@ -186,17 +195,47 @@ TEST_F(LayoutScrollClampGtkTest, theCurrentPageStaysWhenAllPagesAreSeen) {
 
 /// A page of which more is seen still becomes the current one.
 TEST_F(LayoutScrollClampGtkTest, thePageSeenMostIsTheCurrentOne) {
+    makeSmallPages();
     XournalView* xournal = window->getXournal();
-    control->getZoomControl()->setZoomFitMode(false);
-    control->getPageBackgroundChangeController()->insertNewPage(1, true);
-    control->getPageBackgroundChangeController()->insertNewPage(2, true);
-    control->getZoomControl()->setZoom(1);
+    control->getZoomControl()->setZoom(4);
     pump();
     xournal->scrollTo(0);
     pump();
     ASSERT_EQ(control->getCurrentPageNo(), 0U);
     xournal->getLayout()->scrollAbs(0, xournal->getLayout()->getPixelCoordinatesOfEntry(1).y);
     pump();
+    EXPECT_EQ(control->getCurrentPageNo(), 1U);
+}
+
+/// A document is opened with the zoom of the last one, and then its pages are fitted to the width. If they are much
+/// smaller, the middle of the view is soon on the second page.
+TEST_F(LayoutScrollClampGtkTest, fittingTheWidthKeepsTheTopOfTheView) {
+    makeSmallPages();
+    XournalView* xournal = window->getXournal();
+    Layout* layout = xournal->getLayout();
+    ZoomControl* zoom = control->getZoomControl();
+    const auto fit = [&] {
+        zoom->updateZoomFitValue();
+        zoom->setZoomFitMode(true);
+        pump();
+        EXPECT_GT(zoom->getZoom(), 2);
+        zoom->setZoomFitMode(false);
+    };
+
+    zoom->setZoom(0.9);
+    pump();
+    layout->scrollAbs(0, 0);
+    fit();
+    EXPECT_DOUBLE_EQ(layout->getVisibleRect().y, 0);
+    EXPECT_EQ(control->getCurrentPageNo(), 0U);
+
+    zoom->setZoom(1.9);
+    pump();
+    layout->scrollAbs(0, layout->getPixelCoordinatesOfEntry(1).y);
+    pump();
+    ASSERT_NEAR(layout->getVisibleRect().y, layout->getPixelCoordinatesOfEntry(1).y, 1) << "there is room to scroll";
+    fit();
+    EXPECT_NEAR(layout->getVisibleRect().y, layout->getPixelCoordinatesOfEntry(1).y, 2);
     EXPECT_EQ(control->getCurrentPageNo(), 1U);
 }
 
