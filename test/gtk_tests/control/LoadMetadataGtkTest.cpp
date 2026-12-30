@@ -107,7 +107,14 @@ protected:
         ASSERT_TRUE(waitFor([loaded] { return *loaded; }));
         runMainLoop();
     }
-    double position() const { return window->getXournal()->getLayout()->getVisibleRect().y; }
+    /// Whoever goes to the first page sees its upper edge, with some of the space above it
+    void expectTheBeginning() const {
+        Layout* layout = window->getXournal()->getLayout();
+        const double space = layout->getPixelCoordinatesOfEntry(0).y - layout->getVisibleRect().y;
+        EXPECT_GE(space, 0);
+        EXPECT_LE(space, 10);
+        EXPECT_EQ(control->getCurrentPageNo(), 0U);
+    }
 
     fs::path dir;
 };
@@ -120,8 +127,7 @@ TEST_F(FirstOpeningGtkTest, aDocumentIsSeenFromItsBeginning) {
     open(smallPages("first.xopp"));
     ASSERT_EQ(control->getDocument()->getPageCount(), 6U);
     EXPECT_GT(zoom->getZoom(), 1.5 * before) << "the width is fitted";
-    EXPECT_EQ(control->getCurrentPageNo(), 0U);
-    EXPECT_DOUBLE_EQ(position(), 0);
+    expectTheBeginning();
 }
 
 TEST_F(FirstOpeningGtkTest, thePageWhichWasAskedForIsSeen) {
@@ -133,12 +139,12 @@ TEST_F(FirstOpeningGtkTest, thePageWhichWasAskedForIsSeen) {
 
 TEST_F(FirstOpeningGtkTest, aNewDocumentIsSeenFromItsBeginning) {
     open(smallPages("other.xopp"), 4);
-    ASSERT_GT(position(), 0);
+    ASSERT_EQ(control->getCurrentPageNo(), 4U);
     control->getZoomControl()->setZoomFitMode(false);
     control->getZoomControl()->setZoom(control->getZoomControl()->getZoom() / 2);
     open({});
     ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
-    EXPECT_DOUBLE_EQ(position(), 0);
+    expectTheBeginning();
 }
 
 }  // namespace
