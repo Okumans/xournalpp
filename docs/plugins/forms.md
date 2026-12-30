@@ -1,8 +1,9 @@
 # Forms: settings and questions of a plugin
 
-A plugin describes fields, and the program shows them: on the page "Plugins" of the preferences (`xoj.settings.add`) or
-in a dialog (`xoj.dialog`). The names of all functions are in `plugins/luapi_application.def.lua`. A plugin needs
-`api=2` in the section `[plugin]` of its `plugin.ini`, and no permission.
+A plugin describes fields, and the program shows them: on the page "Plugins" of the preferences (`xoj.settings.add`), in
+the style bar while a tool is chosen (`options` of `xoj.tools.add`), or in a dialog (`xoj.dialog`). The names of all
+functions are in `plugins/luapi_application.def.lua`. A plugin needs `api=2` in the section `[plugin]` of its
+`plugin.ini`, and no permission.
 
 ## Fields
 
@@ -13,6 +14,7 @@ A field is a table. The order of the list is the order on the screen.
 | `kind` | one of the kinds below | an error |
 | `id` | letters, digits, `-`, `_` and `.`. In the preferences it is the name of the setting | an error |
 | `label` | text | an error |
+| `shortLabel` | a shorter `label` for the style bar | the `label` |
 | `description` | one or two sentences | none |
 | `default` | a value of the kind | see below |
 | `check` | `function(value, values)`: the text it returns refuses the value, `nil` accepts it | everything is accepted |
@@ -54,7 +56,7 @@ xoj.settings.add{
       default = "stamp.png" },
     { kind = "number", id = "stampWidth", label = "Width", description = "In points. The height follows the picture",
       min = 10, max = 400, default = 48 },
-    { kind = "switch", id = "stampCentered", label = "Center on the pointer",
+    { kind = "switch", id = "stampCentered", label = "Center on the pointer", shortLabel = "Centered",
       description = "Otherwise the pointer is the top left corner", default = true },
   },
 }
@@ -85,6 +87,7 @@ end
 
 xoj.tools.add{
   id = "stamp", label = "Stamp", icon = "stamp.png",
+  options = { "stampWidth", "stampCentered" },
   press = preview,
   move = preview,
   release = function(e)
@@ -127,6 +130,55 @@ xoj.tools.add{
         e.layer:insert{ kind = "image", image = picture, x = e.x + width - 20, y = e.y + 4, width = 16, height = 16 }
       end
     end)
+  end,
+}
+```
+
+## Options of a tool
+
+`options` of `xoj.tools.add` puts fields into the style bar, behind the color and the width of the tool. What does not
+fit goes into the menu "⋯" at its end. A tool has at most 8, of the kinds `"switch"`, `"number"`, `"choice"` and
+`"color"`. Each entry is one of these:
+
+- the `id` of a field which `xoj.settings.add` has added before, as in the stamp above. The user finds it in the
+  preferences and in the bar
+- a field as a table. It is in the bar only
+
+Both are settings of the plugin with one value: read them with `xoj.settings.get(id)`. Two tools may name the same
+`id`. If a group is removed, its fields leave the bar, and come back when they are added again.
+
+In the bar each change is stored at once: with the click, when a slider is let go, and with Enter or a click elsewhere
+after typing. Escape gives up what was typed. `check` works as elsewhere. Its `values` are those of the same group, or
+those of all tables in `options`.
+
+```lua
+local xoj = require("xoj")
+local get = xoj.settings.get
+
+local function frame(e)
+  return {
+    kind = "shape", shape = get("frameShape"),
+    x = math.min(e.x, e.start.x), y = math.min(e.y, e.start.y),
+    width = math.abs(e.x - e.start.x), height = math.abs(e.y - e.start.y),
+    color = e.color, lineWidth = e.lineWidth, fill = get("frameFilled") and e.color or nil,
+  }
+end
+
+local function preview(e)
+  return { frame(e) }
+end
+
+xoj.tools.add{
+  id = "frame", label = "Frame", icon = "view-grid-symbolic", color = 0x1a5fb4, widths = { 0.5, 1, 1.5, 2.5, 5 },
+  options = {
+    { kind = "choice", id = "frameShape", label = "Shape",
+      choices = { { id = "rectangle", label = "Rectangle" }, { id = "ellipse", label = "Ellipse" } } },
+    { kind = "switch", id = "frameFilled", label = "Filled" },
+  },
+  press = preview,
+  move = preview,
+  release = function(e)
+    xoj.document.edit("Draw frame", function() e.layer:insert(frame(e)) end)
   end,
 }
 ```
@@ -226,4 +278,4 @@ xoj.commands.add{
 
 `check` is called often and has to be quick. It can read the document and the settings, but not change the document or open anything. In a dialog OK
 goes to the first refused field. In the preferences, a value which is refused is not stored when they are closed, and the
-user is told so.
+user is told so. In the style bar the old value stays; the reason is shown below what was typed, or on a toast.

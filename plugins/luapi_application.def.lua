@@ -1472,6 +1472,7 @@ function xoj.commands.run(id) end
 --- A field is a table with these entries:
 ---  - kind: see below. id: letters, digits, "-", "_" and ".". label: what the user reads. These three are needed
 ---  - description: one or two sentences more
+---  - shortLabel: used in place of `label` where there is little room: in the style bar, see xoj.tools.add
 ---  - default: the value it begins with
 ---  - check: function(value, values), called when the user leaves the field and with "OK". A text which it returns
 --- refuses the value and is shown below the field, nil accepts it. `values` has all fields by id. It cannot change the
@@ -1820,7 +1821,7 @@ function xoj.toast(text) end
 --- 
 --- @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
 --- description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,
---- toolbar:boolean, deviceButtons:boolean}
+--- toolbar:boolean, deviceButtons:boolean, options:(string|table)[]}
 ---   `id`, `label` and `press` are needed, the others are optional
 ---  - id: letters, digits, "-", "_" and "."; other tools of the plugin have other ids
 ---  - icon: the name of an icon, or an image in the folder of the plugin
@@ -1829,6 +1830,10 @@ function xoj.toast(text) end
 ---    and is chosen in the style bar
 ---  - widths: five widths in points, from very fine to very thick. If given, the tool has a width of its own,
 ---    which starts with the third one and is chosen in the style bar
+---  - options: up to 8, which the style bar offers behind the color and the width while the tool is chosen. Each is the
+---    id of a field of xoj.settings.add, or a table as in its `fields`, which is then no setting in the preferences. In
+---    both cases read it with xoj.settings.get(id): a change is stored at once. The kinds "switch", "number", "choice"
+---    and "color" can be there
 ---  - accelerator, canvasKey: as of xoj.commands.add
 ---  - toolbar: whether there is a button at the end of the toolbar (default: true)
 ---  - deviceButtons: whether the preferences offer the tool for a button of the pen or the mouse (default: true)

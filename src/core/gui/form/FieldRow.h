@@ -17,17 +17,11 @@
 #include "util/Json.h"              // for Value
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 
-#include "filesystem.h"  // for path
-
 namespace xoj::form {
 
 class Field;
 
-/// A file which the user chose for reading in the window for it
-struct PickedFile {
-    std::string path;  ///< The value of the field
-    fs::path real;     ///< What it was when it was chosen, without links
-};
+struct PickedFile;
 
 class FieldRow {
 public:

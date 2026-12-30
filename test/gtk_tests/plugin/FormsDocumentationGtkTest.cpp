@@ -52,7 +52,7 @@ protected:
 
 TEST_F(FormsDocumentation, everyExampleLoads) {
     const auto all = examples();
-    ASSERT_GE(all.size(), 3U);
+    ASSERT_GE(all.size(), 5U);
     const std::string stamp = (PROJECT / "plugins" / "DrawingTools" / "stamp.png").string();
     for (const std::string& example: all) {
         // A plugin brings its pictures along

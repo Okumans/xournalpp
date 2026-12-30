@@ -7,7 +7,7 @@ xoj.settings.add{
       default = "stamp.png" },
     { kind = "number", id = "stampWidth", label = "Width", description = "In points. The height follows the picture",
       min = 10, max = 400, default = 48 },
-    { kind = "switch", id = "stampCentered", label = "Center on the pointer",
+    { kind = "switch", id = "stampCentered", label = "Center on the pointer", shortLabel = "Centered",
       description = "Otherwise the pointer is the top left corner", default = true },
   },
 }
@@ -38,6 +38,7 @@ end
 
 xoj.tools.add{
   id = "stamp", label = "Stamp", icon = "stamp.png",
+  options = { "stampWidth", "stampCentered" },
   press = preview,
   move = preview,
   release = function(e)

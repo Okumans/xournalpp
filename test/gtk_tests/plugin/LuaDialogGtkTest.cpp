@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "control/Control.h"
+#include "control/actions/ActionDatabase.h"
 #include "control/toolstyle/ToolController.h"
 
 #include "FormDriver.h"
@@ -276,6 +277,31 @@ TEST_F(LuaDialogTest, okGoesToTheFirstRefusedField) {
     EXPECT_EQ(p.output(), Strings{});
     dialog.ok();
     EXPECT_EQ(p.output(), Strings{"x 2 5"});
+}
+
+/// A script may open its dialog and then wait in a main loop of its own. app.changeActionState() tells the listeners of
+/// the action at once: what they do happens while the script waits
+TEST_F(LuaDialogTest, theChecksRefuseWhileTheScriptWaits) {
+    TestPlugin& p = load("function run()\n" + std::string(FROM_TO) + R"LUA(
+        local start = os.clock()
+        while os.clock() - start < 0.1 do end
+        app.changeActionState("grid-snapping", not app.getActionState("grid-snapping"))
+        report("goes on")
+    end)LUA");
+    auto action = control->getActionDatabase()->getAction(Action::GRID_SNAPPING);
+    const gulong handler =
+            g_signal_connect(action.get(), "notify::state", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer) {
+                                 pump();
+                                 const DialogDriver dialog;
+                                 dialog.type("Name", "x");
+                                 dialog.type("From", "9");
+                                 dialog.ok();
+                                 EXPECT_EQ(dialog.message("To"), "From 9 to 5 is empty");
+                             }),
+                             nullptr);
+    EXPECT_TRUE(p.call("run"));
+    g_signal_handler_disconnect(action.get(), handler);
+    EXPECT_EQ(p.output(), Strings{"goes on"});
 }
 
 TEST_F(LuaDialogTest, aFieldIsCheckedWhenItIsLeft) {

@@ -40,6 +40,12 @@ void insertActionGroup(GtkWidget* widget, const char* prefix, GActionGroup* grou
 void setAccessibleLabel(GtkWidget* widget, const char* label);
 
 /**
+ * @brief A screen reader says the text now. Use it in place of gtk_accessible_announce(), which crashes with GTK 4.14
+ * if the desktop has no service for screen readers
+ */
+void announce(GtkWidget* widget, const char* text);
+
+/**
  * @brief Show the full text of the label in a tooltip while the label has to cut it
  */
 void setTooltipWhenEllipsized(GtkLabel* label);
