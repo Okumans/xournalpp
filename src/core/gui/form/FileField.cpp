@@ -7,6 +7,7 @@
 
 #include <adwaita.h>
 
+#include "util/GtkUtil.h"      // for setAccessibleNameAndValue
 #include "util/StringUtils.h"  // for char_cast
 #include "util/i18n.h"         // for _
 
@@ -182,7 +183,7 @@ public:
         const std::string path = pathOf(value);
         const std::string name = nameOf(path, options.mode);
         gtk_label_set_text(GTK_LABEL(label), name.c_str());
-        nameWithValue(widget, field, name);
+        xoj::util::gtk::setAccessibleNameAndValue(widget, field.getLabel(), name);
         gtk_widget_set_tooltip_text(widget, (tooltipOf(field) + (path.empty() ? "" : "\n" + path)).c_str());
         gtk_widget_set_visible(reset, !isSame(value, field.getDefault()));
     }

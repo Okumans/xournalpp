@@ -388,6 +388,32 @@ TEST_F(PluginToastTest, aLongTextIsCutAndAnEmptyOneRefused) {
     EXPECT_EQ(g_utf8_strlen(texts.front().c_str(), -1), 201) << texts.front();
 }
 
+TEST_F(PluginToastTest, aLongTextIsReadToItsEnd) {
+    // The second text goes into the toast of the first one
+    auto& p = load("function lines() xoj.toast('a\\nb\\nc\\nd\\ne\\nf\\ng') end\n"
+                   "function long() xoj.toast('The export could not be written because the folder is gone') end");
+    ASSERT_TRUE(p.call("lines"));
+    Strings texts = shown();
+    ASSERT_EQ(texts.size(), 1U);
+    EXPECT_EQ(texts.front(), "a\nb\nc\nd\ne\u2026") << "not as high as the window";
+
+    ASSERT_TRUE(p.call("long"));
+    GtkWidget* label = nullptr;
+    const std::function<void(GtkWidget*)> find = [&](GtkWidget* w) {
+        if (GTK_IS_LABEL(w) && std::string_view(gtk_label_get_text(GTK_LABEL(w))).starts_with("The export")) {
+            label = w;
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+            find(c);
+        }
+    };
+    pump();
+    find(GTK_WIDGET(window->getToastOverlay()));
+    ASSERT_NE(label, nullptr) << "the toast takes the new text";
+    EXPECT_TRUE(gtk_label_get_wrap(GTK_LABEL(label)));
+    EXPECT_EQ(gtk_label_get_ellipsize(GTK_LABEL(label)), PANGO_ELLIPSIZE_NONE);
+}
+
 TEST_F(PluginToastTest, aTextWhichIsNotUtf8IsShownAnyway) {
     run("xoj.toast('a\\255b')");
     const Strings texts = shown();

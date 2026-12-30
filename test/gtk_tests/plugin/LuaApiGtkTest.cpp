@@ -13,12 +13,16 @@
 #include <gtest/gtest.h>
 
 #include "../PageViewTestPeer.h"
+#include "control/NavigationHistory.h"
 #include "control/PageBackgroundChangeController.h"
+#include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"  // for ToolHandler
 #include "control/files/DocumentOpener.h"
 #include "control/layer/LayerController.h"
+#include "control/pages/PageController.h"
 #include "model/DocumentListener.h"
 #include "model/Text.h"
+#include "model/XojPage.h"
 
 #include "DocumentEdit.h"
 #include "LuaApiFixture.h"
@@ -631,6 +635,55 @@ TEST_F(LuaApiTest, changeBackgroundPdfPageNrSameSizeNotifiesViewsAndRerenders) {
     EXPECT_EQ(listener.lastPage, 0u);
     EXPECT_TRUE(waitForCondition([this] { return centerPixel(view) == 0x0000FFU; }))
             << "canvas still shows old PDF page pixel: 0x" << std::hex << centerPixel(view);
+}
+
+/// Pages, on the first of which the user is
+class LuaScrollTest: public LuaApiTest {
+protected:
+    void SetUp() override {
+        LuaApiTest::SetUp();
+        for (size_t i = 1; i < 4; ++i) {
+            control->getPageController().insertPage(std::make_shared<XojPage>(595, 842), i, false);
+        }
+        control->getScrollHandler()->scrollToPage(size_t{0});
+        pump();
+        control->getNavigationHistory()->reset();
+    }
+    size_t page() const { return control->getCurrentPageNo(); }
+    /// The places which "Back" leads to, going there
+    std::vector<size_t> back() {
+        std::vector<size_t> places;
+        while (control->getNavigationHistory()->canNavigate(-1)) {
+            control->getNavigationHistory()->navigate(-1);
+            pump();
+            places.push_back(page());
+        }
+        return places;
+    }
+};
+
+TEST_F(LuaScrollTest, aCommandWhichScrollsLeavesOnePlaceForBack) {
+    TestPlugin& p = load("function far() app.scrollToPage(3) end\n"
+                         "function tour() for i = 1, 40 do app.scrollToPage(i % 4 + 1) end end");
+    ASSERT_TRUE(p.call("far"));
+    pump();
+    ASSERT_EQ(page(), 2u);
+    EXPECT_EQ(back(), std::vector<size_t>{0});
+
+    control->getNavigationHistory()->reset();
+    ASSERT_TRUE(p.call("tour"));
+    pump();
+    EXPECT_EQ(back(), std::vector<size_t>{0}) << "not one for each step";
+}
+
+TEST_F(LuaScrollTest, noPlaceWithoutAnotherPageOrAnActionOfTheUser) {
+    TestPlugin& p = load("app.scrollToPage(2)\nfunction stay() app.scrollToPage(2) end");
+    pump();
+    ASSERT_EQ(page(), 1u) << "while the plugin was loaded";
+    EXPECT_EQ(back(), std::vector<size_t>{});
+    ASSERT_TRUE(p.call("stay"));
+    pump();
+    EXPECT_EQ(back(), std::vector<size_t>{});
 }
 
 }  // namespace

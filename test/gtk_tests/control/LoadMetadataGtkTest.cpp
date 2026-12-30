@@ -107,12 +107,13 @@ protected:
         ASSERT_TRUE(waitFor([loaded] { return *loaded; }));
         runMainLoop();
     }
-    /// Whoever goes to the first page sees its upper edge, with some of the space above it
+    /// Scrolled up as far as going to the first page does it, which leaves a few pixels of the space above it out. A
+    /// page which fits into the view is centered, so its place on the screen says nothing
     void expectTheBeginning() const {
         Layout* layout = window->getXournal()->getLayout();
-        const double space = layout->getPixelCoordinatesOfEntry(0).y - layout->getVisibleRect().y;
-        EXPECT_GE(space, 0);
-        EXPECT_LE(space, 10);
+        const double top = layout->getVisibleRect().y;
+        EXPECT_LE(top, 10);
+        EXPECT_GE(layout->getPixelCoordinatesOfEntry(0).y, top);
         EXPECT_EQ(control->getCurrentPageNo(), 0U);
     }
 

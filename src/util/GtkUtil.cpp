@@ -122,6 +122,10 @@ void setAccessibleLabel(GtkWidget* widget, const char* label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
 
+void setAccessibleNameAndValue(GtkWidget* widget, const std::string& name, const std::string& value) {
+    setAccessibleLabel(widget, (name + ", " + value).c_str());
+}
+
 void announce(GtkWidget* widget, const char* text) {
     // Without such a service GTK takes the context which is made for its tests. It reaches nobody, and in GTK 4.14 it
     // has no function for this: GTK would call a null pointer

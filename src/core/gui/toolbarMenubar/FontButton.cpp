@@ -6,6 +6,7 @@
 #include <pango/pango.h>  // for PangoFontDescription
 
 #include "control/actions/ActionDatabase.h"       // for ActionDatabase
+#include "gui/FontWindows.h"                      // for setFont, getFont
 #include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractToolItem
 #include "gui/toolbarMenubar/ToolbarIcon.h"
 #include "util/GtkUtil.h"  // for setWidgetFollowActionEnabled
@@ -17,11 +18,11 @@ static constexpr const char* ICON_NAME = "xopp-font-button";
 namespace {
 
 void fontDescChangedCallback(GObject* obj, GParamSpec*, gpointer actionPtr) {
-    const PangoFontDescription* desc = gtk_font_dialog_button_get_font_desc(GTK_FONT_DIALOG_BUTTON(obj));
+    const auto desc = xoj::fonts::getFont(GTK_FONT_DIALOG_BUTTON(obj));
     if (!desc) {
         return;
     }
-    gchar* str = pango_font_description_to_string(desc);
+    gchar* str = pango_font_description_to_string(desc.get());
     g_action_change_state(G_ACTION(actionPtr), g_variant_new_string(str));
     g_free(str);
 }
@@ -45,7 +46,7 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
         const char* descStr = font ? g_variant_get_string(font.get(), nullptr) : nullptr;
         if (descStr && *descStr) {
             PangoFontDescription* desc = pango_font_description_from_string(descStr);
-            gtk_font_dialog_button_set_font_desc(GTK_FONT_DIALOG_BUTTON(btn), desc);
+            xoj::fonts::setFont(GTK_FONT_DIALOG_BUTTON(btn), desc);
             pango_font_description_free(desc);
         }
 
@@ -61,7 +62,7 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
                     PangoFontDescription* desc = pango_font_description_from_string(str);
                     g_signal_handlers_block_by_func(btnPtr, reinterpret_cast<gpointer>(fontDescChangedCallback),
                                                     action);
-                    gtk_font_dialog_button_set_font_desc(GTK_FONT_DIALOG_BUTTON(btnPtr), desc);
+                    xoj::fonts::setFont(GTK_FONT_DIALOG_BUTTON(btnPtr), desc);
                     g_signal_handlers_unblock_by_func(btnPtr, reinterpret_cast<gpointer>(fontDescChangedCallback),
                                                       action);
                     pango_font_description_free(desc);
