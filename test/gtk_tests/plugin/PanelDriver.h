@@ -42,10 +42,12 @@ protected:
         gtk_window_set_default_size(gtkWindow(), 1000, 700);
         control->setShowSidebar(true);
         xoj::test::runMainLoop();
+        pump();
     }
     void openPanel(const std::string& id = "calltest.p") {
         control->getSidebar()->selectTab(id);
         xoj::test::runMainLoop();
+        pump();
     }
     void TearDown() override {
         destroyMessageDialogs();
@@ -58,7 +60,11 @@ protected:
         EXPECT_TRUE(control->getCommands().run("calltest." + name)) << name;
         settle();
     }
-    static void settle() { xoj::test::runMainLoop(60); }
+    /// On a busy computer one step of the main loop may take the whole time: what is waiting then is done too
+    static void settle() {
+        xoj::test::runMainLoop(60);
+        pump();
+    }
 
     /// The list which is on screen, or nullptr
     GtkWidget* list() const {
