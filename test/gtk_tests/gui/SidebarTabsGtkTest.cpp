@@ -78,6 +78,13 @@ protected:
         runMainLoop();  // and what the sidebar and the window do about the new document
     }
 
+    /// As the next start of the program, with the settings of this one
+    void restart() {
+        control->saveSettings();
+        SidebarGtkFixture::TearDown();
+        SidebarGtkFixture::SetUp();
+    }
+
     // Everything is read from the widgets: this is what the user has
     std::vector<GtkWidget*> buttons() const {
         std::vector<GtkWidget*> result;
@@ -228,6 +235,28 @@ TEST_F(SidebarTabsGtkTest, aJobWhichBlocksTheProgramGreysAllTabs) {
          w = gtk_widget_get_next_sibling(w)) {
         EXPECT_TRUE(gtk_widget_is_sensitive(w));
     }
+}
+
+TEST_F(SidebarTabsGtkTest, aStartOpensTheFirstTab) {
+    click(LAYERS);
+    restart();
+    EXPECT_EQ(openTab(), PAGES);
+}
+
+TEST_F(SidebarTabsGtkTest, theBuiltInTabsFitIntoTheDefaultWidth) {
+    open("book.pdf");
+    setWidth(180);
+    EXPECT_EQ(gtk_widget_get_width(window->get("sidebar")), 180);
+    GtkWidget* row = window->get("bxSidebarTopActions");
+    float end = 0;
+    for (GtkWidget* b: buttons()) {
+        EXPECT_TRUE(gtk_widget_get_mapped(b)) << nameOf(b);
+        const auto bounds = boundsIn(b, row);
+        EXPECT_EQ(bounds.size.width, 30) << nameOf(b);
+        EXPECT_EQ(bounds.origin.x, end) << nameOf(b);
+        end = bounds.origin.x + bounds.size.width + 2;
+    }
+    EXPECT_EQ(buttons().size(), 4u);
 }
 
 /// A tab as a plugin can have it: it knows nothing of the document
