@@ -1235,7 +1235,6 @@ void XojPageView::rerenderPageForTarget(double zoom, int dpiScale) {
         }
         this->pendingPreloadGeneration.reset();
     }
-    this->links.pageChanged();
     this->lastHoverSample.reset();
     this->xournal->getControl()->getScheduler()->addRerenderPage(this);
 }

@@ -38,6 +38,8 @@
 #include "view/DocumentView.h"
 #include "view/RenderPlan.h"
 
+#include "PdfLibraryHold.h"
+
 namespace {
 /// 700 % on a screen of 96 dpi
 constexpr double HIGH_ZOOM = 7 * 4.0 / 3;
@@ -441,6 +443,28 @@ TEST_F(HighZoomGtkTest, theNextPageIsRenderedBeforeItIsScrolledIntoView) {
     auto* second = xournal->getViewFor(1);
     ASSERT_FALSE(second->isVisible());
     EXPECT_TRUE(waitFor([&] { return PageViewTestPeer::bufferZoom(second) == xournal->getZoom(); }));
+}
+
+/// Scrolling renders another part of the page while the pointer moves
+TEST_F(HighZoomGtkTest, thePointerDoesNotWaitForThePdfAfterScrolling) {
+    scrollTo(0, 0);
+    zoomTo(HIGH_ZOOM);
+    control->getScheduler()->stop();
+    pump();
+    const auto pdfPage = control->getDocument()->getPdfPage(0);
+    ASSERT_TRUE(pdfPage);
+    const auto findsLinksWithoutThePdf = [&] {
+        xoj::test::PdfLibraryHold library(pdfPage);
+        PageViewTestPeer::linkAt(view, pos(300, 300));
+        return library.isHeld();
+    };
+    PageViewTestPeer::linkAt(view, pos(300, 300));
+    ASSERT_TRUE(findsLinksWithoutThePdf()) << "the links of the page are known";
+    scrollTo(150, 200);
+    canvasPicture(canvas());
+    ASSERT_FALSE(isSharp(*view)) << "tests nothing";
+    EXPECT_TRUE(findsLinksWithoutThePdf());
+    control->getScheduler()->start();
 }
 
 }  // namespace
