@@ -172,3 +172,48 @@ TEST(PdfCacheTest, ConcurrentUpdateSettingsEvictAndRender) {
 
     EXPECT_LE(cache.getEntryCount(), 4U);
 }
+
+namespace {
+/// Renders a part of page 0 onto a target of 200x200 pixels, as a render job does
+std::vector<uint32_t> renderPart(PdfCache& cache, double x, double y, double zoom) {
+    auto [surf, cr] = makeTarget(200, 200);
+    cairo_translate(cr.get(), -x * zoom, -y * zoom);
+    cairo_scale(cr.get(), zoom, zoom);
+    cache.render(cr.get(), 0, zoom, 400.0, 400.0);
+    cairo_surface_flush(surf.get());
+    std::vector<uint32_t> out(200 * 200);
+    std::memcpy(out.data(), cairo_image_surface_get_data(surf.get()), out.size() * 4);
+    return out;
+}
+}  // namespace
+
+TEST(PdfCacheTest, OfALargePageOnlyThePartWhichIsDrawnIsRendered) {
+    TempSettingsFile temp("pdf_cache_part.xml");
+    PdfCache cache(createInMemoryPdf(1), &temp.settings);
+    renderPart(cache, 10, 10, 20.0);
+    EXPECT_LE(cache.getCurrentBytes(), 202U * 202U * 4U);
+
+    // The same part, and a smaller one in it (a stroke was removed there), are painted from the cache
+    renderPart(cache, 10, 10, 20.0);
+    EXPECT_EQ(cache.getEntryCount(), 1U);
+
+    // Another part of the page: not a cached picture of the wrong place
+    PdfCache fresh(createInMemoryPdf(1), &temp.settings);
+    const auto elsewhere = renderPart(cache, 115, 115, 20.0);
+    EXPECT_EQ(elsewhere, renderPart(fresh, 115, 115, 20.0));
+    EXPECT_NE(elsewhere, renderPart(cache, 10, 10, 20.0));
+}
+
+TEST(PdfCacheTest, APartDoesNotTakeThePlaceOfTheWholePage) {
+    TempSettingsFile temp("pdf_cache_part_whole.xml");
+    PdfCache cache(createInMemoryPdf(1), &temp.settings);
+    renderPart(cache, 0, 0, 1.0);
+    const size_t whole = cache.getCurrentBytes();
+    EXPECT_EQ(whole, 400U * 400U * 4U);
+    renderPart(cache, 10, 10, 20.0);
+    EXPECT_EQ(cache.getEntryCount(), 2U);
+    EXPECT_EQ(cache.getCachedZoom(0), 1.0);
+    cache.evictAllExcept({});
+    EXPECT_EQ(cache.getEntryCount(), 0U);
+    EXPECT_EQ(cache.getCurrentBytes(), 0U);
+}
