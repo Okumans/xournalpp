@@ -3,8 +3,8 @@
 #include <utility>  // for move
 
 #include "control/Control.h"                 // for Control
+#include "gui/blocks/BlockView.h"            // for BlockView
 #include "gui/toolbarMenubar/ToolbarIcon.h"  // for newToolbarIcon
-#include "gui/widgets/RowList.h"             // for RowList
 #include "util/GtkUtil.h"                    // for setAccessibleLabel
 
 namespace xoj::sidebar {
@@ -19,13 +19,13 @@ void describeButton(GtkWidget* button, const CommandSpec& command) {
 }
 }  // namespace
 
-PanelPage::PanelPage(Control* control, std::unique_ptr<xoj::gui::RowList> contents,
+PanelPage::PanelPage(Control* control, std::unique_ptr<xoj::blocks::BlockView> view,
                      const std::vector<std::string>& buttonIds):
         AbstractSidebarPage(control),
         widget(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt),
-        contents(std::move(contents)),
+        view(std::move(view)),
         buttons(GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2))) {
-    gtk_box_append(GTK_BOX(widget.get()), this->contents->getWidget());
+    gtk_box_append(GTK_BOX(widget.get()), this->view->getWidget());
     gtk_widget_add_css_class(GTK_WIDGET(buttons), "sidebar-action-bar");
     gtk_widget_set_visible(GTK_WIDGET(buttons), false);
     gtk_box_append(GTK_BOX(widget.get()), GTK_WIDGET(buttons));

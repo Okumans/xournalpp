@@ -12,15 +12,24 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <memory>  // for shared_ptr
-#include <string>  // for string
-#include <vector>  // for vector
+#include <cstddef>  // for size_t
+#include <memory>   // for shared_ptr
+#include <string>   // for string
+#include <vector>   // for vector
 
 #include "gui/sidebar/SidebarTabs.h"  // for SidebarTab
+#include "model/DocumentTarget.h"     // for DocumentTarget
 
-#include "ScriptList.h"  // for ListDefinition, ScriptList
+#include "ScriptRows.h"  // for ListFunctions
 
 class Plugin;
+namespace xoj::blocks {
+class BlockContents;
+struct ListState;
+}  // namespace xoj::blocks
+namespace xoj::gui {
+struct ListRow;
+}
 
 namespace xoj::plugin {
 
@@ -31,7 +40,8 @@ struct PanelDefinition {
     std::string icon;
     std::string accelerator;
     std::vector<std::string> buttons;  ///< Ids of commands
-    ListDefinition list;               ///< What it holds
+    std::string empty;                 ///< The text in place of an empty list
+    ListFunctions list;                ///< Of the list which setRows() makes
 };
 
 class ScriptPanel final {
@@ -39,13 +49,18 @@ public:
     ScriptPanel(Plugin& plugin, PanelDefinition definition);
 
     const PanelDefinition& definition() const { return def; }
-    ScriptList& getList() const { return *list; }
+    /// The first list of the panel, or nullptr
+    std::shared_ptr<blocks::ListState> getList() const;
+    /// The short form of a content with one list
+    void setRows(std::vector<gui::ListRow> rows, std::vector<DocumentTarget> targets,
+                 std::shared_ptr<const LuaFunction> tables, size_t notShown);
     SidebarTab makeTab(CommandPlace place) const;
 
 private:
     Plugin& plugin;
     const PanelDefinition def;
-    const std::shared_ptr<ScriptList> list;
+    const std::shared_ptr<blocks::BlockContents> contents;
+    const std::shared_ptr<const void> alive = std::make_shared<int>();  ///< Gone: no function is called any more
 };
 
 }  // namespace xoj::plugin

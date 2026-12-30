@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * A tab of the sidebar with contents which know nothing of the sidebar, and buttons below them
+ * A tab of the sidebar with a view of blocks, which knows nothing of the sidebar, and buttons below them
  *
  * @license GNU GPLv2 or later
  */
@@ -20,8 +20,8 @@
 
 #include "AbstractSidebarPage.h"  // for AbstractSidebarPage
 
-namespace xoj::gui {
-class RowList;
+namespace xoj::blocks {
+class BlockView;
 }
 
 namespace xoj::sidebar {
@@ -29,7 +29,7 @@ namespace xoj::sidebar {
 class PanelPage final: public AbstractSidebarPage, private CommandListener {
 public:
     /// @param buttons ids of commands
-    PanelPage(Control* control, std::unique_ptr<xoj::gui::RowList> contents, const std::vector<std::string>& buttons);
+    PanelPage(Control* control, std::unique_ptr<xoj::blocks::BlockView> view, const std::vector<std::string>& buttons);
     ~PanelPage() override;
 
     void enableSidebar() override {}
@@ -46,7 +46,7 @@ private:
     void commandLabelChanged(const Command& command) override;
 
     xoj::util::WidgetSPtr widget;
-    std::unique_ptr<xoj::gui::RowList> contents;
+    std::unique_ptr<xoj::blocks::BlockView> view;
     GtkBox* buttons = nullptr;
     xoj::util::Registration listening;
 };
