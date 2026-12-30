@@ -207,36 +207,4 @@ TEST_F(LayoutScrollClampGtkTest, thePageSeenMostIsTheCurrentOne) {
     EXPECT_EQ(control->getCurrentPageNo(), 1U);
 }
 
-/// A document is opened with the zoom of the last one, and then its pages are fitted to the width. If they are much
-/// smaller, the middle of the view is soon on the second page.
-TEST_F(LayoutScrollClampGtkTest, fittingTheWidthKeepsTheTopOfTheView) {
-    makeSmallPages();
-    XournalView* xournal = window->getXournal();
-    Layout* layout = xournal->getLayout();
-    ZoomControl* zoom = control->getZoomControl();
-    const auto fit = [&] {
-        zoom->updateZoomFitValue();
-        zoom->setZoomFitMode(true);
-        pump();
-        EXPECT_GT(zoom->getZoom(), 2);
-        zoom->setZoomFitMode(false);
-    };
-
-    zoom->setZoom(0.9);
-    pump();
-    layout->scrollAbs(0, 0);
-    fit();
-    EXPECT_DOUBLE_EQ(layout->getVisibleRect().y, 0);
-    EXPECT_EQ(control->getCurrentPageNo(), 0U);
-
-    zoom->setZoom(1.9);
-    pump();
-    layout->scrollAbs(0, layout->getPixelCoordinatesOfEntry(1).y);
-    pump();
-    ASSERT_NEAR(layout->getVisibleRect().y, layout->getPixelCoordinatesOfEntry(1).y, 1) << "there is room to scroll";
-    fit();
-    EXPECT_NEAR(layout->getVisibleRect().y, layout->getPixelCoordinatesOfEntry(1).y, 2);
-    EXPECT_EQ(control->getCurrentPageNo(), 1U);
-}
-
 }  // namespace

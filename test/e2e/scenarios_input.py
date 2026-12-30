@@ -25,8 +25,7 @@ def tool_accels(t: T) -> None:
              ("ctrl+shift+r", "select_region")]
     for spec, name in cases:
         t.combo(spec)
-        t.settle(timeout=2, quiet=0.15)
-        t.check(t.tool_active(name), f"{spec} activates the {name} tool", "")
+        t.check(t.wait_for(lambda: t.tool_active(name), 5, what=name), f"{spec} activates the {name} tool", "")
     t.snap("last")
 
 
