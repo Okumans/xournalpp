@@ -3,8 +3,12 @@
 # Usage: run-gtk-tests-in-parts.sh wayland|x11 <test program> <folder of the core dumps>
 # wayland needs cage, x11 needs xvfb-run. XOPP_TEST_PARTS sets the number of parts instead of the number of processors.
 #
-# The exit status is 0 only if every part ran at least one test and passed, and if the parts together ran as many tests
-# as the whole program has.
+# Several machines can share the tests: XOPP_TEST_SLICE=2/3 runs the second of three slices.
+# XOPP_TEST_NAMES=<folder> writes the names of all the tests of the program to all.txt there, and those which ran to
+# ran.txt. check-test-slices.sh compares them.
+#
+# The exit status is 0 only if every part ran at least one test and passed, and if the parts together ran every test of
+# the slice.
 set -u
 
 usage() {
@@ -27,6 +31,15 @@ alone='RandomUndoGtk.*'
 parts=${XOPP_TEST_PARTS:-$(($(nproc) - 1))}
 [ "$parts" -ge 1 ] || parts=1
 [ "$parts" -le 3 ] || parts=3
+
+slice=${XOPP_TEST_SLICE:-1/1}
+if ! [[ $slice =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
+    echo "XOPP_TEST_SLICE is '$slice', but has to be like 1/2 or 2/2" >&2
+    exit 2
+fi
+slice=${BASH_REMATCH[1]}
+slices=${BASH_REMATCH[2]}
+shards=$((parts * slices))
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
@@ -71,12 +84,12 @@ start() {
         export XOPP_CRASH_PID_FILE=$dir/pid
         if [ "$display" = wayland ]; then
             WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-                "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" in_cage "$program" "--gtest_filter=$2"
+                "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" in_cage "$program" "--gtest_filter=$2" "--gtest_output=xml:$dir/results.xml"
         else
             # The server numbers are far apart: two calls of xvfb-run -a can otherwise pick the same one.
             GDK_BACKEND=x11 "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" \
                 xvfb-run -a -n $((100 + 20 * number)) \
-                sh -c "$write_pid" sh "$program" "--gtest_filter=$2"
+                sh -c "$write_pid" sh "$program" "--gtest_filter=$2" "--gtest_output=xml:$dir/results.xml"
         fi
         echo $? > "$dir/status"
     ) > "$dir.log" 2>&1 &
@@ -101,16 +114,30 @@ interrupted() {
 }
 trap interrupted INT TERM
 
-# The number of tests of the whole program, without the disabled ones
-whole=$(own_folders "$root/list" && "$program" --gtest_list_tests 2> /dev/null | awk '
-    /^[^ ]/ { off = /^DISABLED_|\/DISABLED_/ }
-    /^  [^ ]/ && !off && !/^  DISABLED_/ { n++ }
-    END { print n + 0 }')
+# Writes the names of the program's tests, without the disabled ones, in the order of the program
+list_tests() {
+    "$program" --gtest_list_tests "--gtest_filter=$1" 2> /dev/null | awk '
+        /^[^ ]+\.( |$)/ { suite = $1; off = /^DISABLED_|\/DISABLED_/ }
+        /^  [^ ]/ && !off && !/^  DISABLED_/ { print suite $1 }'
+}
+(
+    own_folders "$root/list"
+    list_tests '*' > "$root/all.txt"
+    list_tests "$alone" > "$root/alone.txt"
+    list_tests "-$alone" > "$root/others.txt"
+)
 
+# The slices share the shards: slice 1 takes the first ones. gtest gives test number i to shard i % shards.
+first=$(((slice - 1) * parts))
+awk -v n="$shards" -v from="$first" -v to="$((first + parts))" \
+    '(NR - 1) % n >= from && (NR - 1) % n < to' "$root/others.txt" > "$root/expected.txt"
 for ((i = 0; i < parts; i++)); do
-    start "part$((i + 1))" "-$alone" "$parts" "$i"
+    start "part$((i + 1))" "-$alone" "$shards" "$((first + i))"
 done
-start random-undo "$alone" 1 0
+if [ "$slice" = "$slices" ]; then
+    cat "$root/alone.txt" >> "$root/expected.txt"
+    start random-undo "$alone" 1 0
+fi
 
 for i in "${!names[@]}"; do
     wait "${pids[$i]}"
@@ -138,9 +165,23 @@ for name in "${names[@]}"; do
     # A part without the line which ends a run has stopped in the middle of a test
     [ -n "$ran" ] || grep -a '^\[ RUN      \]' "$log" | tail -n 1
 done
-echo "All parts: $total of $whole tests ran"
-if [ "$total" != "$whole" ] || [ "$whole" = 0 ]; then
-    echo "NOT OK: the parts did not run all the tests"
+
+# The names of the tests which ran, from the files gtest writes at the end of a run
+for name in "${names[@]}"; do
+    [ ! -f "$root/$name/results.xml" ] ||
+        sed -nE 's/^ *<testcase name="([^"]*)".* status="run" .* classname="([^"]*)".*/\2.\1/p' "$root/$name/results.xml"
+done | sort > "$root/ran.txt"
+whole=$(wc -l < "$root/all.txt")
+echo "Slice $slice of $slices: $total of $(wc -l < "$root/expected.txt") tests ran. The whole program has $whole."
+if [ -n "${XOPP_TEST_NAMES:-}" ]; then
+    mkdir -p "$XOPP_TEST_NAMES"
+    sort "$root/all.txt" > "$XOPP_TEST_NAMES/all.txt"
+    cp "$root/ran.txt" "$XOPP_TEST_NAMES/ran.txt"
+fi
+if [ "$whole" = 0 ] || [ "$total" != "$(wc -l < "$root/ran.txt")" ] ||
+    ! difference=$(diff <(sort "$root/expected.txt") "$root/ran.txt"); then
+    echo "NOT OK: these are not the tests of this slice (< is missing, > is too much)"
+    echo "${difference:-}" | grep '^[<>]' | head -n 20
     result=1
 fi
 exit $result
