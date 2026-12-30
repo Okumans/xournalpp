@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <string>
 
 #include <adwaita.h>
@@ -152,6 +153,51 @@ TEST_F(LayoutScrollClampGtkTest, deletingTheLastPageAddsNoPage) {
     control->getPageController().deletePages(control->getPageController().selectedPages());
     pump();
     EXPECT_EQ(control->getDocument()->getPageCount(), 2U);
+}
+
+/// Pages of the same size which all fit into the view are seen equally much. The rounding of their positions must not
+/// decide which one is the current page.
+TEST_F(LayoutScrollClampGtkTest, theCurrentPageStaysWhenAllPagesAreSeen) {
+    XournalView* xournal = window->getXournal();
+    Layout* layout = xournal->getLayout();
+    ZoomControl* zoom = control->getZoomControl();
+    zoom->setZoomFitMode(false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, true);
+    control->getPageBackgroundChangeController()->insertNewPage(2, true);
+    ASSERT_EQ(control->getDocument()->getPageCount(), 3U);
+    control->getSettings()->setViewColumns(3);  // side by side, which leaves room for many zooms
+    xournal->layoutPages();
+
+    std::set<double> zooms;
+    for (int step = 0; step < 40; ++step) {
+        zoom->setZoom(0.3 + 0.0013 * step);  // 0.3 is the smallest zoom
+        pump();
+        ASSERT_LE(layout->getTotalPixelHeight(), gtk_widget_get_height(xournal->getWidget()));
+        ASSERT_LE(layout->getTotalPixelWidth(), gtk_widget_get_width(xournal->getWidget()));
+        zooms.insert(zoom->getZoom());
+        for (size_t page = 0; page < 3; ++page) {
+            xournal->scrollTo(page);
+            layout->updateVisibility();
+            EXPECT_EQ(control->getCurrentPageNo(), page) << "zoom " << zoom->getZoom();
+        }
+    }
+    EXPECT_EQ(zooms.size(), 40U);
+}
+
+/// A page of which more is seen still becomes the current one.
+TEST_F(LayoutScrollClampGtkTest, thePageSeenMostIsTheCurrentOne) {
+    XournalView* xournal = window->getXournal();
+    control->getZoomControl()->setZoomFitMode(false);
+    control->getPageBackgroundChangeController()->insertNewPage(1, true);
+    control->getPageBackgroundChangeController()->insertNewPage(2, true);
+    control->getZoomControl()->setZoom(1);
+    pump();
+    xournal->scrollTo(0);
+    pump();
+    ASSERT_EQ(control->getCurrentPageNo(), 0U);
+    xournal->getLayout()->scrollAbs(0, xournal->getLayout()->getPixelCoordinatesOfEntry(1).y);
+    pump();
+    EXPECT_EQ(control->getCurrentPageNo(), 1U);
 }
 
 }  // namespace
