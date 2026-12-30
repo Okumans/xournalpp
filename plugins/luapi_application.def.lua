@@ -1405,6 +1405,14 @@ function Page:move(number) end
 --- Example: if #page:elements() == 0 then page:remove() end
 function Page:remove() end
 
+--- Gives the keyboard to this block, such as a field which the user is to fill in next. Only after an action of the
+--- user. The panel has to be seen: else nothing happens.
+--- 
+--- @param id string the id of a block
+--- 
+--- Example: panel:focus("formula")
+function Panel:focus(id) end
+
 --- Takes the panel away. Calling this again does nothing.
 --- 
 --- Example: panel:remove()
@@ -1426,13 +1434,22 @@ function Panel:select(row) end
 --- kind as before keep their widget: the marked row and the keyboard stay, and the panel does not scroll. Without an id,
 --- kind and place count.
 --- 
+--- Fields, in which the user types or chooses: "text", "number", "switch", "choice", "color", "font", "file", with the
+--- options of xoj.dialog, and label (the name) and id (needed). Also: change = function(value, values), called after
+--- the user changed it (a text: a moment after the last key, and before each run); run = function(value, values) for
+--- Enter in a text or number; lines = 2 to 10 for a text of several lines (then Shift+Enter is a new line, and Enter
+--- too without run); enabled; check. What is typed belongs to the user: it stays when the content is set again, only
+--- panel:setValue() goes over it. `default` counts when the field appears for the first time. A text in place of a
+--- block, such as "stampWidth", shows the setting of that name of xoj.settings.add and stores it at once.
+--- A button with needsValid = true runs only if no field is refused. All functions get `values`, those of all fields.
+--- 
 --- Kinds, and their options:
 ---  - label: a text to read. text (needed). size: "xs", "sm", "md" (default), "lg", "xl", "2xl", "3xl"; a large text
 ---    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error"
----  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
----    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
----    A button without an id whose label changes counts as a new one, which takes no click in the first moment: give
----    an id to a button which is to stay. A held key runs one button or row only
+---  - button: label and run (needed). needsValid: it first asks all fields. icon: then only the icon is shown, and the
+--- label is its name. description: a longer tooltip. style: "primary", "danger". enabled: false greys it. run:
+--- function(values), an action of the user. A button without an id whose label changes counts as a new one, which takes
+--- no click in the first moment: give an id to a button which is to stay. A held key runs one button or row only
 ---  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
 ---    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in
 ---    a column with another align; its own align places them
@@ -1475,10 +1492,28 @@ function Panel:setContent(content) end
 --- Example: panel:setRows{ { id = 1, label = "First page", target = xoj.document.page(1) } }
 function Panel:setRows(rows) end
 
+--- Puts a value into a field, also over what the user typed. Nothing is called. A value which the field cannot have is
+--- an error.
+--- 
+--- @param id string
+--- @param value any
+--- 
+--- Example: panel:setValue("formula", "x^2")
+function Panel:setValue(id, value) end
+
 --- Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
 --- 
 --- Example: panel:show()
 function Panel:show() end
+
+--- What is in this field now. The value of a number is the last one which was taken over, with Enter or by leaving the
+--- field. An unknown id is an error.
+--- 
+--- @param id string the id of a field, which is the name of a setting for a setting
+--- @return any as the values of xoj.dialog
+--- 
+--- Example: local formula = panel:value("formula")
+function Panel:value(id) end
 
 --- Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the
 --- program has ended, does nothing.

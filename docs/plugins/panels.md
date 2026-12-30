@@ -103,6 +103,7 @@ show()
 | `column` | blocks below each other; `gap`, `padding`, `align`, `grow` |
 | `space` | free room. One above and one below bring a block to the middle |
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
+| `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
 
 An option or a name which does not exist is an error which names the place, such as
 `block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
@@ -127,6 +128,58 @@ A button without an `id` whose label changes counts as a new one: give an `id` t
 a label which changes all the time, such as "Stop (12 s)", gives a button which can never be pressed.
 A button takes no click in the first moment after it appeared, so that a double click does not press what appears under
 the pointer. A held key runs one button or one row only, whatever comes under the keyboard while it is down.
+
+## Fields
+
+A block of the kind `text`, `number`, `switch`, `choice`, `color`, `font` or `file` is a field: the user types or chooses
+in it. It has the options of the same field of a dialog (see [forms.md](forms.md)). `id` and `label` are needed.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "words", label = "Word count", icon = "view-list-symbolic" }
+local answer, bold = "Type a text and press Enter", false
+
+local function show()
+  panel:setContent{
+    { kind = "text", id = "text", label = "Text", lines = 3, run = function(text)
+        local words = select(2, text:gsub("%S+", ""))
+        answer = words .. " words"
+        show()
+      end },
+    { kind = "switch", id = "bold", label = "Bold answer", change = function(on) bold = on show() end },
+    { kind = "label", id = "answer", bold = bold, text = answer },
+  }
+end
+
+show()
+```
+
+**The value belongs to the user.** Setting the content again changes the words of a field, not what is in it: the text
+which is being typed, the cursor and the keyboard stay. `default` counts when the field appears for the first time. Only
+`panel:setValue(id, value)` puts another value into it; it calls nothing. `panel:value(id)` reads a field, also while
+the sidebar shows another tab.
+
+| Option | |
+|---|---|
+| `change` | `function(value, values)`, after the user changed the field. For a text, a moment after the last key, and before each `run` |
+| `run` | `function(value, values)`, on Enter in a `text` or `number`: an action of the user |
+| `lines` | `2` to `10`: a text of several lines. Enter calls `run` and Shift+Enter makes a new line; without `run`, Enter makes a new line |
+| `check` | `function(value, values)`: the text it returns refuses the value and is shown below the field |
+| `enabled` | `false` greys the field |
+
+`values` holds the values of all fields, by their ids. `change` has 200 ms and cannot edit the document: keep longer work
+for `run`. An error in it is shown once; after three errors in a row it is not called until the content gives another
+function.
+
+A button with `needsValid = true` asks all fields first, and does not run while one of them is refused. The `run` of a
+button gets `values` too.
+
+`panel:focus(id)` gives the keyboard to a field or another block, only after an action of the user. While a field has the
+keyboard, letters are typed into it and choose no tool.
+
+**A setting of the plugin** is shown by its name in place of a block: `"stampWidth"` is the setting `stampWidth` of
+`xoj.settings.add`. It is stored as soon as the user changes it, and follows a change made in the Preferences. It must
+be one which the Preferences show.
 
 ## Headings
 

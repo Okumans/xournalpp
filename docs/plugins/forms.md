@@ -22,7 +22,7 @@ A field is a table. The order of the list is the order on the screen.
 | `kind` | Own options | Value in Lua | `default` if left out |
 |---|---|---|---|
 | `"switch"` | | `true` or `false` | `false` |
-| `"text"` | `required`: not empty | text, one line | `""` |
+| `"text"` | `required`: not empty. `lines` (2 to 10), only in a [panel](panels.md) | text; one line without `lines` | `""` |
 | `"number"` | `min`, `max`, `step` (1) | number. An integer if `step` is one | an error |
 | `"choice"` | `choices`: `{ "cm", "inch" }` or `{ { id = "cm", label = "Centimetres" }, ... }` | the id | the first one |
 | `"color"` | | `0xRRGGBB` | an error |
