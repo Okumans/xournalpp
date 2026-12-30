@@ -273,6 +273,13 @@ void RowList::setupRow(GtkListItem* item, RowList* self) {
     widgets->description = newRowLabel();
     gtk_widget_add_css_class(widgets->description, "dim-label");
     gtk_widget_add_css_class(widgets->description, "caption");
+    if (self->spec.wraps) {
+        for (GtkWidget* l: {widgets->label, widgets->description}) {
+            gtk_label_set_wrap(GTK_LABEL(l), true);
+            gtk_label_set_wrap_mode(GTK_LABEL(l), PANGO_WRAP_WORD_CHAR);
+            gtk_label_set_lines(GTK_LABEL(l), 2);
+        }
+    }
     gtk_box_append(GTK_BOX(texts), widgets->label);
     gtk_box_append(GTK_BOX(texts), widgets->description);
     gtk_box_append(GTK_BOX(line), texts);
@@ -281,6 +288,9 @@ void RowList::setupRow(GtkListItem* item, RowList* self) {
     gtk_widget_add_css_class(widgets->suffix, "dim-label");
     gtk_widget_add_css_class(widgets->suffix, "numeric");
     gtk_label_set_max_width_chars(GTK_LABEL(widgets->suffix), 12);
+    if (self->spec.wraps) {
+        gtk_label_set_ellipsize(GTK_LABEL(widgets->suffix), PANGO_ELLIPSIZE_NONE);
+    }
     gtk_box_append(GTK_BOX(line), widgets->suffix);
 
     gtk_list_item_set_child(item, line);

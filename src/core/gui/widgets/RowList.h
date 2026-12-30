@@ -34,6 +34,7 @@ struct RowListSpec {
     std::function<void()> leave;
     /// The list had the keyboard and has no rows any more. If empty: leave()
     std::function<void()> lost;
+    bool wraps = false;  ///< A name and a second line take two lines before "...", and the end of a row is never cut
 };
 
 /**
