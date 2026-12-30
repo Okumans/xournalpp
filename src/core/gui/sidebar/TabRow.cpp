@@ -4,10 +4,10 @@
 #include <utility>    // for exchange, move
 
 #include "gui/toolbarMenubar/ToolbarIcon.h"  // for newToolbarIcon
-#include "util/GtkUtil.h"     // for setAccessibleLabel
-#include "util/Util.h"        // for npos
-#include "util/glib_casts.h"  // for closure_notify_cb
-#include "util/i18n.h"        // for _
+#include "util/GtkUtil.h"                    // for setAccessibleLabel
+#include "util/Util.h"                       // for npos
+#include "util/glib_casts.h"                 // for closure_notify_cb
+#include "util/i18n.h"                       // for _
 
 namespace xoj::sidebar {
 
