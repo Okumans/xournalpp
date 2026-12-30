@@ -393,7 +393,7 @@ void RowList::update() {
     }
     if (!focusedId.empty()) {
         if (rows.empty()) {
-            spec.leave();
+            (spec.lost ? spec.lost : spec.leave)();
         } else if (const ListRow* now = getFocusedRow(); !now || now->id != focusedId) {
             const size_t place = contents->find(nextId).value_or(std::min(focusedPlace, rows.size() - 1));
             gtk_list_view_scroll_to(list, static_cast<guint>(place), GTK_LIST_SCROLL_FOCUS, nullptr);
