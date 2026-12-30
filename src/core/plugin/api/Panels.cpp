@@ -100,7 +100,25 @@ std::string cleanText(const char* text, size_t length) {
         clean.resize(static_cast<size_t>(g_utf8_offset_to_pointer(clean.c_str(), MAX_LETTERS) - clean.c_str()));
         clean += "\u2026";
     }
+    // They begin a new line as well
+    for (const std::string_view separator: {"\u0085", "\u2028", "\u2029"}) {
+        for (size_t at = clean.find(separator); at != std::string::npos; at = clean.find(separator, at)) {
+            clean.replace(at, separator.size(), " ");
+        }
+    }
     return clean;
+}
+
+/// The id of a row at `index`: a text, or a number which is whole, as 3 and 3.0. Empty: it is something else
+std::string readId(lua_State* L, int index) {
+    if (lua_type(L, index) == LUA_TSTRING) {
+        size_t length = 0;
+        const char* id = lua_tolstring(L, index, &length);
+        return {id, length};
+    }
+    int isWhole = false;
+    const lua_Integer id = lua_type(L, index) == LUA_TNUMBER ? lua_tointegerx(L, index, &isWhole) : 0;
+    return isWhole ? std::to_string(id) : std::string();
 }
 
 /// Reads the rows. Runs no code of the script
@@ -120,20 +138,22 @@ public:
         // First, for the other messages
         lua_pushliteral(L, "id");
         lua_rawget(L, table);
-        const bool isNumber = lua_isinteger(L, -1);
-        if (!isNumber && (lua_type(L, -1) != LUA_TSTRING || lua_rawlen(L, -1) == 0)) {
-            throw fail("needs an \"id\", which is a text or a whole number");
+        row.id = readId(L, -1);
+        if (row.id.empty()) {
+            const int type = lua_type(L, -1);
+            throw fail(type == LUA_TNIL || type == LUA_TSTRING ? "needs an \"id\", which is a text or a whole number" :
+                                                                 "\"id\" must be a text or a whole number");
         }
-        size_t length = 0;
-        const char* id = lua_tolstring(L, -1, &length);
-        row.id.assign(id, length);
         lua_pop(L, 1);
 
         bool hasLabel = false;
         lua_pushnil(L);
         while (lua_next(L, table) != 0) {
-            // Not the key: turning a number into a text would confuse lua_next()
-            const std::string_view key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
+            // Also: turning a number into a text would confuse lua_next()
+            if (lua_type(L, -2) != LUA_TSTRING) {
+                throw fail("has a value without a name");
+            }
+            const std::string_view key = lua_tostring(L, -2);
             if (key == "label") {
                 row.label = readText("label");
                 hasLabel = true;
@@ -167,7 +187,7 @@ public:
     }
 
     ListRow row;
-    xoj::plugin::DocumentTarget target;
+    DocumentTarget target;
 
     ScriptError fail(const std::string& problem) const {
         return ScriptError("Panel:setRows: row " + std::to_string(number) +
@@ -241,8 +261,8 @@ std::vector<std::string> readButtons(lua_State* L, int index, const Plugin& plug
 }  // namespace
 
 /**
- * Adds a panel: a tab of the sidebar. It shows a list, to which the script gives all its rows with panel:setRows(), as
- * often as something changes. A plugin has at most 4 panels.
+ * Adds a panel: a tab of the sidebar. What it can show so far is a list, to which the script gives all its rows with
+ * panel:setRows(), as often as something changes. A plugin has at most 4 panels.
  *
  * There is also a command which opens it, in the menu of the plugin and in the command palette.
  *
@@ -258,7 +278,7 @@ std::vector<std::string> readButtons(lua_State* L, int index, const Plugin& plug
  *  - toggle: function(row, on), called after a click on the box of a row or Space. The box shows what the row says: it
  *    turns when the script sets the rows again, with another `checked`
  *  - empty: the text in place of an empty list (default: "Nothing here"). It should say how to fill it
- *  - buttons: 1 to 4 commands with an icon, as xoj.commands.add returned them: buttons below the list
+ *  - buttons: 1 to 4 commands with an icon, as xoj.commands.add returned them: buttons at the bottom of the panel
  *  - accelerator: keys which open the panel, as of xoj.commands.add
  * @return Panel the panel
  *
@@ -299,7 +319,7 @@ static int applib_panelsAdd(lua_State* L) {
     def.label = cleanText(label, std::char_traits<char>::length(label));
     def.icon = findIcon(*plugin, icon, "xoj.panels.add: ");
     def.list.name = def.label;
-    def.list.empty = empty ? empty : _("Nothing here");
+    def.list.empty = empty ? cleanText(empty, std::char_traits<char>::length(empty)) : _("Nothing here");
     def.accelerator = accelerator ? accelerator : "";
     if (hasButtons) {
         def.buttons = readButtons(L, buttons, *plugin);
@@ -355,7 +375,7 @@ static int applib_panelSetRows(lua_State* L) {
     const size_t shown = std::min(*count, MAX_ROWS);
 
     std::vector<ListRow> rows;
-    std::vector<xoj::plugin::DocumentTarget> targets;
+    std::vector<DocumentTarget> targets;
     std::unordered_set<std::string> ids;
     rows.reserve(shown);
     targets.reserve(shown);
@@ -381,7 +401,7 @@ static int applib_panelSetRows(lua_State* L) {
 /**
  * Marks a row and brings it into sight, as a click does. Nothing is called, and the document stays where it is.
  *
- * @param id string|integer|nil the id of the row. nil: no row is marked
+ * @param row string|integer|table|nil the id of the row, or a row, of which only the `id` counts. nil: no row is marked
  *
  * Example: panel:select(element.id)
  */
@@ -392,12 +412,15 @@ static int applib_panelSelect(lua_State* L) {
         panel->getList().getContents().select("");
         return 0;
     }
-    if (lua_type(L, 2) != LUA_TSTRING && !lua_isinteger(L, 2)) {
-        throw ScriptError("Panel:select: the id must be a text, a whole number or nil");
+    if (lua_istable(L, 2)) {
+        lua_pushliteral(L, "id");
+        lua_rawget(L, 2);
+        lua_replace(L, 2);
     }
-    size_t length = 0;
-    const char* text = lua_tolstring(L, 2, &length);
-    const std::string id(text, length);
+    const std::string id = readId(L, 2);
+    if (id.empty()) {
+        throw ScriptError("Panel:select needs the id of a row, a row, or nil");
+    }
     if (!panel->getList().getContents().find(id)) {
         throw ScriptError("Panel:select: there is no row with the id \"" + id + "\"");
     }
