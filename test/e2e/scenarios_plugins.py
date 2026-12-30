@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from e2elib import AppSettings, Point, T, StrokeSpec, frame_diff, region, scenario
@@ -20,12 +21,12 @@ end
 """
 
 
-def add_plugin(t: T, name: str, script: str, enabled: bool = True) -> None:
+def add_plugin(t: T, name: str, script: str, enabled: bool = True, ini: str = "") -> None:
     """Installs a plugin into the user's folder. Before t.start(). `report(text)` adds a line to reported()."""
     folder = t.xdg / "config" / "xournalpp" / "plugins" / name
     folder.mkdir(parents=True)
     default = "true" if enabled else "false"
-    (folder / "plugin.ini").write_text(f"[default]\nenabled={default}\n\n[plugin]\nmainfile=main.lua\n")
+    (folder / "plugin.ini").write_text(f"[default]\nenabled={default}\n\n[plugin]\nmainfile=main.lua\n{ini}")
     (folder / "main.lua").write_text(REPORT.format(report=report_file(t)) + script)
 
 
@@ -692,4 +693,75 @@ def held_slider(t: T) -> None:
     t.settle(timeout=2, quiet=0.25)
     placed = place(500, 350)
     t.check(placed == 60, "and the slider keeps it", str(placed))
+    t.check(t.alive(), "application alive")
+
+
+PANEL_X = 90
+FIRST_ROW_Y, ROW_HEIGHT = 120, 38
+BOX_X = 25
+
+
+def panel_row(i: int) -> Point:
+    """The i-th row of a list with one line in each row, from the top."""
+    return PANEL_X, FIRST_ROW_Y + ROW_HEIGHT * i
+
+
+@scenario("plugins.panel", "plugins")
+def panel(t: T) -> None:
+    """A list of a plugin in the sidebar, with the mouse and the keyboard."""
+    add_plugin(t, "panel", """
+local xoj = require('xoj')
+local done = {}
+local panel
+local function show()
+  local rows = {}
+  for n = 1, 3 do rows[n] = { id = n, label = 'Row ' .. n, checked = done[n] or false } end
+  panel:setRows(rows)
+end
+local more = xoj.commands.add{ id = 'more', label = 'More', icon = 'list-add-symbolic', run = function() report('more') end }
+panel = xoj.panels.add{
+  id = 'p', label = 'Rows', icon = 'view-list-symbolic', accelerator = '<Control><Shift>F9', buttons = { more },
+  run = function(row) report('run ' .. row.id) end,
+  toggle = function(row, on) report('toggle ' .. row.id .. ' ' .. tostring(on)) done[row.id] = on show() end,
+}
+show()
+""", ini="api=2\npermissions=files\n")
+    t.start(settings=app_settings(themeVariant="forceLight"))
+    closed = t.frame()
+    press(t, "ctrl+shift+F9")
+    t.check(t.wait_for(lambda: frame_diff(region(closed, 0, 60, 180, 700), region(t.frame(), 0, 60, 180, 700)) > 2000),
+            "the keys open the sidebar")
+    t.settle(timeout=3)
+    t.snap("open")
+
+    def does(what: Callable[[], None], expected: list[str], message: str) -> None:
+        seen = len(reported(t))
+        what()
+        t.wait_for(lambda: len(reported(t)) >= seen + len(expected), 3)
+        t.settle(timeout=3)
+        got = reported(t)[seen:]
+        t.check(got == expected, message, str(got))
+
+    # The command has given it the keyboard, on the first row
+    does(lambda: t.key("Return"), ["run 1"], "Enter runs the first row")
+    does(lambda: t.key("Down"), [], "an arrow runs nothing")
+    does(lambda: t.key("space"), ["toggle 2 true"], "the space bar turns the box of the next one")
+    does(lambda: t.key("space"), ["toggle 2 false"], "the keyboard is still there, and the box is on")
+    does(lambda: t.key("Return"), ["run 2"], "and so is Enter")
+
+    does(lambda: t.click(*panel_row(2)), ["run 3"], "a click runs a row")
+    does(lambda: t.click(*panel_row(0), count=2), ["run 1"], "a double click runs it once")
+    does(lambda: t.click(BOX_X, panel_row(1)[1]), ["toggle 2 true"], "a click on a box turns it, and runs nothing")
+    does(lambda: t.click(BOX_X, panel_row(1)[1]), ["toggle 2 false"], "the next one turns it back")
+
+    def drag_away() -> None:
+        t.drag([panel_row(0), panel_row(2)])
+    does(drag_away, [], "a button which goes up over another row runs nothing")
+    does(lambda: t.click(*panel_row(6)), [], "nor does a click below the rows")
+    t.snap("used")
+
+    # Escape gives the keyboard back to the page, where Delete and the arrows mean something else
+    t.click(*panel_row(1))
+    t.key("Escape")
+    does(lambda: t.key("Return"), [], "after Escape, Enter is no key of the list")
     t.check(t.alive(), "application alive")
