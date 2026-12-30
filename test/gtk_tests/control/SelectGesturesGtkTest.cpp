@@ -364,6 +364,7 @@ TEST_F(SelectGesturesGtk, shiftClickOnASelectedObjectDoesNotReachThroughIt) {
 /// not scroll to it and take it along: that is for a drag
 TEST_F(SelectGesturesGtk, aRestingPenDoesNotPanAndMove) {
     open(TOOL_SMART_SELECT, 1.0);  // Scrolls to the second page
+    control->getSettings()->setEdgePanSpeed(20);
     reset();
     deviceClass = INPUT_DEVICE_PEN;
     GtkAdjustment* scroll = xournal->getScrollHandling()->getVertical();
