@@ -23,4 +23,13 @@ AdwToast* showToast(AdwToastOverlay* overlay, const std::string& text, unsigned 
 /// As showToast(), for what has to be read to its end: with as many lines as it needs
 AdwToast* showLongToast(AdwToastOverlay* overlay, const std::string& text, unsigned seconds);
 
+/// The toast of showLongToast() for what takes toasts itself, such as a window of preferences. `room` is where it shows
+AdwToast* newLongToast(GtkWidget* room, const std::string& text, unsigned seconds);
+
+/// Another text for a toast of showLongToast() or newLongToast()
+void setLongToastText(AdwToast* toast, GtkWidget* room, const std::string& text);
+
+/// How long the refusal of a setting is shown
+inline constexpr unsigned REFUSAL_SECONDS = 8;
+
 }  // namespace xoj::gui

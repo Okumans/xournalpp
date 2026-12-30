@@ -451,6 +451,20 @@ TEST_F(LuaSettingsPageTest, thePluginGoesAndComesWhileItIsOpen) {
     driver.close();
 }
 
+TEST_F(LuaSettingsPageTest, aRefusedValueIsToldAlsoWhenThePluginGoes) {
+    startWith(STAMP);
+    const PageDriver driver(*control);
+    driver.type("Name", "bad");
+    plugins().setOn("calltest", false);
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return driver.page() == nullptr; }));
+    EXPECT_FALSE(stored().get("name"));
+    ASSERT_TRUE(preferences());
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return !toastText(GTK_WIDGET(preferences())).empty(); }))
+            << "in the window in which the user is";
+    EXPECT_EQ(toastText(GTK_WIDGET(preferences())), "\"Name\" of calltest was not changed: Not with 48");
+    driver.close();
+}
+
 TEST_F(LuaSettingsPageTest, aNewGroupLeavesTheKeyboardAndTheOthersAlone) {
     addPlugin("other", "function add() group = xoj.settings.add{ title = 'New', fields = {"
                        "{ kind = 'switch', id = 'new', label = 'New one' } } } end\n"

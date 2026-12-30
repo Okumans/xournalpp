@@ -9,6 +9,7 @@
 #include "control/Control.h"           // for Control
 #include "control/events/AppEvents.h"  // for AppEvents
 #include "control/events/ChangeSet.h"  // for ChangeSet
+#include "gui/Toast.h"                 // for newLongToast
 #include "gui/form/Field.h"            // for Field
 #include "gui/form/Form.h"             // for Form, setGroupTexts
 #include "plugin/Plugin.h"             // for Plugin, PluginFieldGroup
@@ -76,9 +77,15 @@ SettingsDialogPluginTab::SettingsDialogPluginTab(Control& control, AdwPreference
         });
     });
     leaving = plugins.listenToLeavingFields([this](const PluginFieldGroup& group) {
+        // The window stays: what is refused is told in it
+        const auto tell = [this](const std::string& refusal) {
+            auto* room = GTK_WIDGET(this->window);
+            adw_preferences_window_add_toast(this->window,
+                                             xoj::gui::newLongToast(room, refusal, xoj::gui::REFUSAL_SECONDS));
+        };
         for (Entry& entry: entries) {
             if (entry.group.lock().get() == &group) {
-                storeEntry(entry, {});
+                storeEntry(entry, tell);
             }
         }
     });
