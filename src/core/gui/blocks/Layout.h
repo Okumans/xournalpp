@@ -30,6 +30,10 @@ static_assert(std::size(STEPS) == XXL + 1);
 /// A panel which is narrower has less room at the edges, and no padding over MOST_PADDING_NARROW
 inline constexpr int NARROW = 220;
 inline constexpr int MOST_PADDING_NARROW = 16;
+/// From this width of the panel on there is more room at the edges
+inline constexpr int WIDE = 280;
+/// Widths of the panel with the same number have the same distances
+constexpr int widthClass(int panelWidth) { return panelWidth < NARROW ? 0 : panelWidth < WIDE ? 1 : 2; }
 /// The sidebar has a handle for its width which lies over the end of the panel
 inline constexpr int PANEL_HANDLE = 8;
 /// A list and a growing column are never lower than this

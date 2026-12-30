@@ -115,7 +115,7 @@ A long text of `xl` and more takes the next smaller size, also if a word does no
 
 **Fonts** of a label: `sans` (the font of the system, if nothing is said), `serif`, `mono` for formulas and columns of
 numbers, and `hand`, the font of the text tool. A font does not have every script: Thai in `hand` and in `mono` (as
-Greek, Arabic and Japanese in `hand`) is shown in the usual font, so it can be read, but looks as everywhere and does
+Arabic and Japanese in `hand`) is shown in the usual font, so it can be read, but looks as everywhere and does
 not stand in columns of equal width.
 
 **Colors** are `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink` and `accent`, the color of

@@ -81,7 +81,7 @@ public:
     }
     Traits traits() const override {
         Traits traits;
-        traits.isAction = true;
+        traits.isAction = traits.keepsHeight = true;
         traits.stepsAbove = 1;
         return traits;
     }

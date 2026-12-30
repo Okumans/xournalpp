@@ -14,14 +14,11 @@
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr, GObjectSPtr
 
 #include "BlockReader.h"  // for BlockReader
-#include "Colors.h"       // for HUES, ON_BACKGROUND, inkOn, isOwnColor
+#include "Colors.h"       // for HUES, inkOn, markOn, isOwnColor
 #include "Containers.h"   // for makeNote
 #include "Kinds.h"        // for LABEL_BLOCK
 #include "Layout.h"       // for STEPS, NARROW, MOST_PADDING_NARROW
 #include "PaintedBox.h"   // for newPaintedBox, setPaint
-
-// A color of one's own is drawn by the block: a style provider for each would stay for as long as the app runs
-#pragma GCC poison gtk_css_provider_new gtk_style_context_add_provider gtk_style_context_add_provider_for_display
 
 namespace xoj::blocks {
 namespace {
@@ -185,7 +182,7 @@ private:
     /// The room inside, at the sides and above and below
     std::pair<int, int> room() const;
     /// The background, and the color of the text where it goes with it
-    void showBackground(const LabelLook& now);
+    void showColors(const LabelLook& now);
 
     BlockHost& host;
     xoj::util::WidgetSPtr holder;
@@ -193,6 +190,7 @@ private:
     std::vector<const Size*> sizes;  ///< Of the labels
     std::string text;
     LabelLook look;
+    const char* background = nullptr;  ///< As it is shown
     bool made = false;
     bool unsaid = false;  ///< The text is one which a screen reader says, and it has not yet
     Align align = Align::FILL;
@@ -208,6 +206,7 @@ public:
     Traits traits() const override {
         Traits traits;
         traits.wantsWidth = true;
+        traits.keepsHeight = look.hasBackground();
         if (look.style && look.style->heading) {
             traits.holdsNext = true;
             traits.stepsAbove = 2;
@@ -291,7 +290,7 @@ void LabelWidget::update(const Block& now) {
         }
     }
     text = label.text;
-    showBackground(label.look);
+    showColors(label.look);
     look = label.look;
     made = true;
     for (GtkWidget* l: labels) {
@@ -314,22 +313,16 @@ std::pair<int, int> LabelWidget::room() const {
     return {sides, (2 * sides + 1) / 3};  // Two thirds above and below
 }
 
-void LabelWidget::showBackground(const LabelLook& now) {
-    // `look` is still the one which is shown
-    if (look.background) {
-        gtk_widget_remove_css_class(holder.get(), (std::string("blocks-bg-") + look.background->name).c_str());
-        gtk_widget_remove_css_class(holder.get(), ON_BACKGROUND);
-    }
-    gtk_widget_remove_css_class(holder.get(), "blocks-ink-black");
-    gtk_widget_remove_css_class(holder.get(), "blocks-ink-white");
-    if (now.background) {
-        gtk_widget_add_css_class(holder.get(), (std::string("blocks-bg-") + now.background->name).c_str());
-        gtk_widget_add_css_class(holder.get(), ON_BACKGROUND);
+void LabelWidget::showColors(const LabelLook& now) {
+    showBackground(holder.get(), background, now.background ? now.background->name : nullptr);
+    for (const char* css: {"blocks-ink-black", "blocks-ink-white", "blocks-mark-light", "blocks-mark-dark"}) {
+        gtk_widget_remove_css_class(holder.get(), css);
     }
     std::optional<GdkRGBA> paint;
     if (GdkRGBA color{}; !now.own.empty() && gdk_rgba_parse(&color, now.own.c_str())) {
         paint = color;
         gtk_widget_add_css_class(holder.get(), (std::string("blocks-ink-") + inkOn(color)).c_str());
+        gtk_widget_add_css_class(holder.get(), (std::string("blocks-mark-") + markOn(color)).c_str());
     }
     setPaint(holder.get(), paint);
 }

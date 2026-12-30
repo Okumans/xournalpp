@@ -16,7 +16,8 @@ namespace xoj::blocks {
 
 /**
  * The shades of a hue. Each text has at least 4.5 (7 in high contrast) on the panel, on every background of the table
- * and on that of the accent, and so do the plain and the dimmed text; calculated by the program pal.py of the design.
+ * and on that of the accent, and so do the plain and the dimmed text; found by stepping the lightness of
+ * each hue in OKLCH until it had that on all of them.
  */
 struct Shades {
     const char* background;
@@ -40,6 +41,8 @@ inline constexpr Hue HUES[] = {{"gray", {"#d8d9de", "#53545a", "#38393f"}, {"#43
                                {"pink", {"#fec7de", "#9b2065", "#730247"}, {"#623248", "#ff94c5", "#fed3e4"}},
                                {"accent", {}, {}}};
 
+/// Of every background, in pixels
+inline constexpr int CORNER = 9;
 /// Set on whatever has a background, beside "blocks-bg-<name>" for one of the table
 inline constexpr const char* ON_BACKGROUND = "blocks-on";
 
@@ -54,6 +57,8 @@ AccentShades accentShades(const GdkRGBA& accent, bool dark, bool highContrast);
 bool isOwnColor(const std::string& color);
 /// Black or white, whichever can be read better on this color
 const char* inkOn(const GdkRGBA& color);
+/// "light" or "dark": the tint which marks text on this color, so that the text is still read in inkOn()
+const char* markOn(const GdkRGBA& color);
 
 /// From now on the classes of the colors exist, and follow the theme and the accent of the system
 void useColors();

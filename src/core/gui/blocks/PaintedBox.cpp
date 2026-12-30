@@ -8,14 +8,9 @@
 
 #include "PaintedBox.h"
 
-#include "Colors.h"  // for inkOn
-
-// A color of one's own is drawn by the block: a style provider for each would stay for as long as the app runs
-#pragma GCC poison gtk_css_provider_new gtk_style_context_add_provider gtk_style_context_add_provider_for_display
+#include "Colors.h"  // for CORNER, inkOn
 
 namespace {
-
-constexpr float CORNER = 9;
 
 struct XojPaintedBox {
     GtkWidget parent_instance;
@@ -35,7 +30,7 @@ void xoj_painted_box_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         GskRoundedRect outline;
         const graphene_rect_t all = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gtk_widget_get_width(widget)),
                                                        static_cast<float>(gtk_widget_get_height(widget)));
-        gsk_rounded_rect_init_from_rect(&outline, &all, CORNER);
+        gsk_rounded_rect_init_from_rect(&outline, &all, xoj::blocks::CORNER);
         gtk_snapshot_push_rounded_clip(snapshot, &outline);
         gtk_snapshot_append_color(snapshot, &self->color, &all);
         gtk_snapshot_pop(snapshot);

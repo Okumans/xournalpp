@@ -76,7 +76,7 @@ std::string sheet(bool dark, bool highContrast) {
             }
         }
     }
-    rule(std::string(".") + ON_BACKGROUND, "border-radius: 9px");
+    rule(std::string(".") + ON_BACKGROUND, "border-radius: " + std::to_string(CORNER) + "px");
     if (highContrast) {
         rule(std::string(".") + ON_BACKGROUND, "box-shadow: inset 0 0 0 1px alpha(currentColor, 0.6)");
     }
@@ -141,6 +141,13 @@ bool isOwnColor(const std::string& color) {
 }
 
 const char* inkOn(const GdkRGBA& color) { return luminance(color) > 0.179 ? "black" : "white"; }
+
+const char* markOn(const GdkRGBA& color) {
+    // A tint of the ink's own color would leave too little between the two. So the mark goes away from the ink, except
+    // where the color is already at the end of that way and nothing would be seen
+    const double l = luminance(color);
+    return l < 0.08 || (l > 0.179 && l < 0.4) ? "light" : "dark";
+}
 
 void showColors(bool dark, bool highContrast) {
     gtk_css_provider_load_from_string(provider(), sheet(dark, highContrast).c_str());

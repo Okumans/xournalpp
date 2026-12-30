@@ -16,7 +16,6 @@ namespace xoj::blocks {
 namespace {
 
 constexpr const char* LAYOUT = "xoj-layout";
-constexpr int WIDE = 280;  ///< From this width of the panel on there is more room at the edges
 /// Of the padding of the panel. At the end lie the handle and a scrollbar, so that there is at least this much
 constexpr int EDGE_NARROW = 10, EDGE = 12, EDGE_WIDE = 16;
 constexpr int END_NARROW = 13, END = 14;
@@ -357,8 +356,8 @@ void RowLayout::allocate(GtkWidget* box, int width, int) {
         int x = pad.start + (look.align == Align::CENTER ? free / 2 : look.align == Align::END ? free : 0);
         for (size_t n = 0; n < line.children.size(); ++n) {
             const Child& child = children[line.children[n]];
-            // A button beside a long text stays a button
-            const int high = !buttonsOnly && child.traits.isAction ?
+            // A button or a tag beside a long text stays one
+            const int high = !buttonsOnly && child.traits.keepsHeight ?
                                      measured(child.widget, GTK_ORIENTATION_VERTICAL, line.widths[n]).natural :
                                      line.height;
             place(box, child.widget, x, y + (line.height - high) / 2, line.widths[n], high, width);
