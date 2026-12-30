@@ -14,6 +14,7 @@
 #include <adwaita.h>  // for AdwStyleManager
 
 #include "gui/ThemeAccent.h"  // for systemAccentColor
+#include "util/Assert.h"      // for xoj_assert
 
 namespace xoj::blocks {
 namespace {
@@ -102,10 +103,23 @@ void follow() {
 
 AccentShades accentShades(const GdkRGBA& accent, bool dark, bool highContrast) {
     const GdkRGBA panel = dark ? DARK_PANEL : LIGHT_PANEL;
-    const GdkRGBA background = mix(accent, panel, TINT);
     // As dark or as light as it has to be, to be read on all there is
     const GdkRGBA end = dark ? GdkRGBA{1, 1, 1, 1} : GdkRGBA{0, 0, 0, 1};
     const double least = highContrast ? 7.05 : 4.6;
+    double onTable = contrast(end, panel);
+    for (const Hue& hue: HUES) {
+        if (const char* other = (dark ? hue.dark : hue.light).background) {
+            onTable = std::min(onTable, contrast(end, parsed(other)));
+        }
+    }
+    xoj_assert(onTable >= least);  // The table leaves room for it
+    // A very light accent in dark, or a very dark one in light, leaves no text with enough contrast on its own
+    // background: then less of it goes into that
+    float tint = TINT;
+    while (tint > 0 && contrast(end, mix(accent, panel, tint)) < least) {
+        tint -= 0.02F;
+    }
+    const GdkRGBA background = mix(accent, panel, std::max(tint, 0.F));
     GdkRGBA text = accent;
     for (int step = 0; step <= 100; ++step) {
         text = mix(end, accent, static_cast<float>(step) / 100);
