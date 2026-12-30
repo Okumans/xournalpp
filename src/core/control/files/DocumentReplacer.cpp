@@ -71,6 +71,7 @@ void DocumentReplacer::fileLoaded(int scrollToPage) {
     auto filepath = this->doc->getEvMetadataFilename();
     this->doc->unlock_shared();
 
+    bool goesToAPage = false;
     if (!filepath.empty()) {
         auto md = MetadataManager::getForFile(filepath);
         if (md) {
@@ -78,8 +79,10 @@ void DocumentReplacer::fileLoaded(int scrollToPage) {
                 md->page = scrollToPage;
             }
             loadMetadata(*md);
+            goesToAPage = true;
         } else if (scrollToPage >= 0) {
             // Nothing is remembered about this file, but a page was asked for. Later, when the pages are laid out.
+            goesToAPage = true;
             Util::execInUiThread([this, alive = aliveFlag.token(), page = as_unsigned(scrollToPage)]() {
                 if (alive && host.hasWindow()) {
                     host.scrollToPage(page);
@@ -96,6 +99,15 @@ void DocumentReplacer::fileLoaded(int scrollToPage) {
     } else {
         zoom->updateZoomFitValue();
         zoom->setZoomFitMode(true);
+    }
+
+    if (!goesToAPage && host.hasWindow()) {
+        // The pages were laid out with the zoom of the last document. Fitting the width to them keeps the middle of the
+        // view, which can be on a later page then
+        if (zoom->isZoomFitMode()) {
+            zoom->updateZoomFitValue();
+        }
+        host.scrollToPage(0);
     }
 
     host.shown();
