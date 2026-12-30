@@ -11,6 +11,7 @@
 #include "util/PlaceholderString.h"          // for PlaceholderString
 #include "util/i18n.h"                       // for _, _F, FS
 
+#include "HeldKeys.h"      // for HeldKeys
 #include "ListContents.h"  // for ListContents, ListRow
 
 namespace xoj::gui {
@@ -63,6 +64,7 @@ struct RowWidgets {
     GtkWidget* description;
     GtkWidget* suffix;
     std::string iconName;
+    bool wraps = false;  ///< See RowListSpec
 
     void show(const ListRow& row);
 };
@@ -84,6 +86,12 @@ void RowWidgets::show(const ListRow& row) {
     gtk_label_set_text(GTK_LABEL(label), row.label.c_str());
     setTextOrHide(description, row.description);
     setTextOrHide(suffix, row.suffix);
+    if (wraps) {
+        // A short end is never cut, a long one keeps room for so many letters
+        constexpr glong END_LETTERS = 12;
+        gtk_label_set_width_chars(GTK_LABEL(suffix),
+                                  static_cast<int>(std::min(g_utf8_strlen(row.suffix.c_str(), -1), END_LETTERS)));
+    }
 
     // The keyboard is on the whole row: so this is all that is read
     std::string more;
@@ -158,6 +166,17 @@ RowList::RowList(std::shared_ptr<ListContents> contents, RowListSpec spec):
     update();
 }
 
+void RowList::setTexts(const std::string& name, const std::string& empty) {
+    if (name != spec.name) {
+        spec.name = name;
+        xoj::util::gtk::setAccessibleLabel(GTK_WIDGET(list), spec.name.c_str());
+    }
+    if (empty != spec.empty) {
+        spec.empty = empty;
+        gtk_label_set_text(GTK_LABEL(emptyLabel), spec.empty.c_str());
+    }
+}
+
 RowList::~RowList() {
     contents->changed = {};
     g_signal_handlers_disconnect_by_data(widget.get(), this);
@@ -210,6 +229,7 @@ void RowList::makeList() {
             }),
             this);
     gtk_widget_add_controller(GTK_WIDGET(list), keys);
+    HeldKeys::watch(GTK_WIDGET(list));
 
     GtkGesture* click = gtk_gesture_click_new();
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
@@ -273,6 +293,13 @@ void RowList::setupRow(GtkListItem* item, RowList* self) {
     widgets->description = newRowLabel();
     gtk_widget_add_css_class(widgets->description, "dim-label");
     gtk_widget_add_css_class(widgets->description, "caption");
+    if (self->spec.wraps) {
+        for (GtkWidget* l: {widgets->label, widgets->description}) {
+            gtk_label_set_wrap(GTK_LABEL(l), true);
+            gtk_label_set_wrap_mode(GTK_LABEL(l), PANGO_WRAP_WORD_CHAR);
+            gtk_label_set_lines(GTK_LABEL(l), 2);
+        }
+    }
     gtk_box_append(GTK_BOX(texts), widgets->label);
     gtk_box_append(GTK_BOX(texts), widgets->description);
     gtk_box_append(GTK_BOX(line), texts);
@@ -281,6 +308,7 @@ void RowList::setupRow(GtkListItem* item, RowList* self) {
     gtk_widget_add_css_class(widgets->suffix, "dim-label");
     gtk_widget_add_css_class(widgets->suffix, "numeric");
     gtk_label_set_max_width_chars(GTK_LABEL(widgets->suffix), 12);
+    widgets->wraps = self->spec.wraps;
     gtk_box_append(GTK_BOX(line), widgets->suffix);
 
     gtk_list_item_set_child(item, line);
@@ -464,12 +492,12 @@ bool RowList::keyPressed(guint key, GdkModifierType modifiers) {
         spec.leave();
         return true;
     }
-    const bool space = key == GDK_KEY_space || key == GDK_KEY_KP_Space;
-    if (!space && key != GDK_KEY_Return && key != GDK_KEY_KP_Enter && key != GDK_KEY_ISO_Enter) {
+    if (!HeldKeys::isPress(key)) {
         return false;
     }
-    if (const ListRow* row = getFocusedRow()) {
-        if (space && row->checked) {
+    const ListRow* row = getFocusedRow();
+    if (row && !HeldKeys::isRepeat(GTK_WIDGET(list), key)) {
+        if (row->checked && (key == GDK_KEY_space || key == GDK_KEY_KP_Space)) {
             boxClicked(*row);
         } else {
             rowClicked(row->id);

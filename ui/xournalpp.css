@@ -852,6 +852,43 @@ flowbox.theme-gallery > flowboxchild:not(:selected) .theme-preview-check {
   padding: 12px 16px;
 }
 
+/* The blocks of a plugin's panel. The sizes are those of libadwaita, and 2xl between xl and 3xl */
+.blocks-xs { font-size: 82%; }
+.blocks-sm { font-size: 90%; }
+.blocks-lg { font-size: 118%; }
+.blocks-xl { font-size: 136%; }
+.blocks-2xl { font-size: 155%; }
+.blocks-3xl { font-size: 181%; }
+.blocks-dimmed { opacity: 0.72; }
+/* A number, not a percentage: it multiplies the height of each font, so Thai and Arabic keep the room for their marks */
+.blocks-reading { line-height: 1.2; }
+.blocks-reading.blocks-xl, .blocks-reading.blocks-2xl, .blocks-reading.blocks-3xl { line-height: 1.1; }
+/* Narrow, so that four buttons are two and two at the narrowest width */
+button.blocks-button.text-button, button.blocks-button:not(.image-button) {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+/* A list beside other blocks: its rows begin where the other blocks do */
+.blocks-list listview.navigation-sidebar { padding: 0; background: none; }
+.blocks-list listview.navigation-sidebar > row { margin: 0; padding: 0 8px; }
+/* The box has 6 px of its own between its children, and this adds to them */
+.blocks-list .sidebar-list > row > box { padding: 6px 0; border-spacing: 2px; }
+.blocks-list .sidebar-list .dim-label { opacity: 0.72; }
+.blocks-list .sidebar-list .caption { font-size: 90%; }
+/* The scrollbar lies in the free room at the end while nobody touches it */
+.blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging),
+.blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging) trough {
+  margin: 0;
+  padding: 0;
+  min-width: 3px;
+}
+.blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging) slider {
+  margin: 0;
+  min-width: 3px;
+  border: none;
+  outline: none;
+}
+
 /* Layers Sidebar List */
 list.layers-list {
   background: none;

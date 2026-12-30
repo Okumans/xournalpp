@@ -22,6 +22,10 @@ ScriptPanel::ScriptPanel(Plugin& plugin, PanelDefinition definition):
     setRows({}, {}, nullptr, 0);
 }
 
+void ScriptPanel::setContent(std::shared_ptr<const blocks::Block> content) { contents->set(std::move(content)); }
+
+size_t ScriptPanel::countLists() const { return contents->countStates<blocks::ListState>(); }
+
 std::shared_ptr<blocks::ListState> ScriptPanel::getList() const { return contents->firstState<blocks::ListState>(); }
 
 void ScriptPanel::setRows(std::vector<gui::ListRow> rows, std::vector<DocumentTarget> targets,
@@ -37,8 +41,11 @@ void ScriptPanel::setRows(std::vector<gui::ListRow> rows, std::vector<DocumentTa
     list.rows = std::move(rows);
     list.notShown = notShown;
     list.actions = std::make_shared<ScriptRows>(plugin, alive, def.list, ids, std::move(targets), std::move(tables));
+    list.asTab = true;
+    blocks::BoxLook look;
+    look.isContent = true;
     // No script can give this id
-    contents->set(blocks::makeColumn("", {blocks::makeList("/rows", std::move(list))}));
+    setContent(blocks::makeColumn("", {blocks::makeList("/rows", std::move(list))}, look));
 }
 
 SidebarTab ScriptPanel::makeTab(CommandPlace place) const {

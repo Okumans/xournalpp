@@ -34,6 +34,8 @@ struct RowListSpec {
     std::function<void()> leave;
     /// The list had the keyboard and has no rows any more. If empty: leave()
     std::function<void()> lost;
+    bool wraps = false;  ///< A name and a second line take two lines before "...", and the end of a row has room for 12
+                         ///< letters
 };
 
 /**
@@ -50,6 +52,8 @@ public:
     RowList& operator=(const RowList&) = delete;
 
     GtkWidget* getWidget() const { return widget.get(); }
+    /// Another name of the list, another text in place of an empty one
+    void setTexts(const std::string& name, const std::string& empty);
 
 private:
     void makeList();

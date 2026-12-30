@@ -1,0 +1,22 @@
+/*
+ * Xournal++
+ *
+ * The kinds of blocks, each in a file with what belongs to it
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include "BlockReader.h"  // for BlockKind
+
+namespace xoj::blocks {
+
+extern const BlockKind LABEL_BLOCK;
+extern const BlockKind BUTTON_BLOCK;
+extern const BlockKind ROW_BLOCK;
+extern const BlockKind COLUMN_BLOCK;
+extern const BlockKind SPACE_BLOCK;
+extern const BlockKind LIST_BLOCK;
+
+}  // namespace xoj::blocks

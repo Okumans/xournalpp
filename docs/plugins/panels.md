@@ -1,7 +1,7 @@
 # Panels: tabs of a plugin in the sidebar
 
-A plugin adds a tab to the sidebar with `xoj.panels.add`. What it can show so far is a list: `panel:setRows` gives it
-the rows. The names of all functions are in `plugins/luapi_application.def.lua`. A plugin needs `api=2` in the section
+A plugin adds a tab to the sidebar with `xoj.panels.add`. What it shows is either a list, given with `panel:setRows`, or
+blocks of several kinds, given with `panel:setContent` (see "Blocks" below). The names of all functions are in `plugins/luapi_application.def.lua`. A plugin needs `api=2` in the section
 `[plugin]` of its `plugin.ini`, and no permission.
 
 ## The whole list, each time
@@ -41,6 +41,9 @@ Texts are shown as they are: there is no markup. Line breaks become spaces, and 
 | Tab | leaves the rows and goes on to the buttons below them |
 | Escape | the keyboard goes back to the page |
 
+`run`, `toggle` and `empty` of `xoj.panels.add` are about the list of `panel:setRows`; a list in `panel:setContent`
+has its own.
+
 `run`, `toggle` and `panel.selected` give the table which the script made for the row. The box does not turn by itself:
 it shows the `checked` of the row, so set the rows again after the change. An edit which is refused, and an undo, need
 nothing special then. `panel:select` marks a row, given its id or its table: `panel:select(panel.selected)` works.
@@ -49,6 +52,81 @@ nothing special then. `panel:select` marks a row, given its id or its table: `pa
 
 `buttons` are commands of the plugin. The button goes when its command is removed, and does not come back when the
 command is added again.
+
+## Blocks
+
+`panel:setContent{ ... }` gives everything the panel shows, from top to bottom. It takes the place of a list made
+with `setRows`, which is short for a content of one list. As with rows, give the whole content each time: blocks with
+the same `id` and `kind` as before keep their widget, so that the marked row, the keyboard and the place of scrolling
+stay. Without an `id`, kind and place count. Give an `id` to every button which comes and goes.
+
+This is a flashcard:
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "cards", label = "Flashcards", icon = "view-paged-symbolic" }
+local cards = { { "Photosynthesis", "Plants make sugar from light" }, { "Capital of Peru", "Lima" } }
+local at, open = 1, false
+
+local function show()
+  local card = cards[at]
+  if not card then
+    panel:setContent{ { kind = "label", size = "xl", bold = true, text = "Done for today" } }
+    return
+  end
+  local content = {
+    { kind = "label", style = "dimmed", text = "Card " .. at .. " of " .. #cards },
+    { kind = "label", id = "front", size = "2xl", bold = true, text = card[1] },
+  }
+  if open then
+    content[#content + 1] = { kind = "label", id = "back", size = "lg", text = card[2] }
+    content[#content + 1] = { kind = "row",
+      { kind = "button", id = "again", label = "Again", run = function() open = false show() end },
+      { kind = "button", id = "good", label = "Good", run = function() at, open = at + 1, false show() end } }
+  else
+    content[#content + 1] = { kind = "button", id = "show", label = "Show answer", style = "primary",
+                              run = function() open = true show() end }
+  end
+  panel:setContent(content)
+end
+
+show()
+```
+
+### Kinds
+
+| `kind` | Options |
+|---|---|
+| `label` | `text` (needed); `size`, `bold`, `style`: `heading`, `dimmed`, `success`, `warning`, `error` |
+| `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled` |
+| `row` | blocks side by side, at most 8, no list; `gap`, `padding`, `align` |
+| `column` | blocks below each other; `gap`, `padding`, `align`, `grow` |
+| `space` | free room. One above and one below bring a block to the middle |
+| `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
+
+An option or a name which does not exist is an error which names the place, such as
+`block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
+
+**Sizes** of a label are `xs`, `sm`, `md` (usual), `lg`, `xl`, `2xl` and `3xl`, in percent of the font of the system.
+A long text of `xl` and more takes the next smaller size, also if a word does not fit. Size is only size: add
+`bold = true` for bold.
+
+**Distances** are chosen by name: `none`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`. `gap` is the room between blocks (usual:
+`md`, in a row `sm`), `padding` the room around them. `align` is `start`, `center`, `end` or `fill` (usual); start and
+end turn with the reading direction. Headings and buttons stand a little further from what is above them by
+themselves.
+
+A row never makes the sidebar wider: what does not fit goes into the next line, and buttons alone stand in even lines.
+With `grow = true` a column takes the room which is left and scrolls by itself. The `run` of a button is an action of the
+user, as a command is. A row of buttons alone takes the whole width, also in a column with `align`; the `align` of the row places the buttons.
+
+With more than one list in a panel, `panel.selected` and `panel:select` are errors: which list is meant must not change
+when one is added above it.
+
+A button without an `id` whose label changes counts as a new one: give an `id` to a button which is to stay. Without it
+a label which changes all the time, such as "Stop (12 s)", gives a button which can never be pressed.
+A button takes no click in the first moment after it appeared, so that a double click does not press what appears under
+the pointer. A held key runs one button or one row only, whatever comes under the keyboard while it is down.
 
 ## Headings
 

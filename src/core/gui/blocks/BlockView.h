@@ -12,10 +12,10 @@
 #include <memory>         // for shared_ptr, unique_ptr
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
-#include <unordered_set>  // for unordered_set
 
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "util/raii/AliveFlag.h"    // for AliveFlag
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
@@ -46,28 +46,52 @@ private:
     struct Shown {
         std::unique_ptr<BlockWidget> widget;
         std::shared_ptr<BlockState> state;  ///< What the widget was made for
-        const Block* block = nullptr;       ///< What it was updated with last
+        std::string in;                     ///< The key of the block which holds it. Empty: the view itself
     };
+    /// What becomes of the widget of a block when other contents are shown
+    enum class Fate {
+        STAYS,
+        CARRIED,  ///< It stays in its box, but that moves, or what the box is in
+        MOVES,    ///< It goes into another box, also if that is a new one for the same block
+        MADE,     ///< There is none yet, or it cannot show the block
+    };
+    /// Of each block of the contents, by its key. A widget whose block is not among them goes
+    using Fates = std::unordered_map<std::string, Fate>;
 
+    void activate(const std::string& key) override;
     void leave() override { leaveView(); }
     void lostKeyboard() override;
+    int getPanelWidth() const override { return panelWidth; }
+    void notePanelWidth(int width) override { panelWidth = width; }
+
+    /// Escape leaves the view, and a held key presses one button only
+    void addKeys();
+    bool keyPressed(guint key);
 
     void scheduleUpdate();
     void update();
+    /// Decided once, before anything is changed: all of update() goes by it
+    Fates decide(const Block* content) const;
+    /// Takes each widget out of its box which does not stay there, so that none is ever put into itself
+    void takeOut(const Fates& fates);
+    /// Tells screen readers what is new
+    void sayNews(const Block& block);
     /// The widget of the block, made and updated as needed, with those inside of it
-    GtkWidget* show(const std::shared_ptr<const Block>& block, std::unordered_set<std::string>& seen);
-    /// Puts the widgets of the blocks into the box, in their order
-    void arrange(GtkBox* box, std::span<const std::shared_ptr<const Block>> blocks,
-                 std::unordered_set<std::string>& seen);
+    GtkWidget* show(const std::shared_ptr<const Block>& block, const std::string& in);
+    /// Puts the widgets of the blocks into the box, in their order. @param in the key of the block with this box
+    void arrange(GtkBox* box, const std::string& in, std::span<const std::shared_ptr<const Block>> blocks, Align align);
     /// The first block which can have the keyboard gets it
     bool focusFirst(GtkWidget* from);
 
     std::shared_ptr<BlockContents> contents;
     std::function<void()> leaveView;
-    xoj::util::WidgetSPtr root;
+    xoj::util::WidgetSPtr root;                      ///< Scrolls if the blocks are too high
+    GtkWidget* holder;                               ///< In it, with the content
+    int panelWidth = 240;                            ///< Until the first layout says
     std::unordered_map<std::string, Shown> widgets;  ///< By key
     std::shared_ptr<const Block> shown;              ///< Held: the widgets refer to its blocks
     xoj::util::GSourceURef pending;
+    xoj::util::AliveFlag alive;
 };
 
 }  // namespace xoj::blocks

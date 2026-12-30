@@ -29,6 +29,15 @@ public:
     /// The block of this key, or nullptr
     const Block* find(const std::string& key) const;
     std::shared_ptr<BlockState> getState(const Block& block) const;
+    /// How many blocks have a state of this type
+    template <class T>
+    size_t countStates() const {
+        size_t count = 0;
+        for (const auto& [key, state]: states) {
+            count += dynamic_cast<const T*>(state.get()) ? 1 : 0;
+        }
+        return count;
+    }
     /// The first state of this type, in the order of the blocks
     template <class T>
     std::shared_ptr<T> firstState() const {

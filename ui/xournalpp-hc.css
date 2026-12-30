@@ -58,3 +58,8 @@ list.layers-list > row.layer-row:focus-visible,
 .layer-drag-icon {
 	box-shadow: 0 0 0 2px @window_fg_color;
 }
+
+.blocks-dimmed,
+.blocks-list .sidebar-list .dim-label {
+	opacity: 0.9;
+}
