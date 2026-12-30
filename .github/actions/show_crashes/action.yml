@@ -1,0 +1,26 @@
+name: Show crashes
+description: Prints where the test programs crashed, from the core files of the action keep_core_dumps
+
+runs:
+  using: composite
+  steps:
+    - name: 'Show where the tests crashed'
+      shell: bash
+      run: |
+        shopt -s nullglob
+        cores=("$RUNNER_TEMP"/cores/*)
+        if [ ${#cores[@]} = 0 ]; then
+          echo "No test program crashed."
+          exit 0
+        fi
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends gdb
+        for core in "${cores[@]:0:5}"; do
+          program="$(basename "$core")"
+          program="${program#*.}"
+          program="${program//!//}"
+          echo "::group::Crash of $program"
+          gdb -q -batch -ex 'set debuginfod enabled off' -ex 'bt 60' -ex 'echo \nAll threads:\n' \
+            -ex 'thread apply all bt 30' "$program" "$core" || true
+          echo '::endgroup::'
+        done

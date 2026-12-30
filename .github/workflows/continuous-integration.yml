@@ -18,6 +18,11 @@ on:
       - 'po/xournalpp.pot'
       - 'po/*.po'
 
+# A new push to a pull request makes the run of the older one useless. Runs of a branch are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   build-targets-json: '.github/available-build-targets.json'
   # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)
@@ -95,15 +100,7 @@ jobs:
         run: |
           cmake --build . --target test-units
         working-directory: ${{github.workspace}}/build
-      - name: 'Keep core dumps'
-        # A crashed test program leaves a core file for the step 'Show where the tests crashed'.
-        # Every later step's shell reads the BASH_ENV file, so the limit does not have to be repeated in each of them.
-        run: |
-          mkdir -p "$RUNNER_TEMP/cores"
-          # %E is the path of the program with ! for each /. A container may forbid the setting: then only the backtrace is lost.
-          sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/cores/%p.%E" || true
-          echo 'ulimit -c unlimited' > "$RUNNER_TEMP/core-limit.sh"
-          echo "BASH_ENV=$RUNNER_TEMP/core-limit.sh" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/keep_core_dumps
       - name: 'Run tests'
         if: always() && steps.build-test.outcome == 'success'  # Run the test in every locale even if it failed in another
         run: |
@@ -143,26 +140,11 @@ jobs:
           # Omit the tests that actually try to open files with utf8 paths, as the system's filename encoding does not match
           G_FILENAME_ENCODING=GB18030 LC_ALL=zh_CN.gb18030 CI=true ./test/test-units --gtest_filter=-ControlLoadHandler.testLoadStoreCJK:ControlLoadHandler.testRelativePath
         working-directory: ${{github.workspace}}/build
-      - name: 'Run gtk-integration tests'
-        # Todo: Port this to MacOS and Windows
-        # Run inside headless Wayland compositors (cage, software renderer), the same setup used locally.
-        # The script runs the suite in several parts at the same time and checks that all tests ran.
-        run: |
-          sudo apt-get install -y cage
-          cmake --build . --target test-gtk-integration
-          CI=true "$GITHUB_WORKSPACE/scripts/run-gtk-tests-in-parts.sh" wayland ./test/test-gtk-integration "$RUNNER_TEMP/cores"
-        working-directory: ${{github.workspace}}/build
-      - name: 'Run gtk-integration tests (X11)'
-        # Same suite as an X11 client under xvfb: the X11 backend takes different paths (e.g. window handle export).
-        if: always() && steps.build-test.outcome == 'success'
-        run: |
-          sudo apt-get install -y xvfb
-          CI=true "$GITHUB_WORKSPACE/scripts/run-gtk-tests-in-parts.sh" x11 ./test/test-gtk-integration "$RUNNER_TEMP/cores"
-        working-directory: ${{github.workspace}}/build
       - name: 'Run display-dependent unit tests'
         # These tests skip themselves without a GTK display, so the plain test-units runs above never exercise them.
         if: always() && steps.build-test.outcome == 'success'
         run: |
+          sudo apt-get install -y cage
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
           WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 GSK_RENDERER=cairo CI=true \
@@ -171,25 +153,57 @@ jobs:
         working-directory: ${{github.workspace}}/build
       - name: 'Show where the tests crashed'
         if: failure()
+        uses: ./.github/actions/show_crashes
+  gtk:
+    needs: ['prepare']
+    if: needs.prepare.outputs.linux_builds != '[]'
+    # Todo: Port this to MacOS and Windows
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{fromJSON(needs.prepare.outputs.linux_builds)}}
+        # Wayland: headless compositors (cage, software renderer), the same setup used locally.
+        # X11: the same tests under xvfb, as the X11 backend takes different paths (e.g. window handle export).
+        display: ['wayland', 'x11']
+        # Each machine runs one slice of the tests. The job 'All tests ran' checks that together they ran all of them.
+        slice: ['1/2', '2/2']
+    runs-on: ${{ matrix.run.runner }}
+    container:
+      image: ${{ matrix.run.container_image }}
+    name: 'GTK tests on ${{ matrix.run.displayed_name }} (${{ matrix.display }} ${{ matrix.slice }})'
+    steps:
+      - uses: actions/checkout@v6
+      - name: 'Install dependencies'
+        uses: ./.github/actions/install_deps_ubuntu
+        with:
+          gcc_version: ${{ matrix.run.gcc_version }}
+          extra_packages: ${{ matrix.run.extra_packages }} ${{ matrix.display == 'wayland' && 'cage' || 'xvfb' }}
+      - name: 'Build the tests'
+        uses: ./.github/actions/build
+        with:
+          build_type: ${{env.BUILD_TYPE}}
+          extra_cmake_flags: ${{ matrix.run.extra_cmake_flags }}
+          cmake_commands: '--target test-gtk-integration'
+      - uses: ./.github/actions/keep_core_dumps
+      - name: 'Run gtk-integration tests'
+        # The script runs the tests in several parts at the same time and checks that all tests of the slice ran.
+        env:
+          XOPP_TEST_SLICE: ${{ matrix.slice }}
         run: |
-          shopt -s nullglob
-          cores=("$RUNNER_TEMP"/cores/*)
-          if [ ${#cores[@]} = 0 ]; then
-            echo "No test program crashed."
-            exit 0
-          fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gdb
-          for core in "${cores[@]:0:5}"; do
-            program="$(basename "$core")"
-            program="${program#*.}"
-            program="${program//!//}"
-            echo "::group::Crash of $program"
-            gdb -q -batch -ex 'set debuginfod enabled off' -ex 'bt 60' -ex 'echo \nAll threads:\n' \
-              -ex 'thread apply all bt 30' "$program" "$core" || true
-            echo '::endgroup::'
-          done
+          CI=true XOPP_TEST_NAMES="$RUNNER_TEMP/names" "$GITHUB_WORKSPACE/scripts/run-gtk-tests-in-parts.sh" \
+            ${{ matrix.display }} ./test/test-gtk-integration "$RUNNER_TEMP/cores"
         working-directory: ${{github.workspace}}/build
+      - name: 'Keep the names of the tests which ran'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: 'tests ${{ matrix.run.displayed_name }} ${{ matrix.display }}.${{ strategy.job-index }}'
+          path: ${{ runner.temp }}/names
+          retention-days: 3
+          overwrite: true  # when the job is run again
+      - name: 'Show where the tests crashed'
+        if: failure()
+        uses: ./.github/actions/show_crashes
   Windows:
     needs: ['prepare']
     if: needs.prepare.outputs.windows_builds != '[]'
@@ -252,3 +266,37 @@ jobs:
         run: |
           CI=true ./test/test-units
         working-directory: ${{github.workspace}}/build
+  all-tests:
+    # The one check which says whether a commit is good: it fails if any job failed or did not run, or if a test got lost
+    # between the machines.
+    needs: ['prepare', 'ubuntu', 'gtk', 'Windows', 'MacOS']
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    name: 'All tests ran'
+    steps:
+      - name: 'Check the results of the jobs'
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOBS"
+          # A job may only be missing if there is no system for it
+          jq -e '
+            .prepare.outputs as $builds
+            | def ok($job; $systems): $job.result == "success" or ($job.result == "skipped" and $builds[$systems] == "[]");
+            .prepare.result == "success"
+            and ok(.ubuntu; "linux_builds") and ok(.gtk; "linux_builds")
+            and ok(.Windows; "windows_builds") and ok(.MacOS; "macos_builds")' <<< "$JOBS"
+      - uses: actions/checkout@v6
+        if: ${{ !cancelled() && needs.prepare.outputs.linux_builds != '[]' }}
+      - uses: actions/download-artifact@v6
+        if: ${{ !cancelled() && needs.prepare.outputs.linux_builds != '[]' }}
+        with:
+          pattern: 'tests *'
+          path: names
+      - name: 'Check that every GTK test ran'
+        if: ${{ !cancelled() && needs.prepare.outputs.linux_builds != '[]' }}
+        env:
+          SYSTEMS: ${{ needs.prepare.outputs.linux_builds }}
+        run: |
+          mapfile -t groups < <(jq -r '.[].displayed_name | "tests \(.) wayland", "tests \(.) x11"' <<< "$SYSTEMS")
+          scripts/check-test-slices.sh names "${groups[@]}"

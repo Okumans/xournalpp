@@ -45,6 +45,28 @@ def close_prefs(t: T, before: Frame) -> Frame:
     return t.settle(timeout=3)
 
 
+def search_preferences(t: T, words: str) -> tuple[Frame, Frame]:
+    """In the open window: Ctrl+F and the words. Returns the page from before and the results. On a busy machine the
+    screen can stand still for a second before the results come up, so wait for them and not for a quiet screen."""
+    page = t.settle(timeout=3).copy()
+    t.combo("ctrl+f")
+    t.wait_for(lambda: frame_diff(page, t.frame()) > 1500, 10, what="search field")
+    t.type(words)
+    t.wait_for(lambda: frame_diff(page, t.frame()) > 20000, 10, what="search results")
+    return page, t.settle(timeout=3, quiet=0.5).copy()
+
+
+def open_result(t: T, results: Frame, above: int = 0) -> Frame:
+    """Jump to the setting which has this many results above it, and return its page."""
+    t.key("Return")     # from the search field into the list
+    time.sleep(0.4)
+    for _ in range(above):
+        t.key("Down")
+    t.key("Return")
+    t.wait_for(lambda: frame_diff(results, t.frame()) > 20000, 10, what="page of the result")
+    return t.settle(timeout=3, quiet=0.8)
+
+
 def goto(t: T, name: str) -> Frame:
     t.click(page_x(name), PAGE_BAR_Y)
     time.sleep(0.9)
@@ -106,23 +128,15 @@ def prefs_escape_untouched(t: T) -> None:
 def prefs_search(t: T) -> None:
     """Ctrl+F searches all pages; picking a result jumps to the setting, which is then toggled with Enter."""
     t.start()
-    before, shown, img = open_prefs(t)
+    before, shown, _ = open_prefs(t)
     t.check(shown, "Preferences opens")
     t.check(prop(t, "pressureSensitivity") in (None, "true"), "pressure sensitivity starts enabled",
             str(prop(t, "pressureSensitivity")))
     start_value = prop(t, "pressureGuessing")
-    t.combo("ctrl+f")
-    time.sleep(0.5)
-    t.type("pressure inf")
-    results = t.settle(timeout=3, quiet=0.4)
+    files, results = search_preferences(t, "pressure inf")
     t.snap("search-results")
-    t.check(frame_diff(img, results) > 20000, "search shows a result list instead of the Files page")
-    # the result list holds a single entry: Enter moves from the search field into the list, Enter picks the row
-    t.key("Return")
-    time.sleep(0.4)
-    t.key("Return")
-    time.sleep(1.0)
-    page = t.settle(timeout=3)
+    t.check(frame_diff(files, results) > 20000, "search shows a result list instead of the Files page")
+    page = open_result(t, results)      # the only one
     t.snap("search-jump")
     t.check(frame_diff(results, page) > 20000, "picking the result jumps to the setting's page")
     t.key("Return")
@@ -202,15 +216,7 @@ def switch_in_preferences(t: T, title: str) -> Frame:
     """Flip the switch found by searching for `title`, close the window, and return what is on screen then."""
     before, shown, _ = open_prefs(t)
     t.check(shown, "Preferences opens")
-    t.combo("ctrl+f")
-    time.sleep(0.5)
-    t.type(title)
-    t.settle(timeout=3, quiet=0.4)
-    t.key("Return")  # into the results
-    time.sleep(0.4)
-    t.key("Return")  # to the row
-    time.sleep(1.0)
-    t.settle(timeout=3)
+    open_result(t, search_preferences(t, title)[1])
     t.key("Return")  # flip it
     t.settle(timeout=2)
     close_prefs(t, before)
