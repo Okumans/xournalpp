@@ -14,22 +14,32 @@ namespace {
 
 constexpr int64_t WHITE = 0xffffff;
 
+/// The button which shows the color, in a row of the Preferences or alone
 class ColorRow final: public FieldRow {
 public:
-    explicit ColorRow(const Field& field): FieldRow(adw_action_row_new()) {
-        describe(field);
-        GtkColorDialog* dialog = gtk_color_dialog_new();
-        gtk_color_dialog_set_title(dialog, field.getLabel().c_str());
-        gtk_color_dialog_set_with_alpha(dialog, false);
-        button = GTK_COLOR_DIALOG_BUTTON(gtk_color_dialog_button_new(dialog));
+    ColorRow(const Field& field, bool alone): FieldRow(alone ? newButton(field) : adw_action_row_new()), alone(alone) {
+        if (!alone) {
+            describe(field);
+        }
+        button = GTK_COLOR_DIALOG_BUTTON(alone ? getWidget() : newButton(field));
         gtk_widget_set_valign(GTK_WIDGET(button), GTK_ALIGN_CENTER);
-        adw_action_row_add_suffix(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
-        adw_action_row_set_activatable_widget(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+        if (!alone) {
+            adw_action_row_add_suffix(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+            adw_action_row_set_activatable_widget(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+        }
         setControl(GTK_WIDGET(button), field.getLabel());
         changesWith(GTK_WIDGET(button), "notify::rgba");
     }
+    bool standsBeside() const override { return alone; }
 
 private:
+    static GtkWidget* newButton(const Field& field) {
+        GtkColorDialog* dialog = gtk_color_dialog_new();
+        gtk_color_dialog_set_title(dialog, field.getLabel().c_str());
+        gtk_color_dialog_set_with_alpha(dialog, false);
+        return gtk_color_dialog_button_new(dialog);
+    }
+
     void display(const json::Value& value) override {
         const auto color = std::get<int64_t>(value.data);
         const auto part = [color](int shift) { return static_cast<float>((color >> shift) & 0xff) / 255.f; };
@@ -53,6 +63,7 @@ private:
     }
 
     GtkColorDialogButton* button;
+    bool alone;
 };
 
 class ColorInBar final: public BarControl {
@@ -80,7 +91,8 @@ public:
         return color && *color >= 0 && *color <= WHITE ? std::optional(value) : std::nullopt;
     }
     std::string describeValues() const override { return "a color from 0x000000 to 0xffffff"; }
-    std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ColorRow>(*this); }
+    std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ColorRow>(*this, false); }
+    std::unique_ptr<FieldRow> makeCompact() const override { return std::make_unique<ColorRow>(*this, true); }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<ColorInBar>(host, *this);
     }

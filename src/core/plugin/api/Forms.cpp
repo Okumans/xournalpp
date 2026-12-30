@@ -81,6 +81,17 @@ std::string runCheck(Plugin& plugin, const std::shared_ptr<const LuaFunction>& c
     return refusal;
 }
 
+}  // namespace
+
+std::function<std::string(const json::Value&, const json::Object&)> xoj::plugin::api::makeCheck(
+        Plugin& plugin, std::shared_ptr<const LuaFunction> check) {
+    return [&plugin, check = std::move(check)](const json::Value& value, const json::Object& values) {
+        return runCheck(plugin, check, value, values);
+    };
+}
+
+namespace {
+
 /// The field without its functions, which are no data
 json::Object readOptions(lua_State* L, int index, std::shared_ptr<const LuaFunction>& check) {
     if (!lua_istable(L, index)) {
@@ -173,12 +184,13 @@ FormField xoj::plugin::api::readField(lua_State* L, int index, const std::string
     try {
         std::shared_ptr<const LuaFunction> check;
         FormField made;
-        made.field = xoj::form::readField(readOptions(L, index, check));
+        json::Object options = readOptions(L, index, check);
+        if (xoj::form::find(options, "lines")) {
+            throw ScriptError("a dialog and the preferences have texts of one line: \"lines\" is for a panel");
+        }
+        made.field = xoj::form::readField(std::move(options));
         if (check) {
-            made.check = [plugin = Plugin::getPluginFromLua(L), check](const json::Value& value,
-                                                                       const json::Object& values) {
-                return runCheck(*plugin, check, value, values);
-            };
+            made.check = makeCheck(*Plugin::getPluginFromLua(L), check);
         }
         return made;
     } catch (const ScriptError& e) {

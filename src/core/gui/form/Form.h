@@ -23,13 +23,6 @@
 
 namespace xoj::form {
 
-/// A field in a form
-struct FormField {
-    std::shared_ptr<const Field> field;
-    /// What the user reads if the value is refused, or an empty text. `values` has those of all fields. May be empty
-    std::function<std::string(const json::Value& value, const json::Object& values)> check{};
-};
-
 class Form final {
 public:
     /// @param values by id, before the defaults. What is unknown or does not fit is passed over

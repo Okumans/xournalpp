@@ -128,6 +128,7 @@ std::shared_ptr<const Field> readField(json::Object given) {
     if (!options.rest().empty()) {
         throw FormError("a " + kindName + " has no option \"" + options.rest().front().name + "\"");
     }
+    field->kind = kindName;
     field->id = std::move(id);
     field->label = std::move(label);
     field->shortLabel = std::move(shortLabel);

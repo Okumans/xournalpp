@@ -64,7 +64,7 @@ void FieldRow::show(json::Value newValue) {
     showing = false;
 }
 
-void FieldRow::changesWith(GtkWidget* widget, const char* signal) {
+void FieldRow::changesWith(gpointer widget, const char* signal) {
     watch(widget);
     g_signal_connect_swapped(widget, signal, G_CALLBACK(+[](FieldRow* self) { self->onChanged(); }), this);
 }
@@ -89,7 +89,33 @@ void FieldRow::refuse(std::string why) {
 
 void FieldRow::setControl(GtkWidget* widget, const std::string& name) {
     control.reset(widget, xoj::util::ref);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(), -1);
+    nameControl(name);
+}
+
+std::function<bool()> FieldRow::keepCursor(GtkWidget* text) {
+    if (!GTK_IS_TEXT(text)) {
+        return [text]() -> bool { return gtk_widget_grab_focus(text); };
+    }
+    int from = 0;
+    int to = 0;
+    const bool marked = gtk_editable_get_selection_bounds(GTK_EDITABLE(text), &from, &to);
+    const int cursor = gtk_editable_get_position(GTK_EDITABLE(text));
+    return [text, marked, from, to, cursor]() -> bool {
+        if (!gtk_text_grab_focus_without_selecting(GTK_TEXT(text))) {
+            return false;
+        }
+        if (marked) {
+            // The second is where the cursor goes
+            gtk_editable_select_region(GTK_EDITABLE(text), cursor == from ? to : from, cursor == from ? from : to);
+        } else {
+            gtk_editable_set_position(GTK_EDITABLE(text), cursor);
+        }
+        return true;
+    };
+}
+
+void FieldRow::nameControl(const std::string& name) {
+    gtk_accessible_update_property(GTK_ACCESSIBLE(getControl()), GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(), -1);
 }
 
 void FieldRow::useTextOf(GtkWidget* editable) {

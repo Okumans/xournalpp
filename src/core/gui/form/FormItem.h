@@ -40,14 +40,15 @@ public:
         std::function<void()> changed;        ///< The value is another one. Others may be refused by that now
         std::function<void()> submitted;      ///< Enter in a text or a number
         std::function<void()> layoutChanged;  ///< A message came or went
+        std::function<bool()> takesEnter{};   ///< Of a text of several lines, see FieldRow::Listener
     };
 
     /**
      * @param memory lives longer than the item. A message which is in it is shown
      * @param values those of all fields, by id, for `check`
      */
-    FormItem(FormField spec, std::unique_ptr<FieldRow> row, FieldMemory& memory,
-             std::function<json::Object()> values, Listener listener);
+    FormItem(FormField spec, std::unique_ptr<FieldRow> row, FieldMemory& memory, std::function<json::Object()> values,
+             Listener listener);
     ~FormItem();
     FormItem(const FormItem&) = delete;
     FormItem& operator=(const FormItem&) = delete;

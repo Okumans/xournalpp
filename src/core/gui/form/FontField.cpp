@@ -67,21 +67,41 @@ json::Value valueOf(const PangoFontDescription* chosen) {
     return fontValue(name.get(), std::round(size * 1000) / 1000);
 }
 
+/// The names of fonts are long: they are cut in place of pushing the panel wider
+void cutLabelsIn(GtkWidget* widget) {
+    if (GTK_IS_LABEL(widget)) {
+        gtk_label_set_ellipsize(GTK_LABEL(widget), PANGO_ELLIPSIZE_END);
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(widget); c; c = gtk_widget_get_next_sibling(c)) {
+        cutLabelsIn(c);
+    }
+}
+
+/// The button which shows the font, in a row of the Preferences or alone
 class FontRow final: public FieldRow {
 public:
-    explicit FontRow(const Field& field): FieldRow(adw_action_row_new()) {
-        describe(field);
-        GtkFontDialog* dialog = gtk_font_dialog_new();
-        gtk_font_dialog_set_title(dialog, field.getLabel().c_str());
-        button = GTK_FONT_DIALOG_BUTTON(gtk_font_dialog_button_new(dialog));
+    FontRow(const Field& field, bool alone): FieldRow(alone ? newButton(field) : adw_action_row_new()) {
+        if (!alone) {
+            describe(field);
+        }
+        button = GTK_FONT_DIALOG_BUTTON(alone ? getWidget() : newButton(field));
         gtk_widget_set_valign(GTK_WIDGET(button), GTK_ALIGN_CENTER);
-        adw_action_row_add_suffix(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
-        adw_action_row_set_activatable_widget(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+        if (alone) {
+            cutLabelsIn(GTK_WIDGET(button));
+        } else {
+            adw_action_row_add_suffix(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+            adw_action_row_set_activatable_widget(ADW_ACTION_ROW(getWidget()), GTK_WIDGET(button));
+        }
         setControl(GTK_WIDGET(button), field.getLabel());
         changesWith(GTK_WIDGET(button), "notify::font-desc");
     }
 
 private:
+    static GtkWidget* newButton(const Field& field) {
+        GtkFontDialog* dialog = gtk_font_dialog_new();
+        gtk_font_dialog_set_title(dialog, field.getLabel().c_str());
+        return gtk_font_dialog_button_new(dialog);
+    }
     void display(const json::Value& value) override { xoj::fonts::setFont(button, describeFont(value).get()); }
     json::Value read() const override {
         const auto chosen = xoj::fonts::getFont(button);
@@ -157,7 +177,8 @@ public:
         return font ? std::optional(fontValue(std::move(font->first), font->second)) : std::nullopt;
     }
     std::string describeValues() const override { return "a font such as { name = \"Sans Bold\", size = 12 }"; }
-    std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<FontRow>(*this); }
+    std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<FontRow>(*this, false); }
+    std::unique_ptr<FieldRow> makeCompact() const override { return std::make_unique<FontRow>(*this, true); }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<FontInBar>(host, *this);
     }

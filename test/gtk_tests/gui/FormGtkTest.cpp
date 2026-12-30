@@ -13,14 +13,14 @@
 #include <adwaita.h>
 #include <gtest/gtest.h>
 
+#include "../control/ToolFixture.h"
+#include "../plugin/FormDriver.h"
 #include "gui/form/BarControl.h"
 #include "gui/form/Field.h"
 #include "gui/form/FieldRow.h"
 #include "gui/form/Form.h"
 #include "util/Json.h"
 
-#include "../control/ToolFixture.h"
-#include "../plugin/FormDriver.h"
 #include "WaitFor.h"
 
 #ifdef ENABLE_PLUGINS
@@ -72,6 +72,7 @@ public:
         *made = row.get();
         return row;
     }
+    std::unique_ptr<FieldRow> makeCompact() const override { return makeRow(); }
     std::unique_ptr<xoj::form::BarControl> makeBarControl(xoj::form::BarHost&) const override { return nullptr; }
 
 private:

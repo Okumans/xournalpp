@@ -34,7 +34,8 @@ FormItem::FormItem(FormField given, std::unique_ptr<FieldRow> givenRow, FieldMem
                           if (listener.submitted) {
                               listener.submitted();
                           }
-                      }});
+                      },
+                      listener.takesEnter});
     if (!this->memory.message.empty()) {
         show(std::string(this->memory.message), false);
     }

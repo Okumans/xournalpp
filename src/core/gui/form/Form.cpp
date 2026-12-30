@@ -23,19 +23,19 @@ Form::Form(std::vector<FormField> fields, const json::Object& values) {
         auto item = std::make_unique<Item>();
         std::unique_ptr<FieldRow> row = field.field->makeRow();
         row->show(field.field->effective(find(values, field.field->getId())));
-        item->field = std::make_unique<FormItem>(std::move(field), std::move(row), item->memory,
-                                                 [this]() { return collect(); },
-                                                 FormItem::Listener{[this]() { onChanged(); },
-                                                                    [this]() {
-                                                                        if (listener.submitted) {
-                                                                            listener.submitted();
-                                                                        }
-                                                                    },
-                                                                    [this]() {
-                                                                        if (listener.layoutChanged) {
-                                                                            listener.layoutChanged();
-                                                                        }
-                                                                    }});
+        item->field = std::make_unique<FormItem>(
+                std::move(field), std::move(row), item->memory, [this]() { return collect(); },
+                FormItem::Listener{[this]() { onChanged(); },
+                                   [this]() {
+                                       if (listener.submitted) {
+                                           listener.submitted();
+                                       }
+                                   },
+                                   [this]() {
+                                       if (listener.layoutChanged) {
+                                           listener.layoutChanged();
+                                       }
+                                   }});
 
         GtkWidget* message = item->field->getMessage();
         gtk_widget_set_margin_start(message, 12);
