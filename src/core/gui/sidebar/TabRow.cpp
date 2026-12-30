@@ -3,10 +3,11 @@
 #include <algorithm>  // for find_if, max
 #include <utility>    // for exchange, move
 
-#include "util/GtkUtil.h"     // for setAccessibleLabel
-#include "util/Util.h"        // for npos
-#include "util/glib_casts.h"  // for closure_notify_cb
-#include "util/i18n.h"        // for _
+#include "gui/toolbarMenubar/ToolbarIcon.h"  // for newToolbarIcon
+#include "util/GtkUtil.h"                    // for setAccessibleLabel
+#include "util/Util.h"                       // for npos
+#include "util/glib_casts.h"                 // for closure_notify_cb
+#include "util/i18n.h"                       // for _
 
 namespace xoj::sidebar {
 
@@ -26,7 +27,7 @@ int naturalSize(GtkWidget* widget, GtkOrientation orientation) {
 }
 
 GtkWidget* makeIcon(const std::string& name) {
-    GtkWidget* icon = gtk_image_new_from_icon_name(name.c_str());
+    GtkWidget* icon = xoj::toolbar::newToolbarIcon(name.c_str());
     gtk_image_set_pixel_size(GTK_IMAGE(icon), TAB_ICON_SIZE);
     return icon;
 }

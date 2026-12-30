@@ -1195,6 +1195,14 @@ local Tool = {}
 
 xoj.tools = {}
 
+---A tab of the plugin in the sidebar, see xoj.panels.add
+---@class Panel
+---@field id string read only
+---@field selected table|nil read only, the marked row: the table which the script gave
+local Panel = {}
+
+xoj.panels = {}
+
 ---A running timer, see xoj.timer
 ---@class Timer
 local Timer = {}
@@ -1396,6 +1404,43 @@ function Page:move(number) end
 --- 
 --- Example: if #page:elements() == 0 then page:remove() end
 function Page:remove() end
+
+--- Takes the panel away. Calling this again does nothing.
+--- 
+--- Example: panel:remove()
+function Panel:remove() end
+
+--- Marks a row and brings it into sight, as a click does. Nothing is called, and the document stays where it is.
+--- 
+--- @param row string|integer|table|nil the id of the row, or a row, of which only the `id` counts. nil: no row is marked
+--- 
+--- Example: panel:select(element.id)
+function Panel:select(row) end
+
+--- Gives the panel all its rows. Those it had before are gone. What is on the screen stays where it is, the marked row
+--- stays marked, and the keyboard stays on its row, if there is still a row with this `id`.
+--- 
+--- A row is a table with
+---  - id: a text or a whole number, such as element.id. Needed, and each only once
+---  - label: text. Needed
+---  - description: a second line
+---  - suffix: a short text at the end of the row, such as the number of a page
+---  - icon: the name of an icon, or an image in the folder of the plugin
+---  - checked: true or false: the row has a box
+---  - target: a page, a layer or an element. A click on the row goes there, before `run` of the panel is called
+---  - data: whatever the script wants to find in `run` and `toggle`
+--- 
+--- All texts are shown as they are, without markup, in one line. The first 10000 rows are shown.
+--- 
+--- @param rows table[] in their order
+--- 
+--- Example: panel:setRows{ { id = 1, label = "First page", target = xoj.document.page(1) } }
+function Panel:setRows(rows) end
+
+--- Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
+--- 
+--- Example: panel:show()
+function Panel:show() end
 
 --- Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the
 --- program has ended, does nothing.
@@ -1649,6 +1694,40 @@ function xoj.events.on(event, run) end
 --- 
 --- Example: local stamp = xoj.image("stamp.png")
 function xoj.image(name) end
+
+--- Adds a panel: a tab of the sidebar. What it can show so far is a list, to which the script gives all its rows with
+--- panel:setRows(), as often as something changes. A plugin has at most 4 panels.
+--- 
+--- There is also a command which opens it, in the menu of the plugin and in the command palette.
+--- 
+--- A panel which the user leaves open is open again after another document was opened, and after a start.
+--- 
+--- @param opts {id:string, label:string, icon:string, run:function, toggle:function, empty:string, buttons:Command[],
+--- accelerator:string}
+---   `id`, `label` and `icon` are needed, the others are optional. `run`, `toggle` and `empty` are about the list
+---  - id: letters, digits, "-", "_" and "."; other panels of the plugin have other ids
+---  - label: the name of the panel, which is the tooltip of its tab
+---  - icon: the name of an icon, or an image in the folder of the plugin
+---  - run: function(row), called after a click on a row or Enter. It gets the table of the row
+---  - toggle: function(row, on), called after a click on the box of a row or Space. The box shows what the row says: it
+---    turns when the script sets the rows again, with another `checked`
+---  - empty: the text in place of an empty list (default: "Nothing here"). It should say how to fill it
+---  - buttons: 1 to 4 commands with an icon, as xoj.commands.add returned them: buttons at the bottom of the panel
+---  - accelerator: keys which open the panel, as of xoj.commands.add
+--- @return Panel the panel
+--- 
+--- Example:
+--- local panel = xoj.panels.add{ id = "pages", label = "My pages", icon = "view-list-symbolic" }
+--- local function show()
+---   local rows = {}
+---   for _, page in ipairs(xoj.document.pages()) do
+---     rows[#rows + 1] = { id = page.id, label = "Page " .. page.number, target = page }
+---   end
+---   panel:setRows(rows)
+--- end
+--- xoj.events.on("pageListChanged", show)
+--- show()
+function xoj.panels.add(opts) end
 
 --- Switches the plugin off, as the plugin manager does: it stays off until the user switches it on there. This happens
 --- once the call which asks for it has returned; its timers and programs end at once.

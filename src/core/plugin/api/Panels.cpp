@@ -1,0 +1,490 @@
+/*
+ * Xournal++
+ *
+ * Lua API, module xoj.panels: tabs of the plugin in the sidebar
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include "config-features.h"  // for ENABLE_PLUGINS
+
+#ifdef ENABLE_PLUGINS
+
+#include <algorithm>      // for find, replace_if
+#include <iterator>       // for begin, end
+#include <memory>         // for make_shared
+#include <string>         // for string
+#include <string_view>    // for string_view
+#include <unordered_map>  // for unordered_map
+#include <unordered_set>  // for unordered_set
+#include <utility>        // for move
+#include <vector>         // for vector
+
+#include "control/Control.h"           // for Control
+#include "gui/widgets/ListContents.h"  // for ListContents, ListRow
+#include "plugin/Plugin.h"             // for Plugin
+#include "plugin/PluginPermissions.h"  // for PluginCallScope
+#include "plugin/ScriptPanel.h"        // for ScriptPanel, PanelDefinition
+#include "util/StringUtils.h"          // for StringUtils
+#include "util/i18n.h"                 // for _
+#include "util/raii/CStringWrapper.h"  // for OwnedCString
+
+#include "Common.h"
+#include "Forms.h"  // for checkKnownFields, lengthOfList
+#include "Options.h"
+#include "Tables.h"
+
+using xoj::gui::ListRow;
+using xoj::plugin::ScriptError;
+using xoj::plugin::ScriptPanel;
+using xoj::plugin::api::checkOwnId;
+using xoj::plugin::api::keyField;
+using xoj::plugin::api::requiredStringField;
+using xoj::plugin::api::stringField;
+
+namespace {
+
+constexpr const char* OPTIONS[] = {"id", "label", "icon", "run", "toggle", "empty", "buttons", "accelerator"};
+constexpr size_t MAX_BUTTONS = 4;
+constexpr size_t MAX_ROWS = 10000;
+constexpr glong MAX_LETTERS = 1000;
+
+/// The full id of the handle at index 1
+std::string idOfHandle(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_pushliteral(L, "id");
+    lua_rawget(L, 1);
+    if (lua_type(L, -1) != LUA_TSTRING) {
+        luaL_error(L, "This is not a panel: call its functions with a colon, as in panel:setRows(rows)");
+    }
+    std::string id = lua_tostring(L, -1);
+    lua_pop(L, 1);
+    return id;
+}
+
+/// @throw ScriptError if the panel was removed
+std::shared_ptr<ScriptPanel> checkPanel(lua_State* L) {
+    const std::string id = idOfHandle(L);
+    auto panel = Plugin::getPluginFromLua(L)->findPanel(id);
+    if (!panel) {
+        throw ScriptError("The panel \"" + id + "\" was removed");
+    }
+    return panel;
+}
+
+/// The name of an icon, or the path of an image in the folder of the plugin. @throw ScriptError
+std::string findIcon(const Plugin& plugin, const std::string& name, const std::string& where) {
+    if (!StringUtils::endsWith(name, ".svg") && !StringUtils::endsWith(name, ".png")) {
+        if (name.find('/') != std::string::npos || name.find('\\') != std::string::npos) {
+            throw ScriptError(where + "\"icon\" is the name of an icon, or an image (.svg or .png) of the plugin");
+        }
+        return name;
+    }
+    std::string file = plugin.findImage(name);
+    if (file.empty()) {
+        throw ScriptError(where + "there is no image \"" + name + "\" in the folder of the plugin");
+    }
+    return file;
+}
+
+/// One line of valid text, not longer than anybody would read
+std::string cleanText(const char* text, size_t length) {
+    std::string clean(text, length);
+    std::replace_if(clean.begin(), clean.end(), [](char c) { return static_cast<unsigned char>(c) < ' '; }, ' ');
+    if (!g_utf8_validate(clean.data(), static_cast<gssize>(clean.size()), nullptr)) {
+        clean = xoj::util::OwnedCString::assumeOwnership(
+                        g_utf8_make_valid(clean.data(), static_cast<gssize>(clean.size())))
+                        .get();
+    }
+    if (clean.size() > static_cast<size_t>(MAX_LETTERS) && g_utf8_strlen(clean.c_str(), -1) > MAX_LETTERS) {
+        clean.resize(static_cast<size_t>(g_utf8_offset_to_pointer(clean.c_str(), MAX_LETTERS) - clean.c_str()));
+        clean += "\u2026";
+    }
+    // They begin a new line as well
+    for (const std::string_view separator: {"\u0085", "\u2028", "\u2029"}) {
+        for (size_t at = clean.find(separator); at != std::string::npos; at = clean.find(separator, at)) {
+            clean.replace(at, separator.size(), " ");
+        }
+    }
+    return clean;
+}
+
+/// The id of a row at `index`: a text, or a number which is whole, as 3 and 3.0. Empty: it is something else
+std::string readId(lua_State* L, int index) {
+    if (lua_type(L, index) == LUA_TSTRING) {
+        size_t length = 0;
+        const char* id = lua_tolstring(L, index, &length);
+        return {id, length};
+    }
+    int isWhole = false;
+    const lua_Integer id = lua_type(L, index) == LUA_TNUMBER ? lua_tointegerx(L, index, &isWhole) : 0;
+    return isWhole ? std::to_string(id) : std::string();
+}
+
+/// Reads the rows. Runs no code of the script
+class RowReader {
+public:
+    RowReader(lua_State* L, const Plugin& plugin, bool canToggle): L(L), plugin(plugin), canToggle(canToggle) {}
+
+    /// The table on top of the stack. @param n its number
+    void read(size_t n) {
+        number = n;
+        row = {};
+        target = {};
+        const int table = lua_gettop(L);
+        if (!lua_istable(L, table)) {
+            throw ScriptError("Panel:setRows: row " + std::to_string(n) + " is not a table");
+        }
+        // First, for the other messages
+        lua_pushliteral(L, "id");
+        lua_rawget(L, table);
+        row.id = readId(L, -1);
+        if (row.id.empty()) {
+            const int type = lua_type(L, -1);
+            throw fail(type == LUA_TNIL || type == LUA_TSTRING ? "needs an \"id\", which is a text or a whole number" :
+                                                                 "\"id\" must be a text or a whole number");
+        }
+        lua_pop(L, 1);
+
+        bool hasLabel = false;
+        lua_pushnil(L);
+        while (lua_next(L, table) != 0) {
+            // Also: turning a number into a text would confuse lua_next()
+            if (lua_type(L, -2) != LUA_TSTRING) {
+                throw fail("has a value without a name");
+            }
+            const std::string_view key = lua_tostring(L, -2);
+            if (key == "label") {
+                row.label = readText("label");
+                hasLabel = true;
+            } else if (key == "description") {
+                row.description = readText("description");
+            } else if (key == "suffix") {
+                row.suffix = readText("suffix");
+            } else if (key == "icon") {
+                row.icon = readIcon();
+            } else if (key == "checked") {
+                if (!lua_isboolean(L, -1)) {
+                    throw fail("\"checked\" must be true or false");
+                }
+                if (!canToggle) {
+                    throw fail("\"checked\" needs the function \"toggle\" of the panel");
+                }
+                row.checked = lua_toboolean(L, -1);
+            } else if (key == "target") {
+                target = xoj::plugin::api::toDocumentTarget(L, -1);
+                if (std::holds_alternative<std::monostate>(target)) {
+                    throw fail("\"target\" must be a page, a layer or an element");
+                }
+            } else if (key != "id" && key != "data") {
+                throw fail("unknown field \"" + std::string(key) + "\"");
+            }
+            lua_pop(L, 1);
+        }
+        if (!hasLabel) {
+            throw fail("needs a \"label\"");
+        }
+    }
+
+    ListRow row;
+    DocumentTarget target;
+
+    ScriptError fail(const std::string& problem) const {
+        return ScriptError("Panel:setRows: row " + std::to_string(number) +
+                           (row.id.empty() ? "" : " (" + row.id + ")") + ": " + problem);
+    }
+
+private:
+    std::string readText(const char* key) const {
+        const int type = lua_type(L, -1);
+        if (type != LUA_TSTRING && type != LUA_TNUMBER) {
+            throw fail("\"" + std::string(key) + "\" must be a text");
+        }
+        size_t length = 0;
+        const char* text = lua_tolstring(L, -1, &length);  // The copy of a number on the stack becomes a text
+        return cleanText(text, length);
+    }
+    std::string readIcon() {
+        if (lua_type(L, -1) != LUA_TSTRING) {
+            throw fail("\"icon\" must be a text");
+        }
+        const std::string name = lua_tostring(L, -1);
+        const auto known = icons.find(name);
+        if (known != icons.end()) {
+            return known->second;
+        }
+        return icons.emplace(name, findIcon(plugin, name, fail("").what())).first->second;
+    }
+
+    lua_State* L;
+    const Plugin& plugin;
+    const bool canToggle;
+    size_t number = 0;
+    std::unordered_map<std::string, std::string> icons;  ///< Looking for a file in each row would take long
+};
+
+/// The ids of the commands in the list at `index`. @throw ScriptError
+std::vector<std::string> readButtons(lua_State* L, int index, const Plugin& plugin) {
+    const std::string where = "xoj.panels.add: ";
+    const auto count = xoj::plugin::api::lengthOfList(L, index);
+    if (!count || *count == 0 || *count > MAX_BUTTONS) {
+        throw ScriptError(where + "\"buttons\" must be a list of 1 to 4 commands");
+    }
+    std::vector<std::string> ids;
+    for (size_t n = 1; n <= *count; ++n) {
+        const std::string which = where + "button " + std::to_string(n);
+        lua_rawgeti(L, index, static_cast<lua_Integer>(n));
+        std::string id;
+        if (lua_istable(L, -1)) {
+            lua_pushliteral(L, "id");
+            lua_rawget(L, -2);
+            id = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        // Also: a plugin puts only its own commands there
+        if (!plugin.hasCommand(id)) {
+            throw ScriptError(which + " is not a command of this plugin, as xoj.commands.add returns it");
+        }
+        const Command* command = plugin.getControl()->getCommands().find(id);
+        if (!command || command->spec.icon.empty()) {
+            throw ScriptError(which + " (\"" + id + "\") needs an \"icon\"");
+        }
+        if (std::find(ids.begin(), ids.end(), id) != ids.end()) {
+            throw ScriptError(which + " (\"" + id + "\") is there twice");
+        }
+        ids.push_back(std::move(id));
+    }
+    return ids;
+}
+
+}  // namespace
+
+/**
+ * Adds a panel: a tab of the sidebar. What it can show so far is a list, to which the script gives all its rows with
+ * panel:setRows(), as often as something changes. A plugin has at most 4 panels.
+ *
+ * There is also a command which opens it, in the menu of the plugin and in the command palette.
+ *
+ * A panel which the user leaves open is open again after another document was opened, and after a start.
+ *
+ * @param opts {id:string, label:string, icon:string, run:function, toggle:function, empty:string, buttons:Command[],
+ * accelerator:string}
+ *   `id`, `label` and `icon` are needed, the others are optional. `run`, `toggle` and `empty` are about the list
+ *  - id: letters, digits, "-", "_" and "."; other panels of the plugin have other ids
+ *  - label: the name of the panel, which is the tooltip of its tab
+ *  - icon: the name of an icon, or an image in the folder of the plugin
+ *  - run: function(row), called after a click on a row or Enter. It gets the table of the row
+ *  - toggle: function(row, on), called after a click on the box of a row or Space. The box shows what the row says: it
+ *    turns when the script sets the rows again, with another `checked`
+ *  - empty: the text in place of an empty list (default: "Nothing here"). It should say how to fill it
+ *  - buttons: 1 to 4 commands with an icon, as xoj.commands.add returned them: buttons at the bottom of the panel
+ *  - accelerator: keys which open the panel, as of xoj.commands.add
+ * @return Panel the panel
+ *
+ * Example:
+ * local panel = xoj.panels.add{ id = "pages", label = "My pages", icon = "view-list-symbolic" }
+ * local function show()
+ *   local rows = {}
+ *   for _, page in ipairs(xoj.document.pages()) do
+ *     rows[#rows + 1] = { id = page.id, label = "Page " .. page.number, target = page }
+ *   end
+ *   panel:setRows(rows)
+ * end
+ * xoj.events.on("pageListChanged", show)
+ * show()
+ */
+static int applib_panelsAdd(lua_State* L) {
+    lua_settop(L, 1);
+    luaL_checktype(L, 1, LUA_TTABLE);
+    // A Lua error skips destructors: everything is checked before there are objects
+    xoj::plugin::api::checkKnownFields(L, std::begin(OPTIONS), std::size(OPTIONS), "A panel");
+    const char* id = requiredStringField(L, "id", "A panel");
+    checkOwnId(L, id);
+    const char* label = requiredStringField(L, "label", "A panel");
+    const char* icon = requiredStringField(L, "icon", "A panel");
+    const char* empty = stringField(L, "empty");
+    const char* accelerator = keyField(L, "accelerator");
+    const bool hasButtons = lua_getfield(L, 1, "buttons") != LUA_TNIL;
+    const int buttons = lua_gettop(L);
+    for (const char* key: {"run", "toggle"}) {
+        if (const int type = lua_getfield(L, 1, key); type != LUA_TNIL && type != LUA_TFUNCTION) {
+            return luaL_error(L, "\"%s\" must be a function", key);
+        }
+    }
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+
+    xoj::plugin::PanelDefinition def;
+    def.id = plugin->getId() + "." + id;
+    def.label = cleanText(label, std::char_traits<char>::length(label));
+    def.icon = findIcon(*plugin, icon, "xoj.panels.add: ");
+    def.list.name = def.label;
+    def.list.empty = empty ? cleanText(empty, std::char_traits<char>::length(empty)) : _("Nothing here");
+    def.accelerator = accelerator ? accelerator : "";
+    if (hasButtons) {
+        def.buttons = readButtons(L, buttons, *plugin);
+    }
+    const auto take = [&](int index) -> std::shared_ptr<const LuaFunction> {
+        if (lua_isnil(L, index)) {
+            return nullptr;
+        }
+        lua_pushvalue(L, index);
+        return std::make_shared<const LuaFunction>(*plugin, L);
+    };
+    def.list.run = take(buttons + 1);
+    def.list.toggle = take(buttons + 2);
+    const std::string fullId = def.id;
+    if (const std::string problem = plugin->addPanel(std::move(def)); !problem.empty()) {
+        throw ScriptError("The panel \"" + fullId + "\" cannot be added: " + problem);
+    }
+    lua_createtable(L, 0, 1);
+    lua_pushlstring(L, fullId.data(), fullId.size());
+    lua_setfield(L, -2, "id");
+    luaL_setmetatable(L, xoj::plugin::api::PANEL_METATABLE);
+    return 1;
+}
+
+/**
+ * Gives the panel all its rows. Those it had before are gone. What is on the screen stays where it is, the marked row
+ * stays marked, and the keyboard stays on its row, if there is still a row with this `id`.
+ *
+ * A row is a table with
+ *  - id: a text or a whole number, such as element.id. Needed, and each only once
+ *  - label: text. Needed
+ *  - description: a second line
+ *  - suffix: a short text at the end of the row, such as the number of a page
+ *  - icon: the name of an icon, or an image in the folder of the plugin
+ *  - checked: true or false: the row has a box
+ *  - target: a page, a layer or an element. A click on the row goes there, before `run` of the panel is called
+ *  - data: whatever the script wants to find in `run` and `toggle`
+ *
+ * All texts are shown as they are, without markup, in one line. The first 10000 rows are shown.
+ *
+ * @param rows table[] in their order
+ *
+ * Example: panel:setRows{ { id = 1, label = "First page", target = xoj.document.page(1) } }
+ */
+static int applib_panelSetRows(lua_State* L) {
+    lua_settop(L, 2);
+    const auto panel = checkPanel(L);
+    const auto count = xoj::plugin::api::lengthOfList(L, 2);
+    if (!count) {
+        throw ScriptError("Panel:setRows: the rows must be a list of tables, with the keys 1, 2, 3 and so on");
+    }
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    const size_t shown = std::min(*count, MAX_ROWS);
+
+    std::vector<ListRow> rows;
+    std::vector<DocumentTarget> targets;
+    std::unordered_set<std::string> ids;
+    rows.reserve(shown);
+    targets.reserve(shown);
+    ids.reserve(shown);
+    // A list of its own: the script may go on with the one it gave
+    lua_createtable(L, static_cast<int>(shown), 0);
+    RowReader reader(L, *plugin, panel->getList().definition().toggle != nullptr);
+    for (size_t n = 1; n <= shown; ++n) {
+        lua_rawgeti(L, 2, static_cast<lua_Integer>(n));
+        reader.read(n);
+        if (!ids.insert(reader.row.id).second) {
+            throw reader.fail("this id is there twice");
+        }
+        rows.push_back(std::move(reader.row));
+        targets.push_back(reader.target);
+        lua_rawseti(L, 3, static_cast<lua_Integer>(n));
+    }
+    panel->getList().setRows(std::move(rows), std::move(targets), std::make_shared<const LuaFunction>(*plugin, L),
+                             *count - shown);
+    return 0;
+}
+
+/**
+ * Marks a row and brings it into sight, as a click does. Nothing is called, and the document stays where it is.
+ *
+ * @param row string|integer|table|nil the id of the row, or a row, of which only the `id` counts. nil: no row is marked
+ *
+ * Example: panel:select(element.id)
+ */
+static int applib_panelSelect(lua_State* L) {
+    lua_settop(L, 2);
+    const auto panel = checkPanel(L);
+    if (lua_isnil(L, 2)) {
+        panel->getList().getContents().select("");
+        return 0;
+    }
+    if (lua_istable(L, 2)) {
+        lua_pushliteral(L, "id");
+        lua_rawget(L, 2);
+        lua_replace(L, 2);
+    }
+    const std::string id = readId(L, 2);
+    if (id.empty()) {
+        throw ScriptError("Panel:select needs the id of a row, a row, or nil");
+    }
+    if (!panel->getList().getContents().find(id)) {
+        throw ScriptError("Panel:select: there is no row with the id \"" + id + "\"");
+    }
+    panel->getList().getContents().select(id);
+    return 0;
+}
+
+/**
+ * Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
+ *
+ * Example: panel:show()
+ */
+static int applib_panelShow(lua_State* L) {
+    const auto panel = checkPanel(L);
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    if (!plugin->getControl()->getWindow() || !xoj::plugin::PluginCallScope::isUserCallActive(plugin->getControl())) {
+        throw ScriptError("Panel:show: a panel is opened after an action of the user only");
+    }
+    plugin->showPanel(panel->definition().id, false);
+    return 0;
+}
+
+/**
+ * Takes the panel away. Calling this again does nothing.
+ *
+ * Example: panel:remove()
+ */
+static int applib_panelRemove(lua_State* L) {
+    const std::string id = idOfHandle(L);
+    Plugin::getPluginFromLua(L)->removePanel(id);
+    return 0;
+}
+
+/// What a panel has beside its functions, which are the upvalue
+static int applib_panelIndex(lua_State* L) {
+    lua_settop(L, 2);
+    if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "selected") {
+        const auto panel = checkPanel(L);
+        panel->getList().pushRow(L, panel->getList().getContents().getSelected());
+        return 1;
+    }
+    luaL_getmetafield(L, 1, "__methods");
+    lua_pushvalue(L, 2);
+    lua_rawget(L, -2);
+    return 1;
+}
+
+void xoj::plugin::api::openPanels(lua_State* L) {
+    luaL_getmetatable(L, PANEL_METATABLE);
+    lua_getfield(L, -1, "__index");
+    lua_setfield(L, -2, "__methods");
+    pushGuarded(L, applib_panelIndex);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
+}
+
+const xoj::plugin::api::ApiReg xoj::plugin::api::panelsFunctions[] = {
+        {"add", applib_panelsAdd, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT}, {nullptr, nullptr}};
+
+const xoj::plugin::api::ApiReg xoj::plugin::api::panelMethods[] = {
+        {"setRows", applib_panelSetRows},
+        {"select", applib_panelSelect},
+        {"show", applib_panelShow, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {"remove", applib_panelRemove, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
+        {nullptr, nullptr}};
+
+#endif

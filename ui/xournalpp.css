@@ -842,6 +842,16 @@ flowbox.theme-gallery > flowboxchild:not(:selected) .theme-preview-check {
   margin: 0 0 2px 0;
 }
 
+/* The list of a plugin's panel */
+/* Two lines do not touch the edge of the row; one line is no higher for it */
+.sidebar-list > row > box {
+    padding: 4px 0;
+}
+
+.sidebar-list-empty {
+  padding: 12px 16px;
+}
+
 /* Layers Sidebar List */
 list.layers-list {
   background: none;

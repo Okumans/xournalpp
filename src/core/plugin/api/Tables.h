@@ -15,6 +15,7 @@
 #include <memory>   // for shared_ptr
 #include <string>   // for string
 
+#include "model/DocumentTarget.h"      // for DocumentTarget
 #include "model/Element.h"             // for ElementPtr
 #include "model/Ids.h"                 // for PageId, LayerId
 #include "plugin/BackgroundProcess.h"  // for BackgroundProcess
@@ -114,6 +115,17 @@ extern const ApiReg toolsFunctions[];
 /// What can be called on a tool, and the name of its metatable
 extern const ApiReg toolMethods[];
 constexpr const char* TOOL_METATABLE = "xoj.Tool";
+
+/// The module xoj.panels
+extern const ApiReg panelsFunctions[];
+/// What can be called on a panel, and the name of its metatable
+extern const ApiReg panelMethods[];
+constexpr const char* PANEL_METATABLE = "xoj.Panel";
+/// Completes that metatable, which has the methods already
+void openPanels(lua_State* L);
+/// The page, layer or element whose handle is at `index`. std::monostate if it is something else
+DocumentTarget toDocumentTarget(lua_State* L, int index);
+
 /// Pushes the handle of the page or the layer
 void pushPageHandle(lua_State* L, PageId id);
 void pushLayerHandle(lua_State* L, LayerId id);
