@@ -13,8 +13,11 @@
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr, GObjectSPtr
 
 #include "BlockReader.h"  // for BlockReader
+#include "Colors.h"       // for HUES, ON_BACKGROUND, inkOn, isOwnColor
 #include "Containers.h"   // for makeNote
 #include "Kinds.h"        // for LABEL_BLOCK
+#include "Layout.h"       // for STEPS, NARROW, MOST_PADDING_NARROW
+#include "PaintedBox.h"   // for newPaintedBox, setPaint
 
 namespace xoj::blocks {
 namespace {
@@ -48,11 +51,28 @@ constexpr LabelStyle STYLES[] = {{"heading", "heading", true, false},
                                  {"warning", "warning", false, false},
                                  {"error", "error", false, true}};
 
+struct Font {
+    const char* name;
+    const char* css;  ///< May be empty
+};
+constexpr Font FONTS[] = {{"sans", ""}, {"serif", "blocks-f-serif"}, {"mono", "blocks-f-mono"}, {"hand", "blocks-f-hand"}};
+
 /// Everything the author can say about how a label looks
 struct LabelLook {
     const Size* size = NORMAL_SIZE;
     const LabelStyle* style = nullptr;
-    std::vector<const char*> classes;
+    const Font* font = nullptr;
+    const Hue* color = nullptr;
+    const Hue* background = nullptr;
+    std::string own;  ///< A background of the author's own, "#rrggbb"
+    const Step* padding = nullptr;
+    std::vector<std::string> classes;  ///< Of the text
+
+    bool hasBackground() const { return background || !own.empty(); }
+    /// Where nothing is said, a background brings room
+    int paddingStep() const {
+        return padding ? static_cast<int>(padding - STEPS) : hasBackground() ? MD : NONE_STEP;
+    }
 
     bool operator==(const LabelLook&) const = default;
 };
@@ -75,10 +95,47 @@ const LabelOption OPTIONS[] = {
         {[](BlockReader& reader, LabelLook& look) {
             if (const LabelStyle* style = reader.takeName("style", STYLES)) {
                 look.style = style;
-                look.classes.push_back(style->css);
+                look.classes.emplace_back(style->css);
             }
         }},
+        {[](BlockReader& reader, LabelLook& look) {
+            if (const Font* font = reader.takeName("font", FONTS)) {
+                look.font = font;
+                if (*font->css) {
+                    look.classes.emplace_back(font->css);
+                }
+            }
+        }},
+        {[](BlockReader& reader, LabelLook& look) {
+            if (const Hue* color = reader.takeName("color", HUES)) {
+                look.color = color;
+                look.classes.emplace_back(std::string("blocks-c-") + color->name);
+            }
+        }},
+        {[](BlockReader& reader, LabelLook& look) {
+            if (const auto wish = reader.source.takeString("background")) {
+                if (isOwnColor(*wish)) {
+                    look.own = *wish;
+                } else {
+                    look.background = findHue("background", *wish, "\"#rrggbb\"");
+                }
+            }
+        }},
+        {[](BlockReader& reader, LabelLook& look) { look.padding = reader.takeName("padding", STEPS); }},
 };
+
+/// What cannot be said at once: there is no silent winner. @throw form::FormError
+void checkTogether(const LabelLook& look) {
+    // A heading is a size and a weight, not a color
+    const bool colored = look.style && !look.style->heading;
+    if (colored && look.color) {
+        BlockReader::fail(std::string("style = \"") + look.style->name + "\" and color = \"" + look.color->name +
+                          "\": both set the color of the text, use one");
+    }
+    if (!look.own.empty() && (colored || look.color)) {
+        BlockReader::fail("background = \"" + look.own + "\": the app picks the color of the text on a color of your own");
+    }
+}
 
 /**
  * Holds one GtkLabel for each size which the text may take, and shows the largest in which it fits. The choice is made
@@ -87,7 +144,7 @@ const LabelOption OPTIONS[] = {
 class LabelWidget final: public BlockWidget {
 public:
     explicit LabelWidget(BlockHost& host):
-            host(host), holder(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt) {
+            host(host), holder(newPaintedBox(), xoj::util::adopt) {
         g_object_set_data(G_OBJECT(holder.get()), HOLDER, this);
         gtk_widget_set_layout_manager(
                 holder.get(),
@@ -120,6 +177,10 @@ private:
     size_t choose(int width) const;
     void measure(GtkOrientation orientation, int forSize, int* least, int* natural);
     void allocate(int width, int height);
+    /// The room inside, at the sides and above and below
+    std::pair<int, int> room() const;
+    /// The background, and the color of the text where it goes with it
+    void showBackground(const LabelLook& now);
 
     BlockHost& host;
     xoj::util::WidgetSPtr holder;
@@ -218,24 +279,55 @@ void LabelWidget::update(const Block& now) {
         rebuild(wanted, heading);
     } else {
         for (GtkWidget* l: labels) {
-            for (const char* css: look.classes) {
-                gtk_widget_remove_css_class(l, css);
+            for (const std::string& css: look.classes) {
+                gtk_widget_remove_css_class(l, css.c_str());
             }
         }
     }
     text = label.text;
+    showBackground(label.look);
     look = label.look;
     made = true;
     for (GtkWidget* l: labels) {
-        gtk_label_set_text(GTK_LABEL(l), text.c_str());
-        for (const char* css: look.classes) {
-            gtk_widget_add_css_class(l, css);
+        if (text != gtk_label_get_text(GTK_LABEL(l))) {  // Else what is marked stays so
+            gtk_label_set_text(GTK_LABEL(l), text.c_str());
+        }
+        for (const std::string& css: look.classes) {
+            gtk_widget_add_css_class(l, css.c_str());
         }
     }
     if (said && changed) {
         host.say(text);
     }
     gtk_widget_queue_resize(holder.get());
+}
+
+std::pair<int, int> LabelWidget::room() const {
+    int sides = STEPS[look.paddingStep()].pixels;
+    if (host.getPanelWidth() < NARROW) {
+        sides = std::min(sides, MOST_PADDING_NARROW);
+    }
+    return {sides, (2 * sides + 1) / 3};  // Two thirds above and below
+}
+
+void LabelWidget::showBackground(const LabelLook& now) {
+    // `look` is still the one which is shown
+    if (look.background) {
+        gtk_widget_remove_css_class(holder.get(), (std::string("blocks-bg-") + look.background->name).c_str());
+        gtk_widget_remove_css_class(holder.get(), ON_BACKGROUND);
+    }
+    gtk_widget_remove_css_class(holder.get(), "blocks-ink-black");
+    gtk_widget_remove_css_class(holder.get(), "blocks-ink-white");
+    if (now.background) {
+        gtk_widget_add_css_class(holder.get(), (std::string("blocks-bg-") + now.background->name).c_str());
+        gtk_widget_add_css_class(holder.get(), ON_BACKGROUND);
+    }
+    std::optional<GdkRGBA> paint;
+    if (GdkRGBA color{}; !now.own.empty() && gdk_rgba_parse(&color, now.own.c_str())) {
+        paint = color;
+        gtk_widget_add_css_class(holder.get(), (std::string("blocks-ink-") + inkOn(color)).c_str());
+    }
+    setPaint(holder.get(), paint);
 }
 
 void LabelWidget::setAlign(Align now) {
@@ -267,17 +359,25 @@ size_t LabelWidget::choose(int width) const {
 }
 
 void LabelWidget::measure(GtkOrientation orientation, int forSize, int* least, int* natural) {
+    const auto [sides, above] = room();
     if (orientation == GTK_ORIENTATION_HORIZONTAL) {
         gtk_widget_measure(labels.back(), orientation, -1, least, nullptr, nullptr, nullptr);
         gtk_widget_measure(labels.front(), orientation, -1, nullptr, natural, nullptr, nullptr);
-        *natural = std::max(*least, *natural);
+        *natural = std::max(*least, *natural) + 2 * sides;
+        *least += 2 * sides;
     } else {
-        GtkWidget* label = labels[forSize < 0 ? 0 : choose(forSize)];
-        gtk_widget_measure(label, orientation, forSize, least, natural, nullptr, nullptr);
+        const int width = forSize < 0 ? -1 : std::max(0, forSize - 2 * sides);
+        GtkWidget* label = labels[width < 0 ? 0 : choose(width)];
+        gtk_widget_measure(label, orientation, width, least, natural, nullptr, nullptr);
+        *least += 2 * above;
+        *natural += 2 * above;
     }
 }
 
-void LabelWidget::allocate(int width, int height) {
+void LabelWidget::allocate(int outer, int outerHeight) {
+    const auto [sides, above] = room();
+    const int width = std::max(0, outer - 2 * sides);
+    const int height = std::max(0, outerHeight - 2 * above);
     const size_t chosen = choose(width);
     for (size_t i = 0; i < labels.size(); ++i) {
         gtk_widget_set_child_visible(labels[i], i == chosen);
@@ -288,7 +388,7 @@ void LabelWidget::allocate(int width, int height) {
     }
     gtk_widget_measure(labels[chosen], GTK_ORIENTATION_HORIZONTAL, -1, nullptr, nullptr, nullptr, nullptr);
     gtk_widget_measure(labels[chosen], GTK_ORIENTATION_VERTICAL, width, nullptr, nullptr, nullptr, nullptr);
-    const GtkAllocation at{0, 0, width, height};
+    const GtkAllocation at{sides, above, width, height};
     gtk_widget_size_allocate(labels[chosen], &at, -1);
 }
 
@@ -299,6 +399,7 @@ std::shared_ptr<Block> readLabel(BlockReader& reader) {
     for (const LabelOption& option: OPTIONS) {
         option.read(reader, look);
     }
+    checkTogether(look);
     return std::make_shared<Label>(text.value_or(""), std::move(look));
 }
 

@@ -17,6 +17,7 @@
 
 #include "../gui/SidebarGtkFixture.h"  // for PoisonFreedMemory
 #include "control/settings/Settings.h"
+#include "gui/blocks/Colors.h"  // for showColors, accentShades, HUES
 
 #include "PanelDriver.h"
 
@@ -60,8 +61,12 @@ double contrast(Rgb a, Rgb b) {
 class Picture {
 public:
     explicit Picture(GtkWidget* widget):
-            width(gtk_widget_get_width(widget)), height(gtk_widget_get_height(widget)),
-            pixels(static_cast<size_t>(std::max(0, width * height)) * 4) {
+            width(widget ? gtk_widget_get_width(widget) : 0), height(widget ? gtk_widget_get_height(widget) : 0),
+            pixels(static_cast<size_t>(std::max(1, width * height)) * 4) {
+        if (!widget) {
+            ADD_FAILURE() << "there is nothing to draw";
+            return;
+        }
         GdkPaintable* paintable = gtk_widget_paintable_new(widget);
         GtkSnapshot* snapshot = gtk_snapshot_new();
         gdk_paintable_snapshot(paintable, snapshot, width, height);
@@ -98,6 +103,11 @@ protected:
         adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_DEFAULT);
         PanelTest::TearDown();
     }
+    void setWidth(int width) {
+        control->getSettings()->setSidebarWidth(width);
+        window->updateScrollbarSidebarPosition();
+        runMainLoop(250);
+    }
     static const char* keyOf(GtkWidget* w) {
         return static_cast<const char*>(g_object_get_data(G_OBJECT(w), "xoj-block"));
     }
@@ -125,10 +135,12 @@ protected:
         EXPECT_TRUE(w && gtk_widget_compute_bounds(w, outer, &bounds));
         return bounds;
     }
-    static void theme(bool dark) {
-        adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
-                                           dark ? ADW_COLOR_SCHEME_FORCE_DARK : ADW_COLOR_SCHEME_FORCE_LIGHT);
+    /// As the user does it, in the settings of the app
+    void theme(bool dark) {
+        control->getSettings()->setThemeVariant(dark ? THEME_VARIANT_FORCE_DARK : THEME_VARIANT_FORCE_LIGHT);
+        window->updateColorscheme();
         runMainLoop(400);
+        EXPECT_EQ(adw_style_manager_get_dark(adw_style_manager_get_default()), dark);
     }
     /// The color behind the blocks: where the view has its room at the start
     Rgb panelColor() const {
@@ -137,12 +149,13 @@ protected:
         return Picture(window).at(static_cast<int>(at.origin.x) + 2, static_cast<int>(at.origin.y) + 2);
     }
     /// The text of each label whose text is made of full blocks, against what is beside it
-    void expectReadable(double least) {
+    void expectReadable(double least, const std::function<bool(const std::string&)>& which = {}) {
         const Rgb panel = panelColor();
         const Picture picture(content());
         size_t checked = 0;
         std::function<void(GtkWidget*)> visit = [&](GtkWidget* w) {
-            if (GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) && gtk_widget_get_child_visible(w)) {
+            if (GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) && gtk_widget_get_child_visible(w) &&
+                (!which || which(keyOf(gtk_widget_get_parent(w)) ? keyOf(gtk_widget_get_parent(w)) : ""))) {
                 int x = 0, y = 0;
                 gtk_label_get_layout_offsets(GTK_LABEL(w), &x, &y);
                 PangoRectangle first;
@@ -175,8 +188,7 @@ protected:
 };
 
 /// Every text color, the plain and the dimmed text and those with a meaning, on the panel and on each background
-TEST_F(PluginColors, everyPairOfTextAndBackgroundCanBeRead) {
-    startWith(withBlocks(R"LUA(
+const std::string EVERY_PAIR = R"LUA(
 local function texts(on)
     local t = {
         { kind = 'label', id = on .. '.plain', text = BLOCK },
@@ -198,11 +210,60 @@ for _, hue in ipairs(HUES) do
 end
 all.gap = 'xs'
 set(all)
-)LUA"));
+)LUA";
+
+TEST_F(PluginColors, everyPairOfTextAndBackgroundCanBeRead) {
+    startWith(withBlocks(EVERY_PAIR));
     for (const bool dark: {false, true}) {
         SCOPED_TRACE(dark ? "dark" : "light");
         theme(dark);
         expectReadable(4.5);
+    }
+}
+
+/// The setting of the system cannot be set from here: what the app does on it is called
+TEST_F(PluginColors, everyPairCanBeReadInHighContrast) {
+    startWith(withBlocks(EVERY_PAIR));
+    for (const bool dark: {false, true}) {
+        SCOPED_TRACE(dark ? "dark" : "light");
+        theme(dark);
+        xoj::blocks::showColors(dark, true);
+        runMainLoop(200);
+        expectReadable(4.5);
+        // Colored words have much more
+        expectReadable(7.0, [](const std::string& key) {
+            const std::string id = key.substr(key.rfind('.') + 1);
+            return id == "error" || id == "success" || id == "warning" ||
+                   std::find(HUES.begin(), HUES.end(), id) != HUES.end();
+        });
+        xoj::blocks::showColors(dark, false);
+    }
+}
+
+/// The colors of the nine accents of libadwaita: their shades are calculated while the program runs
+TEST_F(PluginColors, theShadesOfAnyAccentCanBeRead) {
+    const auto parsed = [](const char* color) {
+        GdkRGBA c{};
+        gdk_rgba_parse(&c, color);
+        return c;
+    };
+    const auto rgb = [](const GdkRGBA& c) { return Rgb{c.red, c.green, c.blue}; };
+    for (const char* accent: {"#3584e4", "#2190a4", "#3a944a", "#c88800", "#ed5b00", "#e62d42", "#d56199", "#9141ac",
+                              "#6f8396", "#ffff00", "#000080"}) {
+        for (const bool dark: {false, true}) {
+            for (const bool high: {false, true}) {
+                SCOPED_TRACE(std::string(accent) + (dark ? " dark" : " light") + (high ? " high contrast" : ""));
+                const auto shades = xoj::blocks::accentShades(parsed(accent), dark, high);
+                const double least = high ? 7.0 : 4.5;
+                EXPECT_GE(contrast(rgb(shades.text), rgb(shades.background)), least);
+                EXPECT_GE(contrast(rgb(shades.text), rgb(parsed(dark ? "#2e2e32" : "#ebebed"))), least);
+                for (const auto& hue: xoj::blocks::HUES) {
+                    if (const char* background = (dark ? hue.dark : hue.light).background) {
+                        EXPECT_GE(contrast(rgb(shades.text), rgb(parsed(background))), least) << hue.name;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -375,6 +436,7 @@ set{
     { kind = 'row', id = 'r', background = 'blue', padding = 'xs', { kind = 'label', id = 'inr', text = 'In' } },
 }
 )LUA"));
+    setWidth(300);  // A narrower panel has no padding over 16
     const auto room = [this](const std::string& outer, const std::string& inner) {
         const auto at = boundsIn(seen(inner), block(outer));
         return std::make_pair(static_cast<int>(at.origin.x), static_cast<int>(at.origin.y));
@@ -387,6 +449,9 @@ set{
     EXPECT_EQ(room("label none", "label none"), std::make_pair(0, 0));
     EXPECT_EQ(room("column c", "label in"), std::make_pair(12, 12));
     EXPECT_EQ(room("row r", "label inr"), std::make_pair(4, 4));
+    setWidth(180);
+    settle();
+    EXPECT_EQ(room("label bare", "label bare"), std::make_pair(16, 11));
 }
 
 /// The fonts are those which were asked for: the one of the text tool comes with the program

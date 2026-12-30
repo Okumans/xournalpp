@@ -860,6 +860,13 @@ flowbox.theme-gallery > flowboxchild:not(:selected) .theme-preview-check {
 .blocks-2xl { font-size: 155%; }
 .blocks-3xl { font-size: 181%; }
 .blocks-dimmed { opacity: 0.72; }
+/* The colors are made by gui/blocks/Colors.cpp, from one table. The text on a color of a script's own: */
+.blocks-ink-black { color: black; }
+.blocks-ink-white { color: white; }
+.blocks-f-serif { font-family: serif; }
+.blocks-f-mono { font-family: monospace; }
+/* Comes with the program, see util/ShippedFonts. It has no Thai, Greek, Arabic or Japanese */
+.blocks-f-hand { font-family: Excalifont, sans-serif; }
 /* A number, not a percentage: it multiplies the height of each font, so Thai and Arabic keep the room for their marks */
 .blocks-reading { line-height: 1.2; }
 .blocks-reading.blocks-xl, .blocks-reading.blocks-2xl, .blocks-reading.blocks-3xl { line-height: 1.1; }

@@ -16,10 +16,7 @@ namespace xoj::blocks {
 namespace {
 
 constexpr const char* LAYOUT = "xoj-layout";
-/// Widths of the panel: below the first there is less room at the edges, from the second on there is more
-constexpr int NARROW = 220;
-constexpr int WIDE = 280;
-constexpr int MOST_PADDING_NARROW = 16;
+constexpr int WIDE = 280;  ///< From this width of the panel on there is more room at the edges
 /// Of the padding of the panel. At the end lie the handle and a scrollbar, so that there is at least this much
 constexpr int EDGE_NARROW = 10, EDGE = 12, EDGE_WIDE = 16;
 constexpr int END_NARROW = 13, END = 14;

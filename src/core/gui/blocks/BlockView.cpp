@@ -14,6 +14,7 @@
 #include "util/GtkUtil.h"  // for announce
 
 #include "BlockContents.h"  // for BlockContents, keyOf
+#include "Colors.h"         // for useColors
 #include "Layout.h"         // for PANEL_HANDLE
 
 namespace xoj::blocks {
@@ -46,6 +47,7 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
     auto* scroller = GTK_SCROLLED_WINDOW(root.get());
     gtk_scrolled_window_set_policy(scroller, GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(scroller, holder);
+    useColors();
     gtk_widget_add_css_class(root.get(), "blocks-scroller");
     gtk_widget_set_vexpand(root.get(), true);
     addKeys();

@@ -1428,17 +1428,26 @@ function Panel:select(row) end
 --- 
 --- Kinds, and their options:
 ---  - label: a text to read. text (needed). size: "xs", "sm", "md" (default), "lg", "xl", "2xl", "3xl"; a large text
----    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error"
+---    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error".
+---    font: "sans" (default), "serif", "mono", "hand"; a script which a font does not have, such as Thai in "hand" and
+---    "mono", is shown in the usual font. color: a hue. background: a hue or "#rrggbb", on which the app picks black or
+---    white for the text. padding, by default "md" with a background
 ---  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
 ---    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
 ---    A button without an id whose label changes counts as a new one, which takes no click in the first moment: give
 ---    an id to a button which is to stay
+---  - row and column also take background: a hue, which brings a padding of "md"
 ---  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
 ---    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in
 ---    a column with another align; its own align places them
 ---  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
 ---  - space: free room. One above and one below bring a block to the middle
 ---  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
+--- 
+--- A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
+--- system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;
+--- "color" and "background" are for things which are only different. Two options which both set the color of the text
+--- are an error.
 --- 
 --- gap and padding are "none", "xs", "sm", "md", "lg", "xl" or "2xl". Rows and columns may stand in each other, 4 deep.
 --- A panel shows 200 blocks at most, a label 10000 letters and a button 200.

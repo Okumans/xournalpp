@@ -13,6 +13,7 @@
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 
 #include "BlockReader.h"  // for BlockReader
+#include "Colors.h"       // for HUES, ON_BACKGROUND, isOwnColor
 #include "Containers.h"   // for makeColumn, readBoxLook
 #include "Kinds.h"        // for COLUMN_BLOCK
 #include "Layout.h"       // for ColumnLayout, BoxLook, STEPS
@@ -54,6 +55,7 @@ private:
     xoj::util::WidgetSPtr outer;  ///< Which scrolls, if it grows
     ColumnLayout* layout;         ///< The box owns it
     Align align = Align::FILL;
+    const char* background = nullptr;
 };
 
 class Column final: public Block {
@@ -89,6 +91,7 @@ void ColumnWidget::update(const Block& now) {
         traits.push_back(child->traits());
     }
     align = column.look.align;
+    showBackground(widget(), background, column.look.background);
     layout->set(column.look, std::move(traits));
     gtk_widget_queue_resize(box.get());
 }
@@ -96,6 +99,7 @@ void ColumnWidget::update(const Block& now) {
 std::shared_ptr<Block> readColumn(BlockReader& reader) {
     reader.checkDepth();
     BoxLook look;
+    readBackground(reader, look);
     readBoxLook(reader, look);
     const bool grows = reader.source.takeBool("grow").value_or(false);
     return makeColumn(reader.id, reader.takeChildren(false), look, grows);
@@ -110,6 +114,48 @@ std::shared_ptr<Block> makeColumn(std::string id, Blocks children, BoxLook look,
     column->kind = "column";
     column->id = std::move(id);
     return column;
+}
+
+void readBackground(BlockReader& reader, BoxLook& look) {
+    const auto wish = reader.source.takeString("background");
+    if (!wish) {
+        return;
+    }
+    if (isOwnColor(*wish)) {
+        // Fields, buttons and colored words inside would need a shade for each color there is
+        BlockReader::fail("background = \"" + *wish + "\": a color of your own is for a label only");
+    }
+    look.background = findHue("background", *wish, "")->name;
+    look.padding = MD;
+}
+
+void showBackground(GtkWidget* widget, const char*& shown, const char* now) {
+    if (shown == now) {
+        return;
+    }
+    if (shown) {
+        gtk_widget_remove_css_class(widget, (std::string("blocks-bg-") + shown).c_str());
+        gtk_widget_remove_css_class(widget, ON_BACKGROUND);
+    }
+    if (now) {
+        gtk_widget_add_css_class(widget, (std::string("blocks-bg-") + now).c_str());
+        gtk_widget_add_css_class(widget, ON_BACKGROUND);
+    }
+    shown = now;
+}
+
+const Hue* findHue(const char* option, const std::string& wish, const char* orElse) {
+    std::vector<const char*> names;
+    for (const Hue& hue: HUES) {
+        if (wish == hue.name) {
+            return &hue;
+        }
+        names.push_back(hue.name);
+    }
+    if (*orElse) {
+        names.push_back(orElse);
+    }
+    BlockReader::fail(std::string(option) + " = \"" + BlockReader::shortened(wish) + "\": use " + BlockReader::listOf(names));
 }
 
 void readBoxLook(BlockReader& reader, BoxLook& look) {

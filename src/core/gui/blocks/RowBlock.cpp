@@ -38,6 +38,7 @@ private:
     xoj::util::WidgetSPtr box;
     RowLayout* layout;  ///< The box owns it
     Align align = Align::FILL;
+    const char* background = nullptr;
 };
 
 class Row final: public Block {
@@ -69,6 +70,7 @@ void RowWidget::update(const Block& now) {
         traits.push_back(child->traits());
     }
     align = row.look.align;
+    showBackground(box.get(), background, row.look.background);
     layout->set(row.look, std::move(traits));
     gtk_widget_queue_resize(box.get());
 }
@@ -77,6 +79,7 @@ std::shared_ptr<Block> readRow(BlockReader& reader) {
     reader.checkDepth();
     BoxLook look;
     look.gap = SM;
+    readBackground(reader, look);
     readBoxLook(reader, look);
     static const std::string TOO_MANY = "a row has at most " + std::to_string(MAX_IN_ROW) + " blocks";
     return std::make_shared<Row>(reader.takeChildren(true, MAX_IN_ROW, TOO_MANY.c_str()), look);
