@@ -137,8 +137,7 @@ xoj.tools.add{
 ## Options of a tool
 
 `options` of `xoj.tools.add` puts fields into the style bar, behind the color and the width of the tool. What does not
-fit goes into the menu "⋯" at its end. A tool has at most 8, of the kinds `"switch"`, `"number"`, `"choice"` and
-`"color"`. Each entry is one of these:
+fit goes into the menu "⋯" at its end. A tool has at most 8, and each entry is one of these:
 
 - the `id` of a field which `xoj.settings.add` has added before, as in the stamp above. The user finds it in the
   preferences and in the bar
@@ -189,8 +188,8 @@ xoj.tools.add{
 
 - only this file, and only as a picture. Everything else in its folder stays closed, and so does `io.open`
 - only for `mode = "open"`. The path of a field with `"save"` or `"folder"` is a text and no more
-- chosen in the preferences: as long as the setting is this path, also after a restart. `xoj.settings.set` with the same
-  path gives no right
+- chosen in the preferences or in the style bar: as long as the setting is this path, also after a restart.
+  `xoj.settings.set` with the same path gives no right
 - chosen in a dialog: until the plugin is unloaded. If it is needed longer, make it a setting
 
 The file can be gone or broken when it is read: call `xoj.image` with `pcall`, as the stamp above does.

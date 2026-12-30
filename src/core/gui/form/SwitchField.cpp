@@ -52,7 +52,6 @@ public:
     }
     std::string describeValues() const override { return "true or false"; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<SwitchRow>(*this); }
-    bool fitsInBar() const override { return true; }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<SwitchInBar>(host, *this);
     }

@@ -94,10 +94,8 @@ public:
     virtual bool isFileToRead() const { return false; }
 
     virtual std::unique_ptr<FieldRow> makeRow() const = 0;
-    /// Whether this kind has a control for a bar already
-    virtual bool fitsInBar() const { return false; }
-    /// Only if it fits. The host lives longer
-    virtual std::unique_ptr<BarControl> makeBarControl(BarHost& host) const;
+    /// For a bar. The host lives longer
+    virtual std::unique_ptr<BarControl> makeBarControl(BarHost& host) const = 0;
 
 protected:
     Field() = default;

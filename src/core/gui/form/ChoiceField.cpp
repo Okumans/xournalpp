@@ -134,7 +134,6 @@ public:
         return choices.size() > MOST_NAMED ? text + " and so on" : text;
     }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ChoiceRow>(*this, choices); }
-    bool fitsInBar() const override { return true; }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<ChoiceInBar>(host, *this, choices);
     }

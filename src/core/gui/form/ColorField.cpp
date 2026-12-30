@@ -83,7 +83,6 @@ public:
     }
     std::string describeValues() const override { return "a color from 0x000000 to 0xffffff"; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ColorRow>(*this); }
-    bool fitsInBar() const override { return true; }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<ColorInBar>(host, *this);
     }
