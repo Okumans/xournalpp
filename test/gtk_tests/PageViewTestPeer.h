@@ -42,6 +42,7 @@
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
 #include "util/Rectangle.h"
+#include "view/RenderPlan.h"
 #include "view/overlays/OverlayView.h"
 
 struct PageViewTestPeer {
@@ -73,13 +74,14 @@ struct PageViewTestPeer {
         return !v->rerenderComplete && !v->renderNewTarget && !v->rerenderTargetScheduled && v->rerenderRects.empty() &&
                !v->rendering;
     }
-    /// The next render job makes the buffer anew
-    static void requestNewTarget(XojPageView* v) {
+    /// The next render job makes the buffer anew, of this area
+    static xoj::view::RenderTarget requestNewTarget(XojPageView* v) {
         const auto target = v->planRender(v->getZoom(), v->getDpiScaleFactor());
         std::lock_guard lock(v->repaintRectMutex);
         v->requestedTarget = target;
         v->requestLookLocked();
         v->renderNewTarget = true;
+        return target;
     }
     static bool isRendering(XojPageView* v) {
         std::lock_guard lock(v->drawingMutex);

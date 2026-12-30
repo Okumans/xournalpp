@@ -84,6 +84,25 @@ protected:
         return true;
     }
 
+    /// For what another thread does by itself: no event is handled meanwhile, so the canvas stays as it is
+    static bool waitForThread(const std::function<bool()>& done) {
+        const gint64 end = g_get_monotonic_time() + 8000 * 1000;
+        while (!done()) {
+            if (g_get_monotonic_time() > end) {
+                return false;
+            }
+            g_usleep(500);
+        }
+        return true;
+    }
+
+    /// What was requested of the page is rendered by the thread which calls this
+    void renderNow() {
+        auto* job = new RenderJob(view);
+        job->run();
+        job->unref();
+    }
+
     /// Everything the canvas needs is rendered
     void settle() {
         EXPECT_TRUE(waitFor([this] {
@@ -322,21 +341,29 @@ TEST_F(HighZoomGtkTest, aStrokeWhichIsFinishedDuringARenderIsNotLost) {
     view->onMotionNotifyEvent(end);
     canvasPicture(canvas());
 
+    // Nothing says that the PDF cache has what a job wants now. The canvas may have become larger after the last render
+    // (the frame of a new window changes late): the buffer still reaches, so nothing is rendered, but a new target is
+    // larger than what is cached. A little scrolling does the same, each time
+    const Range rendered = PageViewTestPeer::bufferExtent(view);
+    scrollTo(5, 5);
+    ASSERT_TRUE(isSharp(*view)) << "the buffer still reaches";
+    ASSERT_FALSE(xoj::view::coversArea(rendered, PageViewTestPeer::requestNewTarget(view).part)) << "tests nothing";
+    renderNow();
+
     // The job has read the document, but not shown its render, when the stroke is finished. It is stopped there with
-    // the PDF cache: the job has the last hold on it, and lets go of it between the two, for which it needs the library
+    // the PDF cache: the job has the last hold on it, and lets go of it between the two, for which it needs the
+    // library. It must not need the library before: it renders the same target as the job above, no event comes in
+    // between
     PageViewTestPeer::requestNewTarget(view);
     const std::weak_ptr<PdfCache> cache = xournal->getCache();
     std::unique_lock hold(doc);  // The job stops at the first look at the document
-    std::thread worker([this] {
-        auto* job = new RenderJob(view);
-        job->run();
-        job->unref();
-    });
-    EXPECT_TRUE(waitFor([&] { return cache.use_count() == 2; }));
+    std::thread worker([this] { renderNow(); });
+    EXPECT_TRUE(waitForThread([&] { return cache.use_count() == 2; }));
     PageViewTestPeer::dropPdfCache(xournal);
     xoj::test::PdfLibraryHold library(pdfPage);
     hold.unlock();
-    EXPECT_TRUE(waitFor([&] { return cache.expired(); }));
+    EXPECT_TRUE(waitForThread([&] { return cache.expired(); }));
+    EXPECT_TRUE(library.isHeld()) << "the job has waited for the library with the cache: its part was not cached";
 
     const size_t before = elementCount();
     view->onButtonReleaseEvent(end);
@@ -466,9 +493,7 @@ TEST_F(HighZoomGtkTest, thePreviewOfAZoomStepIsAsSharpAsTheLastRender) {
     control->getZoomControl()->setZoom(HIGH_ZOOM * 0.9);
     canvasPicture(canvas());
     ASSERT_GT(fineTiles(), 0) << "without a render between the steps";
-    auto* job = new RenderJob(view);
-    job->run();
-    job->unref();
+    renderNow();
     ASSERT_EQ(PageViewTestPeer::bufferZoom(view), xournal->getZoom());
 
     control->getZoomControl()->setZoom(HIGH_ZOOM * 0.81);
