@@ -1,0 +1,73 @@
+/*
+ * Xournal++
+ *
+ * Shows the blocks of a panel
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <functional>     // for function
+#include <memory>         // for shared_ptr, unique_ptr
+#include <string>         // for string
+#include <unordered_map>  // for unordered_map
+#include <unordered_set>  // for unordered_set
+
+#include <gtk/gtk.h>  // for GtkWidget
+
+#include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
+#include "util/raii/GSourceURef.h"  // for GSourceURef
+
+#include "Block.h"  // for Block, BlockHost, BlockWidget
+
+namespace xoj::blocks {
+
+class BlockContents;
+
+/**
+ * The only one which compares, moves and removes the widgets of blocks. A block with the same id and kind as before
+ * keeps its widget. It knows neither the sidebar nor any script.
+ *
+ * What changes in the contents is shown before the next frame, only the last of it, and only while the view is on
+ * screen.
+ */
+class BlockView final: private BlockHost {
+public:
+    /// @param leave takes the keyboard out of the view
+    BlockView(std::shared_ptr<BlockContents> contents, std::function<void()> leave);
+    ~BlockView() override;
+    BlockView(const BlockView&) = delete;
+    BlockView& operator=(const BlockView&) = delete;
+
+    GtkWidget* getWidget() const { return root.get(); }
+
+private:
+    struct Shown {
+        std::unique_ptr<BlockWidget> widget;
+        std::shared_ptr<BlockState> state;  ///< What the widget was made for
+        const Block* block = nullptr;       ///< What it was updated with last
+    };
+
+    void leave() override { leaveView(); }
+    void lostKeyboard() override;
+
+    void scheduleUpdate();
+    void update();
+    /// The widget of the block, made and updated as needed, with those inside of it
+    GtkWidget* show(const std::shared_ptr<const Block>& block, std::unordered_set<std::string>& seen);
+    /// Puts the widgets of the blocks into the box, in their order
+    void arrange(GtkBox* box, std::span<const std::shared_ptr<const Block>> blocks,
+                 std::unordered_set<std::string>& seen);
+    /// The first block which can have the keyboard gets it
+    bool focusFirst(GtkWidget* from);
+
+    std::shared_ptr<BlockContents> contents;
+    std::function<void()> leaveView;
+    xoj::util::WidgetSPtr root;
+    std::unordered_map<std::string, Shown> widgets;  ///< By key
+    std::shared_ptr<const Block> shown;              ///< Held: the widgets refer to its blocks
+    xoj::util::GSourceURef pending;
+};
+
+}  // namespace xoj::blocks
