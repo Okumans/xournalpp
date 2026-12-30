@@ -548,6 +548,225 @@ set{ { kind = 'label', id = 'sans', font = 'sans', text = 'abc' }, { kind = 'lab
     EXPECT_NE(familyOf("serif"), familyOf("sans"));
 }
 
+/// The panel gets wider while it is open: a tag gets the room which it needs now
+TEST_F(PluginColors, aTagKeepsItsLineWhenThePanelGetsWider) {
+    startWith(withBlocks(R"LUA(
+set{ align = 'start',
+  { kind = 'label', id = 't', background = 'red', padding = '2xl', text = 'Two words' },
+  { kind = 'label', id = 'own', background = '#123456', padding = 'xl', text = 'Two words' },
+  { kind = 'row', id = 'r', align = 'start', { kind = 'label', id = 'inrow', background = 'red', padding = 'xl', text = 'Two words' } } }
+)LUA"));
+    const std::vector<std::string> KEYS = {"label t", "label own", "label inrow"};
+    const auto lines = [&](const std::string& k) {
+        return pango_layout_get_line_count(gtk_label_get_layout(GTK_LABEL(seen(k))));
+    };
+    for (const int width: {200, 300, 200, 300}) {
+        setWidth(width);
+        settle();
+        for (const auto& k: KEYS) {
+            EXPECT_EQ(int(boundsIn(seen(k), block(k)).origin.x), width < 220 ? 16 : k == "label t" ? 32 : 24) << width << " " << k;
+            GtkWidget* l = seen(k);
+            int ph = 0;
+            pango_layout_get_pixel_size(gtk_label_get_layout(GTK_LABEL(l)), nullptr, &ph);
+            EXPECT_EQ(lines(k), 1) << width << " " << k;
+            EXPECT_GE(gtk_widget_get_height(l), ph) << width << " " << k;
+        }
+    }
+}
+
+/// A tag beside something higher stays a tag
+TEST_F(PluginColors, aTagInARowIsAsHighAsItsText) {
+    startWith(withBlocks(R"LUA(
+set{
+  { kind = 'label', id = 'alone', background = 'orange', padding = 'sm', size = 'sm', text = 'Tag' },
+  { kind = 'row', id = 'r1', align = 'start',
+    { kind = 'label', id = 'button', background = 'orange', padding = 'sm', size = 'sm', text = 'Tag' },
+    { kind = 'button', id = 'b', label = 'Go', run = print } },
+  { kind = 'row', id = 'r2', align = 'start',
+    { kind = 'label', id = 'text', background = 'orange', padding = 'sm', size = 'sm', text = 'Tag' },
+    { kind = 'label', id = 'long', text = 'Many words which take a good number of lines beside the tag, as any title of a chapter does, and even more words' } } }
+)LUA"));
+    setWidth(300);
+    settle();
+    const int alone = gtk_widget_get_height(block("label alone"));
+    for (const char* k: {"label button", "label text"}) {
+        EXPECT_NEAR(gtk_widget_get_height(block(k)), alone, 2) << k;
+    }
+}
+
+/// What the app draws inside of a column with a background: an empty list and a button of danger
+TEST_F(PluginColors, otherBlocksOnABackgroundCanBeRead) {
+    startWith(withBlocks(R"LUA(
+local all = { gap = 'xs' }
+local function inside(on)
+    return { kind = 'list', id = 'l.' .. on, rows = {}, empty = BLOCK },
+           { kind = 'button', id = 'd.' .. on, label = BLOCK, style = 'danger', run = print },
+           { kind = 'button', id = 'n.' .. on, label = BLOCK, run = print }
+end
+for _, hue in ipairs(HUES) do
+    local c = { inside(hue) }
+    c.kind, c.id, c.background, c.gap = 'column', 'on.' .. hue, hue, 'xs'
+    all[#all + 1] = c
+end
+local a, b, c = inside('panel')
+all[#all + 1], all[#all + 2], all[#all + 3] = a, b, c
+set(all)
+)LUA"));
+    for (const bool dark: {false, true}) {
+        theme(dark);
+        const Rgb panel = panelColor();
+        const Picture picture(content());
+        std::vector<std::string> on = HUES;
+        on.push_back("panel");
+        for (const auto& hue: on) {
+            for (const std::string kind: {"list l.", "button d.", "button n."}) {
+                GtkWidget* holder = block(kind + hue);
+                GtkWidget* l = holder ? findWidget(holder, [](GtkWidget* w) { return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) && *gtk_label_get_text(GTK_LABEL(w)); }) : nullptr;
+                if (!l) { ADD_FAILURE() << kind << hue; continue; }
+                int x = 0, y = 0;
+                gtk_label_get_layout_offsets(GTK_LABEL(l), &x, &y);
+                PangoRectangle first;
+                pango_layout_index_to_pos(gtk_label_get_layout(GTK_LABEL(l)), 0, &first);
+                auto b = boundsIn(l, content());
+                // Without the padding of the label itself
+                const graphene_point_t zero{0, 0};
+                EXPECT_TRUE(gtk_widget_compute_point(l, content(), &zero, &b.origin));
+                const int cx = int(b.origin.x) + x + PANGO_PIXELS(first.x + first.width / 2);
+                const int cy = int(b.origin.y) + y + PANGO_PIXELS(first.y + first.height / 2);
+                const double c = contrast(picture.at(cx, cy, panel), picture.at(int(b.origin.x) + x - 4, cy, panel));
+                EXPECT_GE(c, 4.5) << (dark ? "dark " : "light ") << kind << hue;
+            }
+        }
+    }
+}
+
+/// The same for the room inside of a row and a column, there and back
+TEST_F(PluginColors, theRoomOfABoxFollowsTheWidthOfThePanel) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'column', id = 'c', padding = '2xl', { kind = 'label', id = 'in', text = 'In' } },
+     { kind = 'row', id = 'r', padding = 'xl', { kind = 'label', id = 'inr', text = 'In' } },
+     { kind = 'column', id = 'outer', { kind = 'row', id = 'deep', padding = '2xl',
+         { kind = 'label', id = 'tag', background = 'red', padding = '2xl', text = 'In' } } } }
+)LUA"));
+    for (const int width: {300, 180, 300, 180}) {
+        SCOPED_TRACE(width);
+        setWidth(width);
+        settle();
+        const auto x = [this](const std::string& outer, const std::string& inner) {
+            return static_cast<int>(boundsIn(block(inner), block(outer)).origin.x);
+        };
+        EXPECT_EQ(x("column c", "label in"), width < 220 ? 16 : 32);
+        EXPECT_EQ(x("row r", "label inr"), width < 220 ? 16 : 24);
+        EXPECT_EQ(x("row deep", "label tag"), width < 220 ? 16 : 32);
+        EXPECT_EQ(static_cast<int>(boundsIn(seen("label tag"), block("label tag")).origin.x), width < 220 ? 16 : 32);
+    }
+}
+
+/// The line under a list which cannot show all of its rows
+TEST_F(PluginColors, theRestOfAListOnABackgroundCanBeRead) {
+    startWith(withBlocks(R"LUA(
+local rows = {}
+for i = 1, 10001 do rows[i] = { id = i, label = 'Row' } end
+set{ { kind = 'column', id = 'c', background = 'red', { kind = 'list', id = 'l', rows = rows } } }
+)LUA"));
+    for (const bool dark: {false, true}) {
+        SCOPED_TRACE(dark ? "dark" : "light");
+        theme(dark);
+        GtkWidget* rest = findWidget(block("list l"), [](GtkWidget* w) {
+            return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) && gtk_widget_has_css_class(w, "caption");
+        });
+        ASSERT_TRUE(rest);
+        // As GTK draws it, over the background: the letters are too small to take a pixel of
+        GdkRGBA color{};
+        gtk_widget_get_color(rest, &color);
+        const double opacity = gtk_widget_get_opacity(rest) * color.alpha;
+        GtkWidget* c = block("column c");
+        const Rgb behind = Picture(c).at(4, gtk_widget_get_height(c) / 2);
+        const Rgb text = {color.red * opacity + behind.r * (1 - opacity),
+                          color.green * opacity + behind.g * (1 - opacity),
+                          color.blue * opacity + behind.b * (1 - opacity)};
+        EXPECT_GE(contrast(text, behind), 4.5);
+    }
+}
+
+/// A mark can be seen, and what is marked can still be read, on any color of one's own
+TEST_F(PluginColors, markedTextOnAColorOfOnesOwn) {
+    startWith(withBlocks(R"LUA(
+local all = { gap = 'xs' }
+local colors = { '#ff0000', '#767676', '#1a5fb4', '#3584e4', '#ffffff', '#f9f06b', '#444444', '#000000' }
+for i, c in ipairs(colors) do
+    all[i] = { kind = 'label', id = 'm' .. i, background = c, text = BLOCK .. '   ' .. BLOCK }
+end
+set(all)
+)LUA"));
+    for (const bool dark: {false, true}) {
+        theme(dark);
+        for (int i = 1; i <= 8; ++i) {
+            SCOPED_TRACE(std::string(dark ? "dark " : "light ") + std::to_string(i));
+            GtkWidget* l = seen("label m" + std::to_string(i));
+            ASSERT_TRUE(l);
+            gtk_widget_set_focusable(l, true);
+            gtk_widget_grab_focus(l);
+            gtk_label_select_region(GTK_LABEL(l), 0, 5);
+            settle();
+            PangoRectangle a, gap;
+            pango_layout_index_to_pos(gtk_label_get_layout(GTK_LABEL(l)), 0, &a);
+            pango_layout_index_to_pos(gtk_label_get_layout(GTK_LABEL(l)), 7, &gap);  // A space, marked too
+            int x = 0, y = 0;
+            gtk_label_get_layout_offsets(GTK_LABEL(l), &x, &y);
+            GtkWidget* holder = block("label m" + std::to_string(i));
+            const Picture picture(holder);
+            const auto b = boundsIn(l, holder);
+            const int ox = static_cast<int>(b.origin.x) + x;
+            const int cy = static_cast<int>(b.origin.y) + y + PANGO_PIXELS(a.y + a.height / 2);
+            const Rgb text = picture.at(ox + PANGO_PIXELS(a.x + a.width / 2), cy);
+            const Rgb mark = picture.at(ox + PANGO_PIXELS(gap.x + gap.width / 2), cy);
+            const Rgb behind = picture.at(4, cy);
+            EXPECT_GE(contrast(text, mark), 4.5);
+            // Seen as another color
+            EXPECT_GE(std::max({std::abs(mark.r - behind.r), std::abs(mark.g - behind.g), std::abs(mark.b - behind.b)}),
+                      25.0 / 255);
+        }
+    }
+}
+
+/// The theme changes while another tab is shown, and text of 150 % at 180 px is not cut
+TEST_F(PluginColors, hiddenPanelAndLargeText) {
+    startWith(withBlocks(R"LUA(
+q = xoj.panels.add{ id = 'q', label = 'Other', icon = 'view-list-symbolic' }
+q:setContent{ { kind = 'label', text = 'Other' } }
+set{ { kind = 'column', id = 'c', background = 'red', { kind = 'label', id = 'a', size = '3xl', text = 'Photosynthesis is long' } },
+     { kind = 'label', id = 'own', size = '3xl', background = '#123456', padding = '2xl', text = 'Photosynthesis is long' },
+     { kind = 'label', id = 'hand', font = 'hand', size = '2xl', bold = true, background = 'red', padding = '2xl', text = 'Photosynthesis is long' } }
+cmd('gone', function() set{} end)
+)LUA"));
+    theme(false);
+    openPanel("calltest.q");
+    theme(true);
+    openPanel("calltest.p");
+    GtkWidget* c = block("column c");
+    EXPECT_NEAR(Picture(c).at(4, gtk_widget_get_height(c) / 2).r * 255, 0x66, 1.5);
+    int dpi = 0;
+    g_object_get(gtk_settings_get_default(), "gtk-xft-dpi", &dpi, nullptr);
+    g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", 96 * 1024 * 3 / 2, nullptr);
+    setWidth(180);
+    settle();
+    for (const char* k: {"label a", "label own", "label hand"}) {
+        GtkWidget* l = seen(k);
+        int w = 0, h = 0;
+        pango_layout_get_pixel_size(gtk_label_get_layout(GTK_LABEL(l)), &w, &h);
+        EXPECT_GE(gtk_widget_get_height(l), h) << k;
+        EXPECT_GE(gtk_widget_get_width(l), w) << k;
+    }
+    g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", dpi, nullptr);
+    int gone = 0;
+    for (const char* k: {"column c", "label own", "label hand"}) {
+        g_object_weak_ref(G_OBJECT(block(k)), +[](gpointer d, GObject*) { ++*static_cast<int*>(d); }, &gone);
+    }
+    run("gone");
+    EXPECT_EQ(gone, 3);
+}
+
 }  // namespace
 
 #endif
