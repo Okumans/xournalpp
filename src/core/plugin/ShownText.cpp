@@ -6,7 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
-#include "Texts.h"
+#include "ShownText.h"
 
 #include "config-features.h"  // for ENABLE_PLUGINS
 

@@ -29,11 +29,11 @@
 #include "model/Document.h"            // for Document
 #include "plugin/LuaJson.h"            // for toJsonValue, pushJson
 #include "plugin/Plugin.h"             // for Plugin
+#include "plugin/ShownText.h"          // for shownText
 
 #include "Common.h"
 #include "Options.h"
 #include "Tables.h"
-#include "Texts.h"  // for shownText
 
 using xoj::form::FormDialog;
 using xoj::form::FormField;

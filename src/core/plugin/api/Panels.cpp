@@ -21,18 +21,18 @@
 #include "control/Control.h"           // for Control
 #include "gui/blocks/Containers.h"     // for ListState
 #include "gui/widgets/ListContents.h"  // for ListContents
+#include "plugin/PanelContent.h"       // for readRows, readContent, readId, findIcon
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/PluginPermissions.h"  // for PluginCallScope
 #include "plugin/ScriptPanel.h"        // for ScriptPanel, PanelDefinition
+#include "plugin/ShownText.h"          // for shownText
 #include "util/StringUtils.h"          // for StringUtils
 #include "util/i18n.h"                 // for _
 
 #include "Common.h"
 #include "Forms.h"  // for checkKnownFields, lengthOfList
 #include "Options.h"
-#include "PanelContent.h"  // for readRows, readContent, readId, findIcon
 #include "Tables.h"
-#include "Texts.h"  // for shownText
 
 using xoj::plugin::ScriptError;
 using xoj::plugin::ScriptPanel;

@@ -1417,6 +1417,40 @@ function Panel:remove() end
 --- Example: panel:select(element.id)
 function Panel:select(row) end
 
+--- Gives the panel its content: blocks, from top to bottom. It takes the place of what was there, also of a list made
+--- with panel:setRows(), which is short for a content of one list.
+--- 
+--- A block is a table with `kind`. The content is a column too, and takes "gap", "padding" and "align".
+--- An unknown option or name is an error, which names the place, and then nothing changes. Blocks with the same `id` and
+--- kind as before keep their widget: the marked row and the keyboard stay, and the panel does not scroll. Without an id,
+--- kind and place count.
+--- 
+--- Kinds, and their options:
+---  - label: a text to read. text (needed). size: "xs", "sm", "md" (default), "lg", "xl", "2xl", "3xl"; a large text
+---    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error"
+---  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
+---    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
+---  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
+---    padding, align: "start", "center", "end", "fill" (default)
+---  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
+---  - space: free room. One above and one below bring a block to the middle
+---  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
+--- 
+--- gap and padding are "none", "xs", "sm", "md", "lg", "xl" or "2xl". Rows and columns may stand in each other, 4 deep.
+--- A panel shows 200 blocks at most, a label 10000 letters and a button 200.
+--- 
+--- @param content table the blocks, and the options of the column
+--- 
+--- Example:
+--- panel:setContent{
+---   { kind = "label", style = "heading", text = "Cards" },
+---   { kind = "label", size = "2xl", bold = true, text = "Photosynthesis" },
+---   { kind = "row",
+---     { kind = "button", id = "bad", label = "Again", run = function() end },
+---     { kind = "button", id = "good", label = "Good", style = "primary", run = function() end } },
+--- }
+function Panel:setContent(content) end
+
 --- Gives the panel all its rows. Those it had before are gone. What is on the screen stays where it is, the marked row
 --- stays marked, and the keyboard stays on its row, if there is still a row with this `id`.
 --- 
@@ -1695,8 +1729,8 @@ function xoj.events.on(event, run) end
 --- Example: local stamp = xoj.image("stamp.png")
 function xoj.image(name) end
 
---- Adds a panel: a tab of the sidebar. What it can show so far is a list, to which the script gives all its rows with
---- panel:setRows(), as often as something changes. A plugin has at most 4 panels.
+--- Adds a panel: a tab of the sidebar. What it shows is given with panel:setContent(), or for a
+--- list alone with panel:setRows(), as often as something changes. A plugin has at most 4 panels.
 --- 
 --- There is also a command which opens it, in the menu of the plugin and in the command palette.
 --- 

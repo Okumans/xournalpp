@@ -17,16 +17,16 @@
 #include <utility>        // for move
 #include <variant>        // for holds_alternative
 
+#include "api/Common.h"
+#include "api/Forms.h"               // for lengthOfList
+#include "api/Tables.h"              // for toDocumentTarget
 #include "gui/blocks/BlockReader.h"  // for BlockSource, readContent
 #include "gui/form/Field.h"          // for FormError
 #include "plugin/LuaJson.h"          // for pushJson, JSON_STACK
 #include "plugin/Plugin.h"           // for Plugin, LuaFunction
 #include "util/StringUtils.h"        // for StringUtils
 
-#include "Common.h"
-#include "Forms.h"   // for lengthOfList
-#include "Tables.h"  // for toDocumentTarget
-#include "Texts.h"  // for shownText
+#include "ShownText.h"  // for shownText
 
 namespace {
 
