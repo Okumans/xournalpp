@@ -159,6 +159,8 @@ private:
     GtkWidget* newMenuButton(GtkWidget* content, const char* tooltip, GtkWidget** popoverOut = nullptr);
     std::shared_ptr<Slider> newSlider(double min, double max, double step, std::function<void(double)> live,
                                       std::function<void(double)> commit);
+    /// The pointer went down on a slider, or up. For tests, which cannot make such an event
+    void holdSlider(GtkRange* range, bool down);
     OpacitySection buildOpacitySection(const char* tooltip, std::function<void(double)> live,
                                        std::function<void(double)> commit);
     /// A colour to pick and its (translated) name

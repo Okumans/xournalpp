@@ -270,6 +270,7 @@ struct StyleBar::Slider {
             }
         }
     }
+    void press() { pressed = true; }
     /// The pointer cannot be down any more, as when the popover closes
     void finish() {
         pressed = false;
@@ -467,7 +468,7 @@ auto StyleBar::newSlider(double min, double max, double step, std::function<void
                 switch (gdk_event_get_event_type(e)) {
                     case GDK_BUTTON_PRESS:
                     case GDK_TOUCH_BEGIN:
-                        s->pressed = true;
+                        s->press();
                         break;
                     case GDK_BUTTON_RELEASE:
                     case GDK_TOUCH_END:
@@ -483,6 +484,16 @@ auto StyleBar::newSlider(double min, double max, double step, std::function<void
             +[](gpointer d, GClosure*) { delete static_cast<std::shared_ptr<Slider>*>(d); }, G_CONNECT_DEFAULT);
     gtk_widget_add_controller(scale, legacy);
     return s;
+}
+
+void StyleBar::holdSlider(GtkRange* range, bool down) {
+    for (const auto& controls: allControls()) {
+        for (const auto& s: std::vector(controls->sliders)) {
+            if (s->range == range) {
+                down ? s->press() : s->finish();
+            }
+        }
+    }
 }
 
 auto StyleBar::buildOpacitySection(const char* tooltip, std::function<void(double)> live,
