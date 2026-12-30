@@ -22,6 +22,7 @@
 #include "model/Document.h"
 #include "model/XojPage.h"  // IWYU pragma: keep for XojPage
 #include "plugin/Plugin.h"
+#include "plugin/PluginPermissions.h"  // for PluginCallScope
 #include "util/PathUtil.h"    // for clea...
 #include "util/safe_casts.h"  // for round_cast, as_signed, as_unsigned
 
@@ -49,7 +50,8 @@ static int applib_refreshPage(lua_State* L) {
 
 /**
  * Scrolls to the page specified relatively or absolutely (by default)
- * The page number is clamped to the range between the first and last page
+ * The page number is clamped to the range between the first and last page.
+ * If an action of the user runs the script, the first scroll to another page can be undone with "Back".
  *
  * @param page integer (automatically clamped)
  * @param relative boolean
@@ -77,7 +79,12 @@ static int applib_scrollToPage(lua_State* L) {
     }
     const int first = 0;
     const int last = static_cast<int>(pageCount) - 1;
-    control->getScrollHandler()->scrollToPage(static_cast<size_t>(std::clamp(page, first, last)));
+    const auto target = static_cast<size_t>(std::clamp(page, first, last));
+    if (target != control->getCurrentPageNo() && xoj::plugin::PluginCallScope::takeBackPlace(control)) {
+        control->getScrollHandler()->jumpToPage(target);
+    } else {
+        control->getScrollHandler()->scrollToPage(target);
+    }
 
     return 0;
 }

@@ -962,7 +962,8 @@ function app.registerPlaceholder(id, description) end
 function app.registerUi(opts) end
 
 --- Scrolls to the page specified relatively or absolutely (by default)
---- The page number is clamped to the range between the first and last page
+--- The page number is clamped to the range between the first and last page.
+--- If an action of the user runs the script, the first scroll to another page can be undone with "Back".
 --- 
 --- @param page integer (automatically clamped)
 --- @param relative boolean

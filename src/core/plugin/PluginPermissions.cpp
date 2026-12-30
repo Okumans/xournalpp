@@ -391,6 +391,7 @@ struct CallFrame {
     bool userAsked;
     bool mayEdit;
     bool mayRunUserAction;
+    bool placeTaken = false;  ///< Only read on the first frame of a chain, see takeBackPlace()
 };
 
 thread_local std::vector<CallFrame> callStack;
@@ -817,6 +818,16 @@ PluginCallScope::~PluginCallScope() {
 bool PluginCallScope::isUserCallActive(const Control* control) {
     const CallFrame* frame = topFrameFor(control);
     return frame && frame->userAsked;
+}
+
+bool PluginCallScope::takeBackPlace(const Control* control) {
+    const auto first = std::find_if(callStack.begin(), callStack.end(),
+                                    [control](const CallFrame& f) { return f.control == control; });
+    if (first == callStack.end() || !first->userAsked || first->placeTaken) {
+        return false;
+    }
+    first->placeTaken = true;
+    return true;
 }
 
 bool PluginCallScope::canEditDocument(const Control* control, const Plugin& plugin) {
