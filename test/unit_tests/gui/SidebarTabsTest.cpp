@@ -15,6 +15,8 @@
 
 #include "gui/sidebar/AbstractSidebarPage.h"
 #include "gui/sidebar/SidebarTabs.h"
+#include "gui/sidebar/TabRow.h"
+#include "util/Util.h"
 
 using xoj::util::Registration;
 using Names = std::vector<std::string>;
@@ -89,4 +91,22 @@ TEST(SidebarTabsTest, registrationsMayOutliveTheRegistry) {
     }
     tab.reset();
     EXPECT_EQ(recorder.heard, Names{"+a"});
+}
+
+TEST(SidebarTabRow, whatFits) {
+    using Tabs = std::vector<size_t>;
+    using xoj::sidebar::tabsWhichFit;
+    const std::vector<int> five(5, 30);  // 158 with the spaces, 32 for each one before the menu
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 158, 0), (Tabs{0, 1, 2, 3, 4})) << "the menu needs no room if all fit";
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 157, 0), (Tabs{0, 1, 2, 3}));
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 148, 0), (Tabs{0, 1, 2, 3}));
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 147, 0), (Tabs{0, 1, 2}));
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 147, 4), (Tabs{0, 1, 4})) << "the open one takes the last place";
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 147, 3), (Tabs{0, 1, 3}));
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 147, 1), (Tabs{0, 1, 2}));
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 52, 3), (Tabs{3}));
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 0, 3), (Tabs{3})) << "also without room";
+    EXPECT_EQ(tabsWhichFit(five, 2, 20, 0, npos), Tabs{});
+    EXPECT_EQ(tabsWhichFit({}, 2, 20, 0, npos), Tabs{});
+    EXPECT_EQ(tabsWhichFit({30, 80, 30, 30}, 2, 20, 120, 3), (Tabs{0, 3})) << "no gaps are filled from behind";
 }

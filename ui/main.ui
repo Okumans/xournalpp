@@ -156,7 +156,6 @@
                                             <child>
                                               <object class="GtkBox" id="bxSidebarTopActions">
                                                 <property name="name">bxSidebarTopActions</property>
-                                                <property name="spacing">2</property>
                                                 <property name="hexpand">True</property>
                                               </object>
                                             </child>

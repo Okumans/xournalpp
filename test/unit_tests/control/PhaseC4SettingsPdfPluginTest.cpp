@@ -208,6 +208,7 @@ TEST(PhaseC4SettingsPdfPluginTest, DebouncedSaveCoalescesBurstsAndAtomicSaveLeav
         // Burst of individual setters must mark dirty without writing synchronously on every call.
         s.setZoomGesturesEnabled(false);
         s.setSidebarOnRight(true);
+        s.setOpenSidebarPanel("plugin/panel");
         s.setScrollbarOnLeft(true);
         s.setShowPairedPages(true);
         s.setViewColumns(3);
@@ -232,6 +233,7 @@ TEST(PhaseC4SettingsPdfPluginTest, DebouncedSaveCoalescesBurstsAndAtomicSaveLeav
     ASSERT_TRUE(reloaded.load());
     EXPECT_FALSE(reloaded.isZoomGesturesEnabled());
     EXPECT_TRUE(reloaded.isSidebarOnRight());
+    EXPECT_EQ(reloaded.getOpenSidebarPanel(), "plugin/panel");
     EXPECT_TRUE(reloaded.isScrollbarOnLeft());
     EXPECT_TRUE(reloaded.isShowPairedPages());
     EXPECT_EQ(reloaded.getViewColumns(), 3);

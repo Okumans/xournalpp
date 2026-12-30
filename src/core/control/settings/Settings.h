@@ -269,6 +269,10 @@ public:
     int getSidebarWidth() const;
     void setSidebarWidth(int width);
 
+    /// The id of the panel of a plugin which the user has left open. Empty: a tab of the program is open
+    const std::string& getOpenSidebarPanel() const;
+    void setOpenSidebarPanel(const std::string& id);
+
     bool isSidebarOnRight() const;
     void setSidebarOnRight(bool right);
 
@@ -713,6 +717,8 @@ private:
      *  The Width of the Sidebar
      */
     int sidebarWidth{};
+
+    std::string openSidebarPanel;
 
     /**
      *  If the sidebar is on the right

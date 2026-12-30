@@ -26,6 +26,7 @@
 #include "util/raii/GSourceURef.h"               // for GSourceURef
 
 #include "SidebarTabs.h"  // for SidebarTabListener
+#include "TabRow.h"       // for TabRow
 
 class AbstractSidebarPage;
 class Control;
@@ -61,7 +62,7 @@ public:
      */
     void setTmpDisabled(bool disabled);
 
-    /// Opens the tab. Nothing happens if there is none with this id
+    /// Opens the tab, as the user does. Nothing happens if there is none with this id
     void selectTab(std::string_view id);
 
 public:
@@ -71,8 +72,8 @@ public:
 private:
     struct Tab {
         std::string id;
+        bool staysOpen;  ///< See SidebarTab
         std::unique_ptr<AbstractSidebarPage> page;
-        GtkWidget* button;
     };
 
     // SidebarTabListener interface
@@ -84,11 +85,9 @@ private:
     Tab& insertTab(const SidebarTab& tab);
     Tab* findTab(std::string_view id);
 
-    void buttonClicked(const std::string& id);
-
     /**
      * Show/hide tabs based on whether they have content, and select one which has some: the current one if
-     * keepSelection is set and it still has, the first one otherwise.
+     * keepSelection is set and it still has. Otherwise the panel which the user left open, or else the first one.
      */
     void updateVisibleTabs(bool keepSelection);
 
@@ -103,10 +102,9 @@ private:
     /// In the order of the registry
     std::vector<Tab> tabs;
 
-    /**
-     * The bar with the tab selection
-     */
-    GtkBox* tbSelectTab = nullptr;
+    /// The buttons of the tabs, in `rowBox`
+    std::unique_ptr<xoj::sidebar::TabRow> tabRow;
+    GtkWidget* rowBox = nullptr;
 
     /// Has the contents of all tabs
     GtkBox* contents = nullptr;
