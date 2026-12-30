@@ -581,6 +581,18 @@ set{
     EXPECT_EQ(sizeOf("word"), "3xl");
 }
 
+TEST_F(PluginBlocks, aRowOfAListHasEightPixelsBetweenItsIconAndItsText) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'list', id = 'l', rows = { { id = 1, label = 'sin', icon = 'list-add-symbolic' } } } }
+)LUA"));
+    GtkWidget* icon = findWidget(block("list l"), [](GtkWidget* w) {
+        return GTK_IS_IMAGE(w) && gtk_widget_get_mapped(w);
+    });
+    ASSERT_TRUE(icon && text("sin"));
+    const auto i = boundsOf(icon);
+    EXPECT_NEAR(boundsOf(gtk_widget_get_parent(text("sin"))).origin.x - (i.origin.x + i.size.width), 8.0F, 0.5F);
+}
+
 TEST_F(PluginBlocks, setRowsAndTheListOfAContent) {
     startWith(withBlocks(R"LUA(
 cmd('content', function()
