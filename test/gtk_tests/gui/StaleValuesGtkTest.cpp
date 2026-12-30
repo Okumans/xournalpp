@@ -143,7 +143,7 @@ protected:
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
         runMainLoop();
         ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
-        showTab(0);  // Contents
+        showTab(CONTENTS_TAB);
         ASSERT_TRUE(waitFor([this]() { return number() == "2"; }));
     }
 

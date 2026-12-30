@@ -27,8 +27,6 @@ using Lines = std::vector<std::string>;
 
 namespace {
 
-constexpr size_t LAYERSTACK_TAB = 3;
-
 class ContextMenuSectionGtkTest: public SidebarGtkFixture {
 protected:
     void SetUp() override {
@@ -116,7 +114,7 @@ TEST_F(ContextMenuSectionGtkTest, theSectionIsInBothMenusOfItsPlace) {
     EXPECT_EQ(Lines(whole.end() - 3, whole.end()), (Lines{"--", onPages[0], onPages[1]}));
 
     makeLayers("ab");
-    for (size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
+    for (const char* tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         EXPECT_EQ(added(contextMenuOf(area("layers-sidebar"))), Lines{"both = win.cmd.both"});
         EXPECT_EQ(added(moreMenuOf(area("layers-sidebar"))), Lines{"both = win.cmd.both"});

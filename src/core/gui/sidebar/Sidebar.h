@@ -11,30 +11,31 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <memory>   // for unique_ptr
-#include <vector>   // for vector
+#include <cstddef>      // for size_t
+#include <memory>       // for unique_ptr
+#include <string>       // for string
+#include <string_view>  // for string_view
+#include <vector>       // for vector
 
 #include <gtk/gtk.h>  // for GtkWidget, Gtk...
 
-#include "control/settings/SettingsListeners.h"        // for SettingsListeners
-#include "model/DocumentChangeType.h"                  // for DocumentChange...
-#include "model/DocumentListener.h"                    // for DocumentListener
-#include "util/raii/GSourceURef.h"                     // for GSourceURef
+#include "control/settings/SettingsListeners.h"  // for SettingsListeners
+#include "model/DocumentChangeType.h"            // for DocumentChange...
+#include "model/DocumentListener.h"              // for DocumentListener
+#include "util/Registration.h"                   // for Registration
+#include "util/raii/GSourceURef.h"               // for GSourceURef
+
+#include "SidebarTabs.h"  // for SidebarTabListener
 
 class AbstractSidebarPage;
 class Control;
 class GladeGui;
-class SidebarTabButton;
 
-class Sidebar: public DocumentListener {
+/// The row of tabs and the contents of the open one. Which tabs there are is up to SidebarTabs
+class Sidebar: public DocumentListener, private SidebarTabListener {
 public:
-    Sidebar(GladeGui* gui, Control* control);
+    Sidebar(GladeGui* gui, Control* control, SidebarTabs& registry);
     ~Sidebar() override;
-
-private:
-    void initTabs(GtkWidget* sidebarContents);
-    void addTab(std::unique_ptr<AbstractSidebarPage> tab);
 
 public:
     /**
@@ -60,36 +61,30 @@ public:
      */
     void setTmpDisabled(bool disabled);
 
-    /**
-     * Get how many pages are contained in this sidebar
-     *
-     * Todo: it makes no sense to expose this, as the caller has no way of knowing what those pages correspond to
-     */
-    [[deprecated]] size_t getNumberOfTabs() const;
-
-    /**
-     * Get index of the currently selected page
-     *
-     * Todo: it makes no sense to expose this, as the caller has no way of knowing what this number corresponds to
-     */
-    [[deprecated]] size_t getSelectedTab() const;
-
-    /**
-     * Sets the current selected tab
-     *
-     * Todo: this should be private
-     */
-    void setSelectedTab(size_t tab);
+    /// Opens the tab. Nothing happens if there is none with this id
+    void selectTab(std::string_view id);
 
 public:
     // DocumentListener interface
     void documentChanged(DocumentChangeType type) override;
 
 private:
-    /**
-     * Page selected
-     */
-    static void buttonClicked(GtkButton* button, SidebarTabButton* buttonData);
+    struct Tab {
+        std::string id;
+        std::unique_ptr<AbstractSidebarPage> page;
+        GtkWidget* button;
+    };
+
+    // SidebarTabListener interface
+    void tabAdded(const SidebarTab& tab) override;
+    void tabRemoved(const SidebarTab& tab) override;
+
+    /// Makes the button and the contents
+    /// @return the new tab. Valid until there is another one
+    Tab& insertTab(const SidebarTab& tab);
+    Tab* findTab(std::string_view id);
+
+    void buttonClicked(const std::string& id);
 
     /**
      * Show/hide tabs based on whether they have content, and select one which has some: the current one if
@@ -97,45 +92,36 @@ private:
      */
     void updateVisibleTabs(bool keepSelection);
 
+    /// Shows its contents and hides all others. nullptr: hides all
+    void showTab(const Tab* tab);
 
 private:
     Control* control = nullptr;
 
-    /**
-     * The sidebar pages
-     */
-    std::vector<std::unique_ptr<AbstractSidebarPage>> tabs;
+    SidebarTabs& registry;
+
+    /// In the order of the registry
+    std::vector<Tab> tabs;
 
     /**
      * The bar with the tab selection
      */
     GtkBox* tbSelectTab = nullptr;
 
+    /// Has the contents of all tabs
+    GtkBox* contents = nullptr;
+
     /**
      * The close button of the sidebar
      */
     GtkWidget* buttonCloseSidebar = nullptr;
 
-    /**
-     * The current visible page in the sidebar
-     */
-    GtkWidget* visibleTab = nullptr;
+    /// The id of the open tab. Empty: there is none with content
+    std::string openTab;
 
-    /**
-     * Current active page
-     */
-    size_t currentTabIdx{0};
+    bool tmpDisabled = false;
 
     xoj::util::GSourceURef layoutIdle;
     xoj::util::Registration settingsSubscription;
-};
-
-class SidebarTabButton {
-public:
-    SidebarTabButton(Sidebar* sidebar, size_t index, AbstractSidebarPage* page);
-
-public:
-    Sidebar* sidebar = nullptr;
-    size_t index = 0;
-    AbstractSidebarPage* page = nullptr;
+    xoj::util::Registration tabsSubscription;
 };

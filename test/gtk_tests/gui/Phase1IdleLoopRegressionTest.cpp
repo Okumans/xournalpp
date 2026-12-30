@@ -25,6 +25,7 @@
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
+#include "gui/sidebar/BuiltInTabs.h"
 #include "gui/sidebar/Sidebar.h"
 #include "model/Document.h"
 #include "model/PageRef.h"
@@ -261,13 +262,13 @@ TEST_F(Phase1IdleLoopRegressionTest, SidebarPreviewRecolorAndTeardownSafe) {
     control->getSettings()->setRecolorParameters(std::move(params));
 
     window->setSidebarVisible(true);
-    control->getSidebar()->setSelectedTab(2);
-    control->getSidebar()->setSelectedTab(1);
+    control->getSidebar()->selectTab(xoj::sidebar::LAYERS_TAB);
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
     control->firePageChanged(0);
     EXPECT_LT(drainMainContext(), 200);
 
     // Switch tabs again and tear down immediately while layout/scroll idles may still be queued.
-    control->getSidebar()->setSelectedTab(2);
+    control->getSidebar()->selectTab(xoj::sidebar::LAYERS_TAB);
 }
 
 }  // namespace

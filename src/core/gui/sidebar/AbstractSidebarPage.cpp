@@ -6,6 +6,8 @@ AbstractSidebarPage::~AbstractSidebarPage() = default;
 
 void AbstractSidebarPage::selectPageNr(size_t page, size_t pdfPage) {}
 
+auto AbstractSidebarPage::getSelectedPages() const -> std::vector<size_t> { return {}; }
+
 auto AbstractSidebarPage::getControl() -> Control* { return this->control; }
 
 void AbstractSidebarPage::setTmpDisabled(bool disabled) {

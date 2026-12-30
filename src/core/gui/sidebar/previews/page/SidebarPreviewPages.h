@@ -24,7 +24,6 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
-#include "gui/IconNameHelper.h"
 #include "gui/sidebar/previews/base/SidebarPreviewBase.h"
 #include "gui/sidebar/previews/base/SidebarReorderDnd.h"
 
@@ -38,12 +37,10 @@ public:
 
 public:
     void enableSidebar() override;
-    std::string getName() override;
-    std::string getIconName() override;
     void updatePreviews() override;
 
     /// Sorted 0-based indices of the pages selected in the sidebar, if it is on screen.
-    std::vector<size_t> getSelectedPages() const;
+    std::vector<size_t> getSelectedPages() const override;
 
     /// Called by card click / keyboard handlers.
     void onCardActivated(size_t index, bool ctrlHeld, bool shiftHeld);
@@ -86,7 +83,6 @@ private:
     std::optional<SidebarReorderDnd::Line> getDropLine(const GValue* payload, double x, double y) const override;
     bool drop(const GValue* payload, double x, double y) override;
 
-    IconNameHelper iconNameHelper;
 
     GtkFlowBox* flowBox = nullptr;
     GtkWidget* selectionRevealer = nullptr;

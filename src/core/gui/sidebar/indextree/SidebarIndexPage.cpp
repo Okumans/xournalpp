@@ -166,8 +166,7 @@ void unbindListItemCb(GtkSignalListItemFactory* /*factory*/, GtkListItem* listIt
 
 }  // namespace
 
-SidebarIndexPage::SidebarIndexPage(Control* control):
-        AbstractSidebarPage(control), iconNameHelper(control->getSettings()) {
+SidebarIndexPage::SidebarIndexPage(Control* control): AbstractSidebarPage(control) {
     GtkListItemFactory* factory = gtk_signal_list_item_factory_new();
     g_signal_connect(factory, "setup", G_CALLBACK(setupListItemCb), nullptr);
     g_signal_connect(factory, "bind", G_CALLBACK(bindListItemCb), nullptr);
@@ -252,10 +251,6 @@ void SidebarIndexPage::onSelectionChanged(GObject* selection, GParamSpec* /*pspe
     }
     g_clear_object(&node);
 }
-
-auto SidebarIndexPage::getName() -> std::string { return _("Contents"); }
-
-auto SidebarIndexPage::getIconName() -> std::string { return this->iconNameHelper.iconName("sidebar-index"); }
 
 auto SidebarIndexPage::hasData() -> bool { return this->hasContents; }
 

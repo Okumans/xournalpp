@@ -37,8 +37,7 @@ constexpr double DRAG_ICON_SCALE = 0.6;
 constexpr size_t MAX_COLUMNS = 7;
 }  // namespace
 
-SidebarPreviewPages::SidebarPreviewPages(Control* control):
-        SidebarPreviewBase(control, MENUS, TOOLBAR_ID), iconNameHelper(control->getSettings()) {
+SidebarPreviewPages::SidebarPreviewPages(Control* control): SidebarPreviewBase(control, MENUS, TOOLBAR_ID) {
     gtk_widget_add_css_class(this->mainBox.get(), "pages-sidebar");
 
     this->flowBox = GTK_FLOW_BOX(gtk_flow_box_new());
@@ -154,10 +153,6 @@ void SidebarPreviewPages::enableSidebar() {
     // The list is mapped before the tab counts as shown
     onMappingChanged();
 }
-
-auto SidebarPreviewPages::getName() -> std::string { return _("Page Preview"); }
-
-auto SidebarPreviewPages::getIconName() -> std::string { return this->iconNameHelper.iconName("sidebar-page-preview"); }
 
 std::vector<size_t> SidebarPreviewPages::getSelectedPages() const {
     if (this->isDisplayed()) {

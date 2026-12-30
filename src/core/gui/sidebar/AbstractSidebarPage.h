@@ -12,7 +12,7 @@
 #pragma once
 
 #include <cstddef>  // for size_t
-#include <string>   // for string
+#include <vector>   // for vector
 
 #include <gtk/gtk.h>  // for GtkToolItem
 
@@ -20,6 +20,7 @@
 
 class Control;
 
+/// What the sidebar shows while a tab is open. Its button and its name are in SidebarTab
 class AbstractSidebarPage: public DocumentListener {
 public:
     AbstractSidebarPage(Control* control);
@@ -36,16 +37,6 @@ public:
 
     /// A setting which changes how the miniatures look has changed
     virtual void lookChanged() {}
-
-    /**
-     * The name of this sidebar page
-     */
-    virtual std::string getName() = 0;
-
-    /**
-     * The name of this sidebar page
-     */
-    virtual std::string getIconName() = 0;
 
     /**
      * If this sidebar page has data for the current document, e.g. if there are bookmarks or not
@@ -67,6 +58,9 @@ public:
      */
     virtual void selectPageNr(size_t page, size_t pdfPage);
 
+    /// The sorted 0-based indices of the document pages which the user has chosen in it, if it is on screen
+    virtual std::vector<size_t> getSelectedPages() const;
+
     /**
      * Returns the Application controller
      */
@@ -78,10 +72,4 @@ protected:
      * The Control of the Application
      */
     Control* control = nullptr;
-
-public:
-    /**
-     * The Sidebar button
-     */
-    GtkWidget* tabButton = nullptr;
 };

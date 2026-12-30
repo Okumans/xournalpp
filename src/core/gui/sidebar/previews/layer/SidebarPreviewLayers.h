@@ -19,7 +19,6 @@
 #include <gtk/gtk.h>
 
 #include "control/layer/LayerCtrlListener.h"
-#include "gui/IconNameHelper.h"
 #include "gui/sidebar/previews/base/SidebarPreviewBase.h"
 #include "gui/sidebar/previews/base/SidebarReorderDnd.h"
 #include "model/Layer.h"
@@ -41,8 +40,6 @@ public:
 
 public:
     void enableSidebar() override;
-    std::string getName() override;
-    std::string getIconName() override;
     void updatePreviews() override;
 
     void layerSelected(Layer::Index layerIndex);
@@ -79,7 +76,6 @@ private:
 
     LayerController* lc = nullptr;
     bool stacked = false;
-    IconNameHelper iconNameHelper;
 
     GtkListBox* listBox = nullptr;
     GtkWidget* bgFooterContainer = nullptr;

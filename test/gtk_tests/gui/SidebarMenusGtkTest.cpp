@@ -19,8 +19,6 @@ using namespace xoj::sidebar_test;
 
 namespace {
 
-constexpr size_t LAYERSTACK_TAB = 3;
-
 using Lines = std::vector<std::string>;
 
 class SidebarMenusGtkTest: public SidebarGtkFixture {
@@ -52,7 +50,7 @@ TEST_F(SidebarMenusGtkTest, theMenusOfThePages) {
 
 TEST_F(SidebarMenusGtkTest, theMenusOfTheLayers) {
     makeLayers("ab");
-    for (size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
+    for (const char* tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         EXPECT_EQ(
                 describe(contextMenuOf(layersArea())),

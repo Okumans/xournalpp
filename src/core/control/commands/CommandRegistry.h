@@ -37,6 +37,7 @@ struct CommandGroup {
  * added while the program starts has the place it gets at every start, also when it is added again later.
  */
 struct CommandPlace {
+    static constexpr int BUILT_IN = -1;  ///< It is part of the program
     static constexpr int LOADING = 0;  ///< While the plugins are loaded at the start
     static constexpr int INIT_UI = 1;  ///< In their initUi()
     static constexpr int LATER = 2;

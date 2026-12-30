@@ -33,7 +33,6 @@
 namespace {
 using namespace xoj::sidebar_test;
 
-constexpr size_t LAYERSTACK_TAB = 3;
 
 constexpr uint32_t DARK = 0x303030;
 constexpr uint32_t WHITE = 0xffffff;
@@ -138,7 +137,7 @@ protected:
 TEST_F(SidebarMiniatureFlashGtkTest, theFirstPictureOfARowIsTheEmptyPage) {
     edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
     holdBack();
-    for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
+    for (const char* tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         EXPECT_EQ(colourOf(layerMiniature(0)), DARK) << tab;
         EXPECT_EQ(colourOf(backgroundMiniature()), DARK) << tab;
@@ -209,7 +208,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, aThumbnailOfAMiniatureNeverDrawnIsTheEmptyP
 
 TEST_F(SidebarMiniatureFlashGtkTest, aReopenedTabStartsWithThePreviousPictures) {
     edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
-    for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
+    for (const char* tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         Stroke* stroke = fillLayer(RED);
         Layer* filled = page()->getSelectedLayer();
@@ -230,7 +229,7 @@ TEST_F(SidebarMiniatureFlashGtkTest, aReopenedTabStartsWithThePreviousPictures) 
 
 TEST_F(SidebarMiniatureFlashGtkTest, aMovedOrAddedLayerKeepsThePictures) {
     edit([this](const DocumentWrite& write) { page()->setBackgroundColor(write, Color(0xff000000U | DARK)); });
-    for (const size_t tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
+    for (const char* tab: {LAYERS_TAB, LAYERSTACK_TAB}) {
         showTab(tab);
         while (page()->getLayerCount() > 1) {
             layers()->deleteCurrentLayer();

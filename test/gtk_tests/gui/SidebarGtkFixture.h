@@ -34,6 +34,7 @@
 #include "control/settings/Settings.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
+#include "gui/sidebar/BuiltInTabs.h"
 #include "gui/sidebar/Sidebar.h"
 #include "model/Document.h"
 #include "model/Layer.h"
@@ -48,8 +49,7 @@ namespace xoj::sidebar_test {
 using xoj::test::runMainLoop;
 using xoj::test::waitFor;
 
-inline constexpr size_t PAGES_TAB = 1;
-inline constexpr size_t LAYERS_TAB = 2;
+using namespace xoj::sidebar;  // the ids of the tabs
 
 inline GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {
     if (matches(root)) {
@@ -187,8 +187,8 @@ protected:
         window->updateScrollbarSidebarPosition();
         runMainLoop(250);
     }
-    void showTab(size_t tab) {
-        sidebar()->setSelectedTab(tab);
+    void showTab(const char* tab) {
+        sidebar()->selectTab(tab);
         runMainLoop();
     }
 
