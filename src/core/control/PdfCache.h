@@ -22,7 +22,7 @@
 #include <cairo.h>  // for cairo_t, cairo_surface_t
 
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
-#include "pdf/base/XojPdfPage.h"      // for XojPdfPageSPtr
+#include "util/Range.h"               // for Range
 
 namespace xoj::view {
 class Mask;
@@ -106,7 +106,7 @@ private:
     /**
      * @brief Push a cache entry
      */
-    std::shared_ptr<const PdfCacheEntry> cacheLocked(const EntryKey& key, XojPdfPageSPtr popplerPage,
+    std::shared_ptr<const PdfCacheEntry> cacheLocked(const EntryKey& key, const Range& pageRange,
                                                      xoj::view::Mask&& buffer);
 
 private:

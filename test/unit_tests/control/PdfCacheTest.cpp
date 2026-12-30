@@ -5,7 +5,9 @@
  */
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <string>
 #include <thread>
@@ -21,6 +23,7 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "PdfLibraryHold.h"
 #include "filesystem.h"
 
 namespace {
@@ -216,4 +219,27 @@ TEST(PdfCacheTest, APartDoesNotTakeThePlaceOfTheWholePage) {
     cache.evictAllExcept({});
     EXPECT_EQ(cache.getEntryCount(), 0U);
     EXPECT_EQ(cache.getCurrentBytes(), 0U);
+}
+
+/// They are called by the UI thread; the sidebar and the canvas have a cache each for the same document
+TEST(PdfCacheTest, NobodyWaitsForThePdfLibraryWithTheMutexOfTheCache) {
+    TempSettingsFile temp("pdf_cache_library.xml");
+    const XojPdfDocument doc = createInMemoryPdf(3);
+    PdfCache cache(doc, &temp.settings);
+    renderPart(cache, 10, 10, 20.0);
+
+    xoj::test::PdfLibraryHold library(doc.getPage(1));
+    auto drawing = std::async(std::launch::async, [&] {
+        renderPart(cache, 10, 10, 20.0);    // Is cached
+        renderPart(cache, 200, 200, 20.0);  // Waits for the library
+    });
+    EXPECT_EQ(drawing.wait_for(std::chrono::milliseconds(300)), std::future_status::timeout) << "tests nothing";
+    cache.updateSettings(&temp.settings);
+    cache.evictAllExcept({0});
+    EXPECT_EQ(cache.getEntryCount(), 1U);
+    cache.evictAllExcept({});
+    EXPECT_EQ(cache.getEntryCount(), 0U);
+    EXPECT_TRUE(library.isHeld()) << "the UI thread has waited for it";
+    library.release();
+    drawing.get();
 }
