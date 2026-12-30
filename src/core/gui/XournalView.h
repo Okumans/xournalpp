@@ -340,4 +340,5 @@ private:
     std::optional<Range> lastSelectionPaintBounds;
 
     friend class Layout;
+    friend struct PageViewTestPeer;  // Takes the PDF cache away
 };

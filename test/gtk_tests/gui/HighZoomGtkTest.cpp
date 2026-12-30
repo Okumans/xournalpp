@@ -306,41 +306,46 @@ TEST_F(HighZoomGtkTest, aStrokeWhichIsFinishedWhileItsPlaceIsNotRenderedStaysVis
     EXPECT_LE(wrongPixels(), 20U);
 }
 
-// The job has read the document, but not shown its render, when the stroke is finished
 TEST_F(HighZoomGtkTest, aStrokeWhichIsFinishedDuringARenderIsNotLost) {
     zoomTo(HIGH_ZOOM);
+    choose(TOOL_PEN);
+    control->getToolHandler()->setSize(TOOL_SIZE_VERY_THICK);
     control->getScheduler()->stop();
     page = view->getPage();
     auto& doc = *control->getDocument();
+    const auto pdfPage = doc.getPdfPage(0);
 
+    const double zoom = xournal->getZoom();
+    const Range visible = view->getVisiblePart();
+    const auto end = pos((visible.minX + 40) * zoom, (visible.minY + 30) * zoom);
+    view->onButtonPressEvent(pos((visible.minX + 10) * zoom, (visible.minY + 10) * zoom));
+    view->onMotionNotifyEvent(end);
+    canvasPicture(canvas());
+
+    // The job has read the document, but not shown its render, when the stroke is finished. It is stopped there with
+    // the PDF cache: the job has the last hold on it, and lets go of it between the two, for which it needs the library
     PageViewTestPeer::requestNewTarget(view);
+    const std::weak_ptr<PdfCache> cache = xournal->getCache();
     std::unique_lock hold(doc);  // The job stops at the first look at the document
     std::thread worker([this] {
         auto* job = new RenderJob(view);
         job->run();
         job->unref();
     });
-    ASSERT_TRUE(waitFor([this] { return PageViewTestPeer::isRendering(view); }));
-    {
-        // What the UI thread does at the end of a stroke, at the worst moment
-        const auto canvasIsHeld = PageViewTestPeer::holdDrawing(view);
-        hold.unlock();
-        g_usleep(20000);
-        while (!doc.try_lock()) {  // The job is drawing the page without the stroke
-            g_usleep(100);
-        }
-        doc.unlock();
-        const Range visible = view->getVisiblePart();
-        auto s = std::make_unique<Stroke>();
-        s->setColor(Color(0xff00ff00U));
-        s->setWidth(8);
-        s->addPoint(Point(visible.minX + 10, visible.minY + 10));
-        s->addPoint(Point(visible.minX + 40, visible.minY + 30));
-        const Range area(s->getBoundingBox());
-        edit([&](const DocumentWrite& write) { page->getSelectedLayer()->addElement(write, std::move(s)); });
-        PageViewTestPeer::toolHasDrawn(view, area);
-    }
+    EXPECT_TRUE(waitFor([&] { return cache.use_count() == 2; }));
+    PageViewTestPeer::dropPdfCache(xournal);
+    xoj::test::PdfLibraryHold library(pdfPage);
+    hold.unlock();
+    EXPECT_TRUE(waitFor([&] { return cache.expired(); }));
+
+    const size_t before = elementCount();
+    view->onButtonReleaseEvent(end);
+    EXPECT_EQ(elementCount(), before + 1);
+    EXPECT_TRUE(PageViewTestPeer::isRendering(view) && library.isHeld()) << "tests nothing";
+    library.release();
     worker.join();
+    xournal->recreatePdfCache();
+    // The scheduler stands still: no later render brings the stroke back
     pump();
     EXPECT_LE(wrongPixels(), 20U);
     control->getScheduler()->start();

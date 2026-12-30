@@ -14,6 +14,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../CanvasPicture.h"
@@ -59,12 +60,18 @@ protected:
         return p;
     }
 
-    /// The page as the canvas shows it: the texture tiles put together
+    /// Where the buffer starts, in device pixels from the corner of the page: it may show only a part of the page
+    std::pair<int, int> bufferOrigin(double zoom) const {
+        const Range part = PageViewTestPeer::bufferExtent(view);
+        return {floor_cast<int>(part.minX * zoom) * scale(), floor_cast<int>(part.minY * zoom) * scale()};
+    }
+
+    /// The buffer as the canvas shows it: the texture tiles put together
     Picture texturePicture(double zoom) const {
         std::vector<XojPageView::PageTextureTile> tiles;
         XojPageView::TextureSyncInfo info;
-        EXPECT_TRUE(view->syncAndCollectTextureTiles(zoom, scale(), Range(0, 0, view->getWidth(), view->getHeight()),
-                                                     tiles, info));
+        EXPECT_TRUE(view->syncAndCollectTextureTiles(zoom, scale(), PageViewTestPeer::bufferExtent(view), tiles, info));
+        const auto [left, top] = bufferOrigin(zoom);
         Picture p = bufferPicture();
         std::fill(p.pixels.begin(), p.pixels.end(), 0U);
         for (const auto& t: tiles) {
@@ -72,8 +79,8 @@ protected:
             const int h = gdk_texture_get_height(t.texture);
             std::vector<uint32_t> data(static_cast<size_t>(w) * h);
             gdk_texture_download(t.texture, reinterpret_cast<guchar*>(data.data()), w * 4U);
-            const int x0 = round_cast<int>(t.x * scale());
-            const int y0 = round_cast<int>(t.y * scale());
+            const int x0 = round_cast<int>(t.x * scale()) - left;
+            const int y0 = round_cast<int>(t.y * scale()) - top;
             for (int y = 0; y < h; ++y) {
                 std::memcpy(&p.pixels[static_cast<size_t>(y0 + y) * p.width + x0], &data[static_cast<size_t>(y) * w],
                             w * 4U);
@@ -210,8 +217,11 @@ TEST_F(StrokeEndRepaintGtkTest, OnlyTheDrawnPartIsCopiedAndNothingIsLeftOut) {
                 EXPECT_LT(onPage.getWidth() * onPage.getHeight(), 0.9 * view->getWidth() * view->getHeight());
                 // As syncAndCollectTextureTiles() reads it
                 const int s = scale();
-                const int x0 = floor_cast<int>(rg.minX * z) * s - 2, y0 = floor_cast<int>(rg.minY * z) * s - 2;
-                const int x1 = ceil_cast<int>(rg.maxX * z) * s + 2, y1 = ceil_cast<int>(rg.maxY * z) * s + 2;
+                const auto [left, top] = bufferOrigin(z);
+                const int x0 = floor_cast<int>(rg.minX * z) * s - left - 2;
+                const int y0 = floor_cast<int>(rg.minY * z) * s - top - 2;
+                const int x1 = ceil_cast<int>(rg.maxX * z) * s - left + 2;
+                const int y1 = ceil_cast<int>(rg.maxY * z) * s - top + 2;
                 size_t outside = 0;
                 for (int y = 0; y < after.height; ++y) {
                     for (int x = 0; x < after.width; ++x) {

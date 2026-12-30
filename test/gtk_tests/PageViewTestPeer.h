@@ -87,12 +87,8 @@ struct PageViewTestPeer {
     }
     /// Neither the canvas nor a render job changes the buffers meanwhile
     static std::unique_lock<std::mutex> holdDrawing(XojPageView* v) { return std::unique_lock(v->drawingMutex); }
-    /// As drawAndDeleteToolView() leaves it. With holdDrawing()
-    static void toolHasDrawn(XojPageView* v, const Range& area) {
-        if (v->rendering) {
-            v->drawnWhileRendering.push_back(area);
-        }
-    }
+    /// Only a render job which has it already keeps the PDF cache then. recreatePdfCache() makes another one
+    static void dropPdfCache(XournalView* v) { v->setCache(nullptr); }
     /// The whole page is to be rendered again
     static bool rendersAll(XojPageView* v) {
         std::lock_guard lock(v->repaintRectMutex);
