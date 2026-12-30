@@ -26,6 +26,8 @@
 #include "gui/Toast.h"                             // for showToast
 #include "gui/XournalView.h"                       // for XournalView
 #include "gui/form/Field.h"                        // for Field
+#include "gui/sidebar/Sidebar.h"                   // for Sidebar
+#include "gui/sidebar/SidebarTabs.h"               // for SidebarTabs
 #include "util/StringUtils.h"                      // for StringUtils
 #include "util/i18n.h"                             // for _, _F, FS
 #include "util/raii/CStringWrapper.h"              // for OwnedCString
@@ -44,6 +46,7 @@ extern "C" {
 #include "PluginDocumentWindow.h"  // for PluginDocumentWindow
 #include "PluginSettings.h"        // for PluginSettings
 #include "ScriptDocument.h"        // for ScriptDocument
+#include "ScriptPanel.h"           // for ScriptPanel
 #include "ScriptTool.h"            // for ToolScript, makeScriptTool
 #include "luapi_application.h"     // for luaopen_app
 
@@ -87,6 +90,8 @@ void callAfter(xoj::util::GSourceURef& source, unsigned ms, std::function<void()
 
 /// What a layout in toolbar.ini puts before the name of a button of a plugin: a built-in one may have the same name
 constexpr const char* TOOLBAR_PREFIX = "Plugin::";
+/// The command which opens a panel: this and the id of the panel
+const std::string PANEL_COMMAND = "panel:";
 
 /// Looks the function up inside the protected call: a script may make reading a global raise an error
 int callGlobal(lua_State* L) {
@@ -171,6 +176,7 @@ void Plugin::withdraw() {
     fieldGroups.clear();
     pickedInDialogs.clear();
     eventHandlers.clear();
+    panels.clear();  // Before their buttons
     commands.clear();
     // None of their functions is called any more, also not the one which ends a gesture
     for (const auto& [_, tool]: tools) {
@@ -424,6 +430,56 @@ void Plugin::removeTool(const std::string& id) {
     }
 }
 
+std::string Plugin::addPanel(xoj::plugin::PanelDefinition definition) {
+    if (closing) {
+        return "the plugin is being unloaded";
+    }
+    if (panels.contains(definition.id)) {
+        return "there is a panel with this id already";
+    }
+    if (panels.size() >= MAX_PANELS) {
+        return "a plugin has at most 4 panels";
+    }
+    const std::string panelId = definition.id;
+    CommandSpec command;
+    command.label = FS(_F("Show {1}") % definition.label);
+    command.icon = definition.icon;
+    command.accelerator = definition.accelerator;
+    command.run = [this, panelId]() { showPanel(panelId, true); };
+
+    const auto panel = std::make_shared<xoj::plugin::ScriptPanel>(*this, std::move(definition));
+    auto tab = control->getSidebarTabs().add(panel->makeTab(currentPlace()));
+    if (!tab) {
+        return "there is a panel with this id already";
+    }
+    panels.emplace(panelId, PanelEntry{panel, std::move(*tab)});
+    addToRegistry(std::move(command), PANEL_COMMAND + panelId);
+    return {};
+}
+
+void Plugin::removePanel(const std::string& id) {
+    // Out of the list first: whoever looks at it while the tab goes does not find it
+    const auto gone = panels.extract(id);
+    if (!gone.empty()) {
+        commands.erase(PANEL_COMMAND + id);
+    }
+}
+
+std::shared_ptr<xoj::plugin::ScriptPanel> Plugin::findPanel(const std::string& id) const {
+    const auto it = panels.find(id);
+    return it == panels.end() ? nullptr : it->second.panel;
+}
+
+void Plugin::showPanel(const std::string& id, bool withKeyboard) {
+    if (Sidebar* sidebar = control->getSidebar(); sidebar && panels.contains(id)) {
+        control->setShowSidebar(true);
+        sidebar->selectTab(id);
+        if (withKeyboard) {
+            sidebar->focusTab();
+        }
+    }
+}
+
 void Plugin::sweepTools() {
     if (toolCalls != 0) {
         return;
@@ -669,6 +725,7 @@ void Plugin::loadScript() {
         // What it added before it failed cannot be used
         fieldGroups.clear();
         eventHandlers.clear();
+        panels.clear();
         commands.clear();
         placeholders.clear();
         timers.clear();
@@ -757,9 +814,22 @@ int runScriptCall(lua_State* L) {
 }
 }  // namespace
 
+bool Plugin::callForUser(const PluginCallback& fnc, std::function<int(lua_State*)> arguments) {
+    ScriptCall how;
+    how.kind = PluginCall::COMMAND;
+    how.arguments = std::move(arguments);
+    how.limit = clock.getLimit();
+    return call(fnc, how);
+}
+
 bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
-    if (!this->lua || !this->valid || closing || (how.kind == PluginCall::GESTURE && control->isBlocked())) {
+    const bool isCommand = how.kind == PluginCall::COMMAND;
+    const bool notWhileBlocked = isCommand || how.kind == PluginCall::GESTURE;
+    if (!this->lua || !this->valid || closing || (notWhileBlocked && control->isBlocked())) {
         return false;
+    }
+    if (isCommand) {
+        prepareUserCall();
     }
     lua_State* L = lua.get();
     lua_pushcfunction(L, runScriptCall);
@@ -775,7 +845,7 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
     const bool forTool = how.kind == PluginCall::GESTURE;
     toolCalls += forTool;
-    const bool ok = runProtected(2, true, how.kind == PluginCall::GESTURE && !how.readOnly, how.error);
+    const bool ok = runProtected(2, true, notWhileBlocked && !how.readOnly, how.error);
     toolCalls -= forTool;
     readOnly = wasReadOnly;
     return ok;

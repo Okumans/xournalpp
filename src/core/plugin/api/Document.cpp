@@ -702,6 +702,19 @@ static int applib_moduleNewIndex(lua_State* L) {
 void xoj::plugin::api::pushPageHandle(lua_State* L, PageId id) { pushHandle(L, id); }
 void xoj::plugin::api::pushLayerHandle(lua_State* L, LayerId id) { pushHandle(L, id); }
 
+auto xoj::plugin::api::toDocumentTarget(lua_State* L, int index) -> DocumentTarget {
+    DocumentTarget target;
+    const auto readAs = [&]<class Id>(Id) {
+        if (const auto* id = static_cast<const Id*>(luaL_testudata(L, index, METATABLE<Id>))) {
+            target = *id;
+        }
+    };
+    readAs(PageId{});
+    readAs(LayerId{});
+    readAs(ElementId{});
+    return target;
+}
+
 void xoj::plugin::api::openDocumentFields(lua_State* L) {
     lua_createtable(L, 0, 2);
     pushGuarded(L, applib_moduleIndex);

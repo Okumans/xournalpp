@@ -193,6 +193,12 @@ int luaopen_xoj(lua_State* L) {
     lua_setfield(L, -2, "tools");
 
     lua_newtable(L);
+    addFunctions(L, "xoj.panels.", xoj::plugin::api::panelsFunctions);
+    lua_setfield(L, -2, "panels");
+    addHandleMethods(L, xoj::plugin::api::PANEL_METATABLE, "Panel:", xoj::plugin::api::panelMethods);
+    xoj::plugin::api::openPanels(L);
+
+    lua_newtable(L);
     addFunctions(L, "xoj.events.", xoj::plugin::api::eventsFunctions);
     lua_setfield(L, -2, "events");
 

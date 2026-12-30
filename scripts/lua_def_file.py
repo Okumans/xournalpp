@@ -11,7 +11,7 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
               "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
               "settingsFunctions": "xoj.settings.", "settingsGroupMethods": "SettingsGroup:", "imageFunctions": "xoj.", "formsFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
-              "toolMethods": "Tool:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
+              "toolMethods": "Tool:", "panelsFunctions": "xoj.panels.", "panelMethods": "Panel:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
               "layerMethods": "Layer:", "elementMethods": "Element:"}
 
 # The fields of the handles of xoj.document: name -> (type, what it is). The names are checked against the sources
@@ -394,6 +394,12 @@ if __name__ == "__main__":
         print("---@field id string", file=f_out)
         print("local Tool = {}\n", file=f_out)
         print("xoj.tools = {}\n", file=f_out)
+        print("---A list of the plugin in the sidebar, see xoj.panels.add", file=f_out)
+        print("---@class Panel", file=f_out)
+        print("---@field id string read only", file=f_out)
+        print("---@field selected table|nil read only, the marked row: the table which the script gave", file=f_out)
+        print("local Panel = {}\n", file=f_out)
+        print("xoj.panels = {}\n", file=f_out)
         print("---A running timer, see xoj.timer", file=f_out)
         print("---@class Timer", file=f_out)
         print("local Timer = {}\n", file=f_out)

@@ -59,7 +59,9 @@ enum class Event : size_t;
 namespace xoj::plugin {
 class DocumentWindow;
 class ScriptDocument;
+class ScriptPanel;
 class ToolScript;
+struct PanelDefinition;
 struct ToolDefinition;
 }  // namespace xoj::plugin
 struct CommandSpec;
@@ -288,6 +290,16 @@ public:
     /// @return false if there is no such tool
     bool selectTool(const std::string& id);
 
+    static constexpr size_t MAX_PANELS = 4;
+    /// @return why the panel cannot be added, or an empty text
+    std::string addPanel(xoj::plugin::PanelDefinition definition);
+    /// Does nothing for a panel which is not there
+    void removePanel(const std::string& id);
+    /// nullptr if there is none
+    std::shared_ptr<xoj::plugin::ScriptPanel> findPanel(const std::string& id) const;
+    /// @param withKeyboard whether its list gets the keyboard
+    void showPanel(const std::string& id, bool withKeyboard);
+
     static constexpr size_t MAX_FIELD_GROUPS = 16;
     /// Gives the group its number. @return why it cannot be added, or an empty text
     std::string addFields(PluginFieldGroup& group);
@@ -379,12 +391,21 @@ public:
      */
     bool call(const PluginCallback& fnc, const ScriptCall& how);
 
+    /**
+     * For a function which the user has asked for, as a command, but which gets values. It has a time of its own: what
+     * the user does while another function of the script waits does not end that one.
+     * @param arguments pushes them and returns how many
+     */
+    bool callForUser(const PluginCallback& fnc, std::function<int(lua_State*)> arguments);
+
     /// Whether the running function may only read and draw
     bool isReadOnly() const { return readOnly; }
 
     /// Shows the message as an error of the plugin, also one which has been shown before
     void reportAgain(const std::string& message);
 
+    /// What xoj.document works with, or nullptr
+    xoj::plugin::ScriptDocument* getScriptDocument() const { return document.get(); }
     /// The state on which the script was started
     lua_State* getLuaState() const { return lua.get(); }
     /// Expired as soon as it is being closed
@@ -496,6 +517,11 @@ private:
     /// Added under the id of a tool which was removed during a call of a tool: they wait until that one is gone
     std::map<std::string, PendingTool> replacements;
     xoj::util::GSourceURef toolSweep;
+    struct PanelEntry {
+        std::shared_ptr<xoj::plugin::ScriptPanel> panel;
+        xoj::util::Registration tab;
+    };
+    std::map<std::string, PanelEntry> panels;  ///< By their id
 
     std::string name;         ///< Plugin name
     std::string description;  ///< Description of the plugin
