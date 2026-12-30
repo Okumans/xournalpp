@@ -11,10 +11,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -38,9 +40,21 @@
 #include "view/DocumentView.h"
 #include "view/RenderPlan.h"
 
+#include "DrawWithPdf.h"
 #include "PdfLibraryHold.h"
 
 namespace {
+/// Whoever lets go of it last waits there
+class CacheWhichStopsItsLastUser final: public PdfCache {
+public:
+    CacheWhichStopsItsLastUser(const XojPdfDocument& doc, Settings* settings, std::future<void> goOn):
+            PdfCache(doc, settings), goOn(std::move(goOn)) {}
+    ~CacheWhichStopsItsLastUser() override { this->goOn.wait_for(std::chrono::seconds(10)); }
+
+private:
+    std::future<void> goOn;
+};
+
 /// 700 % on a screen of 96 dpi
 constexpr double HIGH_ZOOM = 7 * 4.0 / 3;
 
@@ -155,8 +169,7 @@ protected:
         const Document& doc = *control->getDocument();
         PdfCache cache(doc.getPdfDocument(), control->getSettings());
         DocumentView drawing;
-        drawing.setPdfCache(&cache);
-        drawing.drawPage(view->getPage(), cr, false);
+        xoj::test::drawWithPdf(drawing, cache, view->getPage(), cr);
         cairo_destroy(cr);
         cairo_surface_destroy(surface);
         return p;
@@ -332,7 +345,6 @@ TEST_F(HighZoomGtkTest, aStrokeWhichIsFinishedDuringARenderIsNotLost) {
     control->getScheduler()->stop();
     page = view->getPage();
     auto& doc = *control->getDocument();
-    const auto pdfPage = doc.getPdfPage(0);
 
     const double zoom = xournal->getZoom();
     const Range visible = view->getVisiblePart();
@@ -341,35 +353,29 @@ TEST_F(HighZoomGtkTest, aStrokeWhichIsFinishedDuringARenderIsNotLost) {
     view->onMotionNotifyEvent(end);
     canvasPicture(canvas());
 
-    // Nothing says that the PDF cache has what a job wants now. The canvas may have become larger after the last render
-    // (the frame of a new window changes late): the buffer still reaches, so nothing is rendered, but a new target is
-    // larger than what is cached. A little scrolling does the same, each time
-    const Range rendered = PageViewTestPeer::bufferExtent(view);
-    scrollTo(5, 5);
-    ASSERT_TRUE(isSharp(*view)) << "the buffer still reaches";
-    ASSERT_FALSE(xoj::view::coversArea(rendered, PageViewTestPeer::requestNewTarget(view).part)) << "tests nothing";
-    renderNow();
-
     // The job has read the document, but not shown its render, when the stroke is finished. It is stopped there with
-    // the PDF cache: the job has the last hold on it, and lets go of it between the two, for which it needs the
-    // library. It must not need the library before: it renders the same target as the job above, no event comes in
-    // between
+    // the PDF cache: it has the last hold on it, and lets go of it between the two
     PageViewTestPeer::requestNewTarget(view);
-    const std::weak_ptr<PdfCache> cache = xournal->getCache();
+    std::promise<void> goOn;
+    std::weak_ptr<PdfCache> cache;
+    {
+        const auto held = std::make_shared<CacheWhichStopsItsLastUser>(doc.getPdfDocument(), control->getSettings(),
+                                                                       goOn.get_future());
+        cache = held;
+        PageViewTestPeer::setPdfCache(xournal, held);
+    }
     std::unique_lock hold(doc);  // The job stops at the first look at the document
     std::thread worker([this] { renderNow(); });
     EXPECT_TRUE(waitForThread([&] { return cache.use_count() == 2; }));
-    PageViewTestPeer::dropPdfCache(xournal);
-    xoj::test::PdfLibraryHold library(pdfPage);
+    PageViewTestPeer::setPdfCache(xournal, nullptr);
     hold.unlock();
     EXPECT_TRUE(waitForThread([&] { return cache.expired(); }));
-    EXPECT_TRUE(library.isHeld()) << "the job has waited for the library with the cache: its part was not cached";
 
     const size_t before = elementCount();
     view->onButtonReleaseEvent(end);
     EXPECT_EQ(elementCount(), before + 1);
-    EXPECT_TRUE(PageViewTestPeer::isRendering(view) && library.isHeld()) << "tests nothing";
-    library.release();
+    EXPECT_TRUE(PageViewTestPeer::isRendering(view)) << "tests nothing";
+    goOn.set_value();
     worker.join();
     xournal->recreatePdfCache();
     // The scheduler stands still: no later render brings the stroke back

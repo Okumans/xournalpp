@@ -25,6 +25,10 @@
 
 class PdfCache;
 
+namespace xoj::view {
+class PdfPart;
+}
+
 /// What a PreviewJob takes from its entry on the UI thread: the entry's subclass may be gone while the job runs
 struct PreviewRenderParams {
     int imageWidth = 1;
@@ -62,6 +66,8 @@ private:
     void finishPaint();
     /// Returns false if what was to be drawn is not there any more
     bool drawPage();
+    /// The same, with the document locked
+    bool drawLocked(const xoj::view::PdfPart& pdf);
 
 private:
     /**

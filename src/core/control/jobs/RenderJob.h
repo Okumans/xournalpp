@@ -21,6 +21,7 @@
 #include "gui/RenderedPart.h"  // for RenderedPart
 #include "util/Range.h"        // for Range
 #include "view/Mask.h"         // for Mask
+#include "view/PdfPart.h"      // for PdfPart
 #include "view/RenderPlan.h"   // for RenderTarget
 
 #include "Job.h"  // for Job, JobType
@@ -76,14 +77,18 @@ private:
     void rerenderRectangle(xoj::gui::RenderedPart& part, xoj::util::Rectangle<double> const& rect,
                            const RenderInputs& inputs);
 
-    xoj::view::Mask renderArea(const Range& area, double zoom, int dpiScale, const RenderInputs& inputs) const;
+    /// Not initialized if nothing was drawn, see xoj::drawWithPdf(): the canvas keeps what it has
+    xoj::view::Mask renderArea(const Range& area, double zoom, int dpiScale, const RenderInputs& inputs);
     /// The area with the fringe of what is drawn in it, but nothing outside of the part. Not initialized if that is all
-    xoj::view::Mask renderAreaOf(const PartInfo& part, Range area, const RenderInputs& inputs) const;
-    void renderToBuffer(cairo_t* cr, const RenderInputs& inputs) const;
+    xoj::view::Mask renderAreaOf(const PartInfo& part, Range area, const RenderInputs& inputs);
+    /// @return false if nothing was drawn
+    bool renderToBuffer(cairo_t* cr, const RenderInputs& inputs);
 
     std::optional<PartInfo> infoOf(const xoj::gui::RenderedPart& part) const;
 
 private:
     XojPageView* view;
     std::optional<std::uint64_t> preloadGeneration;
+    /// The PDF under what was drawn last. Kept, as what a tool draws meanwhile is rendered with it once more
+    xoj::view::PdfPart pdf;
 };

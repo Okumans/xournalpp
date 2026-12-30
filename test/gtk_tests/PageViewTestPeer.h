@@ -8,10 +8,12 @@
 
 #pragma once
 
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include <cairo.h>
@@ -89,8 +91,8 @@ struct PageViewTestPeer {
     }
     /// Neither the canvas nor a render job changes the buffers meanwhile
     static std::unique_lock<std::mutex> holdDrawing(XojPageView* v) { return std::unique_lock(v->drawingMutex); }
-    /// Only a render job which has it already keeps the PDF cache then. recreatePdfCache() makes another one
-    static void dropPdfCache(XournalView* v) { v->setCache(nullptr); }
+    /// Only a render job which has it already keeps the old one then. recreatePdfCache() makes the usual one again
+    static void setPdfCache(XournalView* v, std::shared_ptr<PdfCache> cache) { v->setCache(std::move(cache)); }
     /// The whole page is to be rendered again
     static bool rendersAll(XojPageView* v) {
         std::lock_guard lock(v->repaintRectMutex);

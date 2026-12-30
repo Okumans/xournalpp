@@ -32,6 +32,7 @@
 #include "view/Mask.h"
 #include "view/RenderPlan.h"
 
+#include "DrawWithPdf.h"
 #include "filesystem.h"
 
 namespace {
@@ -112,9 +113,8 @@ protected:
                            bool fadeSilent) {
         xoj::view::Mask mask(scale, area, zoom, CAIRO_CONTENT_COLOR_ALPHA);
         DocumentView view;
-        view.setPdfCache(cache);
         view.setMarkAudioStroke(fadeSilent);
-        view.drawPage(page, mask.get(), false);
+        xoj::test::drawWithPdf(view, *cache, page, mask.get());
         cairo_surface_flush(mask.getSurface());
         return mask;
     }

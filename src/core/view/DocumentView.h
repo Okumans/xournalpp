@@ -20,11 +20,10 @@
 #include "view/View.h"
 #include "view/background/BackgroundFlags.h"
 
-class PdfCache;
-
 namespace xoj::view {
 struct BackgroundFlags;
 class HiddenElements;
+class PdfPart;
 };
 
 class DocumentView {
@@ -62,7 +61,9 @@ public:
 
     // API for special drawing, usually you won't call this methods
 public:
-    void setPdfCache(PdfCache* cache);
+    /// The PDF which the background needs, rendered before: nothing here waits for the PDF library. See
+    /// xoj::drawWithPdf()
+    void setPdfPart(const xoj::view::PdfPart* part);
     void setMediaOverrides(const std::vector<xoj::view::MediaRenderOverride>* overrides);
     /// Marks the links of the page. By default they are not marked.
     void setLinkMarks(const xoj::view::LinkMarks* marks);
@@ -95,7 +96,7 @@ public:
 private:
     cairo_t* cr = nullptr;
     ConstPageRef page = nullptr;
-    PdfCache* pdfCache = nullptr;
+    const xoj::view::PdfPart* pdfPart = nullptr;
     const std::vector<xoj::view::MediaRenderOverride>* mediaOverrides = nullptr;
     const xoj::view::LinkMarks* linkMarks = nullptr;
     const xoj::view::HiddenElements* hidden = nullptr;

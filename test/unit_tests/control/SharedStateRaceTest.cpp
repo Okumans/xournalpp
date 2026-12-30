@@ -32,6 +32,7 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DrawWithPdf.h"
 #include "SaveTestUtils.h"
 #include "filesystem.h"
 
@@ -117,7 +118,7 @@ TEST(SharedStateRace, thePdfOfARunningRenderStaysAndItsPageIsNotKeptForTheNextPd
         xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 200, 200),
                                             xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
-        cache.render(cr.get(), 0, 1.0, 200, 200);
+        xoj::test::renderPdf(cache, cr.get(), 0, 1.0, 200, 200);
     });
     state->gate.reached.get_future().wait();
 

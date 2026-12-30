@@ -18,11 +18,12 @@
 
 #include "BackgroundFlags.h"
 
-class PdfCache;
 class PageType;
 
 namespace xoj {
 namespace view {
+class PdfPart;
+
 class BackgroundView {
 public:
     BackgroundView(double pageWidth, double pageHeight): pageWidth(pageWidth), pageHeight(pageHeight) {}
@@ -41,7 +42,7 @@ public:
                           double lineWidthFactor = 1.0);
 
     static void drawForPage(cairo_t* cr, ConstPageRef page, xoj::view::BackgroundFlags bgFlags,
-                            PdfCache* pdfCache = nullptr);
+                            const PdfPart* pdfPart = nullptr);
 
     /**
      * @brief Draws the page as it looks while its background's content is not there yet

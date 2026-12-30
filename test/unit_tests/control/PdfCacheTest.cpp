@@ -23,6 +23,7 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DrawWithPdf.h"
 #include "PdfLibraryHold.h"
 #include "filesystem.h"
 
@@ -87,14 +88,14 @@ TEST(PdfCacheTest, TrueLruPromotionOnLookup) {
     PdfCache cache(doc, &settings);
     auto [surf, cr] = makeTarget();
 
-    cache.render(cr.get(), 0, 1.0, 400.0, 400.0);
-    cache.render(cr.get(), 1, 1.0, 400.0, 400.0);
+    xoj::test::renderPdf(cache, cr.get(), 0, 1.0, 400.0, 400.0);
+    xoj::test::renderPdf(cache, cr.get(), 1, 1.0, 400.0, 400.0);
     ASSERT_EQ(cache.getEntryCount(), 2U);
 
     // Promote page 0 to MRU; page 1 becomes LRU.
-    cache.render(cr.get(), 0, 1.0, 400.0, 400.0);
+    xoj::test::renderPdf(cache, cr.get(), 0, 1.0, 400.0, 400.0);
     // Insert page 2 -> must evict page 1, keeping page 0.
-    cache.render(cr.get(), 2, 1.0, 400.0, 400.0);
+    xoj::test::renderPdf(cache, cr.get(), 2, 1.0, 400.0, 400.0);
 
     EXPECT_EQ(cache.getEntryCount(), 2U);
     EXPECT_TRUE(cache.getCachedZoom(0).has_value());
@@ -116,14 +117,14 @@ TEST(PdfCacheTest, ZoomOutDownscaleReleasesMemory) {
     cache.setMaxBytes(2U * 1024U * 1024U);
     auto [surf, cr] = makeTarget();
 
-    cache.render(cr.get(), 0, 4.0, 400.0, 400.0);
+    xoj::test::renderPdf(cache, cr.get(), 0, 4.0, 400.0, 400.0);
     const size_t highZoomBytes = cache.getCurrentBytes();
     ASSERT_TRUE(cache.getCachedZoom(0).has_value());
     EXPECT_DOUBLE_EQ(*cache.getCachedZoom(0), 4.0);
     EXPECT_GT(highZoomBytes, 2U * 1024U * 1024U);
 
     // Zoom back out to 1.0 (4.0 > 1.0 * 2.0 and entryBytes > maxBytes / 4) -> must downscale and release bytes.
-    cache.render(cr.get(), 0, 1.0, 400.0, 400.0);
+    xoj::test::renderPdf(cache, cr.get(), 0, 1.0, 400.0, 400.0);
     const size_t lowZoomBytes = cache.getCurrentBytes();
     ASSERT_TRUE(cache.getCachedZoom(0).has_value());
     EXPECT_DOUBLE_EQ(*cache.getCachedZoom(0), 1.0);
@@ -150,7 +151,7 @@ TEST(PdfCacheTest, ConcurrentUpdateSettingsEvictAndRender) {
             for (int i = 0; i < 25; ++i) {
                 const size_t pageNo = static_cast<size_t>((t + i) % 4);
                 const double zoom = zooms[(t + i) % 4];
-                cache.render(cr.get(), pageNo, zoom, 400.0, 400.0);
+                xoj::test::renderPdf(cache, cr.get(), pageNo, zoom, 400.0, 400.0);
             }
         });
     }
@@ -182,7 +183,7 @@ std::vector<uint32_t> renderPart(PdfCache& cache, double x, double y, double zoo
     auto [surf, cr] = makeTarget(200, 200);
     cairo_translate(cr.get(), -x * zoom, -y * zoom);
     cairo_scale(cr.get(), zoom, zoom);
-    cache.render(cr.get(), 0, zoom, 400.0, 400.0);
+    xoj::test::renderPdf(cache, cr.get(), 0, zoom, 400.0, 400.0);
     cairo_surface_flush(surf.get());
     std::vector<uint32_t> out(200 * 200);
     std::memcpy(out.data(), cairo_image_surface_get_data(surf.get()), out.size() * 4);

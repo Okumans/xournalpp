@@ -54,5 +54,7 @@ private:
     bool replaceBy(PopplerDocument* loaded);
 
     PopplerDocument* document = nullptr;
+    /// Remembered: whoever finishes a stroke may ask for it, and must not wait for a render
+    size_t pageCount = 0;
     std::shared_ptr<std::mutex> mutex;
 };
