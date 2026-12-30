@@ -106,7 +106,8 @@ struct Page final: DocumentListener {
     Page(DocumentHandler& handler, std::function<void()> then): then(std::move(then)) { registerListener(&handler); }
     void pageChanged(size_t) override {
         ++heard;
-        then();
+        const auto run = then;  // It may take this away
+        run();
     }
     std::function<void()> then;
     int heard = 0;
@@ -118,21 +119,21 @@ TEST(ListenerListTest, listenersOfTheDocumentComeAndGo) {
     DocumentHandler handler;
     std::vector<std::unique_ptr<Page>> pages;
     const auto nothing = [] {};
-    Page first(handler, [&] {
-        if (pages.size() < 5) {
-            pages.erase(pages.begin());
-            for (int i = 0; i < 40; ++i) {
-                pages.push_back(std::make_unique<Page>(handler, nothing));
-            }
+    Page first(handler, nothing);
+    auto going = std::make_unique<Page>(handler, nothing);
+    going->then = [&] {
+        pages.erase(pages.begin());  // would be next
+        for (int i = 0; i < 40; ++i) {
+            pages.push_back(std::make_unique<Page>(handler, nothing));
         }
-    });
+        const auto itself = std::move(going);
+    };
     for (int i = 0; i < 3; ++i) {
         pages.push_back(std::make_unique<Page>(handler, nothing));
     }
-    Page last(handler, nothing);
     handler.firePageChanged(0);
+    EXPECT_FALSE(going);
     EXPECT_EQ(first.heard, 1);
-    EXPECT_EQ(last.heard, 1);
     for (const auto& page: pages) {
         EXPECT_EQ(page->heard, 1);
     }
@@ -154,9 +155,12 @@ struct GoingTabs final: SidebarTabListener {
 TEST(ListenerListTest, aListenerOfTheTabsGoes) {
     SidebarTabs tabs;
     GoingTabs going;
-    Tabs staying;
+    Tabs next;
+    Tabs last;
     going.registration = tabs.listen(going);
-    const auto registration = tabs.listen(staying);
+    const auto registration = tabs.listen(next);
+    const auto another = tabs.listen(last);
     const auto a = tabs.add({"a", "a", "icon", {}, {}});
-    EXPECT_EQ(staying.heard, 1);
+    EXPECT_EQ(next.heard, 1);
+    EXPECT_EQ(last.heard, 1);
 }
