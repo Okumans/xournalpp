@@ -15,6 +15,7 @@
 #include "util/GtkUtil.h"          // for announce
 
 #include "BlockContents.h"  // for BlockContents, keyOf
+#include "Colors.h"         // for useColors
 #include "Layout.h"         // for PANEL_HANDLE
 
 namespace xoj::blocks {
@@ -35,11 +36,13 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
         contents(std::move(given)),
         leaveView(std::move(leave)),
         root(gtk_scrolled_window_new(), xoj::util::adopt),
-        holder(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)) {
+        holder(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)),
+        laidOutFor(widthClass(panelWidth)) {
     // Not NEVER: what is too wide is cut, and does not push the sidebar
     auto* scroller = GTK_SCROLLED_WINDOW(root.get());
     gtk_scrolled_window_set_policy(scroller, GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(scroller, holder);
+    useColors();
     gtk_widget_add_css_class(root.get(), "blocks-scroller");
     gtk_widget_set_vexpand(root.get(), true);
     addKeys();
@@ -54,6 +57,36 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
 BlockView::~BlockView() {
     contents->changed = {};
     g_signal_handlers_disconnect_by_data(root.get(), this);
+}
+
+namespace {
+void resizeAll(GtkWidget* widget) {
+    gtk_widget_queue_resize(widget);
+    for (GtkWidget* c = gtk_widget_get_first_child(widget); c; c = gtk_widget_get_next_sibling(c)) {
+        resizeAll(c);
+    }
+}
+}  // namespace
+
+void BlockView::notePanelWidth(int width) {
+    panelWidth = width;
+    // This is inside of a layout: what was measured by the old width is asked anew afterwards, also the blocks which
+    // GTK would not ask again because their own size stays
+    if (!relayout && widthClass(width) != laidOutFor) {
+        relayout = g_idle_add_full(
+                G_PRIORITY_HIGH_IDLE,
+                +[](gpointer d) -> gboolean {
+                    auto* self = static_cast<BlockView*>(d);
+                    self->relayout.consume();
+                    // The last width: one layout measures at several
+                    if (widthClass(self->panelWidth) != self->laidOutFor) {
+                        self->laidOutFor = widthClass(self->panelWidth);
+                        resizeAll(self->holder);
+                    }
+                    return G_SOURCE_REMOVE;
+                },
+                this, nullptr);
+    }
 }
 
 void BlockView::addKeys() {
