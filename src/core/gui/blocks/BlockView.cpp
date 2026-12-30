@@ -8,9 +8,10 @@
 
 #include "BlockView.h"
 
-#include <utility>  // for move
+#include <utility>  // for exchange, move
 
-#include "util/Assert.h"  // for xoj_assert
+#include "util/Assert.h"   // for xoj_assert
+#include "util/GtkUtil.h"  // for announce
 
 #include "BlockContents.h"  // for BlockContents, keyOf
 #include "Layout.h"         // for PANEL_HANDLE
@@ -92,15 +93,16 @@ void BlockView::addKeys() {
 }
 
 bool BlockView::keyPressed(guint key) {
-    // Only what presses a button: a list has its own way, and text takes repeats
-    if (!isPress(key) || !GTK_IS_BUTTON(focusOf(root.get()))) {
+    if (!isPress(key)) {
         return false;
     }
     const gint64 now = g_get_monotonic_time();
     const auto [last, first] = held.try_emplace(key, now);
     const bool repeated = !first && now - last->second < REPEAT;
     last->second = now;
-    return repeated;
+    // Noted wherever the keyboard is: it may come to a button while the key is down. Only what presses a button is
+    // stopped here: a list has its own way, and text takes repeats
+    return repeated && GTK_IS_BUTTON(focusOf(root.get()));
 }
 
 void BlockView::activate(const std::string& key) {
@@ -147,6 +149,7 @@ void BlockView::update() {
 
     std::unordered_set<std::string> seen;
     GtkBox* box = GTK_BOX(holder);
+    const bool moved = takeOut(content, hadKeyboard ? focus : nullptr);
     arrange(box, content ? std::span(&content, 1) : std::span<const std::shared_ptr<const Block>>(), Align::FILL, seen);
     // The handle of the sidebar lies over the end of the panel: what has room at its edges keeps out of it
     gtk_widget_set_margin_end(root.get(), content && content->hasEdges() ? PANEL_HANDLE : 0);
@@ -155,22 +158,64 @@ void BlockView::update() {
             ++it;
             continue;
         }
-        GtkWidget* widget = it->second.widget->widget();
-        if (GtkWidget* parent = gtk_widget_get_parent(widget)) {
-            gtk_box_remove(GTK_BOX(parent), widget);
-        }
         it = widgets.erase(it);
     }
     shown = content;
+    if (gtk_widget_get_mapped(root.get())) {
+        for (const std::string& text: std::exchange(toSay, {})) {
+            xoj::util::gtk::announce(root.get(), text.c_str());
+        }
+    }
 
     if (hadKeyboard) {
         // GTK may name a widget which is gone for a while, so whether its block is still there is what counts
         if (!seen.contains(focused) || !isInside(focus, root.get())) {
             lostKeyboard();
-        } else if (focusOf(root.get()) != focus && !gtk_widget_grab_focus(focus)) {  // Moving takes it away
-            lostKeyboard();
+        } else {
+            if (moved) {
+                // GTK still names it, but takes the keyboard away later: it has to be taken anew
+                gtk_root_set_focus(gtk_widget_get_root(root.get()), nullptr);
+            }
+            if (focusOf(root.get()) != focus && !gtk_widget_grab_focus(focus)) {  // Moving takes it away
+                lostKeyboard();
+            }
         }
     }
+}
+
+bool BlockView::takeOut(const std::shared_ptr<const Block>& content, GtkWidget* focus) {
+    bool moved = false;
+    // The key of the block which is to hold each block. Empty: the view itself
+    std::unordered_map<std::string, std::string> wanted;
+    const std::function<void(const Block&, const std::string&)> visit = [&](const Block& block,
+                                                                            const std::string& in) {
+        const std::string key = keyOf(block);
+        wanted.emplace(key, in);
+        for (const auto& child: block.children()) {
+            visit(*child, key);
+        }
+    };
+    if (content) {
+        visit(*content, "");
+    }
+    std::unordered_map<GtkWidget*, std::string> boxes{{holder, ""}};
+    for (const auto& [key, entry]: widgets) {
+        if (GtkBox* box = entry.widget->childBox()) {
+            boxes.emplace(GTK_WIDGET(box), key);
+        }
+    }
+    for (const auto& [key, entry]: widgets) {
+        GtkWidget* widget = entry.widget->widget();
+        GtkWidget* parent = gtk_widget_get_parent(widget);
+        if (!parent) {
+            continue;
+        }
+        if (const auto to = wanted.find(key); to == wanted.end() || to->second != boxes.at(parent)) {
+            moved = moved || isInside(focus, widget);
+            gtk_box_remove(GTK_BOX(parent), widget);
+        }
+    }
+    return moved;
 }
 
 GtkWidget* BlockView::show(const std::shared_ptr<const Block>& block, std::unordered_set<std::string>& seen) {
@@ -178,7 +223,7 @@ GtkWidget* BlockView::show(const std::shared_ptr<const Block>& block, std::unord
     seen.insert(key);
     Shown& entry = widgets[key];  // Stays where it is while others are added
     auto state = contents->getState(*block);
-    if (!entry.widget || entry.state != state) {
+    if (!entry.widget || entry.state != state || !entry.widget->fits(*block)) {
         if (entry.widget) {
             if (GtkWidget* parent = gtk_widget_get_parent(entry.widget->widget())) {
                 gtk_box_remove(GTK_BOX(parent), entry.widget->widget());
@@ -201,13 +246,10 @@ void BlockView::arrange(GtkBox* box, std::span<const std::shared_ptr<const Block
     for (const auto& block: blocks) {
         GtkWidget* widget = show(block, seen);
         widgets.at(keyOf(*block)).widget->setAlign(align);
-        // Only what is not at its place is moved
+        // Only what is not at its place is moved. A button which is held down while its place changes is not clicked:
+        // it is not under the pointer any more, and GTK gives the press up when a widget leaves its box
         GtkWidget* there = before ? gtk_widget_get_next_sibling(before) : gtk_widget_get_first_child(GTK_WIDGET(box));
-        if (gtk_widget_get_parent(widget) != GTK_WIDGET(box)) {
-            const xoj::util::WidgetSPtr held(widget, xoj::util::ref);
-            if (GtkWidget* parent = gtk_widget_get_parent(widget)) {
-                gtk_box_remove(GTK_BOX(parent), widget);
-            }
+        if (!gtk_widget_get_parent(widget)) {  // takeOut() has seen to it
             gtk_box_insert_child_after(box, widget, before);
         } else if (there != widget) {
             gtk_box_reorder_child_after(box, widget, before);

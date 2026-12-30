@@ -66,6 +66,8 @@ public:
     /// Of the panel: the room at the edges depends on it
     virtual int getPanelWidth() const = 0;
     virtual void notePanelWidth(int width) = 0;
+    /// A screen reader says the text once the blocks are on screen
+    virtual void say(const std::string& text) = 0;
 };
 
 /// Stays as long as the id and the kind of its block are the same
@@ -73,6 +75,8 @@ class BlockWidget {
 public:
     virtual ~BlockWidget() = default;
     virtual GtkWidget* widget() const = 0;
+    /// Whether it can show this block. If not, another one is made
+    virtual bool fits(const Block&) const { return true; }
     /// Makes the widget show what the block says
     virtual void update(const Block& now) = 0;
     /// Where the blocks inside of this one go, if it has any

@@ -6,7 +6,8 @@
  * @license GNU GPLv2 or later
  */
 
-#include <iterator>  // for begin, end
+#include <algorithm>  // for any_of
+#include <iterator>   // for begin, end
 #include <utility>   // for move
 
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
@@ -43,6 +44,7 @@ public:
         }
     }
     GtkWidget* widget() const override { return outer ? outer.get() : box.get(); }
+    bool fits(const Block& now) const override;
     void update(const Block& now) override;
     GtkBox* childBox() override { return GTK_BOX(box.get()); }
     Align childAlign() const override { return align; }
@@ -66,7 +68,10 @@ public:
     Traits traits() const override {
         Traits traits;
         traits.wantsWidth = traits.fillsWidth = true;
-        traits.growsDown = traits.shrinks = grows;
+        traits.growsDown = grows;
+        // What can be lower than it is stays so inside of a column: else a long list is higher than the panel
+        traits.shrinks = grows || std::any_of(content.begin(), content.end(),
+                                              [](const auto& child) { return child->traits().shrinks; });
         return traits;
     }
 
@@ -74,6 +79,8 @@ public:
     const BoxLook look;
     const bool grows;
 };
+
+bool ColumnWidget::fits(const Block& now) const { return static_cast<const Column&>(now).grows == bool(outer); }
 
 void ColumnWidget::update(const Block& now) {
     const auto& column = static_cast<const Column&>(now);

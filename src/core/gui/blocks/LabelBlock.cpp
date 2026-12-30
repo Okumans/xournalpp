@@ -86,7 +86,7 @@ const LabelOption OPTIONS[] = {
  */
 class LabelWidget final: public BlockWidget {
 public:
-    LabelWidget(): holder(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt) {
+    explicit LabelWidget(BlockHost& host): host(host), holder(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt) {
         g_object_set_data(G_OBJECT(holder.get()), HOLDER, this);
         gtk_widget_set_layout_manager(
                 holder.get(),
@@ -120,6 +120,7 @@ private:
     void measure(GtkOrientation orientation, int forSize, int* least, int* natural);
     void allocate(int width, int height);
 
+    BlockHost& host;
     xoj::util::WidgetSPtr holder;
     std::vector<GtkWidget*> labels;  ///< Largest first; the holder is their parent
     std::vector<const Size*> sizes;  ///< Of the labels
@@ -132,9 +133,9 @@ private:
 class Label final: public Block {
 public:
     Label(std::string text, LabelLook look): text(std::move(text)), look(std::move(look)) {}
-    std::unique_ptr<BlockWidget> makeWidget(BlockHost&, const std::string&,
+    std::unique_ptr<BlockWidget> makeWidget(BlockHost& host, const std::string&,
                                             const std::shared_ptr<BlockState>&) const override {
-        return std::make_unique<LabelWidget>();
+        return std::make_unique<LabelWidget>(host);
     }
     Traits traits() const override {
         Traits traits;
@@ -231,8 +232,7 @@ void LabelWidget::update(const Block& now) {
         }
     }
     if (said && changed) {
-        gtk_accessible_announce(GTK_ACCESSIBLE(holder.get()), text.c_str(),
-                                GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+        host.say(text);
     }
     gtk_widget_queue_resize(holder.get());
 }
@@ -280,6 +280,10 @@ void LabelWidget::allocate(int width, int height) {
     const size_t chosen = choose(width);
     for (size_t i = 0; i < labels.size(); ++i) {
         gtk_widget_set_child_visible(labels[i], i == chosen);
+        // What was marked in another size is not seen, and must not be what Ctrl+C takes
+        if (i != chosen && gtk_label_get_selection_bounds(GTK_LABEL(labels[i]), nullptr, nullptr)) {
+            gtk_label_select_region(GTK_LABEL(labels[i]), 0, 0);
+        }
     }
     gtk_widget_measure(labels[chosen], GTK_ORIENTATION_HORIZONTAL, -1, nullptr, nullptr, nullptr, nullptr);
     gtk_widget_measure(labels[chosen], GTK_ORIENTATION_VERTICAL, width, nullptr, nullptr, nullptr, nullptr);

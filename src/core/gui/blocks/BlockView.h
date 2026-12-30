@@ -13,6 +13,7 @@
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
 #include <unordered_set>  // for unordered_set
+#include <vector>         // for vector
 
 #include <gtk/gtk.h>  // for GtkWidget
 
@@ -54,6 +55,7 @@ private:
     void lostKeyboard() override;
     int getPanelWidth() const override { return panelWidth; }
     void notePanelWidth(int width) override { panelWidth = width; }
+    void say(const std::string& text) override { toSay.push_back(text); }
 
     /// Escape leaves the view, and a held key presses one button only
     void addKeys();
@@ -61,6 +63,9 @@ private:
 
     void scheduleUpdate();
     void update();
+    /// Takes each widget out of its box which is to be elsewhere, so that none is ever put into itself
+    /// @return whether one of them had `focus` inside
+    bool takeOut(const std::shared_ptr<const Block>& content, GtkWidget* focus);
     /// The widget of the block, made and updated as needed, with those inside of it
     GtkWidget* show(const std::shared_ptr<const Block>& block, std::unordered_set<std::string>& seen);
     /// Puts the widgets of the blocks into the box, in their order
@@ -77,6 +82,7 @@ private:
     std::unordered_map<guint, gint64> held;          ///< Keys which are down, and when they last said so
     std::unordered_map<std::string, Shown> widgets;  ///< By key
     std::shared_ptr<const Block> shown;              ///< Held: the widgets refer to its blocks
+    std::vector<std::string> toSay;                  ///< To screen readers
     xoj::util::GSourceURef pending;
     xoj::util::AliveFlag alive;
 };
