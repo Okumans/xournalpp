@@ -564,7 +564,10 @@ set{ align = 'start',
         setWidth(width);
         settle();
         for (const auto& k: KEYS) {
-            EXPECT_EQ(int(boundsIn(seen(k), block(k)).origin.x), width < 220 ? 16 : k == "label t" ? 32 : 24) << width << " " << k;
+            EXPECT_EQ(int(boundsIn(seen(k), block(k)).origin.x), width < 220    ? 16 :
+                                                                 k == "label t" ? 32 :
+                                                                                  24)
+                    << width << " " << k;
             GtkWidget* l = seen(k);
             int ph = 0;
             pango_layout_get_pixel_size(gtk_label_get_layout(GTK_LABEL(l)), nullptr, &ph);
@@ -621,8 +624,16 @@ set(all)
         for (const auto& hue: on) {
             for (const std::string kind: {"list l.", "button d.", "button n."}) {
                 GtkWidget* holder = block(kind + hue);
-                GtkWidget* l = holder ? findWidget(holder, [](GtkWidget* w) { return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) && *gtk_label_get_text(GTK_LABEL(w)); }) : nullptr;
-                if (!l) { ADD_FAILURE() << kind << hue; continue; }
+                GtkWidget* l = holder ? findWidget(holder,
+                                                   [](GtkWidget* w) {
+                                                       return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) &&
+                                                              *gtk_label_get_text(GTK_LABEL(w));
+                                                   }) :
+                                        nullptr;
+                if (!l) {
+                    ADD_FAILURE() << kind << hue;
+                    continue;
+                }
                 int x = 0, y = 0;
                 gtk_label_get_layout_offsets(GTK_LABEL(l), &x, &y);
                 PangoRectangle first;
@@ -693,8 +704,9 @@ set{ { kind = 'column', id = 'c', background = 'red', { kind = 'list', id = 'l',
         int x = 0, y = 0;
         gtk_label_get_layout_offsets(GTK_LABEL(rest), &x, &y);
         const Rgb behind = picture.at(4, gtk_widget_get_height(c) / 2);
-        const Rgb text = picture.at(static_cast<int>(at.origin.x) + x + PANGO_PIXELS(first.x + first.width / 2),
-                                    static_cast<int>(at.origin.y) + y + PANGO_PIXELS(first.y + first.height / 2), behind);
+        const Rgb text =
+                picture.at(static_cast<int>(at.origin.x) + x + PANGO_PIXELS(first.x + first.width / 2),
+                           static_cast<int>(at.origin.y) + y + PANGO_PIXELS(first.y + first.height / 2), behind);
         EXPECT_GE(contrast(text, behind), 4.5);
     }
 }
