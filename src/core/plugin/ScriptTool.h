@@ -18,6 +18,7 @@
 #include <memory>    // for shared_ptr, unique_ptr, enable_shared_from_this
 #include <optional>  // for optional
 #include <string>    // for string
+#include <vector>    // for vector
 
 #include "control/canvastool/CanvasTool.h"  // for CanvasTool, CommandGroup, CommandPlace
 #include "gui/CursorIds.h"                  // for AVAILABLECURSORS
@@ -34,6 +35,10 @@ class LuaFunction;
 class Plugin;
 class PositionInputData;
 
+namespace xoj::stylebar {
+class StyleOption;
+}
+
 namespace xoj::plugin {
 
 /// What xoj.tools.add{} says, checked
@@ -49,6 +54,8 @@ struct ToolDefinition {
     AVAILABLECURSORS cursor = CRSR_TCROSS;
     std::optional<Color> color;
     std::optional<std::array<double, 5>> widths;
+    std::vector<std::string> options;  ///< Names of settings which the style bar offers, in this order
+    int ownOptions = 0;                ///< The number of the group with those which only this tool has
     std::shared_ptr<const LuaFunction> press;
     std::shared_ptr<const LuaFunction> move;     ///< may be empty, as the two below
     std::shared_ptr<const LuaFunction> release;  ///< may be empty
@@ -87,6 +94,9 @@ public:
     ~ToolScript();
 
     const ToolDefinition& definition() const { return def; }
+    Plugin& getPlugin() const { return plugin; }
+    /// Those of its options whose settings are there now. An option stays the same object as long as its setting
+    const std::vector<std::shared_ptr<xoj::stylebar::StyleOption>>& getOptions() const;
     /// The tool is being taken away: nothing of it is called any more
     void remove() { removed = true; }
     bool isRemoved() const { return removed; }
@@ -137,6 +147,7 @@ private:
     std::map<int, std::shared_ptr<const LuaFunction>> tables;  ///< `g` of each gesture
     std::deque<Pending> pending;
     xoj::util::GSourceURef source;
+    mutable std::vector<std::shared_ptr<xoj::stylebar::StyleOption>> options;
     std::string lastError;  ///< Shown once, until a gesture succeeds
     int lastGesture = 0;
     bool removed = false;

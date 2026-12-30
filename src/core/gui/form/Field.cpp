@@ -5,6 +5,8 @@
 #include <cmath>      // for abs, trunc
 #include <utility>    // for move
 
+#include "BarControl.h"
+
 
 namespace xoj::form {
 
@@ -118,6 +120,7 @@ std::shared_ptr<const Field> readField(json::Object given) {
     if (label.empty()) {
         throw FormError("it needs a \"label\"");
     }
+    std::string shortLabel = options.takeText("shortLabel");
     std::string description = options.takeText("description");
     const auto wanted = options.take("default");
 
@@ -127,6 +130,7 @@ std::shared_ptr<const Field> readField(json::Object given) {
     }
     field->id = std::move(id);
     field->label = std::move(label);
+    field->shortLabel = std::move(shortLabel);
     field->description = std::move(description);
     if (wanted) {
         auto value = field->accept(*wanted);

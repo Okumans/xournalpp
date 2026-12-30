@@ -12,24 +12,27 @@
 #include <cstddef>      // for size_t
 #include <cstdint>      // for uint8_t
 #include <iterator>     // for begin, end
+#include <memory>       // for shared_ptr
 #include <optional>     // for optional
 #include <string>       // for string
 #include <string_view>  // for string_view
 #include <type_traits>  // for decay_t
 #include <vector>       // for vector
 
-#include "control/Tool.h"         // for Tool
-#include "control/ToolEnums.h"    // for ToolSize, EraserType
+#include "control/Tool.h"              // for Tool
+#include "control/ToolEnums.h"         // for ToolSize, EraserType
 #include "control/align/AlignOffer.h"  // for AlignCommand, AlignOffer
-#include "model/Font.h"           // for XojFont
-#include "model/HighlightPresets.h"  // for defaultTextColor
-#include "model/LineStyle.h"      // for LineStyle
-#include "model/LinkTarget.h"     // for LinkTargetPtr
-#include "model/ShapeTypes.h"     // for ShapeKind, ShapeStyle, ShapeCorners, PathMode, ArrowHead
-#include "model/TextAlignment.h"  // for TextAlignment
-#include "util/Color.h"           // for Color
+#include "model/Font.h"                // for XojFont
+#include "model/HighlightPresets.h"    // for defaultTextColor
+#include "model/LineStyle.h"           // for LineStyle
+#include "model/LinkTarget.h"          // for LinkTargetPtr
+#include "model/ShapeTypes.h"          // for ShapeKind, ShapeStyle, ShapeCorners, PathMode, ArrowHead
+#include "model/TextAlignment.h"       // for TextAlignment
+#include "util/Color.h"                // for Color
 
 namespace xoj::stylebar {
+
+class StyleOption;
 
 /// nullopt = the elements differ
 template <class T>
@@ -185,6 +188,8 @@ struct StyleBarState {
     size_t targetKey = 0;
     /// The groups to show, in display order (see visibleGroups)
     std::vector<StyleGroup> groups;
+    /// Behind them. They keep what is chosen themselves
+    std::vector<std::shared_ptr<StyleOption>> options;
 
     // ---- Which groups apply
     bool showStroke = false;

@@ -134,6 +134,7 @@ private:
     std::vector<std::function<void(const std::string&)>*> listeners;
     std::vector<std::function<void(const PluginFieldGroup&)>*> leavingListeners;
     std::unique_ptr<xoj::plugin::PluginChoices> choices;
+    xoj::util::Registration settingsChanged;  ///< The style bar shows some of them
 #endif
 private:
     /**

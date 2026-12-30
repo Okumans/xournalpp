@@ -4,6 +4,7 @@
 
 #ifdef ENABLE_PLUGINS
 
+#include <algorithm>     // for find_if
 #include <chrono>        // for milliseconds
 #include <functional>    // for function
 #include <shared_mutex>  // for shared_lock
@@ -13,6 +14,7 @@
 
 #include "control/Control.h"                     // for Control
 #include "control/ToolHandler.h"                 // for ToolHandler
+#include "control/stylebar/StyleBarModel.h"      // for StyleBarState
 #include "control/stylebar/ToolStyle.h"          // for ToolStyle
 #include "control/tools/InputHandler.h"          // for InputHandler
 #include "gui/MainWindow.h"                      // for MainWindow
@@ -31,6 +33,7 @@
 
 #include "Plugin.h"        // for Plugin, ScriptCall, LuaFunction
 #include "PreviewItems.h"  // for readPreview
+#include "ToolOption.h"    // for ToolOption
 
 extern "C" {
 #include <lua.h>
@@ -106,6 +109,22 @@ void pushEvent(lua_State* L, const ToolEvent& e, const xoj::util::Point<double>&
 ToolScript::ToolScript(Plugin& plugin, ToolDefinition definition): plugin(plugin), def(std::move(definition)) {}
 
 ToolScript::~ToolScript() = default;
+
+const std::vector<std::shared_ptr<xoj::stylebar::StyleOption>>& ToolScript::getOptions() const {
+    std::vector<std::shared_ptr<xoj::stylebar::StyleOption>> now;
+    for (const std::string& name: removed ? std::vector<std::string>() : def.options) {
+        const auto group = plugin.findGroupOf(name);
+        if (!group) {
+            continue;  // The script took it away. It may come back
+        }
+        const auto same = std::find_if(options.begin(), options.end(), [&](const auto& option) {
+            return option->getField().getId() == name && static_cast<const ToolOption&>(*option).isOf(group);
+        });
+        now.push_back(same != options.end() ? *same : std::make_shared<ToolOption>(*this, group, *group->find(name)));
+    }
+    options = std::move(now);
+    return options;
+}
 
 bool ToolScript::canStart() const {
     // A function of the plugin which waits in a window of its own shares its time and its edit with what would start
@@ -439,6 +458,24 @@ private:
     xoj::util::AliveFlag alive;
 };
 
+/// The color and the width as of other tools, and the options of the script
+class ScriptToolStyle final: public xoj::stylebar::ToolStyle {
+public:
+    void state(xoj::stylebar::StyleBarState& s, const xoj::stylebar::StyleContext& context,
+               const Tool& tool) const override {
+        xoj::stylebar::colorAndWidthStyle().state(s, context, tool);
+        if (const auto own = script.lock()) {
+            s.options = own->getOptions();
+        }
+    }
+    void apply(const xoj::stylebar::StyleEdit& edit, const xoj::stylebar::StyleContext& context,
+               Tool& tool) const override {
+        xoj::stylebar::colorAndWidthStyle().apply(edit, context, tool);
+    }
+
+    std::weak_ptr<ToolScript> script;
+};
+
 class ScriptTool final: public xoj::canvastool::CanvasTool {
 public:
     ScriptTool(const std::shared_ptr<ToolScript>& script, std::shared_ptr<const std::string> label):
@@ -457,6 +494,7 @@ public:
             shown.buttonPlace = std::nullopt;
         }
         hasStyle = def.color || def.widths;
+        bar.script = script;
         themed = def.cursor;
     }
 
@@ -464,7 +502,8 @@ public:
     xoj::canvastool::ToolCursor cursor(const xoj::canvastool::CursorState&) const override { return themed; }
 
     const xoj::stylebar::ToolStyle* style() const override {
-        return hasStyle ? &xoj::stylebar::colorAndWidthStyle() : nullptr;
+        const auto tool = script.lock();
+        return hasStyle || (tool && !tool->getOptions().empty()) ? &bar : nullptr;
     }
 
     std::unique_ptr<InputHandler> createGesture(const xoj::canvastool::GestureContext& c) const override {
@@ -495,6 +534,7 @@ private:
     xoj::canvastool::ToolPresentation shown;
     AVAILABLECURSORS themed = CRSR_TCROSS;
     bool hasStyle = false;  ///< A color or a width, for the style bar
+    ScriptToolStyle bar;
 };
 
 }  // namespace

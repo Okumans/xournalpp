@@ -2,6 +2,7 @@
 
 #include <utility>  // for move
 
+#include "util/GtkUtil.h"              // for announce
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 
 #include "Field.h"
@@ -155,8 +156,7 @@ void Form::showMessage(Item& item, const std::string& text, bool announce) {
     gtk_widget_set_visible(item.messageRow, !text.empty());
     item.row->markRefused(text.empty() ? nullptr : item.messageLabel);
     if (announce && !text.empty()) {
-        gtk_accessible_announce(GTK_ACCESSIBLE(item.row->getWidget()), text.c_str(),
-                                GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+        xoj::util::gtk::announce(item.row->getWidget(), text.c_str());
     }
     if (listener.layoutChanged) {
         listener.layoutChanged();
@@ -194,9 +194,7 @@ bool Form::validate() {
     if (first) {
         first->row->focus();
         scrollToMessage(*first);
-        gtk_accessible_announce(GTK_ACCESSIBLE(first->row->getWidget()),
-                                gtk_label_get_text(GTK_LABEL(first->messageLabel)),
-                                GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+        xoj::util::gtk::announce(first->row->getWidget(), gtk_label_get_text(GTK_LABEL(first->messageLabel)));
     }
     return !first;
 }

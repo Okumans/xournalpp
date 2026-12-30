@@ -390,13 +390,10 @@ def tool_style_bar(t: T) -> None:
     note = ("stroke", "width")
     t.start(plugins=["DrawingTools"], settings=app_settings(themeVariant="forceLight"))
 
-    t.click(*DRAWING_TOOL_BUTTONS["stamp"])
-    t.park_pointer()
-    # The first click after the start: a busy computer may take longer than one look at the screen
-    t.check(t.wait_for(lambda: not row_visible(t)), "the stamp has neither a color nor a width: no bar")
     t.click(*DRAWING_TOOL_BUTTONS["ruler"])
     t.park_pointer()
-    t.check(row_visible(t), "the ruler has a bar")
+    # The first click after the start: a busy computer may take longer than one look at the screen
+    t.check(t.wait_for(lambda: separators(t.frame()) == [] and row_visible(t)), "the ruler has a bar")
     t.check(separators(t.frame()) == [], "with its color alone", str(separators(t.frame())))
     t.snap("ruler")
 
@@ -438,6 +435,7 @@ def tool_style_bar(t: T) -> None:
     t.park_pointer()
     t.check(row_visible(t) and separators(t.frame()) == [], "480 px: the ruler has its color")
     t.snap("ruler 480")
+    t.check(t.alive(), "application alive")
 
 
 # ------------------------------------------------------------------------------------ context menus of the sidebar ---
@@ -561,4 +559,137 @@ def context_menus_of_layers(t: T) -> None:
     t.settle()
     t.click(*MORE_BUTTON)
     t.snap("layer, button", t.settle(quiet=0.5))
+    t.check(t.alive(), "application alive")
+
+
+# In the bar of the stamp, from the line between its two options
+STAMP_OPTIONS = {"less": -87, "width": -54, "more": -21, "centered": 50}
+STAMP_SLIDER_Y = 192
+
+
+@scenario("plugins.tool_options", "plugins")
+def tool_options(t: T) -> None:
+    """The options of the stamp in the style bar: a step, typing with Enter, Escape and a click elsewhere, the switch.
+    Each holds for the next stamp, and the tool keys work again afterwards."""
+    t.start(plugins=["DrawingTools"], settings=app_settings(themeVariant="forceLight"))
+    t.click(*DRAWING_TOOL_BUTTONS["stamp"])
+    t.park_pointer()
+    # The first click after the start: see tool_style_bar. The bar of the pen has more lines
+    t.check(t.wait_for(lambda: len(separators(t.frame())) == 1 and row_visible(t)), "the stamp has a bar")
+    lines = separators(t.settle())
+    t.snap("stamp")
+    t.check(len(lines) == 1, "with two options", str(lines))
+
+    def press_option(name: str) -> None:
+        t.click(separators(t.frame())[0] + STAMP_OPTIONS[name], 73)
+        t.settle(timeout=2, quiet=0.25)
+
+    def place(x: float, y: float) -> tuple[int, int]:
+        """Stamps there. Returns the width of the picture and how far its left edge is from the pointer."""
+        relocate(t)
+        t.click(*t.pt(x, y))
+        t.settle(timeout=3, quiet=0.4)
+        t.save()
+        image = t.doc().images[-1]
+        return round(image.right - image.left), round(x - image.left)
+
+    t.check(place(100, 200) == (48, 24), "the defaults", str(t.doc().images[-1]))
+    press_option("more")
+    press_option("more")
+    placed = place(200, 200)
+    t.check(placed == (50, 25), "two steps", str(placed))
+
+    press_option("width")
+    t.combo("ctrl+a")
+    t.type("120")
+    t.snap("typing")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.25)
+    placed = place(300, 200)
+    t.check(placed == (120, 60), "typed, with Enter", str(placed))
+
+    press_option("width")
+    t.combo("ctrl+a")
+    t.type("300")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    placed = place(300, 400)
+    t.check(placed == (120, 60), "Escape gives it up", str(placed))
+
+    press_option("width")
+    t.combo("ctrl+a")
+    t.type("30")
+    t.click(200, 600)
+    t.settle(timeout=2, quiet=0.25)
+    press_option("centered")
+    t.park_pointer()
+    t.snap("not centered")
+    placed = place(150, 450)
+    t.check(placed == (30, 0), "typed, with a click elsewhere, and not centered", str(placed))
+
+    press_option("width")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    t.key("p")
+    t.settle(timeout=2, quiet=0.25)
+    t.check(separators(t.frame()) != lines, "the key of the pen works after a popover")
+    t.check(t.alive(), "application alive")
+
+
+@scenario("plugins.held_slider", "plugins")
+def held_slider(t: T) -> None:
+    """The popover of an option closes by Escape while its slider is held: the place of the slider holds, for the next
+    stamp too, and letting go afterwards changes nothing."""
+    t.start(plugins=["DrawingTools"], settings=app_settings(themeVariant="forceLight"))
+    t.click(*DRAWING_TOOL_BUTTONS["stamp"])
+    t.park_pointer()
+    # The first click after the start: see tool_style_bar. The bar of the pen has more lines
+    t.check(t.wait_for(lambda: len(separators(t.frame())) == 1 and row_visible(t)), "the stamp has a bar")
+    t.settle()
+    width = separators(t.frame())[0] + STAMP_OPTIONS["width"]
+
+    def place(x: float, y: float) -> int:
+        """Stamps there. Returns the width of the picture."""
+        relocate(t)
+        t.click(*t.pt(x, y))
+        t.settle(timeout=3, quiet=0.4)
+        t.save()
+        image = t.doc().images[-1]
+        return round(image.right - image.left)
+
+    t.click(width, 73)
+    t.settle(timeout=2, quiet=0.25)
+    t.snap("open")
+    t.move(width, STAMP_SLIDER_Y)
+    t.down()
+    for dx in range(0, 24, 4):
+        t.move(width + dx, STAMP_SLIDER_Y)
+        time.sleep(0.03)
+    t.settle(timeout=2, quiet=0.25)
+    t.snap("held")
+    t.key("Escape")  # The slider takes the first one, and goes on being held
+    t.settle(timeout=2, quiet=0.25)
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    t.up()
+    t.settle(timeout=2, quiet=0.25)
+    t.snap("let go")
+    dragged = place(200, 250)
+    t.check(dragged > 100, "the place of the slider holds", str(dragged))
+
+    t.click(width, 73)
+    t.settle(timeout=2, quiet=0.25)
+    t.combo("ctrl+a")
+    t.type("60")
+    t.key("Return")
+    t.settle(timeout=2, quiet=0.25)
+    placed = place(500, 150)
+    t.check(placed == 60, "another width can be typed", str(placed))
+    t.click(width, 73)
+    t.settle(timeout=2, quiet=0.25)
+    t.snap("open again")
+    t.key("Escape")
+    t.settle(timeout=2, quiet=0.25)
+    placed = place(500, 350)
+    t.check(placed == 60, "and the slider keeps it", str(placed))
     t.check(t.alive(), "application alive")
