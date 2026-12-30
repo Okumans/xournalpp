@@ -47,6 +47,7 @@ protected:
 /**
  * Knows the tabs also while there is no window. The built-in ones are added like all others, see BuiltInTabs.h.
  * A tab may come and go at any time, also while the listeners of a DocumentHandler, among them its page, are told.
+ * A page which comes then hears of the next message, not of the one which is being told.
  */
 class SidebarTabs final {
 public:

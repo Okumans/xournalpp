@@ -15,6 +15,7 @@
 #include "control/ToolEnums.h"             // for ToolSize, EraserType
 #include "control/stylebar/StyleOption.h"  // for StyleOption
 #include "control/tools/TextEditor.h"
+#include "gui/FontWindows.h"
 #include "gui/form/BarControl.h"                    // for BarControl, BarHost
 #include "gui/form/Field.h"                         // for Field
 #include "gui/stylebar/PopoverOverCanvas.h"         // for keepOpenOverCanvas
@@ -968,20 +969,12 @@ public:
         GtkWidget* button = bar.newMenuButton(content, option->getField().getLabel().c_str(), &popover);
         return {button, GTK_POPOVER(popover)};
     }
-    GtkWidget* newColorButton(const char* tooltip, std::function<Color()> current,
+    GtkWidget* newColorButton(const char* name, const char* tooltip, std::function<Color()> current,
                               std::function<void(Color)> picked) override {
         return bar.newColorButton(
-                tooltip, [current = std::move(current)](const StyleBarState&) { return std::optional(current()); },
+                name, tooltip,
+                [current = std::move(current)](const StyleBarState&) { return std::optional(current()); },
                 std::move(picked));
-    }
-    std::string nameOf(Color color) const override {
-        const Palette& p = bar.palette();
-        for (size_t i = 0; i < p.size(); ++i) {
-            if (opaque(p.getColorAt(i).getColor()) == opaque(color)) {
-                return p.getColorAt(i).getName();
-            }
-        }
-        return Util::rgb_to_hex_string(color);
     }
     Slider newSlider(double min, double max, double step, std::function<void(double)> live,
                      std::function<void(double)> commit) override {
@@ -1129,7 +1122,17 @@ void StyleBar::refresh() {
 // Groups
 // ---------------------------------------------------------------------------------------------------------------------
 
-GtkWidget* StyleBar::newColorButton(const char* tooltip,
+std::string StyleBar::colorName(Color color) const {
+    const Palette& p = palette();
+    for (size_t i = 0; i < p.size(); ++i) {
+        if (opaque(p.getColorAt(i).getColor()) == opaque(color)) {
+            return p.getColorAt(i).getName();
+        }
+    }
+    return Util::rgb_to_hex_string(color);
+}
+
+GtkWidget* StyleBar::newColorButton(const char* name, const char* tooltip,
                                     std::function<std::optional<Color>(const StyleBarState&)> current,
                                     std::function<void(Color)> picked) {
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -1171,21 +1174,23 @@ GtkWidget* StyleBar::newColorButton(const char* tooltip,
 
     // The dot shows the colour; it is recreated only when the colour changes
     auto shownColor = std::make_shared<std::optional<Color>>();
-    building->syncers.emplace_back([value, shownColor, current](const StyleBarState& st) {
-        const std::optional<Color> c = current(st);
-        if (!c) {
-            gtk_stack_set_visible_child_name(value, "mixed");
-            return;
-        }
-        if (*shownColor != c) {
-            *shownColor = c;
-            if (GtkWidget* old = gtk_stack_get_child_by_name(value, "dot")) {
-                gtk_stack_remove(value, old);
-            }
-            gtk_stack_add_named(value, ColorIcon::newGtkImage(opaque(*c), 18), "dot");
-        }
-        gtk_stack_set_visible_child_name(value, "dot");
-    });
+    building->syncers.emplace_back(
+            [this, button, name = std::string(name), value, shownColor, current](const StyleBarState& st) {
+                const std::optional<Color> c = current(st);
+                xoj::util::gtk::setAccessibleNameAndValue(button, name, c ? colorName(*c) : _("Mixed"));
+                if (!c) {
+                    gtk_stack_set_visible_child_name(value, "mixed");
+                    return;
+                }
+                if (*shownColor != c) {
+                    *shownColor = c;
+                    if (GtkWidget* old = gtk_stack_get_child_by_name(value, "dot")) {
+                        gtk_stack_remove(value, old);
+                    }
+                    gtk_stack_add_named(value, ColorIcon::newGtkImage(opaque(*c), 18), "dot");
+                }
+                gtk_stack_set_visible_child_name(value, "dot");
+            });
     return button;
 }
 
@@ -1198,9 +1203,10 @@ GtkWidget* StyleBar::buildStroke() {
             gtk_label_set_text(GTK_LABEL(cap), st.colorOnlyLabel ? _("Color") : _("Stroke"));
         });
     }
-    gtk_box_append(GTK_BOX(group), newColorButton(
-                                           _("Stroke colour"), [](const StyleBarState& st) { return st.color; },
-                                           [this](Color c) { apply(StyleEdit{.color = c}); }));
+    gtk_box_append(GTK_BOX(group),
+                   newColorButton(
+                           _("Stroke colour"), _("Stroke colour"), [](const StyleBarState& st) { return st.color; },
+                           [this](Color c) { apply(StyleEdit{.color = c}); }));
     return group;
 }
 
@@ -1383,9 +1389,10 @@ GtkWidget* StyleBar::buildFill() {
 
     auto shownShapeColor = std::make_shared<std::optional<Color>>();
     auto shownStrokeColor = std::make_shared<std::optional<Color>>();
-    building->syncers.emplace_back([this, popoverStack, value, none, shapeColorBox, shapeValueLabel, shapeOpacity,
-                                    shapeSlider, shownShapeColor, filledSwitch, strokeColorBox, strokeValueLabel,
-                                    strokeOpacity, strokeSlider, shownStrokeColor](const StyleBarState& st) {
+    building->syncers.emplace_back([this, button, popoverStack, value, none, shapeColorBox, shapeValueLabel,
+                                    shapeOpacity, shapeSlider, shownShapeColor, filledSwitch, strokeColorBox,
+                                    strokeValueLabel, strokeOpacity, strokeSlider,
+                                    shownStrokeColor](const StyleBarState& st) {
         if (st.fillMode == FillMode::StrokeToggle) {
             gtk_stack_set_visible_child_name(popoverStack, "stroke");
             const bool isFilled = st.strokeFilled.value_or(false);
@@ -1417,6 +1424,10 @@ GtkWidget* StyleBar::buildFill() {
                 gtk_label_set_text(GTK_LABEL(strokeValueLabel), text.c_str());
                 strokeSlider->show(pct);
             }
+            const std::string shown = !st.strokeFilled ? _("Mixed") :
+                                      *st.strokeFilled ? gtk_label_get_text(GTK_LABEL(strokeValueLabel)) :
+                                                         C_("fill", "Off");
+            xoj::util::gtk::setAccessibleNameAndValue(button, _("Fill"), shown);
             return;
         }
 
@@ -1428,6 +1439,7 @@ GtkWidget* StyleBar::buildFill() {
         if (!fill) {
             gtk_stack_set_visible_child_name(value, "mixed");
             gtk_label_set_text(GTK_LABEL(shapeOpacity.valueLabel), MIXED);
+            xoj::util::gtk::setAccessibleNameAndValue(button, _("Fill"), _("Mixed"));
             return;
         }
         int alpha = fillAlpha;
@@ -1452,6 +1464,10 @@ GtkWidget* StyleBar::buildFill() {
             gtk_label_set_text(GTK_LABEL(shapeValueLabel), text.c_str());
             shapeSlider->show(pct);
         }
+        xoj::util::gtk::setAccessibleNameAndValue(
+                button, _("Fill"),
+                *fill ? colorName(**fill) + ", " + gtk_label_get_text(GTK_LABEL(shapeValueLabel)) :
+                        std::string(C_("fill", "None")));
     });
     return group;
 }
@@ -1658,7 +1674,8 @@ GtkWidget* StyleBar::buildHeads() {
 
     // One menu button: its value shows the current head, its popover lists `choices`
     auto headButton = [this](const char* tooltip, bool atStart, std::vector<ArrowHead> choices,
-                             std::function<StyleEdit(ArrowHead)> edit, GtkStack** valueOut) {
+                             std::function<StyleEdit(ArrowHead)> edit, GtkStack** valueOut,
+                             std::function<std::optional<ArrowHead>(const StyleBarState&)> shownHead) {
         GtkWidget* list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         GtkStack* value = newValueStack();
         for (ArrowHead h: {ArrowHead::None, ArrowHead::Arrow, ArrowHead::Triangle, ArrowHead::Dot, ArrowHead::Bar}) {
@@ -1685,6 +1702,10 @@ GtkWidget* StyleBar::buildHeads() {
             });
         }
         *valueOut = value;
+        building->syncers.emplace_back([button, name = std::string(tooltip), shownHead](const StyleBarState& st) {
+            const std::optional<ArrowHead> h = shownHead(st);
+            xoj::util::gtk::setAccessibleNameAndValue(button, name, h ? headLabel(*h) : _("Mixed"));
+        });
         return button;
     };
     const std::vector<ArrowHead> all = {ArrowHead::None, ArrowHead::Arrow, ArrowHead::Triangle, ArrowHead::Dot,
@@ -1694,12 +1715,14 @@ GtkWidget* StyleBar::buildHeads() {
     addCaption(selectionBox, _("Heads"));
     GtkStack* startValue = nullptr;
     GtkStack* endValue = nullptr;
-    gtk_box_append(
-            GTK_BOX(selectionBox),
-            headButton(_("Start head"), true, all, [](ArrowHead h) { return StyleEdit{.startHead = h}; }, &startValue));
-    gtk_box_append(
-            GTK_BOX(selectionBox),
-            headButton(_("End head"), false, all, [](ArrowHead h) { return StyleEdit{.endHead = h}; }, &endValue));
+    gtk_box_append(GTK_BOX(selectionBox),
+                   headButton(
+                           _("Start head"), true, all, [](ArrowHead h) { return StyleEdit{.startHead = h}; },
+                           &startValue, [](const StyleBarState& st) { return st.startHead; }));
+    gtk_box_append(GTK_BOX(selectionBox),
+                   headButton(
+                           _("End head"), false, all, [](ArrowHead h) { return StyleEdit{.endHead = h}; }, &endValue,
+                           [](const StyleBarState& st) { return st.endHead; }));
     gtk_box_append(GTK_BOX(group), selectionBox);
 
     // The Shape tool has one head style, drawn wherever its kind has a head
@@ -1708,7 +1731,8 @@ GtkWidget* StyleBar::buildHeads() {
     GtkStack* toolValue = nullptr;
     gtk_box_append(GTK_BOX(toolBox), headButton(
                                              _("Arrow head"), false, {all.begin() + 1, all.end()},
-                                             [](ArrowHead h) { return StyleEdit{.endHead = h}; }, &toolValue));
+                                             [](ArrowHead h) { return StyleEdit{.endHead = h}; }, &toolValue,
+                                             [](const StyleBarState& st) { return st.toolHeadStyle; }));
     gtk_box_append(GTK_BOX(group), toolBox);
 
     building->syncers.emplace_back([selectionBox, toolBox, startValue, endValue, toolValue](const StyleBarState& st) {
@@ -1806,7 +1830,7 @@ GtkWidget* StyleBar::buildFont() {
 
     gtk_box_append(GTK_BOX(group), stepper);
 
-    building->syncers.emplace_back([familyButton, familyLabel, sizeValue, items](const StyleBarState& st) {
+    building->syncers.emplace_back([familyButton, familyLabel, sizeButton, sizeValue, items](const StyleBarState& st) {
         gtk_widget_set_visible(familyButton, st.showFontFamily);
         if (st.showFontFamily) {
             if (st.fontFamily) {
@@ -1816,14 +1840,18 @@ GtkWidget* StyleBar::buildFont() {
                 gtk_label_set_text(GTK_LABEL(familyLabel), MIXED);
                 gtk_widget_set_tooltip_text(familyButton, _("Font family"));
             }
+            xoj::util::gtk::setAccessibleNameAndValue(familyButton, _("Font family"),
+                                                      st.fontFamily ? *st.fontFamily : std::string(_("Mixed")));
         }
         const std::optional<double>& size = st.fontSize;
         if (size) {
             gchar* text = g_strdup_printf("%g pt", *size);
             gtk_label_set_text(GTK_LABEL(sizeValue), text);
+            xoj::util::gtk::setAccessibleNameAndValue(sizeButton, _("Font size"), text);
             g_free(text);
         } else {
             gtk_label_set_text(GTK_LABEL(sizeValue), MIXED);
+            xoj::util::gtk::setAccessibleNameAndValue(sizeButton, _("Font size"), _("Mixed"));
         }
         for (auto& [item, value]: *items) {
             setSelectedClass(item, size && std::abs(*size - value) < 1e-6);
@@ -1897,7 +1925,7 @@ GtkWidget* StyleBar::buildTextStyle() {
 GtkWidget* StyleBar::buildTextColor() {
     GtkWidget* group = hbox(6);
     GtkWidget* colorButton = newColorButton(
-            _("Text colour"), [](const StyleBarState& st) { return st.textColor; },
+            _("Text colour"), _("Text colour"), [](const StyleBarState& st) { return st.textColor; },
             [this](Color c) { apply(StyleEdit{.textColor = c}); });
     gtk_widget_set_name(colorButton, "styleBarTextColor");
     gtk_box_append(GTK_BOX(group), colorButton);
@@ -1980,22 +2008,27 @@ GtkWidget* StyleBar::newHighlightControl() {
     });
 
     auto shownColor = std::make_shared<std::optional<Color>>();
-    building->syncers.emplace_back([toggle, value, none, shownColor, currentColor](const StyleBarState& st) {
-        const std::optional<Color> current = currentColor(st);
-        const Color c = opaque(current.value_or(st.lastTextHighlight));
-        if (*shownColor != c) {
-            *shownColor = c;
-            if (GtkWidget* old = gtk_stack_get_child_by_name(value, "chip")) {
-                gtk_stack_remove(value, old);
-            }
-            gtk_stack_add_named(value, preview::newHighlight(c), "chip");
-        }
-        gtk_stack_set_visible_child_name(value, st.textHighlight ? "chip" : "mixed");
-        setSelectedClass(none, st.textHighlight && !current);
-        if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)) != current.has_value()) {
-            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(toggle), current.has_value());
-        }
-    });
+    building->syncers.emplace_back(
+            [this, toggle, arrow, value, none, shownColor, currentColor](const StyleBarState& st) {
+                const std::optional<Color> current = currentColor(st);
+                xoj::util::gtk::setAccessibleNameAndValue(arrow, _("Highlight colors"),
+                                                          !st.textHighlight ? std::string(_("Mixed")) :
+                                                          current           ? colorName(*current) :
+                                                                              std::string(C_("highlight", "None")));
+                const Color c = opaque(current.value_or(st.lastTextHighlight));
+                if (*shownColor != c) {
+                    *shownColor = c;
+                    if (GtkWidget* old = gtk_stack_get_child_by_name(value, "chip")) {
+                        gtk_stack_remove(value, old);
+                    }
+                    gtk_stack_add_named(value, preview::newHighlight(c), "chip");
+                }
+                gtk_stack_set_visible_child_name(value, st.textHighlight ? "chip" : "mixed");
+                setSelectedClass(none, st.textHighlight && !current);
+                if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)) != current.has_value()) {
+                    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(toggle), current.has_value());
+                }
+            });
     return tray;
 }
 
@@ -2062,19 +2095,21 @@ GtkWidget* StyleBar::buildOpacity() {
     gtk_menu_button_set_child(GTK_MENU_BUTTON(button), label);
     gtk_box_append(GTK_BOX(group), button);
 
-    building->syncers.emplace_back([label, opacity, slider](const StyleBarState& st) {
+    building->syncers.emplace_back([button, label, opacity, slider](const StyleBarState& st) {
         if (slider->pressed || slider->pending) {
             return;
         }
         if (!st.opacity) {
             gtk_label_set_text(GTK_LABEL(label), MIXED);
             gtk_label_set_text(GTK_LABEL(opacity.valueLabel), MIXED);
+            xoj::util::gtk::setAccessibleNameAndValue(button, _("Opacity"), _("Mixed"));
             return;
         }
         const int pct = percent(*st.opacity);
         const std::string text = percentLabel(pct);
         gtk_label_set_text(GTK_LABEL(label), text.c_str());
         gtk_label_set_text(GTK_LABEL(opacity.valueLabel), text.c_str());
+        xoj::util::gtk::setAccessibleNameAndValue(button, _("Opacity"), text);
         slider->show(pct);
     });
     return group;
@@ -2310,11 +2345,19 @@ void StyleBar::chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optio
         std::weak_ptr<Controls> owner;
         ContextKind kind;
         size_t targetKey;
+        xoj::fonts::Description stored;  ///< The family which the window was opened for
     };
 
     GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(revealer));
+    xoj::fonts::Description stored(pango_font_description_new());
+    if (initialFamily) {
+        pango_font_description_set_family(stored.get(), initialFamily->c_str());
+    }
+    const auto shown = xoj::fonts::shownFont(stored.get());
     PangoFontFamily* initial =
-            initialFamily ? pango_font_map_get_family(xoj::fonts::fontMap(), initialFamily->c_str()) : nullptr;
+            initialFamily ?
+                    pango_font_map_get_family(xoj::fonts::fontMap(), pango_font_description_get_family(shown.get())) :
+                    nullptr;
     gtk_font_dialog_choose_family(
             dlg.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, initial, controls->newDialog(),
             +[](GObject* src, GAsyncResult* res, gpointer data) {
@@ -2326,8 +2369,11 @@ void StyleBar::chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optio
                     return;
                 }
                 const char* familyName = pango_font_family_get_name(chosen);
-                std::string family = familyName ? familyName : "";
+                xoj::fonts::Description answer(pango_font_description_new());
+                pango_font_description_set_family(answer.get(), familyName ? familyName : "");
                 g_object_unref(chosen);
+                const std::string family =
+                        pango_font_description_get_family(xoj::fonts::chosenFont(st->stored.get(), answer.get()).get());
                 const auto held = st->owner.lock();
                 if (family.empty() || !held) {
                     return;
@@ -2335,10 +2381,10 @@ void StyleBar::chooseFontFamily(const std::weak_ptr<Controls>& owner, std::optio
                 StyleBar* self = held->bar;
                 const StyleBarState now = self->source->state();
                 if (now.kind == st->kind && now.targetKey == st->targetKey) {
-                    self->apply(StyleEdit{.fontFamily = std::move(family)});
+                    self->apply(StyleEdit{.fontFamily = family});
                 }
             },
-            new DialogState{owner, last.kind, last.targetKey});
+            new DialogState{owner, last.kind, last.targetKey, std::move(stored)});
 }
 
 }  // namespace xoj::stylebar

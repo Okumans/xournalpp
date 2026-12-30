@@ -722,7 +722,7 @@ end
 local more = xoj.commands.add{ id = 'more', label = 'More', icon = 'list-add-symbolic', run = function() report('more') end }
 panel = xoj.panels.add{
   id = 'p', label = 'Rows', icon = 'view-list-symbolic', accelerator = '<Control><Shift>F9', buttons = { more },
-  run = function(row) report('run ' .. row.id) end,
+  run = function(row) report('run ' .. row.id .. (panel.selected == row and '' or ' not marked')) end,
   toggle = function(row, on) report('toggle ' .. row.id .. ' ' .. tostring(on)) done[row.id] = on show() end,
 }
 show()
@@ -735,7 +735,7 @@ show()
     t.settle(timeout=3)
     t.snap("open")
 
-    def does(what: Callable[[], None], expected: list[str], message: str) -> None:
+    def does(what: Callable[[], object], expected: list[str], message: str) -> None:
         seen = len(reported(t))
         what()
         t.wait_for(lambda: len(reported(t)) >= seen + len(expected), 3)
@@ -754,6 +754,15 @@ show()
     does(lambda: t.click(*panel_row(0), count=2), ["run 1"], "a double click runs it once")
     does(lambda: t.click(BOX_X, panel_row(1)[1]), ["toggle 2 true"], "a click on a box turns it, and runs nothing")
     does(lambda: t.click(BOX_X, panel_row(1)[1]), ["toggle 2 false"], "the next one turns it back")
+
+    def with_ctrl() -> None:
+        t.mod_down("ctrl")
+        t.click(*panel_row(2))
+        t.mod_up("ctrl")
+    does(with_ctrl, ["run 3"], "a click with Ctrl is a click, and the row stays marked")
+
+    does(lambda: (t.click(*panel_row(1)), t.key("Tab"), t.key("space")), ["run 2", "more"], "Tab goes to the buttons")
+    does(lambda: (t.combo("shift+Tab"), t.key("Return")), ["run 2"], "and Shift with Tab back to the row")
 
     def drag_away() -> None:
         t.drag([panel_row(0), panel_row(2)])

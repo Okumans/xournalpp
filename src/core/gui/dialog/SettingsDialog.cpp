@@ -56,7 +56,6 @@ using std::vector;
 
 constexpr auto UI_FILE = "settings.ui";
 constexpr auto UI_DIALOG_NAME = "settingsDialog";
-constexpr unsigned REFUSAL_SECONDS = 8;
 
 namespace {
 inline bool isActive(GtkWidget* w) {
@@ -409,7 +408,7 @@ void SettingsDialog::applyOnClose(bool runCallback) {
     if (pluginTab) {
         pluginTab->store([&](const std::string& refusal) {
             if (runCallback) {  // Else the other window may be going too
-                xoj::gui::showLongToast(toastOverlay.get(), refusal, REFUSAL_SECONDS);
+                xoj::gui::showLongToast(toastOverlay.get(), refusal, xoj::gui::REFUSAL_SECONDS);
             }
         });
     }

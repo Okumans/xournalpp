@@ -5,6 +5,8 @@
 
 #include <adwaita.h>
 
+#include "gui/FontWindows.h"           // for setFont, getFont, shownFont
+#include "util/GtkUtil.h"              // for setAccessibleNameAndValue
 #include "util/raii/AliveFlag.h"       // for AliveFlag
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 #include "util/raii/GObjectSPtr.h"     // for GObjectSPtr
@@ -18,10 +20,7 @@ namespace {
 
 constexpr double LARGEST_SIZE = 10000;
 
-struct DescriptionDeleter {
-    void operator()(PangoFontDescription* d) const { pango_font_description_free(d); }
-};
-using Description = std::unique_ptr<PangoFontDescription, DescriptionDeleter>;
+using xoj::fonts::Description;
 
 std::optional<std::pair<std::string, double>> toFont(const json::Value& value) {
     const auto* table = std::get_if<json::Object>(&value.data);
@@ -83,12 +82,10 @@ public:
     }
 
 private:
-    void display(const json::Value& value) override {
-        gtk_font_dialog_button_set_font_desc(button, describeFont(value).get());
-    }
+    void display(const json::Value& value) override { xoj::fonts::setFont(button, describeFont(value).get()); }
     json::Value read() const override {
-        const PangoFontDescription* chosen = gtk_font_dialog_button_get_font_desc(button);
-        return chosen ? valueOf(chosen) : getValue();
+        const auto chosen = xoj::fonts::getFont(button);
+        return chosen ? valueOf(chosen.get()) : getValue();
     }
 
     GtkFontDialogButton* button;
@@ -116,7 +113,7 @@ public:
         const auto text =
                 xoj::util::OwnedCString::assumeOwnership(pango_font_description_to_string(describeFont(value).get()));
         gtk_label_set_text(GTK_LABEL(label), text.get());
-        nameWithValue(widget, field, text.get());
+        xoj::util::gtk::setAccessibleNameAndValue(widget, field.getLabel(), text.get());
     }
 
 private:
@@ -136,11 +133,12 @@ private:
         };
         // GTK may answer after this object is gone
         gtk_font_dialog_choose_font(
-                dialog.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, describeFont(shown).get(), asking.get(),
-                done, new std::function<void(PangoFontDescription*)>(alive.bind([this](PangoFontDescription* chosen) {
+                dialog.get(), GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr,
+                xoj::fonts::shownFont(describeFont(shown).get()).get(), asking.get(), done,
+                new std::function<void(PangoFontDescription*)>(alive.bind([this](PangoFontDescription* chosen) {
                     asking.reset();
                     if (chosen) {
-                        host.choose(valueOf(chosen));
+                        host.choose(valueOf(xoj::fonts::chosenFont(describeFont(shown).get(), chosen).get()));
                     }
                 })));
     }

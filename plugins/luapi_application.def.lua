@@ -962,7 +962,8 @@ function app.registerPlaceholder(id, description) end
 function app.registerUi(opts) end
 
 --- Scrolls to the page specified relatively or absolutely (by default)
---- The page number is clamped to the range between the first and last page
+--- The page number is clamped to the range between the first and last page.
+--- If an action of the user runs the script, the first scroll to another page can be undone with "Back".
 --- 
 --- @param page integer (automatically clamped)
 --- @param relative boolean
@@ -1194,7 +1195,7 @@ local Tool = {}
 
 xoj.tools = {}
 
----A list of the plugin in the sidebar, see xoj.panels.add
+---A tab of the plugin in the sidebar, see xoj.panels.add
 ---@class Panel
 ---@field id string read only
 ---@field selected table|nil read only, the marked row: the table which the script gave
@@ -1411,10 +1412,10 @@ function Panel:remove() end
 
 --- Marks a row and brings it into sight, as a click does. Nothing is called, and the document stays where it is.
 --- 
---- @param id string|integer|nil the id of the row. nil: no row is marked
+--- @param row string|integer|table|nil the id of the row, or a row, of which only the `id` counts. nil: no row is marked
 --- 
 --- Example: panel:select(element.id)
-function Panel:select(id) end
+function Panel:select(row) end
 
 --- Gives the panel all its rows. Those it had before are gone. What is on the screen stays where it is, the marked row
 --- stays marked, and the keyboard stays on its row, if there is still a row with this `id`.
@@ -1694,8 +1695,8 @@ function xoj.events.on(event, run) end
 --- Example: local stamp = xoj.image("stamp.png")
 function xoj.image(name) end
 
---- Adds a panel: a tab of the sidebar. It shows a list, to which the script gives all its rows with panel:setRows(), as
---- often as something changes. A plugin has at most 4 panels.
+--- Adds a panel: a tab of the sidebar. What it can show so far is a list, to which the script gives all its rows with
+--- panel:setRows(), as often as something changes. A plugin has at most 4 panels.
 --- 
 --- There is also a command which opens it, in the menu of the plugin and in the command palette.
 --- 
@@ -1711,7 +1712,7 @@ function xoj.image(name) end
 ---  - toggle: function(row, on), called after a click on the box of a row or Space. The box shows what the row says: it
 ---    turns when the script sets the rows again, with another `checked`
 ---  - empty: the text in place of an empty list (default: "Nothing here"). It should say how to fill it
----  - buttons: 1 to 4 commands with an icon, as xoj.commands.add returned them: buttons below the list
+---  - buttons: 1 to 4 commands with an icon, as xoj.commands.add returned them: buttons at the bottom of the panel
 ---  - accelerator: keys which open the panel, as of xoj.commands.add
 --- @return Panel the panel
 --- 
@@ -1865,9 +1866,10 @@ function xoj.settings.set(name, value) end
 --- end)
 function xoj.timer(ms, run) end
 
---- Shows a short message above the canvas for a few seconds. The text is plain text, never markup, and is cut after 200
---- characters. A plugin has at most one message at a time: while it is there, a new one changes its text instead of
---- showing another. Before the window is up, the message waits for it.
+--- Shows a short message above the canvas for a few seconds. The text is plain text, never markup. It is shown on as
+--- many lines as it needs, and is cut after 200 characters or 5 lines of its own. A plugin has at most one message at a
+--- time: while it is there, a new one changes its text instead of showing another. Before the window is up, the message
+--- waits for it.
 --- 
 --- @param text string
 --- 

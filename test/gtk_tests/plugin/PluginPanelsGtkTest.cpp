@@ -19,6 +19,8 @@
 #include "../gui/SidebarGtkFixture.h"  // for PoisonFreedMemory
 #include "control/PageBackgroundChangeController.h"
 #include "control/files/DocumentOpener.h"
+#include "gui/widgets/ListContents.h"
+#include "gui/widgets/RowList.h"
 #include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -90,10 +92,11 @@ p:setRows{
     { id = 6, label = 'bad \xff byte' },
     { id = 7, label = '' },
     { id = 8, label = ('ä'):rep(3000) },
+    { id = 18 / 2, label = 'a\u{2028}b\u{2029}c\u{85}d' },
 }
 )LUA"));
     const Lines texts = rows();
-    ASSERT_EQ(texts.size(), 8U);
+    ASSERT_EQ(texts.size(), 9U);
     EXPECT_EQ(texts[0], "Plain");
     EXPECT_EQ(texts[1], "[x]|(icon)|All|More of it|12");
     EXPECT_EQ(texts[2], "[ ]|Open");
@@ -101,7 +104,19 @@ p:setRows{
     EXPECT_EQ(texts[4], "two lines and a tab");
     EXPECT_EQ(texts[5], "bad \uFFFD byte");
     EXPECT_EQ(g_utf8_strlen(texts[7].c_str(), -1), 1001);
+    EXPECT_EQ(texts[8], "a b c d") << "these begin a new line too";
     EXPECT_FALSE(label("Nothing here"));
+}
+
+TEST_F(PluginPanels, theTextOfAnEmptyListIsCleanToo) {
+    startWith(withPanel("", "empty = 'bad \\xff\\nbyte' .. ('x'):rep(3000)"));
+    GtkWidget* shown = findWidget(GTK_WIDGET(gtkWindow()), [](GtkWidget* w) {
+        return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w) && gtk_widget_has_css_class(w, "sidebar-list-empty");
+    });
+    ASSERT_TRUE(shown);
+    const std::string text = gtk_label_get_text(GTK_LABEL(shown));
+    EXPECT_EQ(text.rfind("bad \uFFFD bytexx", 0), 0U) << text.substr(0, 30);
+    EXPECT_EQ(g_utf8_strlen(text.c_str(), -1), 1001);
 }
 
 TEST_F(PluginPanels, anEmptyListSaysSo) {
@@ -162,6 +177,25 @@ TEST_F(PluginPanels, theKeyboard) {
     EXPECT_EQ(gtk_window_get_focus(gtkWindow()), xournal->getWidget());
 }
 
+/// The buttons are not behind all rows
+TEST_F(PluginPanels, tabLeavesTheList) {
+    // A box can take the keyboard for itself
+    startWith(withPanel(ABC + "cmd('boxes', function() p:setRows{ {id = 'a', label = 'A', checked = true} } end)",
+                        "buttons = { cmd('x', function() end) }"));
+    const auto tab = [&](GtkDirectionType direction) {
+        g_signal_emit_by_name(gtkWindow(), "move-focus", direction);
+        settle();
+    };
+    for (const char* text: {"A", "[x]|A"}) {
+        focus(text);
+        tab(GTK_DIR_TAB_FORWARD);
+        EXPECT_EQ(gtk_window_get_focus(gtkWindow()), button("Do x")) << text;
+        tab(GTK_DIR_TAB_BACKWARD);
+        EXPECT_EQ(withKeyboard(), text);
+        run("boxes");
+    }
+}
+
 TEST_F(PluginPanels, theCommandOpensItForTheKeyboard) {
     startWith(withPanel(ABC, "accelerator = '<Control><Alt>F9'"));
     control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
@@ -205,20 +239,32 @@ onRun = function(row) report(row == mine and row.data[1]) report(p.selected == m
 cmd('selected', function() report(p.selected and p.selected.id) end)
 cmd('select', function() p:select('a') end)
 cmd('none', function() p:select(nil) end)
-cmd('wrong', function() try(p.select, p, 'z') try(p.select, p, {}) end)
+cmd('again', function() p:select(nil) p:select(mine) p:select(p.selected) report(p.selected == mine) end)
+cmd('wrong', function()
+    for _, id in ipairs{ 'z', {}, { id = {} }, { id = 'z' }, { id = '' }, 1.5, true } do try(p.select, p, id) end
+end)
 )LUA"));
     run("selected");
     click("A");
     run("none");
+    EXPECT_EQ(marked(), "");
     run("selected");
     run("select");
     run("selected");
     EXPECT_EQ(output(), (Lines{"nil", "run a", "5", "true", "nil", "a"})) << "select() calls nothing";
     EXPECT_EQ(marked(), "A");
+    run("again");
+    EXPECT_EQ(marked(), "A");
     run("wrong");
     const Lines lines = output();
-    EXPECT_NE(lines.at(6).find("there is no row with the id \"z\""), std::string::npos) << lines.at(6);
-    EXPECT_NE(lines.at(7).find("the id must be a text"), std::string::npos) << lines.at(7);
+    ASSERT_EQ(lines.size(), 14U);
+    EXPECT_EQ(lines[6], "true") << "a row is as good as its id";
+    for (const size_t i: {7, 10}) {
+        EXPECT_NE(lines[i].find("there is no row with the id \"z\""), std::string::npos) << lines[i];
+    }
+    for (const size_t i: {8, 9, 11, 12, 13}) {
+        EXPECT_NE(lines[i].find("needs the id of a row, a row, or nil"), std::string::npos) << lines[i];
+    }
 }
 
 TEST_F(PluginPanels, whatIsWrongIsSaid) {
@@ -229,6 +275,8 @@ cmd('go', function()
     rows{ label = 'x' }
     rows{ id = '', label = 'x' }
     rows{ id = 1.5, label = 'x' }
+    rows{ id = 1, label = 'x', 5 }
+    rows{ id = 1, label = 'x', [true] = 5 }
     rows({ id = 1, label = 'x' }, { id = 2 })
     rows{ id = 17, lable = 'x' }
     rows{ id = 1, label = {} }
@@ -248,7 +296,9 @@ end)
     const Lines expected{"row 1 is not a table",
                          "row 1: needs an \"id\"",
                          "row 1: needs an \"id\"",
-                         "row 1: needs an \"id\"",
+                         "row 1: \"id\" must be a text or a whole number",
+                         "row 1 (1): has a value without a name",
+                         "row 1 (1): has a value without a name",
                          "row 2 (2): needs a \"label\"",
                          "row 1 (17): unknown field \"lable\"",
                          "row 1 (1): \"label\" must be a text",
@@ -633,6 +683,59 @@ cmd('without', function() many(1, 249) end)
     EXPECT_EQ(withKeyboard(), "Row 249") << "the nearest one";
 }
 
+/// The widgets of the rows are used again for others
+TEST_F(PluginPanels, aRowOutOfSightChangesNoOther) {
+    startWith(withPanel(MANY + R"LUA(
+cmd('go', function() many(1, 500) end)
+cmd('first', function()
+    local rows = {}
+    for n = 1, 500 do rows[n] = { id = n, label = (n <= 60 and 'Other ' or 'Row ') .. n } end
+    p:setRows(rows)
+end)
+)LUA"));
+    run("go");
+    gtk_adjustment_set_value(gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(list())), 10000);
+    settle();
+    run("first");
+    ASSERT_FALSE(rows().empty());
+    for (const std::string& text: rows()) {
+        EXPECT_EQ(text.rfind("Row ", 0), 0U) << text;
+    }
+}
+
+/// More changes than are made one by one. The row with the keyboard is out of sight, if there is one
+TEST_F(PluginPanels, whatIsSeenStaysWithoutTheKeyboard) {
+    startWith(withPanel(MANY + R"LUA(
+cmd('go', function() many(1, 2000) end)
+cmd('back', function() many(2000, 1, -1) end)
+)LUA"));
+    const auto first = [&] {
+        for (GtkWidget* w: rowWidgets()) {
+            if (yOf(textOf(w)) >= 0) {
+                return textOf(w);
+            }
+        }
+        return std::string();
+    };
+    for (const bool withFocus: {false, true}) {
+        run("go");
+        if (withFocus) {
+            gtk_adjustment_set_value(gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(list())), 0);
+            settle();
+            focus("Row 3");
+        }
+        gtk_adjustment_set_value(gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(list())), 30000);
+        settle();
+        const std::string seen = first();
+        const float y = yOf(seen);
+        ASSERT_NE(seen, "Row 3");
+        run("back");
+        ASSERT_TRUE(row(seen)) << seen << " is out of sight, now there is " << first();
+        EXPECT_NEAR(yOf(seen), y, gtk_widget_get_height(row(seen))) << withFocus;
+        EXPECT_EQ(withKeyboard() != "", withFocus) << "the keyboard is still in the list";
+    }
+}
+
 /// The rows are made again for each change of the document, which is not a change of the document
 TEST_F(PluginPanels, theRowsOfEachChange) {
     startWith(withPanel(R"LUA(
@@ -728,6 +831,41 @@ onToggle = function() p:remove() end
     EXPECT_NE(lines[3].find("was removed"), std::string::npos) << lines[3];
     EXPECT_FALSE(hasTab("calltest.p"));
 }
+
+/// A click has a time of its own: it takes nothing from the script which waits
+TEST_F(PluginPanels, aLongClickWhileTheScriptWaits) {
+    startWith(withPanel(ABC + R"LUA(
+local function spin(seconds) local start = os.clock() while os.clock() - start < seconds do end end
+cmd('wait', function()
+    app.changeActionState('grid-snapping', not app.getActionState('grid-snapping'))
+    spin(0.3)
+    report('goes on')
+end)
+onRun = function() spin(0.6) report('clicked') end
+)LUA"),
+              "timeLimit=0.8\n");
+    std::function<void()> user = [&]() { click("A"); };
+    auto action = control->getActionDatabase()->getAction(Action::GRID_SNAPPING);
+    const gulong handler = g_signal_connect(
+            action.get(), "notify::state",
+            G_CALLBACK(+[](GObject*, GParamSpec*, gpointer fn) { (*static_cast<std::function<void()>*>(fn))(); }),
+            &user);
+    control->getCommands().run("calltest.wait");
+    g_signal_handler_disconnect(action.get(), handler);
+    settle();
+    EXPECT_EQ(output(), (Lines{"run a", "clicked", "goes on"}));
+}
+
+#ifndef NDEBUG
+/// The first one would hear of nothing any more
+TEST_F(PluginPanels, thereIsOneListForTheRows) {
+    adw_init();
+    const auto contents = std::make_shared<xoj::gui::ListContents>();
+    const xoj::gui::RowList first(contents, {});
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_DEATH(xoj::gui::RowList(contents, {}), "changed");
+}
+#endif
 
 // The screen reader
 

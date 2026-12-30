@@ -106,7 +106,7 @@ public:
         shown = toNumber(value).value_or(0);
         const std::string text = textOf(shown);
         gtk_label_set_text(GTK_LABEL(label), text.c_str());
-        nameWithValue(button, field, text);
+        xoj::util::gtk::setAccessibleNameAndValue(button, field.getLabel(), text);
         entry.show(text);
         if (slider.show) {
             slider.show(shown);

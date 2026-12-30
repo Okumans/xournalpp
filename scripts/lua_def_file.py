@@ -394,7 +394,7 @@ if __name__ == "__main__":
         print("---@field id string", file=f_out)
         print("local Tool = {}\n", file=f_out)
         print("xoj.tools = {}\n", file=f_out)
-        print("---A list of the plugin in the sidebar, see xoj.panels.add", file=f_out)
+        print("---A tab of the plugin in the sidebar, see xoj.panels.add", file=f_out)
         print("---@class Panel", file=f_out)
         print("---@field id string read only", file=f_out)
         print("---@field selected table|nil read only, the marked row: the table which the script gave", file=f_out)

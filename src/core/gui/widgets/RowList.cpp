@@ -6,6 +6,7 @@
 #include <utility>        // for exchange, move
 
 #include "gui/toolbarMenubar/ToolbarIcon.h"  // for newToolbarIcon
+#include "util/Assert.h"                     // for xoj_assert
 #include "util/GtkUtil.h"                    // for setAccessibleLabel, setTooltipWhenEllipsized
 #include "util/PlaceholderString.h"          // for PlaceholderString
 #include "util/i18n.h"                       // for _, _F, FS
@@ -148,6 +149,8 @@ RowList::RowList(std::shared_ptr<ListContents> contents, RowListSpec spec):
     gtk_widget_add_css_class(notShownLabel, "caption");
     gtk_box_append(GTK_BOX(widget.get()), notShownLabel);
 
+    // They tell one list only: a second one would leave the first without news, and take them from it when it goes
+    xoj_assert(!this->contents->changed);
     this->contents->changed = [this]() { scheduleUpdate(); };
     g_signal_connect(widget.get(), "map",
                      G_CALLBACK(+[](GtkWidget*, gpointer self) { static_cast<RowList*>(self)->scheduleUpdate(); }),
@@ -168,7 +171,8 @@ void RowList::makeList() {
     store.reset(g_list_store_new(xoj_panel_row_get_type()), xoj::util::adopt);
     selection.reset(gtk_single_selection_new(G_LIST_MODEL(g_object_ref(store.get()))), xoj::util::adopt);
     gtk_single_selection_set_autoselect(selection.get(), false);
-    gtk_single_selection_set_can_unselect(selection.get(), true);
+    // A click with Ctrl marks the row as every click does, see updateSelection()
+    gtk_single_selection_set_can_unselect(selection.get(), false);
     gtk_single_selection_set_selected(selection.get(), GTK_INVALID_LIST_POSITION);
     selectionHandler = g_signal_connect(
             selection.get(), "notify::selected-item", G_CALLBACK(+[](GObject* selection, GParamSpec*, gpointer d) {
@@ -189,6 +193,8 @@ void RowList::makeList() {
                      G_CALLBACK(+[](GtkListItemFactory*, GtkListItem* item, gpointer) { unbindRow(item); }), nullptr);
 
     list = GTK_LIST_VIEW(gtk_list_view_new(GTK_SELECTION_MODEL(g_object_ref(selection.get())), factory));
+    // The arrows go from row to row. Tab goes on to what is below the list, which would be far with many rows
+    gtk_list_view_set_tab_behavior(list, GTK_LIST_TAB_ITEM);
     gtk_widget_add_css_class(GTK_WIDGET(list), "navigation-sidebar");
     gtk_widget_add_css_class(GTK_WIDGET(list), "sidebar-list");
     xoj::util::gtk::setAccessibleLabel(GTK_WIDGET(list), spec.name.c_str());
@@ -240,8 +246,10 @@ void RowList::setupRow(GtkListItem* item, RowList* self) {
 
     widgets->box = gtk_check_button_new();
     gtk_widget_set_valign(widgets->box, GTK_ALIGN_CENTER);
-    // Space on the row does the same: one stop for the keyboard is enough
+    // Space on the row does the same: one stop for the keyboard is enough. A check button which is only not focusable
+    // would still answer Tab, and the keyboard would never leave the row
     gtk_widget_set_focusable(widgets->box, false);
+    gtk_widget_set_can_focus(widgets->box, false);
     g_signal_connect(widgets->box, "toggled", G_CALLBACK(+[](GtkCheckButton* box, gpointer d) {
                          auto* self = static_cast<RowList*>(d);
                          const RowWidgets* widgets = widgetsAround(GTK_WIDGET(box), self->list);
@@ -325,6 +333,13 @@ const ListRow* RowList::getFocusedRow() const {
     return widgets ? widgets->shown->row : nullptr;
 }
 
+bool RowList::isInSight(GtkWidget* inside) const {
+    graphene_rect_t bounds;
+    return gtk_widget_get_mapped(inside) && gtk_widget_compute_bounds(inside, scroller, &bounds) &&
+           bounds.origin.y + bounds.size.height > 0 &&
+           bounds.origin.y < static_cast<float>(gtk_widget_get_height(scroller));
+}
+
 std::optional<size_t> RowList::findFirstVisible() const {
     std::optional<size_t> first;
     float top = 0;
@@ -344,14 +359,22 @@ std::optional<size_t> RowList::findFirstVisible() const {
 void RowList::update() {
     const ListRow* focused = getFocusedRow();
     const std::string focusedId = focused ? focused->id : "";
+    const auto seen = findFirstVisible();
+    const std::string seenId = seen ? rowAt(store.get(), *seen)->row->id : "";
+    // Where the keyboard goes if its row does not keep it
+    std::string nextId = focusedId;
     size_t focusedPlace = 0;
     if (focused) {
-        focusedPlace = gtk_list_item_get_position(
-                widgetsAround(gtk_root_get_focus(gtk_widget_get_root(widget.get())), list)->item);
+        GtkWidget* focus = gtk_root_get_focus(gtk_widget_get_root(widget.get()));
+        focusedPlace = gtk_list_item_get_position(widgetsAround(focus, list)->item);
+        // Bringing its row back into sight would take away what the user looks at
+        if (seen && !isInSight(focus)) {
+            nextId = seenId;
+        }
     }
 
     g_signal_handler_block(selection.get(), selectionHandler);
-    replaceRows();
+    const bool manyWent = replaceRows(seen) > MAX_CHANGES;
     updateSelection();
     g_signal_handler_unblock(selection.get(), selectionHandler);
 
@@ -364,11 +387,15 @@ void RowList::update() {
         gtk_label_set_text(GTK_LABEL(notShownLabel), FS(_F("{1} more are not shown") % notShown).c_str());
     }
 
+    if (const auto place = manyWent ? contents->find(seenId) : std::nullopt) {
+        // GTK keeps the place of a row of its own choice, which may be one of them
+        gtk_list_view_scroll_to(list, static_cast<guint>(*place), GTK_LIST_SCROLL_NONE, nullptr);
+    }
     if (!focusedId.empty()) {
         if (rows.empty()) {
             spec.leave();
         } else if (const ListRow* now = getFocusedRow(); !now || now->id != focusedId) {
-            const size_t place = contents->find(focusedId).value_or(std::min(focusedPlace, rows.size() - 1));
+            const size_t place = contents->find(nextId).value_or(std::min(focusedPlace, rows.size() - 1));
             gtk_list_view_scroll_to(list, static_cast<guint>(place), GTK_LIST_SCROLL_FOCUS, nullptr);
         }
     }
@@ -377,7 +404,7 @@ void RowList::update() {
     }
 }
 
-void RowList::replaceRows() {
+size_t RowList::replaceRows(std::optional<size_t> firstVisible) {
     const auto& rows = contents->getRows();
     const size_t oldCount = g_list_model_get_n_items(G_LIST_MODEL(store.get()));
     std::unordered_map<std::string, size_t> before;
@@ -406,9 +433,11 @@ void RowList::replaceRows() {
             }
         }
     }
-    const auto changes = findListChanges(oldCount, oldPlaces, MAX_CHANGES, findFirstVisible());
+    const auto changes = findListChanges(oldCount, oldPlaces, MAX_CHANGES, firstVisible);
+    size_t replaced = 0;
     // From the end, so that the places of the others stay right
     for (auto change = changes.rbegin(); change != changes.rend(); ++change) {
+        replaced += change->count;
         std::vector<gpointer> added;
         added.reserve(change->newCount);
         for (size_t i = 0; i < change->newCount; ++i) {
@@ -417,11 +446,14 @@ void RowList::replaceRows() {
         g_list_store_splice(store.get(), static_cast<guint>(change->at), static_cast<guint>(change->count),
                             added.data(), static_cast<guint>(added.size()));
     }
+    return replaced;
 }
 
 void RowList::updateSelection() {
     const auto place = contents->find(contents->getSelected());
+    gtk_single_selection_set_can_unselect(selection.get(), true);
     gtk_single_selection_set_selected(selection.get(), place ? static_cast<guint>(*place) : GTK_INVALID_LIST_POSITION);
+    gtk_single_selection_set_can_unselect(selection.get(), false);
 }
 
 bool RowList::keyPressed(guint key, GdkModifierType modifiers) {

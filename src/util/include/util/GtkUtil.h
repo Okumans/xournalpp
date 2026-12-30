@@ -11,6 +11,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 
 #include <cairo.h>
 #include <gtk/gtk.h>
@@ -38,6 +39,8 @@ void insertActionGroup(GtkWidget* widget, const char* prefix, GActionGroup* grou
  * dot, a drawing, "—")
  */
 void setAccessibleLabel(GtkWidget* widget, const char* label);
+/// The name of a button which shows a value: a screen reader reads both
+void setAccessibleNameAndValue(GtkWidget* widget, const std::string& name, const std::string& value);
 
 /**
  * @brief A screen reader says the text now. Use it in place of gtk_accessible_announce(), which crashes with GTK 4.14

@@ -16,10 +16,9 @@
 #include <functional>  // for function
 #include <memory>      // for shared_ptr, enable_shared_from_this
 #include <string>      // for string
-#include <variant>     // for variant
 #include <vector>      // for vector
 
-#include "model/Ids.h"  // for ElementId, LayerId, PageId
+#include "model/DocumentTarget.h"  // for DocumentTarget
 
 class LuaFunction;
 class Plugin;
@@ -31,9 +30,6 @@ struct ListRow;
 }  // namespace xoj::gui
 
 namespace xoj::plugin {
-
-/// A place in the document. It may be gone
-using DocumentTarget = std::variant<std::monostate, PageId, LayerId, ElementId>;
 
 /// What the script says about the list, checked
 struct ListDefinition {
