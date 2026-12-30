@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * docs/plugins/forms.md: its examples are scripts which load
+ * docs/plugins: the examples are scripts which load
  *
  * @license GNU GPLv2 or later
  */
@@ -31,8 +31,10 @@ std::string textOf(const fs::path& file) {
     return text.str();
 }
 
-std::vector<std::string> examples() {
-    const std::string page = textOf(PROJECT / "docs" / "plugins" / "forms.md");
+std::string pageOf(const char* name) { return textOf(PROJECT / "docs" / "plugins" / name); }
+
+std::vector<std::string> examples(const char* name) {
+    const std::string page = pageOf(name);
     const std::string begin = "```lua\n";
     std::vector<std::string> found;
     for (size_t at = page.find(begin); at != std::string::npos; at = page.find(begin, at)) {
@@ -42,7 +44,7 @@ std::vector<std::string> examples() {
     return found;
 }
 
-class FormsDocumentation: public LuaApiTest {
+class PluginDocumentation: public LuaApiTest {
 protected:
     void SetUp() override {
         LuaApiTest::SetUp();
@@ -50,8 +52,8 @@ protected:
     }
 };
 
-TEST_F(FormsDocumentation, everyExampleLoads) {
-    const auto all = examples();
+TEST_F(PluginDocumentation, everyExampleOfAFormLoads) {
+    const auto all = examples("forms.md");
     ASSERT_GE(all.size(), 5U);
     const std::string stamp = (PROJECT / "plugins" / "DrawingTools" / "stamp.png").string();
     for (const std::string& example: all) {
@@ -69,10 +71,24 @@ TEST_F(FormsDocumentation, everyExampleLoads) {
     }
 }
 
-TEST_F(FormsDocumentation, theStampIsTheOneWhichIsShipped) {
-    EXPECT_NE(textOf(PROJECT / "docs" / "plugins" / "forms.md")
-                      .find(textOf(PROJECT / "plugins" / "DrawingTools" / "stamp.lua")),
-              std::string::npos);
+TEST_F(PluginDocumentation, theStampIsTheOneWhichIsShipped) {
+    EXPECT_NE(pageOf("forms.md").find(textOf(PROJECT / "plugins" / "DrawingTools" / "stamp.lua")), std::string::npos);
+}
+
+TEST_F(PluginDocumentation, everyExampleOfAPanelLoads) {
+    const auto all = examples("panels.md");
+    ASSERT_EQ(all.size(), 2U);
+    for (const std::string& example: all) {
+        TestPlugin& p = load(example, "api=2\npermissions=\n");
+        EXPECT_TRUE(p.valid()) << p.loadProblem() << "\n" << example;
+        pump();
+        EXPECT_TRUE(messageDialogs().empty()) << example;
+        plugins.clear();
+    }
+}
+
+TEST_F(PluginDocumentation, theHeadingsAreThoseWhichAreShipped) {
+    EXPECT_NE(pageOf("panels.md").find(textOf(PROJECT / "plugins" / "Headings" / "main.lua")), std::string::npos);
 }
 
 }  // namespace

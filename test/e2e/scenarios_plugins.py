@@ -1,6 +1,7 @@
 """Commands of plugins with real keys: which of two commands with the same accelerator runs."""
 from __future__ import annotations
 
+import gzip
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -774,3 +775,48 @@ show()
     t.key("Escape")
     does(lambda: t.key("Return"), [], "after Escape, Enter is no key of the list")
     t.check(t.alive(), "application alive")
+
+
+def headings_doc(t: T) -> Path:
+    """Three pages with large and small texts."""
+    pages = (("Harbour visit", 24), ("Boats and their names", 18), ("a small remark", 12)), (("Lighthouse", 24),), (
+        ("What we want to see next time when the weather is better", 20),)
+    xml = '<?xml version="1.0"?><xournal creator="xopp-e2e" fileversion="4">'
+    for texts in pages:
+        lines = "".join(f'<text font="Sans" size="{size}" x="60" y="{60 + 120 * i}" color="#000000ff">{words}</text>'
+                        for i, (words, size) in enumerate(texts))
+        xml += ('<page width="800" height="480"><background type="solid" color="#ffffffff" style="plain"/>'
+                f"<layer>{lines}</layer></page>")
+    path = t.work / "harbour.xopp"
+    with gzip.open(path, "wb") as f:
+        f.write((xml + "</xournal>").encode())
+    return path
+
+
+def headings_look(t: T, variant: str) -> None:
+    t.launch(headings_doc(t), plugins=["Headings"], settings=app_settings(themeVariant=variant, sidebarWidth="260"))
+    t.settle()
+    t.command("Show Headings")
+    t.settle(timeout=3)
+    t.park_pointer()
+    before = t.snap("listed")
+    t.check(before.exists(), "the panel is open")
+    page = t.frame()
+    t.click(*panel_row(3))
+    t.settle(timeout=3)
+    t.check(frame_diff(region(page, 400, 120, 1200, 600), region(t.frame(), 400, 120, 1200, 600)) > 300,
+            "a click goes to the page of the heading")
+    t.snap("third page")
+    t.check(t.alive(), "application alive")
+
+
+@scenario("plugins.headings_light", "plugins")
+def headings_light(t: T) -> None:
+    """The shipped plugin Headings: a click goes to the text."""
+    headings_look(t, "forceLight")
+
+
+@scenario("plugins.headings_dark", "plugins")
+def headings_dark(t: T) -> None:
+    """The same in the dark."""
+    headings_look(t, "forceDark")
