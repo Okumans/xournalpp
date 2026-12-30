@@ -13,16 +13,16 @@
 
 #include <cstddef>  // for size_t
 #include <list>     // for list
+#include <map>      // for map
 #include <memory>   // for shared_ptr
 #include <mutex>    // for mutex
 #include <optional>
-#include <unordered_map>
 #include <unordered_set>
 
 #include <cairo.h>  // for cairo_t, cairo_surface_t
 
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
-#include "pdf/base/XojPdfPage.h"      // for XojPdfPageSPtr
+#include "util/Range.h"               // for Range
 
 namespace xoj::view {
 class Mask;
@@ -47,6 +47,9 @@ public:
      * @param pdfPageNo The page number (in the pdf document)
      * @param zoom Pixels per page unit, including the target device scale
      * @param pageWidth/pageHeight Xournal++ page dimensions
+     *
+     * Of a page which is large at this zoom (see xoj::view::WHOLE_PAGE_PIXELS), only the part in the clip of the
+     * context is rendered and kept.
      */
     void render(cairo_t* cr, size_t pdfPageNo, double zoom, double pageWidth, double pageHeight);
 
@@ -82,19 +85,28 @@ public:
     static void renderMissingPdfPage(cairo_t* cr, double pageWidth, double pageHeight);
 
 private:
+    /// A page may be cached as a whole, and besides in part, more finely
+    struct EntryKey {
+        size_t pdfPageNo;
+        bool whole;
+        bool operator<(const EntryKey& o) const {
+            return pdfPageNo != o.pdfPageNo ? pdfPageNo < o.pdfPageNo : whole < o.whole;
+        }
+    };
+
     void setRefreshThresholdLocked(double percentDifference);
     void setMaxSizeLocked(size_t newSize);
     void setMaxBytesLocked(size_t newMaxBytes);
     void eraseEntryLocked(std::list<std::shared_ptr<const PdfCacheEntry>>::iterator it);
 
     /**
-     * @brief Look up a cache entry for the page with number pdfPageNo and promote it to MRU.
+     * @brief Look up a cache entry and promote it to MRU.
      */
-    std::shared_ptr<const PdfCacheEntry> lookupLocked(size_t pdfPageNo);
+    std::shared_ptr<const PdfCacheEntry> lookupLocked(const EntryKey& key);
     /**
      * @brief Push a cache entry
      */
-    std::shared_ptr<const PdfCacheEntry> cacheLocked(size_t pdfPageNo, XojPdfPageSPtr popplerPage,
+    std::shared_ptr<const PdfCacheEntry> cacheLocked(const EntryKey& key, const Range& pageRange,
                                                      xoj::view::Mask&& buffer);
 
 private:
@@ -104,7 +116,7 @@ private:
     mutable std::mutex cacheMutex;
 
     std::list<std::shared_ptr<const PdfCacheEntry>> data;
-    std::unordered_map<size_t, std::list<std::shared_ptr<const PdfCacheEntry>>::iterator> pageIndex;
+    std::map<EntryKey, std::list<std::shared_ptr<const PdfCacheEntry>>::iterator> pageIndex;
     size_t maxSize = 0;
     size_t currentBytes = 0;
     size_t maxBytes = 128U * 1024U * 1024U;

@@ -94,9 +94,13 @@ void StrokeView::paint(const Context& ctx) const {
         const double zoom = std::max(matrix.xx, matrix.yy);
 
         /**
-         * Create a mask tailored to the stroke's bounding box
+         * Create a mask tailored to the stroke's bounding box, as far as it is drawn
          */
-        mask = Mask::createForTarget(cairo_get_target(ctx.cr), ctx.dpiScale, Range(s->getBoundingBox()), zoom);
+        const Range box = Mask::drawnPartOf(Range(s->getBoundingBox()), ctx.cr);
+        if (!box.isValid()) {
+            return;
+        }
+        mask = Mask::createForTarget(cairo_get_target(ctx.cr), ctx.dpiScale, box, zoom);
         cr = mask.get();
     }
 

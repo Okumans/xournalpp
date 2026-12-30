@@ -141,12 +141,16 @@ void XojPageView::setIsVisible(bool visible) {
     }
 }
 
+void XojPageView::resetRenderedPartsLocked() {
+    this->buffer.reset();
+    this->overview.reset();
+    ++this->bufferGeneration;
+}
+
 void XojPageView::deleteViewBuffer() {
     {
         std::lock_guard lock(this->drawingMutex);
-        this->buffer.reset();
-        this->textureCache.reset();
-        this->markBufferFullDirtyLocked();
+        resetRenderedPartsLocked();
     }
     if (this->xournal) {
         if (auto* mc = this->xournal->getMediaAnimationController()) {
@@ -163,9 +167,7 @@ bool XojPageView::tryDeleteViewBuffer() {
         if (!lock.owns_lock()) {
             return false;
         }
-        this->buffer.reset();
-        this->textureCache.reset();
-        this->markBufferFullDirtyLocked();
+        resetRenderedPartsLocked();
     }
     if (this->xournal) {
         if (auto* mc = this->xournal->getMediaAnimationController()) {
@@ -179,9 +181,8 @@ bool XojPageView::tryDeleteViewBuffer() {
 
 void XojPageView::clearTextureCache() {
     std::lock_guard lock(this->drawingMutex);
-    this->textureCache.reset();
-    this->bufferFullDirty = true;
-    this->bufferDirtyRange = Range();
+    this->buffer.clearTextures();
+    this->overview.clearTextures();
 }
 
 uint64_t XojPageView::getBufferGeneration() const {
@@ -189,22 +190,25 @@ uint64_t XojPageView::getBufferGeneration() const {
     return this->bufferGeneration;
 }
 
-void XojPageView::markBufferFullDirtyLocked() {
-    ++this->bufferGeneration;
-    this->bufferFullDirty = true;
-    this->bufferDirtyRange = Range();
+Range XojPageView::getPageRange() const { return Range(0, 0, this->page->getWidth(), this->page->getHeight()); }
+
+Range XojPageView::getCanvasArea() const {
+    Layout* layout = this->xournal->getLayout();
+    if (!layout) {
+        return Range();  // The canvas is being torn down
+    }
+    const auto area = layout->getVisibleRect();
+    if (area.width <= 0 || area.height <= 0) {
+        return Range();  // The canvas has no size yet
+    }
+    const auto pos = getPixelPosition();
+    const double zoom = getZoom();
+    return Range((area.x - pos.x) / zoom, (area.y - pos.y) / zoom, (area.x + area.width - pos.x) / zoom,
+                 (area.y + area.height - pos.y) / zoom);
 }
 
-void XojPageView::markBufferRangeDirtyLocked(const Range& rg) {
-    ++this->bufferGeneration;
-    if (!this->bufferFullDirty) {
-        if (rg.isValid() && !rg.empty()) {
-            this->bufferDirtyRange = this->bufferDirtyRange.isValid() ? this->bufferDirtyRange.unite(rg) : rg;
-        } else {
-            this->bufferFullDirty = true;
-            this->bufferDirtyRange = Range();
-        }
-    }
+auto XojPageView::planRender(double zoom, int dpiScale) const -> xoj::view::RenderTarget {
+    return xoj::view::planRender(getPageRange(), zoom, dpiScale, getCanvasArea());
 }
 
 auto XojPageView::containsPoint(int x, int y, bool local) const -> bool {
@@ -1152,11 +1156,22 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
     return false;
 }
 
-void XojPageView::requestRenderLocked(double zoom, int dpiScale) {
-    this->requestedZoom = zoom;
-    this->requestedDpiScale = dpiScale;
+void XojPageView::requestLookLocked() {
     this->requestedLook = {this->xournal->getControl()->getToolHandler()->activeCanvasTool().fadesSilentElements(),
                            this->settings->getCanvasColor(CanvasRole::LinkHighlight), hiddenElements()};
+}
+
+bool XojPageView::requestTargetLocked(const xoj::view::RenderTarget& target) {
+    requestLookLocked();
+    const auto& scheduled = this->requestedTarget;
+    if (this->rerenderTargetScheduled && scheduled.zoom == target.zoom && scheduled.dpiScale == target.dpiScale &&
+        xoj::view::isPartSufficient(scheduled.part, target.page, target.zoom, getCanvasArea())) {
+        return false;
+    }
+    this->requestedTarget = target;
+    this->renderNewTarget = true;
+    this->rerenderTargetScheduled = true;
+    return true;
 }
 
 auto XojPageView::hiddenElements() const -> xoj::view::HiddenElementsPtr {
@@ -1177,11 +1192,13 @@ void XojPageView::rerenderPage(bool sizeChanged) {
     // The background (PDF document, PDF page, page type...) may have changed: forget what is known about its links
     this->links.pageChanged();
     this->lastHoverSample.reset();
+    const auto target = planRender(this->getZoom(), this->getDpiScaleFactor());
     {
         std::lock_guard lock(this->repaintRectMutex);
         this->rerenderComplete = true;
         this->sizeChanged = this->sizeChanged || sizeChanged;
-        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
+        this->requestedTarget = target;
+        requestLookLocked();
         this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
@@ -1198,30 +1215,26 @@ void XojPageView::refreshLinkMarks() {
 }
 
 void XojPageView::rerenderPageForPreload(std::uint64_t generation) {
+    const auto target = planRender(this->getZoom(), this->getDpiScaleFactor());
     {
         std::lock_guard lock(this->repaintRectMutex);
-        this->rerenderComplete = true;
-        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
-        this->rerenderTargetScheduled = true;
+        if (!requestTargetLocked(target)) {
+            return;
+        }
         this->pendingPreloadGeneration = generation;
     }
     this->xournal->getControl()->getScheduler()->addPreloadPage(this, generation);
 }
 
 void XojPageView::rerenderPageForTarget(double zoom, int dpiScale) {
+    const auto target = planRender(zoom, dpiScale);
     {
         std::lock_guard lock(this->repaintRectMutex);
-        const bool alreadyScheduled =
-                this->rerenderTargetScheduled && this->requestedZoom == zoom && this->requestedDpiScale == dpiScale;
-        requestRenderLocked(zoom, dpiScale);
-        if (alreadyScheduled) {
+        if (!requestTargetLocked(target)) {
             return;
         }
-        this->rerenderComplete = true;
-        this->rerenderTargetScheduled = true;
         this->pendingPreloadGeneration.reset();
     }
-    this->links.pageChanged();
     this->lastHoverSample.reset();
     this->xournal->getControl()->getScheduler()->addRerenderPage(this);
 }
@@ -1229,7 +1242,7 @@ void XojPageView::rerenderPageForTarget(double zoom, int dpiScale) {
 void XojPageView::clearCancelledPreload(std::uint64_t expectedGeneration) {
     std::lock_guard lock(this->repaintRectMutex);
     if (this->pendingPreloadGeneration == expectedGeneration) {
-        this->rerenderComplete = false;
+        this->renderNewTarget = false;
         this->rerenderTargetScheduled = false;
         this->pendingPreloadGeneration.reset();
     }
@@ -1238,6 +1251,7 @@ void XojPageView::clearCancelledPreload(std::uint64_t expectedGeneration) {
 void XojPageView::clearCancelledRender() {
     std::lock_guard lock(this->repaintRectMutex);
     this->rerenderComplete = false;
+    this->renderNewTarget = false;
     this->rerenderTargetScheduled = false;
     this->pendingPreloadGeneration.reset();
 }
@@ -1259,12 +1273,20 @@ void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg)
         bool drewOnBuffer = false;
         {
             std::lock_guard lock(this->drawingMutex);
-            if (auto cr = buffer.get(); cr && this->buffer.getZoom() == xournal->getZoom() &&
-                                        this->buffer.getDpiScale() == static_cast<double>(this->getDpiScaleFactor())) {
-                v->drawWithoutDrawingAids(cr);
-                // Only the tiles under what the view painted are copied into textures again
-                this->markBufferRangeDirtyLocked(v->getDrawnRange());
-                updatedBufferGen = this->bufferGeneration;
+            // Without a buffer the page is not rendered at this place yet, and only seen in the overview
+            if (this->buffer.isRenderedFor(xournal->getZoom(), this->getDpiScaleFactor()) ||
+                (!this->buffer.isInitialized() && this->overview.isInitialized())) {
+                for (auto* part: {&this->buffer, &this->overview}) {
+                    if (part->isInitialized()) {
+                        v->drawWithoutDrawingAids(part->getContext());
+                        // Only the tiles under what the view painted are copied into textures again
+                        part->markDirty(v->getDrawnRange());
+                    }
+                }
+                if (this->rendering) {
+                    this->drawnWhileRendering.push_back(v->getDrawnRange());
+                }
+                updatedBufferGen = ++this->bufferGeneration;
                 drewOnBuffer = true;
             } else {
                 rerenderPage();
@@ -1327,31 +1349,27 @@ void XojPageView::rerenderRect(double x, double y, double width, double height) 
     this->lastHoverSample.reset();
     auto rect = Rectangle<double>{x, y, width, height};
 
-    bool promotePreload = false;
     {
         std::lock_guard lock(this->repaintRectMutex);
-        requestRenderLocked(this->getZoom(), this->getDpiScaleFactor());
+        requestLookLocked();
         if (this->rerenderComplete) {
-            if (this->pendingPreloadGeneration.has_value()) {
-                this->pendingPreloadGeneration.reset();
-                promotePreload = true;
-            } else {
+            return;
+        }
+        // The queued job becomes one which is not cancelled
+        const bool promotePreload = this->pendingPreloadGeneration.has_value();
+        this->pendingPreloadGeneration.reset();
+        // its faster to redraw only one rect than repaint twice the same area
+        // so loop through the rectangles to be redrawn, if new rectangle
+        // intersects any of them, replace it by the union with the new one
+        const auto it = std::find_if(this->rerenderRects.begin(), this->rerenderRects.end(),
+                                     [&rect](const auto& r) { return r.intersects(rect).has_value(); });
+        if (it == this->rerenderRects.end()) {
+            this->rerenderRects.push_back(rect);
+        } else {
+            it->unite(rect);
+            if (!promotePreload) {
                 return;
             }
-        }
-        if (!promotePreload) {
-            this->pendingPreloadGeneration.reset();
-            for (auto&& r: this->rerenderRects) {
-                // its faster to redraw only one rect than repaint twice the same area
-                // so loop through the rectangles to be redrawn, if new rectangle
-                // intersects any of them, replace it by the union with the new one
-                if (r.intersects(rect)) {
-                    r.unite(rect);
-                    return;
-                }
-            }
-
-            this->rerenderRects.push_back(rect);
         }
     }
 
@@ -1524,19 +1542,25 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     {
         std::lock_guard lock(this->drawingMutex);  // Lock the mutex first
         xoj::util::CairoSaveGuard saveGuard(cr);   // see comment at the end of the scope
-        if (!this->buffer.isInitialized()) {
+        const bool hasBuffer = this->buffer.isInitialized();
+        const bool hasOverview = this->overview.isInitialized();
+        if (!hasBuffer && !hasOverview) {
             drawLoadingPage(cr);
             return true;
         }
 
         const int dpiScale = this->getDpiScaleFactor();
-        const bool scaledPreview =
-                this->buffer.getZoom() != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale);
-        if (scaledPreview) {
+        const bool scaledPreview = !this->buffer.isRenderedFor(zoom, dpiScale);
+        const Range visible = getCanvasArea().intersect(getPageRange());
+        if (scaledPreview || !xoj::view::coversArea(this->buffer.getExtent(), visible)) {
             rerenderPageForTarget(zoom, dpiScale);
+            if (hasOverview) {
+                this->overview.paintCopyTo(cr, CAIRO_FILTER_BILINEAR);
+            }
         }
-        this->buffer.paintTo(cr, scaledPreview ? CAIRO_FILTER_FAST : CAIRO_FILTER_GOOD);
-        this->bufferLinked = true;
+        if (hasBuffer) {
+            this->buffer.paintCopyTo(cr, scaledPreview ? CAIRO_FILTER_FAST : CAIRO_FILTER_GOOD);
+        }
     }  // Restore the state of cr and then release the mutex
        // restoring the state of cr ensures this->buffer.surface is not longer referenced as the source in cr.
 
@@ -1570,105 +1594,42 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     return true;
 }
 
-bool XojPageView::syncAndCollectTextureTiles(double zoom, int dpiScale, std::vector<PageTextureTile>& outTiles,
-                                             TextureSyncInfo& info) {
+bool XojPageView::syncAndCollectTextureTiles(double zoom, int dpiScale, const Range& visible,
+                                             std::vector<PageTextureTile>& outTiles, TextureSyncInfo& info) {
     outTiles.clear();
     info = {};
+    const Range pageRange = getPageRange();
+    const Range visiblePart = visible.intersect(pageRange);
+    const Range area = xoj::view::withMargin(visiblePart, xoj::view::TEXTURE_MARGIN, zoom);
 
     std::lock_guard lock(this->drawingMutex);
-    if (!this->buffer.isInitialized()) {
+    const bool hasBuffer = this->buffer.isInitialized();
+    const bool hasOverview = this->overview.isInitialized();
+    if (!hasBuffer && !hasOverview) {
         return false;
     }
-
-    cairo_surface_t* surf = cairo_get_target(this->buffer.get());
-    if (!surf || cairo_surface_get_type(surf) != CAIRO_SURFACE_TYPE_IMAGE ||
-        cairo_image_surface_get_format(surf) != CAIRO_FORMAT_ARGB32) {
-        return false;
-    }
-
-    cairo_surface_flush(surf);
-    const int imgW = cairo_image_surface_get_width(surf);
-    const int imgH = cairo_image_surface_get_height(surf);
-    const int srcStride = cairo_image_surface_get_stride(surf);
-    const uint8_t* srcData = cairo_image_surface_get_data(surf);
-    if (imgW <= 0 || imgH <= 0 || !srcData) {
-        return false;
-    }
-
-    const double bufZoom = this->buffer.getZoom();
-    const int bufDpiScale = std::max(1, static_cast<int>(std::lround(this->buffer.getDpiScale())));
     info.hasBuffer = true;
-    info.scaledPreview = (bufZoom != zoom || this->buffer.getDpiScale() != static_cast<double>(dpiScale));
+    info.scaledPreview = hasBuffer && !this->buffer.isRenderedFor(zoom, dpiScale);
+    info.needsNewPart = !xoj::view::isPartSufficient(this->buffer.getExtent(), pageRange, zoom, visible);
 
-    const int tileDevSize = std::max(bufDpiScale, (512 / bufDpiScale) * bufDpiScale);
-    const int cols = (imgW + tileDevSize - 1) / tileDevSize;
-    const int rows = (imgH + tileDevSize - 1) / tileDevSize;
-
-    bool fullSync = this->bufferFullDirty || textureCache.tiles.empty() || textureCache.imgW != imgW ||
-                    textureCache.imgH != imgH || textureCache.zoom != bufZoom || textureCache.dpiScale != bufDpiScale ||
-                    textureCache.tileDevSize != tileDevSize;
-    const bool generationChanged = (textureCache.syncedGeneration != this->bufferGeneration);
-
-    int devMinX = 0;
-    int devMinY = 0;
-    int devMaxX = 0;
-    int devMaxY = 0;
-    if (!fullSync && generationChanged) {
-        if (this->bufferDirtyRange.isValid() && !this->bufferDirtyRange.empty()) {
-            devMinX = std::max(0, floor_cast<int>(this->bufferDirtyRange.minX * bufZoom) * bufDpiScale - 2);
-            devMinY = std::max(0, floor_cast<int>(this->bufferDirtyRange.minY * bufZoom) * bufDpiScale - 2);
-            devMaxX = std::min(imgW, ceil_cast<int>(this->bufferDirtyRange.maxX * bufZoom) * bufDpiScale + 2);
-            devMaxY = std::min(imgH, ceil_cast<int>(this->bufferDirtyRange.maxY * bufZoom) * bufDpiScale + 2);
-        } else {
-            fullSync = true;
-        }
+    const auto collect = [&](xoj::gui::RenderedPart& part, bool copyMissing) {
+        const auto copied = part.collectTiles(zoom, area, copyMissing, outTiles);
+        info.tilesUpdated += copied.tiles;
+        info.pixelsCopied += copied.pixels;
+    };
+    // While the zoom changes, the overview shows what the canvas has no textures of
+    const bool showOverview =
+            hasOverview && (info.scaledPreview || !xoj::view::coversArea(this->buffer.getExtent(), visiblePart));
+    if (showOverview) {
+        collect(this->overview, true);
     }
-
-    if (fullSync) {
-        textureCache.tiles.assign(static_cast<size_t>(cols) * rows, {});
+    if (hasBuffer) {
+        // Of a render which came since the last frame there are no textures yet: without them the preview would be
+        // coarse until the zoom rests
+        collect(this->buffer, !(info.scaledPreview && showOverview) || !this->buffer.hasTextures());
     }
-
-    const double devToLogical = zoom / (bufZoom * static_cast<double>(bufDpiScale));
-    outTiles.reserve(textureCache.tiles.size());
-
-    for (int row = 0; row < rows; ++row) {
-        const int py = row * tileDevSize;
-        const int ph = std::min(tileDevSize, imgH - py);
-        for (int col = 0; col < cols; ++col) {
-            const int px = col * tileDevSize;
-            const int pw = std::min(tileDevSize, imgW - px);
-            auto& tile = textureCache.tiles[static_cast<size_t>(row) * cols + col];
-            const bool dirty =
-                    !tile || fullSync ||
-                    (generationChanged && px < devMaxX && px + pw > devMinX && py < devMaxY && py + ph > devMinY);
-            if (dirty) {
-                const size_t dstStride = static_cast<size_t>(pw) * 4U;
-                const size_t totalBytes = dstStride * static_cast<size_t>(ph);
-                auto* copy = static_cast<uint8_t*>(g_malloc(totalBytes));
-                for (int y = 0; y < ph; ++y) {
-                    std::memcpy(copy + static_cast<size_t>(y) * dstStride,
-                                srcData + static_cast<size_t>(py + y) * srcStride + static_cast<size_t>(px) * 4U,
-                                dstStride);
-                }
-                auto* bytes = g_bytes_new_take(copy, totalBytes);
-                tile.reset(gdk_memory_texture_new(pw, ph, GDK_MEMORY_DEFAULT, bytes, dstStride), xoj::util::adopt);
-                g_bytes_unref(bytes);
-                ++info.tilesUpdated;
-                info.pixelsCopied += static_cast<gint64>(pw) * ph;
-            }
-            outTiles.push_back(
-                    {px * devToLogical, py * devToLogical, pw * devToLogical, ph * devToLogical, tile.get()});
-        }
-    }
-
-    textureCache.syncedGeneration = this->bufferGeneration;
-    textureCache.zoom = bufZoom;
-    textureCache.dpiScale = bufDpiScale;
-    textureCache.imgW = imgW;
-    textureCache.imgH = imgH;
-    textureCache.tileDevSize = tileDevSize;
-    this->bufferFullDirty = false;
-    this->bufferDirtyRange = Range();
+    info.gaps = !xoj::view::coversArea((hasOverview ? this->overview : this->buffer).getExtent(), visiblePart) &&
+                !xoj::view::coversArea(this->buffer.getExtent(), visiblePart);
     return true;
 }
 
@@ -1789,22 +1750,34 @@ auto XojPageView::isSelected() const -> bool { return selected; }
 
 auto XojPageView::hasBuffer() const -> bool {
     std::lock_guard lock(this->drawingMutex);
-    return this->buffer.isInitialized();
+    return this->buffer.isInitialized() || this->overview.isInitialized();
+}
+
+auto XojPageView::needsRender() const -> bool {
+    const auto target = planRender(getZoom(), getDpiScaleFactor());
+    const Range canvasArea = getCanvasArea();
+    std::lock_guard lock(this->drawingMutex);
+    if (!this->buffer.isInitialized() && !this->overview.isInitialized()) {
+        return true;
+    }
+    return !target.whole && target.part.isValid() &&
+           (!this->buffer.isRenderedFor(target.zoom, target.dpiScale) ||
+            !xoj::view::isPartSufficient(this->buffer.getExtent(), getPageRange(), target.zoom, canvasArea));
 }
 
 auto XojPageView::getBufferMemory() const -> BufferMemory {
-    std::lock_guard lock(this->drawingMutex);
-    if (this->buffer.isInitialized()) {
-        const size_t textures =
-                this->textureCache.tiles.empty() ?
-                        0 :
-                        static_cast<size_t>(this->textureCache.imgW) * static_cast<size_t>(this->textureCache.imgH) * 4;
-        return {this->buffer.getEstimatedMemoryBytes(), textures};
+    {
+        std::lock_guard lock(this->drawingMutex);
+        if (this->buffer.isInitialized() || this->overview.isInitialized()) {
+            return {this->buffer.getBufferBytes() + this->overview.getBufferBytes(),
+                    this->buffer.getTextureBytes() + this->overview.getTextureBytes()};
+        }
     }
-    const auto scale = static_cast<size_t>(this->getDpiScaleFactor());
-    const auto width = static_cast<size_t>(std::ceil(this->page->getWidth() * this->getZoom()));
-    const auto height = static_cast<size_t>(std::ceil(this->page->getHeight() * this->getZoom()));
-    return {width * height * scale * scale * 4, 0};
+    const auto target = planRender(this->getZoom(), this->getDpiScaleFactor());
+    const double scale = target.zoom * target.dpiScale;
+    const double pixels = target.part.getWidth() * target.part.getHeight() * scale * scale +
+                          (target.whole ? 0.0 : xoj::view::OVERVIEW_PIXELS);
+    return {static_cast<size_t>(std::ceil(pixels)) * 4, 0};
 }
 
 bool XojPageView::sampleBufferPixels(cairo_t* cr, double layoutRelX, double layoutRelY, double viewZoom) const {
@@ -1815,6 +1788,12 @@ bool XojPageView::sampleBufferPixels(cairo_t* cr, double layoutRelX, double layo
     xoj::util::CairoSaveGuard guard(cr);
     cairo_translate(cr, -layoutRelX, -layoutRelY);
     cairo_scale(cr, viewZoom, viewZoom);
+    Range sampled;
+    cairo_clip_extents(cr, &sampled.minX, &sampled.minY, &sampled.maxX, &sampled.maxY);
+    if (this->overview.isInitialized() &&
+        !xoj::view::coversArea(this->buffer.getExtent(), sampled.intersect(getPageRange()))) {
+        return false;  // Too coarse for the colour of a point
+    }
     this->buffer.paintTo(cr, CAIRO_FILTER_GOOD);
     return true;
 }

@@ -623,8 +623,13 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
         gtk_xournal_page_frame(settings, pv->isSelected(), surfaceScale).drawNodes(snapshot, wx, wy, pw, ph);
 
         XojPageView::TextureSyncInfo syncInfo;
-        if (pv->syncAndCollectTextureTiles(zoom, dpiScale, cache.pageTilesScratch, syncInfo)) {
-            if (syncInfo.scaledPreview) {
+        const Range visible(-wx / zoom, -wy / zoom, (width - wx) / zoom, (height - wy) / zoom);
+        const bool hasTiles = pv->syncAndCollectTextureTiles(zoom, dpiScale, visible, cache.pageTilesScratch, syncInfo);
+        if (!hasTiles || syncInfo.gaps) {
+            pv->emitLoadingPlaceholderNodes(snapshot, wx, wy, pw, ph, zoom, scale, width, height, nonTileRasterPixels);
+        }
+        if (hasTiles) {
+            if (syncInfo.scaledPreview || syncInfo.needsNewPart) {
                 pv->rerenderPageForTarget(zoom, dpiScale);
             }
             stats.texturesUpdated += syncInfo.tilesUpdated;
@@ -694,8 +699,6 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
                 }
             }
             renderedPage = true;
-        } else {
-            pv->emitLoadingPlaceholderNodes(snapshot, wx, wy, pw, ph, zoom, scale, width, height, nonTileRasterPixels);
         }
 
         pv->emitHoverNodes(snapshot, wx, wy, zoom, surfaceScale, nonTileRasterPixels);

@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cstdlib>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -97,4 +99,81 @@ TEST(Mask, StrokeViewContextDpiScaleAppliesToRecordingSurface) {
     xoj::view::StrokeView sv(&s);
     sv.draw(xoj::view::Context::createDefault(cr.get(), 2));
     EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
+}
+
+namespace {
+/// A mask at an odd place with a pattern in it, painted into a recording of a part of it, and that into an image
+struct RecordedMask {
+    static constexpr int SIZE = 60;
+    xoj::view::Mask mask{2, Range(7.3, 11.9, 207.3, 211.9), 1.7, CAIRO_CONTENT_COLOR_ALPHA};
+    xoj::util::CairoSurfaceSPtr recording;
+
+    explicit RecordedMask(bool copy) {
+        for (int i = 0; i < 40; ++i) {
+            cairo_set_source_rgba(mask.get(), i / 40.0, 0.5, 1 - i / 40.0, 0.7);
+            cairo_rectangle(mask.get(), 5 * i, 5.3 * i, 9, 11);
+            cairo_fill(mask.get());
+        }
+        const cairo_rectangle_t extents{80, 85, 30, 30};
+        recording.reset(cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &extents), xoj::util::adopt);
+        xoj::util::CairoSPtr cr(cairo_create(recording.get()), xoj::util::adopt);
+        copy ? mask.paintCopyTo(cr.get()) : mask.paintTo(cr.get());
+    }
+    std::vector<unsigned char> replay() const {
+        xoj::util::CairoSurfaceSPtr image(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, SIZE, SIZE),
+                                          xoj::util::adopt);
+        xoj::util::CairoSPtr cr(cairo_create(image.get()), xoj::util::adopt);
+        cairo_scale(cr.get(), 1.7, 1.7);
+        cairo_set_source_surface(cr.get(), recording.get(), -80, -85);
+        cairo_paint(cr.get());
+        cairo_surface_flush(image.get());
+        const auto* data = cairo_image_surface_get_data(image.get());
+        return {data, data + SIZE * cairo_image_surface_get_stride(image.get())};
+    }
+};
+}  // namespace
+
+TEST(Mask, ACopyOfThePixelsUnderTheClipLooksLikeTheMask) {
+    const auto copied = RecordedMask(true).replay();
+    const auto linked = RecordedMask(false).replay();
+    ASSERT_EQ(copied.size(), linked.size());
+    int worst = 0;
+    for (size_t i = 0; i < copied.size(); ++i) {
+        worst = std::max(worst, std::abs(int(copied[i]) - int(linked[i])));
+    }
+    EXPECT_LE(worst, 1);
+    EXPECT_GT(*std::max_element(copied.begin(), copied.end()), 0) << "tests nothing";
+}
+
+TEST(Mask, ARecordingOfACopyIsNotLinkedToTheMask) {
+    RecordedMask recorded(true);
+    const auto before = recorded.replay();
+    // Without telling cairo: who is linked to the mask reads this
+    cairo_surface_t* surface = cairo_get_target(recorded.mask.get());
+    auto* data = cairo_image_surface_get_data(surface);
+    std::fill_n(data, cairo_image_surface_get_height(surface) * cairo_image_surface_get_stride(surface), 0xff);
+    EXPECT_EQ(recorded.replay(), before);
+}
+
+/// The mask of the whole stroke would be 100000 pixels wide here, more than cairo can do: nothing would be drawn
+TEST(Mask, OfATranslucentStrokeOnlyThePartUnderTheClipIsMade) {
+    Stroke stroke;
+    stroke.setToolType(StrokeTool::HIGHLIGHTER);
+    stroke.setWidth(20);
+    stroke.setFill(128);
+    stroke.setColor(Color(0xffff0000U));
+    stroke.addPoint(Point(0, 100));
+    stroke.addPoint(Point(500, 100));
+    stroke.addPoint(Point(500, 110));
+
+    constexpr int SIZE = 40;
+    xoj::util::CairoSurfaceSPtr image(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, SIZE, SIZE), xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(image.get()), xoj::util::adopt);
+    cairo_scale(cr.get(), 200, 200);
+    cairo_translate(cr.get(), -250, -100);
+    xoj::view::StrokeView(&stroke).draw(xoj::view::Context::createDefault(cr.get()));
+    EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
+    cairo_surface_flush(image.get());
+    const auto* data = cairo_image_surface_get_data(image.get());
+    EXPECT_NE(data[SIZE / 2 * cairo_image_surface_get_stride(image.get()) + SIZE / 2 * 4 + 3], 0);
 }

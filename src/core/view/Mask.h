@@ -55,6 +55,12 @@ public:
                                 cairo_content_t contentType = CAIRO_CONTENT_ALPHA);
 
     /**
+     * @brief The part of @p extent which the clip of @p targetCr leaves, to make a mask no larger than needed. Not
+     * valid if nothing is left.
+     */
+    static Range drawnPartOf(const Range& extent, cairo_t* targetCr);
+
+    /**
      * @brief Returns the effective DPI scale of @p target, falling back to @p fallbackDpiScale on recording surfaces.
      */
     static double targetDpiScale(cairo_surface_t* target, int fallbackDpiScale);
@@ -69,6 +75,12 @@ public:
      * @brief Paint the content of the surface to the target cairo context
      */
     void paintTo(cairo_t* targetCr, cairo_filter_t filter = CAIRO_FILTER_GOOD) const;
+    /**
+     * @brief As paintTo(), but the target gets a copy of the pixels under its clip. For a mask which is drawn on later,
+     * and a target which is a recording: that would stay linked to the mask itself, and cairo would copy the whole mask
+     * at its next change, or even at the next cairo_surface_flush(). For an image with colours and transparency only.
+     */
+    void paintCopyTo(cairo_t* targetCr, cairo_filter_t filter = CAIRO_FILTER_GOOD) const;
     /**
      * @brief Paint the content of the surface to the target cairo context
      */
@@ -92,6 +104,13 @@ public:
     inline double getZoom() const { return zoom; }
     inline double getDpiScale() const { return dpiScale; }
     inline const Range& getExtent() const { return extent; }
+    /// Where the surface starts: pixels from the origin of the local coordinates, before the DPI scaling
+    inline int getXOffset() const { return xOffset; }
+    inline int getYOffset() const { return yOffset; }
+    /// Only of an initialized mask. For an image surface: its pixels
+    cairo_surface_t* getSurface() const { return cairo_get_target(cr.get()); }
+    int getPixelWidth() const { return cairo_image_surface_get_width(getSurface()); }
+    int getPixelHeight() const { return cairo_image_surface_get_height(getSurface()); }
     [[nodiscard]] size_t getEstimatedMemoryBytes() const { return estimatedMemoryBytes; }
 
 private:
