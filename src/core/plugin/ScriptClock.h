@@ -22,9 +22,10 @@ extern "C" {
 
 /**
  * Stops a script which runs for too long. A hook looks at the clock every few instructions and at every call and
- * return. One step between two looks counts at most MAX_STEP: a step which takes longer is spent waiting inside C code
- * (a dialog, a program, a library), which is not the script's own time. It still counts a little, so that an endless
- * loop of waits ends too; a script which has to wait many times sets a longer timeLimit in its plugin.ini.
+ * return. One step between two looks counts at most MAX_STEP, and at most a fifth of a short limit: a step which takes
+ * longer is spent waiting inside C code (a dialog, a program, a library), or the computer was busy with something else.
+ * That is not the script's own time. It still counts a little, so that an endless loop of waits ends too; a script
+ * which has to wait many times sets a longer timeLimit in its plugin.ini.
  *
  * Once the time is over, every further step raises an error, so that a script which catches errors ends too. Calls
  * inside a call share the budget of the outermost one.
@@ -64,8 +65,8 @@ public:
 
     /**
      * While one of these exists, no time is counted. What was used before stays used.
-     * If earlier ones of the same call took MAX_UNCOUNTED together, it counts as one step of the script (MAX_STEP). A
-     * single long one is never counted.
+     * If earlier ones of the same call took MAX_UNCOUNTED together, it counts as one step of the script. A single
+     * long one is never counted.
      */
     class Uncounted {
     public:
@@ -85,7 +86,7 @@ private:
     void pause() {
         if (depth > 0 && paused++ == 0) {
             const auto now = Clock::now();
-            used += std::min<Clock::duration>(now - last, MAX_STEP);
+            used += step(now);
             last = now;
         }
     }
@@ -93,11 +94,16 @@ private:
         if (depth > 0 && --paused == 0) {
             const auto now = Clock::now();
             if (uncounted >= MAX_UNCOUNTED) {
-                used += std::min<Clock::duration>(now - last, MAX_STEP);
+                used += step(now);
             }
             uncounted += now - last;
             last = now;
         }
+    }
+
+    /// What the time since the last look counts
+    Clock::duration step(Clock::time_point now) const {
+        return std::min({now - last, Clock::duration(MAX_STEP), limit / 5});
     }
 
     bool tick() {
@@ -105,7 +111,7 @@ private:
             return depth > 0 && expired;
         }
         const auto now = Clock::now();
-        used += std::min<Clock::duration>(now - last, MAX_STEP);
+        used += step(now);
         last = now;
         expired = expired || used > limit;
         return expired;

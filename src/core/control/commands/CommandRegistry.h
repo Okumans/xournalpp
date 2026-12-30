@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <array>        // for array
+#include <bitset>       // for bitset
 #include <compare>      // for operator<=>
 #include <cstddef>      // for size_t
 #include <functional>   // for function
@@ -45,12 +47,27 @@ struct CommandPlace {
     auto operator<=>(const CommandPlace&) const = default;
 };
 
+/// The context menus which have a section for commands
+enum class CommandMenu : size_t { PAGES, LAYERS };
+/// What a plugin calls them, in the order of the enum
+inline constexpr std::array COMMAND_MENU_NAMES{"pages", "layers"};
+
+class CommandMenus {
+public:
+    void add(CommandMenu menu) { menus.set(static_cast<size_t>(menu)); }
+    bool contains(CommandMenu menu) const { return menus.test(static_cast<size_t>(menu)); }
+
+private:
+    std::bitset<COMMAND_MENU_NAMES.size()> menus;
+};
+
 struct CommandSpec {
     std::string id;  ///< Unique, for example "wordcount.refresh"
     CommandGroup group;
     std::string label;
     bool labelHasMnemonic = false;  ///< "_" in the label marks a mnemonic, as in the label of a menu item
     std::string menuPath;           ///< The submenus of the group which lead to it: "File/New"
+    CommandMenus contextMenus;      ///< The context menus which have it too
     std::string description;        ///< The tooltip of the button. Empty: the label
     std::string icon;               ///< The name of an icon, or the absolute path of an image
     std::string toolbarName;        ///< What a toolbar layout calls the button. Empty: there is none

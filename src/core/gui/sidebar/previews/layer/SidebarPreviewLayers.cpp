@@ -17,7 +17,7 @@
 #include "SidebarPreviewLayerEntry.h"
 
 namespace {
-constexpr auto MENU_ID = "PreviewLayersContextMenu";
+constexpr SidebarPreviewBase::Menus MENUS{"PreviewLayersContextMenu", "btLayersMore", CommandMenu::LAYERS};
 constexpr auto TOOLBAR_ID = "PreviewLayersToolbar";
 
 struct XoppLayerDragPayload {
@@ -34,7 +34,7 @@ GType layerDragPayloadType() {
 }  // namespace
 
 SidebarPreviewLayers::SidebarPreviewLayers(Control* control, bool stacked):
-        SidebarPreviewBase(control, MENU_ID, TOOLBAR_ID), lc(control->getLayerController()), stacked(stacked) {
+        SidebarPreviewBase(control, MENUS, TOOLBAR_ID), lc(control->getLayerController()), stacked(stacked) {
     gtk_widget_add_css_class(this->mainBox.get(), "layers-sidebar");
 
     this->listBox = GTK_LIST_BOX(gtk_list_box_new());

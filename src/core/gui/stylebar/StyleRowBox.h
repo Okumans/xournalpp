@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include <cstdint>     // for uint32_t
 #include <functional>  // for function
+#include <vector>      // for vector
 
 #include <glib-object.h>  // for G_DECLARE_FINAL_TYPE
 #include <gtk/gtk.h>      // for GtkWidget
@@ -37,17 +37,20 @@ GtkWidget* xoj_style_row_box_new();
 /// Appends a group (after the existing ones: the order is the priority order). The row owns it.
 void xoj_style_row_box_append_group(XojStyleRowBox* self, GtkWidget* group);
 
+/// Takes a group out again, and lets go of it
+void xoj_style_row_box_remove_group(XojStyleRowBox* self, GtkWidget* group);
+
 /// The button at the end, shown when some visible group does not fit. The row owns it.
 void xoj_style_row_box_set_more(XojStyleRowBox* self, GtkWidget* more);
 
 /**
- * Called during the allocation when the set of groups moved out of the row changes. Bit i is set for the i-th group
- * appended when it is visible but does not fit. Runs inside size_allocate: the callback must not resize the row.
+ * Called during the allocation when other groups than before are visible but do not fit. Runs inside size_allocate: the
+ * callback must not resize the row.
  */
-void xoj_style_row_box_set_overflow_callback(XojStyleRowBox* self, std::function<void(uint32_t)> callback);
+void xoj_style_row_box_set_overflow_callback(XojStyleRowBox* self, std::function<void()> callback);
 
-/// Bit i is set for the i-th group when it is visible but does not fit, as of the last allocation
-uint32_t xoj_style_row_box_get_overflow(XojStyleRowBox* self);
+/// The groups which are visible but do not fit, in the order of the row, as of the last allocation
+const std::vector<GtkWidget*>& xoj_style_row_box_get_overflow(XojStyleRowBox* self);
 
 /// True horizontal natural width of the visible groups and separators, ignoring any in-flight width animation
 int xoj_style_row_box_content_natural_width(XojStyleRowBox* self);

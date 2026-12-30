@@ -1430,7 +1430,7 @@ function Tool:select() end
 --- Adds a command: it appears in the menu of the plugin and in the command palette. This can be called at any time.
 --- 
 --- @param opts {id:string, label:string, run:function, description:string, icon:string, accelerator:string,
---- canvasKey:string, menuPath:string, toolbar:boolean, checked:boolean, enabled:boolean}
+--- canvasKey:string, menuPath:string, contextMenu:string|string[], toolbar:boolean, checked:boolean, enabled:boolean}
 ---   `id`, `label` and `run` are needed, the others are optional
 ---  - id: letters, digits, "-", "_" and "."; other commands of the plugin have other ids
 ---  - run: the function which is called. If the command is a switch, it gets whether the switch is on now
@@ -1440,6 +1440,9 @@ function Tool:select() end
 ---  - accelerator: keys which work in the whole window, such as "<Control><Shift>F9"
 ---  - canvasKey: a key which works while the canvas has the keyboard and no text is written, such as "j"
 ---  - menuPath: submenus in the menu of the plugin, such as "Tools/Custom"
+---  - contextMenu: "pages" or "layers", or both in a table: the command is also in the menu of a page or a layer in the
+---    sidebar (right click, or the button "⋮"). There it is for xoj.document.selectedPages(), or for the layer in use of
+---    the current page: a right click changes to that layer first.
 ---  - toolbar: whether there is a button at the end of the toolbar (default: false). A layout in toolbar.ini can give it
 ---    another place, with the name "Plugin::" and the id of the result.
 ---  - checked: if it is given, the command is a switch, and this is its state
@@ -1586,6 +1589,14 @@ function xoj.document.pages() end
 --- 
 --- Example: xoj.document.select(page.layerInUse:elements{ kind = "text" })
 function xoj.document.select(elements) end
+
+--- The pages which the user has chosen in the sidebar, in their order. If none are chosen, a table with the current
+--- page. These are the pages on which the commands of the page menu work.
+--- 
+--- @return Page[]
+--- 
+--- Example: for _, page in ipairs(xoj.document.selectedPages()) do print(page.number) end
+function xoj.document.selectedPages() end
 
 --- What the user has selected, the lowest one first. An empty table if nothing is.
 --- 

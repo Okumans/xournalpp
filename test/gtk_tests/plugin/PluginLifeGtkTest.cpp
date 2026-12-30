@@ -17,6 +17,7 @@
 #include "control/commands/CommandRegistry.h"
 #include "control/commands/PlaceholderRegistry.h"
 #include "control/settings/Settings.h"
+#include "gui/menus/ContextMenuSection.h"
 #include "gui/toolbarMenubar/AbstractToolItem.h"
 #include "gui/toolbarMenubar/ToolMenuHandler.h"
 #include "plugin/Plugin.h"
@@ -225,6 +226,29 @@ function onUnload() report('unloaded') end)LUA");
     EXPECT_FALSE(plugins().isOn("calltest"));
     EXPECT_EQ(commandIds(), Lines{});
     EXPECT_FALSE(control->getSettings()->getPluginDisabled().empty());
+}
+
+TEST_F(PluginLifeTest, aReloadedPluginKeepsItsPlaceInTheContextMenus) {
+    for (const std::string name: {"a", "b"}) {
+        addPlugin(name, "function initUi() for i = 1, 2 do xoj.commands.add{ id = 'c' .. i, label = '" + name +
+                                "' .. i, contextMenu = 'layers', run = print } end end");
+    }
+    start();
+    ContextMenuSection section(control->getCommands(), CommandMenu::LAYERS);
+    const xoj::util::GObjectSPtr<GMenu> menu(g_menu_new(), xoj::util::adopt);
+    const xoj::util::WidgetSPtr popover(gtk_popover_menu_new_from_model(G_MENU_MODEL(menu.get())), xoj::util::refsink);
+    section.insertInto(GTK_POPOVER_MENU(popover.get()), -1);
+    const auto labels = [&] {
+        Lines result;
+        for (const auto& c: xoj::menu::collectMenuCommands(G_MENU_MODEL(menu.get()))) {
+            result.push_back(c.label);
+        }
+        return result;
+    };
+    EXPECT_EQ(labels(), (Lines{"a1", "a2", "b1", "b2"}));
+    plugins().reload("a");
+    pump();
+    EXPECT_EQ(labels(), (Lines{"a1", "a2", "b1", "b2"}));
 }
 
 TEST_F(PluginLifeTest, aPluginReloadsItself) {

@@ -18,8 +18,9 @@
 
 constexpr auto XML_FILE = "sidebar.ui";
 
-SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, const char* toolbarId):
+SidebarPreviewBase::SidebarPreviewBase(Control* control, const Menus& menus, const char* toolbarId):
         AbstractSidebarPage(control),
+        commandSection(control->getCommands(), menus.commands),
         scrollableBox(gtk_scrolled_window_new(), xoj::util::adopt),
         mainBox(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), xoj::util::adopt) {
     gtk_box_append(GTK_BOX(mainBox.get()), scrollableBox.get());
@@ -47,10 +48,14 @@ SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, con
     this->mapSignalId = g_signal_connect(scrollableBox.get(), "map", G_CALLBACK(onMapped), this);
 
     Builder builder(control->getGladeSearchPath(), XML_FILE);
-    GMenuModel* menu = G_MENU_MODEL(builder.getObject(menuId));
+    GMenuModel* menu = G_MENU_MODEL(builder.getObject(menus.context));
     contextMenu.reset(GTK_POPOVER_MENU(gtk_popover_menu_new_from_model(menu)), xoj::util::adopt);
     gtk_popover_set_has_arrow(GTK_POPOVER(contextMenu.get()), FALSE);
     gtk_widget_set_parent(GTK_WIDGET(contextMenu.get()), mainBox.get());
+    // What deletes stays last
+    commandSection.insertInto(contextMenu.get(), g_menu_model_get_n_items(menu) - 1);
+    auto* more = GTK_MENU_BUTTON(builder.getObject(menus.moreButton));
+    commandSection.insertInto(GTK_POPOVER_MENU(gtk_menu_button_get_popover(more)), -1);
 
     gtk_box_append(GTK_BOX(mainBox.get()), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     this->toolbarWidget = builder.get(toolbarId);
