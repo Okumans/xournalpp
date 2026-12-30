@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -472,6 +473,24 @@ end)LUA"));
     control->unblock("Working");
 }
 
+TEST_F(PluginPanels, itsFunctionsMayDoWhatThePluginMay) {
+    addPlugin("calltest", R"LUA(
+local xoj = require('xoj')
+local p = xoj.panels.add{ id = 'p', label = 'P', icon = 'folder-symbolic', run = function()
+    local ok = pcall(function() return assert(io.open('/etc/hostname')) end)
+    local program = pcall(function() xoj.process.run{ argv = { 'true' } } end)
+    xoj.toast(tostring(ok) .. ' ' .. tostring(program))
+end }
+p:setRows{ { id = 1, label = 'A' } }
+)LUA",
+              "api=2\npermissions=\n");
+    startWindow();
+    openPanel();
+    click("A");
+    ASSERT_FALSE(toasts().empty());
+    EXPECT_EQ(toasts().back(), "false false");
+}
+
 TEST_F(PluginPanels, anErrorInRunIsReportedAndThePanelStays) {
     startWith(withPanel(ABC + "onRun = function() error('broken') end"));
     click("A");
@@ -671,6 +690,43 @@ xoj.events.on('pagesEdited', function() report('start') while true do many(1, 10
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(4));
     EXPECT_EQ(rowCount(), 100U) << "the rows of the last call which ended";
     destroyMessageDialogs();
+}
+
+/// As in LuaToolOptions.aClickWhileTheScriptWaits
+TEST_F(PluginPanels, aClickWhileTheScriptWaits) {
+    const xoj::sidebar_test::PoisonFreedMemory poison;
+    startWith(withPanel(std::string("p:setRows{ {id = 'a', label = 'A', checked = false} }\n") + R"LUA(
+cmd('wait', function()
+    app.changeActionState('grid-snapping', not app.getActionState('grid-snapping'))
+    report('goes on')
+    try(p.setRows, p, {})
+end)
+onRun = function() local start = os.clock() while os.clock() - start < 0.1 do end end
+onToggle = function() p:remove() end
+)LUA"));
+    std::function<void()> user = [&]() {
+        clickAt(row("A"));
+        settle();
+        gtk_widget_activate(box("A"));
+        settle();
+        plugins().setOn("calltest", false);
+        settle();
+    };
+    auto action = control->getActionDatabase()->getAction(Action::GRID_SNAPPING);
+    const gulong handler = g_signal_connect(
+            action.get(), "notify::state",
+            G_CALLBACK(+[](GObject*, GParamSpec*, gpointer fn) { (*static_cast<std::function<void()>*>(fn))(); }),
+            &user);
+    EXPECT_TRUE(control->getCommands().run("calltest.wait"));
+    g_signal_handler_disconnect(action.get(), handler);
+    settle();
+    const Lines lines = output();
+    ASSERT_EQ(lines.size(), 4U);
+    EXPECT_EQ(lines[0], "run a");
+    EXPECT_EQ(lines[1], "toggle a true");
+    EXPECT_EQ(lines[2], "goes on") << "with the time it had";
+    EXPECT_NE(lines[3].find("was removed"), std::string::npos) << lines[3];
+    EXPECT_FALSE(hasTab("calltest.p"));
 }
 
 // The screen reader

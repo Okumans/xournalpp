@@ -331,8 +331,8 @@ function answer() xoj.plugin.reload() report('answered') end)LUA");
 TEST_F(PluginLifeTest, aPluginWhichFailsSaysSoAndLeavesNothing) {
     addPlugin("calltest", "function initUi() end", "", false);
     start();
-    rewrite("calltest",
-            "xoj.commands.add{ id = 'half', label = 'Half', run = function() end }\nerror('it broke here')");
+    rewrite("calltest", "xoj.commands.add{ id = 'half', label = 'Half', run = function() end }\n"
+                        "xoj.tools.add{ id = 'half', label = 'Half', press = function() end }\nerror('it broke here')");
     auto manager = PluginManagerDriver(control.get());
     manager.setOn("calltest", true);
     manager.confirmEnable();
@@ -341,6 +341,7 @@ TEST_F(PluginLifeTest, aPluginWhichFailsSaysSoAndLeavesNothing) {
     const std::string subtitle = adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("calltest")));
     EXPECT_NE(subtitle.find("it broke here"), std::string::npos) << subtitle;
     EXPECT_EQ(commandIds(), Lines{});
+    EXPECT_FALSE(control->getToolHandler()->findTool("calltest.half"));
     destroyMessageDialogs();
 
     rewrite("calltest", "function initUi() report('fine') end");
