@@ -21,6 +21,7 @@
 namespace xoj::blocks {
 
 class BlockReader;
+struct Hue;
 
 /// What stands behind the rows of a list, such as the tables of a script
 class RowActions {
@@ -50,6 +51,13 @@ std::shared_ptr<Block> makeList(std::string id, ListSpec spec);
 std::shared_ptr<Block> makeColumn(std::string id, Blocks children, BoxLook look, bool grows = false);
 /// A dimmed label, for what the app says in a panel
 std::shared_ptr<const Block> makeNote(std::string id, std::string text);
+/// "background" of a row or a column: a hue of the table. It brings a padding of `md`, so read it before readBoxLook()
+void readBackground(BlockReader& reader, BoxLook& look);
+/// Gives the widget the background `now` in place of `shown`, which is set to it
+void showBackground(GtkWidget* widget, const char*& shown, const char* now);
+/// @param option and @param wish what the author has said; @param orElse what may be said instead of a name, for the
+/// message. @throw form::FormError
+const Hue* findHue(const char* option, const std::string& wish, const char* orElse);
 /// Takes "gap", "padding" and "align" of a column or row, over what `look` says. @throw form::FormError
 void readBoxLook(BlockReader& reader, BoxLook& look);
 

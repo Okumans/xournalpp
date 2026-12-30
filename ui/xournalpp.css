@@ -860,6 +860,16 @@ flowbox.theme-gallery > flowboxchild:not(:selected) .theme-preview-check {
 .blocks-2xl { font-size: 155%; }
 .blocks-3xl { font-size: 181%; }
 .blocks-dimmed { opacity: 0.72; }
+/* The colors are made by gui/blocks/Colors.cpp, from one table. The text on a color of a script's own: */
+.blocks-ink-black { color: black; }
+.blocks-ink-white { color: white; }
+/* Text marked on such a color: see markOn() in gui/blocks/Colors.cpp */
+.blocks-mark-light label > selection { background-color: alpha(white, 0.2); color: inherit; }
+.blocks-mark-dark label > selection { background-color: alpha(black, 0.25); color: inherit; }
+.blocks-f-serif { font-family: serif; }
+.blocks-f-mono { font-family: monospace; }
+/* Comes with the program, see util/ShippedFonts. It has no Thai, Arabic or Japanese */
+.blocks-f-hand { font-family: Excalifont, sans-serif; }
 /* A number, not a percentage: it multiplies the height of each font, so Thai and Arabic keep the room for their marks */
 .blocks-reading { line-height: 1.2; }
 .blocks-reading.blocks-xl, .blocks-reading.blocks-2xl, .blocks-reading.blocks-3xl { line-height: 1.1; }
@@ -868,12 +878,25 @@ button.blocks-button.text-button, button.blocks-button:not(.image-button) {
   padding-left: 10px;
   padding-right: 10px;
 }
+/* Solid, as libadwaita 1.5 draws it: the tinted one of newer versions cannot be read on a colored background.
+ * Pointer and press darken it, so the text only gets easier to read; the ring is inside, where nothing cuts it off */
+button.blocks-button.destructive-action {
+  background-color: @destructive_bg_color;
+  color: @destructive_fg_color;
+}
+button.blocks-button.destructive-action:hover { background-image: image(rgba(0, 0, 0, 0.1)); }
+button.blocks-button.destructive-action:active,
+button.blocks-button.destructive-action.keyboard-activating { background-image: image(rgba(0, 0, 0, 0.25)); }
+button.blocks-button.destructive-action:focus-visible {
+  outline: 2px solid alpha(@destructive_fg_color, 0.75);
+  outline-offset: -4px;
+}
 /* A list beside other blocks: its rows begin where the other blocks do */
 .blocks-list listview.navigation-sidebar { padding: 0; background: none; }
 .blocks-list listview.navigation-sidebar > row { margin: 0; padding: 0 8px; }
 /* The box has 6 px of its own between its children, and this adds to them */
 .blocks-list .sidebar-list > row > box { padding: 6px 0; border-spacing: 2px; }
-.blocks-list .sidebar-list .dim-label { opacity: 0.72; }
+.blocks-list .dim-label { opacity: 0.72; }
 .blocks-list .sidebar-list .caption { font-size: 90%; }
 /* The scrollbar lies in the free room at the end while nobody touches it */
 .blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging),
