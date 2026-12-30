@@ -718,10 +718,11 @@ private:
      */
     int sidebarWidth{};
 
+    std::string openSidebarPanel;
+
     /**
      *  If the sidebar is on the right
      */
-    std::string openSidebarPanel;
     bool sidebarOnRight{};
 
     /**
