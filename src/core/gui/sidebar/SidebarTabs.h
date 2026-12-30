@@ -27,6 +27,9 @@ struct SidebarTab {
     CommandPlace place;  ///< As for commands: a tab which is added again gets its old place
     /// Makes the contents, for each window
     std::function<std::unique_ptr<AbstractSidebarPage>()> makePage;
+    /// If the user leaves it open, it is open again after another document was opened, after a restart, and when it is
+    /// added again. The others give way to the first tab then
+    bool staysOpen = false;
 };
 
 /// Shows the tabs somewhere

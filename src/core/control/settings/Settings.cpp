@@ -210,6 +210,7 @@ void Settings::loadDefault() {
     this->showToolbar = true;
     this->selectedToolbar = DEFAULT_TOOLBAR;
 
+    this->openSidebarPanel.clear();
     this->sidebarOnRight = false;
 
     this->scrollbarOnLeft = false;
@@ -582,6 +583,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->sidebarNumberingStyle = static_cast<SidebarNumberingStyle>(num);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sidebarWidth")) == 0) {
         this->sidebarWidth = std::max<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10), 50);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("openSidebarPanel")) == 0) {
+        this->openSidebarPanel = reinterpret_cast<const char*>(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sidebarOnRight")) == 0) {
         this->sidebarOnRight = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("scrollbarOnLeft")) == 0) {
@@ -1317,6 +1320,7 @@ void Settings::save() {
     xmlNode = saveProperty("sidebarNumberingStyle", static_cast<int>(sidebarNumberingStyle), root);
 
     SAVE_BOOL_PROP(sidebarOnRight);
+    saveProperty("openSidebarPanel", openSidebarPanel.c_str(), root);
     SAVE_BOOL_PROP(scrollbarOnLeft);
     SAVE_BOOL_PROP(filepathShownInTitlebar);
     SAVE_BOOL_PROP(pageNumberShownInTitlebar);
@@ -1698,6 +1702,16 @@ void Settings::setZoomGesturesEnabled(bool enable) {
         return;
     }
     this->zoomGesturesEnabled = enable;
+    changed(SettingsGroup::None);
+}
+
+auto Settings::getOpenSidebarPanel() const -> const std::string& { return this->openSidebarPanel; }
+
+void Settings::setOpenSidebarPanel(const std::string& id) {
+    if (this->openSidebarPanel == id) {
+        return;
+    }
+    this->openSidebarPanel = id;
     changed(SettingsGroup::None);
 }
 

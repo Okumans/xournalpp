@@ -17,14 +17,12 @@
 #include "model/Document.h"                          // for Document
 #include "model/XojPage.h"                           // for XojPage
 #include "pdf/base/XojPdfPage.h"                     // for XojPdfPageSPtr
-#include "util/GtkUtil.h"                            // for setAccessibleLabel
-#include "util/glib_casts.h"                         // for closure_notify_cb
-
-/// The icon theme draws its icons in colour, with more detail than the 16 px symbols of the other buttons
-static constexpr int TAB_ICON_SIZE = 20;
+#include "util/Util.h"                               // for npos
 
 Sidebar::Sidebar(GladeGui* gui, Control* control, SidebarTabs& registry): control(control), registry(registry) {
-    this->tbSelectTab = GTK_BOX(gui->get("bxSidebarTopActions"));
+    this->rowBox = gui->get("bxSidebarTopActions");
+    this->tabRow = std::make_unique<xoj::sidebar::TabRow>(GTK_BOX(this->rowBox),
+                                                          [this](const std::string& id) { selectTab(id); });
     this->contents = GTK_BOX(gui->get("sidebarContents"));
     this->buttonCloseSidebar = gui->get("buttonCloseSidebar");
 
@@ -47,30 +45,14 @@ Sidebar::Sidebar(GladeGui* gui, Control* control, SidebarTabs& registry): contro
 
 auto Sidebar::insertTab(const SidebarTab& tab) -> Tab& {
     auto page = tab.makePage();
-    GtkWidget* button = gtk_toggle_button_new();
-    GtkWidget* icon = gtk_image_new_from_icon_name(tab.icon.c_str());
-    gtk_image_set_pixel_size(GTK_IMAGE(icon), TAB_ICON_SIZE);
-    gtk_button_set_child(GTK_BUTTON(button), icon);
-    struct Click {
-        Sidebar* sidebar;
-        std::string id;
-    };
-    g_signal_connect_data(button, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
-                              const auto* click = static_cast<Click*>(d);
-                              click->sidebar->buttonClicked(click->id);
-                          }),
-                          new Click{this, tab.id}, xoj::util::closure_notify_cb<Click>, GConnectFlags(0));
-    gtk_widget_set_tooltip_text(button, tab.name.c_str());
-    xoj::util::gtk::setAccessibleLabel(button, tab.name.c_str());
-
     const auto& all = this->registry.getTabs();
     const auto place = std::find_if(all.begin(), all.end(), [&](const auto& t) { return t->id == tab.id; });
     const auto at = this->tabs.begin() + (place - all.begin());
-    gtk_box_insert_child_after(this->tbSelectTab, button, at == this->tabs.begin() ? nullptr : (at - 1)->button);
+    this->tabRow->insert(static_cast<size_t>(place - all.begin()), tab.id, tab.name, tab.icon);
 
     gtk_widget_set_vexpand(page->getWidget(), true);
     gtk_box_append(this->contents, page->getWidget());
-    return *this->tabs.insert(at, {tab.id, std::move(page), button});
+    return *this->tabs.insert(at, {tab.id, tab.staysOpen, std::move(page)});
 }
 
 auto Sidebar::findTab(std::string_view id) -> Tab* {
@@ -93,6 +75,9 @@ void Sidebar::tabAdded(const SidebarTab& tab) {
     // Still after the pages
     unregisterListener();
     registerListener(this->control);
+    if (tab.id == this->control->getSettings()->getOpenSidebarPanel()) {
+        this->openTab = tab.id;  // It was open when it went away, or at the last end of the program
+    }
     updateVisibleTabs(true);
 }
 
@@ -103,21 +88,13 @@ void Sidebar::tabRemoved(const SidebarTab& tab) {
 
     GtkWidget* widget = gone.page->getWidget();
     GtkWidget* focus = gtk_root_get_focus(gtk_widget_get_root(widget));
-    if (focus && (focus == gone.button || focus == widget || gtk_widget_is_ancestor(focus, widget))) {
+    if (focus &&
+        (focus == this->tabRow->getButton(gone.id) || focus == widget || gtk_widget_is_ancestor(focus, widget))) {
         gtk_widget_grab_focus(this->control->getWindow()->getXournal()->getWidget());
     }
     updateVisibleTabs(true);
-    gtk_box_remove(this->tbSelectTab, gone.button);
+    this->tabRow->remove(gone.id);
     gtk_box_remove(this->contents, widget);
-}
-
-void Sidebar::buttonClicked(const std::string& id) {
-    if (id != this->openTab) {
-        selectTab(id);
-    } else {
-        // The open one stays pressed in
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(findTab(id)->button), true);
-    }
 }
 
 Sidebar::~Sidebar() = default;
@@ -139,19 +116,20 @@ auto Sidebar::getSelectedPages() const -> std::vector<size_t> {
 
 void Sidebar::selectTab(std::string_view id) {
     if (const Tab* tab = findTab(id)) {
+        this->control->getSettings()->setOpenSidebarPanel(tab->staysOpen ? tab->id : "");
         showTab(tab);
     }
 }
 
 void Sidebar::showTab(const Tab* shown) {
     this->openTab = shown ? shown->id : "";
+    this->tabRow->setOpen(this->openTab);
     for (const Tab& tab: this->tabs) {
         const bool open = &tab == shown;
         if (!open) {
             tab.page->disableSidebar();
         }
         gtk_widget_set_visible(tab.page->getWidget(), open);
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tab.button), open);
         if (open) {
             tab.page->enableSidebar();
         }
@@ -174,19 +152,23 @@ void Sidebar::updateVisibleTabs(bool keepSelection) {
     const Tab* first = nullptr;
     for (const Tab& tab: this->tabs) {
         const bool hasData = tab.page->hasData();
-        gtk_widget_set_visible(tab.button, hasData);
+        this->tabRow->setAvailable(tab.id, hasData);
         if (hasData && !first) {
             first = &tab;
         }
     }
-    const Tab* open = keepSelection ? findTab(this->openTab) : nullptr;
+    // Which tab the program opens is not noted in the settings: the panel comes back until the user chooses another tab
+    const Tab* open = findTab(keepSelection ? this->openTab : this->control->getSettings()->getOpenSidebarPanel());
     showTab(open && open->page->hasData() ? open : first);
 }
 
 void Sidebar::setTmpDisabled(bool disabled) {
     this->tmpDisabled = disabled;
     gtk_widget_set_sensitive(this->buttonCloseSidebar, !disabled);
-    gtk_widget_set_sensitive(GTK_WIDGET(this->tbSelectTab), !disabled);
+    gtk_widget_set_sensitive(this->rowBox, !disabled);
+    if (disabled) {
+        this->tabRow->closeMenu();
+    }
 
     for (const Tab& tab: this->tabs) {
         tab.page->setTmpDisabled(disabled);

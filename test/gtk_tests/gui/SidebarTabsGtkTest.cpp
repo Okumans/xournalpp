@@ -86,15 +86,68 @@ protected:
     }
 
     // Everything is read from the widgets: this is what the user has
+    /// Of all tabs, in the row or in its menu
     std::vector<GtkWidget*> buttons() const {
         std::vector<GtkWidget*> result;
         for (GtkWidget* w = gtk_widget_get_first_child(window->get("bxSidebarTopActions")); w;
              w = gtk_widget_get_next_sibling(w)) {
-            if (gtk_widget_get_visible(w)) {
+            if (GTK_IS_TOGGLE_BUTTON(w) && gtk_widget_get_visible(w)) {
                 result.push_back(w);
             }
         }
         return result;
+    }
+    /// Those in the row, from the start of the line
+    Names inRow() const {
+        Names names;
+        for (GtkWidget* b: buttons()) {
+            if (gtk_widget_get_mapped(b)) {
+                names.push_back(nameOf(b));
+            }
+        }
+        return names;
+    }
+    GtkMenuButton* menuButton() const {
+        return GTK_MENU_BUTTON(gtk_widget_get_last_child(window->get("bxSidebarTopActions")));
+    }
+    bool hasMenu() const { return gtk_widget_get_mapped(GTK_WIDGET(menuButton())); }
+    GtkPopover* menu() const { return gtk_menu_button_get_popover(menuButton()); }
+    bool menuIsOpen() const { return gtk_widget_get_mapped(GTK_WIDGET(menu())); }
+    void openMenu() const {
+        gtk_menu_button_popup(menuButton());
+        ASSERT_TRUE(waitFor([this] { return menuIsOpen(); }));
+        runMainLoop();
+    }
+    std::vector<GtkWidget*> menuRows() const {
+        std::vector<GtkWidget*> rows;
+        GtkWidget* list = findWidget(GTK_WIDGET(menu()), [](GtkWidget* w) { return GTK_IS_LIST_BOX(w); });
+        for (GtkWidget* w = gtk_widget_get_first_child(list); w; w = gtk_widget_get_next_sibling(w)) {
+            rows.push_back(w);
+        }
+        return rows;
+    }
+    static std::string textOf(GtkWidget* row) {
+        return gtk_label_get_text(GTK_LABEL(findWidget(row, [](GtkWidget* w) { return GTK_IS_LABEL(w); })));
+    }
+    Names menuNames() const {
+        Names names;
+        for (GtkWidget* row: menuRows()) {
+            names.push_back(textOf(row));
+        }
+        return names;
+    }
+    /// With the keyboard
+    void choose(const std::string& name) const {
+        for (GtkWidget* row: menuRows()) {
+            if (textOf(row) == name) {
+                ASSERT_TRUE(gtk_widget_grab_focus(row));
+                gtk_widget_activate(row);
+                ASSERT_TRUE(waitFor([this] { return !menuIsOpen(); }));
+                runMainLoop();
+                return;
+            }
+        }
+        FAIL() << "not in the menu: " << name;
     }
     static std::string nameOf(GtkWidget* button) { return gtk_widget_get_tooltip_text(button); }
     Names tabs() const {
@@ -257,6 +310,7 @@ TEST_F(SidebarTabsGtkTest, theBuiltInTabsFitIntoTheDefaultWidth) {
         end = bounds.origin.x + bounds.size.width + 2;
     }
     EXPECT_EQ(buttons().size(), 4u);
+    EXPECT_FALSE(hasMenu());
 }
 
 /// A tab as a plugin can have it: it knows nothing of the document
@@ -292,10 +346,10 @@ protected:
     }
 
     /// The tab is there until its entry in `added` is gone
-    void addPanel(const std::string& id, CommandPlace place = {}) {
-        added[id] = control->getSidebarTabs().add({id, id, "view-list-symbolic", place, [this, id] {
-                                                       return std::make_unique<PanelPage>(control.get(), states[id]);
-                                                   }});
+    void addPanel(const std::string& id, CommandPlace place = {}, bool staysOpen = false) {
+        added[id] = control->getSidebarTabs().add(
+                {id, id, "view-list-symbolic", place,
+                 [this, id] { return std::make_unique<PanelPage>(control.get(), states[id]); }, staysOpen});
         ASSERT_TRUE(added[id]);
         runMainLoop();
     }
@@ -317,6 +371,13 @@ protected:
         const PoisonFreedMemory poison;
         added.erase(id);
         runMainLoop();
+    }
+    /// As a plugin which is on: its panel has its place from the start
+    void addPluginPanel(const std::string& id) { addPanel(id, {CommandPlace::LOADING, 0}, true); }
+    void addPanels(int count) {
+        for (int i = 1; i <= count; ++i) {
+            addPanel("panel " + std::to_string(i));
+        }
     }
     GtkWidget* focus() const { return gtk_window_get_focus(control->getGtkWindow()); }
 
@@ -434,6 +495,174 @@ TEST_F(ChangingTabsGtkTest, aTabGoesWhileItsMiniaturesAreDrawn) {
         remove("late");
     }
     EXPECT_EQ(openTab(), PAGES);
+}
+
+/// 180 px have room for three buttons and the one of the menu
+TEST_F(ChangingTabsGtkTest, whatDoesNotFitIsInTheMenu) {
+    setWidth(180);
+    addPanels(10);
+    EXPECT_EQ(gtk_widget_get_width(window->get("sidebar")), 180) << "the panels do not make it wider";
+    EXPECT_EQ(inRow(), (Names{PAGES, LAYERS, LAYERSTACK}));
+    ASSERT_TRUE(hasMenu());
+    openMenu();
+    EXPECT_EQ(menuNames(), (Names{"panel 1", "panel 2", "panel 3", "panel 4", "panel 5", "panel 6", "panel 7",
+                                  "panel 8", "panel 9", "panel 10"}));
+
+    for (GtkWidget* row: menuRows()) {
+        GtkWidget* label = findWidget(row, [](GtkWidget* w) { return GTK_IS_LABEL(w); });
+        EXPECT_FALSE(pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(label)))) << textOf(row);
+    }
+
+    choose("panel 7");
+    EXPECT_EQ(openTab(), "panel 7");
+    EXPECT_EQ(inRow(), (Names{PAGES, LAYERS, "panel 7"})) << "the open one is always in the row";
+    EXPECT_EQ(nameOf(focus()), "panel 7");
+    openMenu();
+    EXPECT_EQ(menuNames().size(), 10u);
+    EXPECT_EQ(menuNames().front(), LAYERSTACK);
+    choose(LAYERSTACK);
+    EXPECT_EQ(openTab(), LAYERSTACK);
+
+    click(LAYERS);
+    EXPECT_EQ(inRow(), (Names{PAGES, LAYERS, LAYERSTACK}));
+    setWidth(600);
+    EXPECT_EQ(inRow(), tabs());
+    EXPECT_FALSE(hasMenu());
+    setWidth(180);
+    EXPECT_EQ(inRow(), (Names{PAGES, LAYERS, LAYERSTACK}));
+    EXPECT_TRUE(hasMenu());
+}
+
+TEST_F(ChangingTabsGtkTest, theBuiltInTabsGoIntoTheMenuToo) {
+    open("book.pdf");
+    setWidth(180);
+    addPanels(2);
+    EXPECT_EQ(inRow(), (Names{CONTENTS, PAGES, LAYERS}));
+    sidebar()->selectTab("panel 2");
+    runMainLoop();
+    EXPECT_EQ(inRow(), (Names{CONTENTS, PAGES, "panel 2"}));
+    openMenu();
+    EXPECT_EQ(menuNames(), (Names{LAYERS, LAYERSTACK, "panel 1"}));
+    choose(LAYERSTACK);
+    EXPECT_EQ(openTab(), LAYERSTACK);
+
+    open("plain.pdf");
+    openMenu();
+    EXPECT_EQ(menuNames(), (Names{"panel 1", "panel 2"})) << "one without content is not in the menu";
+}
+
+TEST_F(ChangingTabsGtkTest, theRowFollowsTheDirectionOfTheText) {
+    setWidth(180);
+    addPanels(3);
+    GtkWidget* row = window->get("bxSidebarTopActions");
+    gtk_widget_set_direction(row, GTK_TEXT_DIR_RTL);
+    runMainLoop();
+    float end = static_cast<float>(gtk_widget_get_width(row));
+    for (GtkWidget* b: buttons()) {
+        if (gtk_widget_get_mapped(b)) {
+            const auto bounds = boundsIn(b, row);
+            EXPECT_EQ(bounds.origin.x + bounds.size.width, end) << nameOf(b);
+            end = bounds.origin.x - 2;
+        }
+    }
+    const auto last = boundsIn(GTK_WIDGET(menuButton()), row);
+    EXPECT_EQ(last.origin.x + last.size.width, end);
+    EXPECT_GE(last.origin.x, 0);
+}
+
+TEST_F(ChangingTabsGtkTest, theOpenMenuFollowsTheTabs) {
+    setWidth(180);
+    addPanels(4);
+    openMenu();
+    EXPECT_EQ(menuNames(), (Names{"panel 1", "panel 2", "panel 3", "panel 4"}));
+    gtk_widget_grab_focus(menuRows().at(2));
+    remove("panel 3");
+    EXPECT_EQ(menuNames(), (Names{"panel 1", "panel 2", "panel 4"}));
+    sidebar()->selectTab("panel 1");
+    runMainLoop();
+    EXPECT_EQ(menuNames(), (Names{LAYERSTACK, "panel 2", "panel 4"})) << "the open one has moved into the row";
+    addPanel("new");
+    EXPECT_EQ(menuNames(), (Names{LAYERSTACK, "panel 2", "panel 4", "new"}));
+    EXPECT_TRUE(menuIsOpen());
+    for (const char* id: {"new", "panel 2", "panel 4", "panel 1"}) {
+        remove(id);
+    }
+    EXPECT_TRUE(waitFor([this] { return !menuIsOpen(); }));
+    EXPECT_FALSE(hasMenu());
+    EXPECT_EQ(openTab(), PAGES);
+}
+
+TEST_F(ChangingTabsGtkTest, aJobWhichBlocksTheProgramClosesTheMenu) {
+    setWidth(180);
+    addPanels(4);
+    openMenu();
+    control->block("working");
+    EXPECT_TRUE(waitFor([this] { return !menuIsOpen(); }));
+    EXPECT_FALSE(gtk_widget_is_sensitive(GTK_WIDGET(menuButton())));
+    control->unblock("working");
+    openMenu();
+    EXPECT_EQ(menuNames().size(), 4u);
+}
+
+TEST_F(ChangingTabsGtkTest, theWindowClosesWithTheMenuOpen) {
+    setWidth(180);
+    addPanels(4);
+    openMenu();
+}
+
+TEST_F(ChangingTabsGtkTest, aPanelStaysOpenForAnotherDocument) {
+    addPluginPanel("notes");
+    click("notes");
+    open("book.pdf");
+    EXPECT_EQ(openTab(), "notes");
+    open("plain.pdf");
+    EXPECT_EQ(openTab(), "notes");
+    click(LAYERS);
+    open("book.pdf");
+    EXPECT_EQ(openTab(), CONTENTS) << "the user has left it";
+}
+
+TEST_F(ChangingTabsGtkTest, aPanelIsOpenAfterARestart) {
+    addPluginPanel("notes");
+    click("notes");
+    added.clear();
+    restart();
+    EXPECT_EQ(openTab(), PAGES) << "its plugin is not there";
+    open("book.pdf");
+    EXPECT_EQ(openTab(), CONTENTS);
+    added.clear();
+    restart();
+    addPluginPanel("notes");
+    EXPECT_EQ(openTab(), "notes") << "it was not forgotten, and comes late";
+    click(LAYERS);
+    added.clear();
+    restart();
+    addPluginPanel("notes");
+    EXPECT_EQ(openTab(), PAGES);
+}
+
+TEST_F(ChangingTabsGtkTest, aPanelWhichComesAgainIsOpenAgain) {
+    addPluginPanel("notes");
+    click("notes");
+    remove("notes");
+    EXPECT_EQ(openTab(), PAGES);
+    addPluginPanel("notes");
+    EXPECT_EQ(openTab(), "notes") << "the plugin was loaded again";
+
+    remove("notes");
+    click(LAYERS);
+    addPluginPanel("notes");
+    EXPECT_EQ(openTab(), LAYERS) << "the user has chosen another tab since";
+}
+
+TEST_F(ChangingTabsGtkTest, thePanelComesBackAlthoughTheFirstTabIsClicked) {
+    addPluginPanel("notes");
+    click("notes");
+    remove("notes");
+    ASSERT_EQ(openTab(), PAGES);
+    click(PAGES);
+    addPluginPanel("notes");
+    EXPECT_EQ(openTab(), "notes") << "a click on the open tab chooses nothing";
 }
 
 }  // namespace
