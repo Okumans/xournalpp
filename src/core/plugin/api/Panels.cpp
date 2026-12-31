@@ -271,7 +271,8 @@ static int applib_panelSetRows(lua_State* L) {
  *  - button: label and run (needed). needsValid: it first asks all fields. icon: then only the icon is shown, and the
  *    label is its name. description: a longer tooltip. style: "primary", "danger". enabled: false greys it. run:
  *    function(values), an action of the user. A button without an id whose label changes counts as a new one, which
- *    takes no click in the first moment: give an id to a button which is to stay. A held key runs one button or row only
+ *    takes no click in the first moment: give an id to a button which is to stay. A held key runs one button or row
+ * only
  *  - row and column also take background: a hue, which brings a padding of "md"
  *  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
  *    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in

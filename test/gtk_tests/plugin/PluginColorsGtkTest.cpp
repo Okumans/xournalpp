@@ -329,8 +329,8 @@ set(all)
                 measure(gtk_label_get_layout(GTK_LABEL(w)), w, x, y, key + " label");
             } else if (GTK_IS_TEXT(w) || GTK_IS_TEXT_VIEW(w)) {
                 const bool text = GTK_IS_TEXT(w);
-                PangoLayout* layout = gtk_widget_create_pango_layout(w, text ? gtk_editable_get_text(GTK_EDITABLE(w)) :
-                                                                              "\u2588");
+                PangoLayout* layout =
+                        gtk_widget_create_pango_layout(w, text ? gtk_editable_get_text(GTK_EDITABLE(w)) : "\u2588");
                 int high = 0;
                 pango_layout_get_pixel_size(layout, nullptr, &high);
                 measure(layout, w, 0, text ? (gtk_widget_get_height(w) - high) / 2 : 0, key + " typed");
