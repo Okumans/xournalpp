@@ -306,6 +306,10 @@ TEST_F(PreviewItemsTest, aWrongGroupIsNamed) {
     }
 }
 
+/// The two sets of limits: of a preview, which the rules have without a word, and of an area
+constexpr std::pair<const char*, Drawing::Limits> PLACES[] = {{"preview", Drawing::PREVIEW_LIMITS},
+                                                              {"area", Drawing::AREA_LIMITS}};
+
 /// A script can put a table into itself, or name one any number of times
 TEST_F(PreviewItemsTest, deepSelfContainingAndRepeatedItemsAreRefusedSoon) {
     const auto nest = [](int depth) {
@@ -316,50 +320,68 @@ TEST_F(PreviewItemsTest, deepSelfContainingAndRepeatedItemsAreRefusedSoon) {
     EXPECT_NE(refusal(nest(Drawing::MAX_GROUP_DEPTH + 1)).find("groups go at most 8 deep"), std::string::npos);
     EXPECT_NE(refusal(nest(100000)).find("groups go at most 8 deep"), std::string::npos);
 
-    const auto started = std::chrono::steady_clock::now();
-    EXPECT_NE(refusal("(function() local g = {kind = 'group'} g[1] = g return {g} end)()").find("at most 8 deep"),
-              std::string::npos);
-    EXPECT_NE(refusal("(function() local g = {kind = 'group'} for i = 1, 1000 do g[i] = g end return {g} end)()")
-                      .find("at most 8 deep"),
-              std::string::npos);
-    // Three deep, 100 times each: a million items
-    EXPECT_NE(refusal("(function() local g = {kind = 'group'} for _ = 1, 3 do local p = {kind = 'group'} "
-                      "for i = 1, 100 do p[i] = g end g = p end return {g} end)()")
-                      .find("at most 4000 items, those of its groups included"),
-              std::string::npos);
-    EXPECT_NE(refusal("(function() local p = {kind = 'path', points = {}} for i = 1, 20000 do p.points[i] = 1 end "
-                      "local g = {kind = 'group'} for i = 1, 3999 do g[i] = p end return {g} end)()")
-                      .find("the paths of a drawing have at most 20000 steps together"),
-              std::string::npos);
-    EXPECT_NE(refusal("(function() local t = {kind = 'text', text = ('a'):rep(10000)} "
-                      "local g = {kind = 'group'} for i = 1, 3999 do g[i] = t end return {g} end)()")
-                      .find("the texts of a drawing have at most 10000 bytes together"),
-              std::string::npos);
-    EXPECT_NE(refusal("(function() local p = {} for i = 1, 1000000 do p[i] = 1 end "
-                      "return {{kind = 'path', points = p}} end)()")
-                      .find("\"points\" has more than 20000 points"),
-              std::string::npos);
-    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(20));
+    for (const auto& [place, limits]: PLACES) {
+        SCOPED_TRACE(place);
+        rules.limits = limits;
+        const auto started = std::chrono::steady_clock::now();
+        EXPECT_NE(refusal("(function() local g = {kind = 'group'} g[1] = g return {g} end)()").find("at most 8 deep"),
+                  std::string::npos);
+        EXPECT_NE(refusal("(function() local g = {kind = 'group'} for i = 1, 500 do g[i] = g end return {g} end)()")
+                          .find("at most 8 deep"),
+                  std::string::npos);
+        // Three deep, 100 times each: a million items
+        EXPECT_NE(refusal("(function() local g = {kind = 'group'} for _ = 1, 3 do local p = {kind = 'group'} "
+                          "for i = 1, 100 do p[i] = g end g = p end return {g} end)()")
+                          .find("at most " + std::to_string(limits.items) + " items, those of its groups included"),
+                  std::string::npos)
+                << error;
+        EXPECT_NE(refusal("(function() local p = {kind = 'path', points = {}} "
+                          "for i = 1, 6000 do p.points[i] = 1 end "
+                          "local g = {kind = 'group'} for i = 1, 900 do g[i] = p end return {g} end)()")
+                          .find("the paths of a drawing have at most " + std::to_string(limits.steps) +
+                                " steps together"),
+                  std::string::npos)
+                << error;
+        EXPECT_NE(refusal("(function() local t = {kind = 'text', text = ('a'):rep(10000)} "
+                          "local g = {kind = 'group'} for i = 1, 900 do g[i] = t end return {g} end)()")
+                          .find("the texts of a drawing have at most 10000 bytes together"),
+                  std::string::npos);
+        EXPECT_NE(refusal("(function() local p = {} for i = 1, 1000000 do p[i] = 1 end "
+                          "return {{kind = 'path', points = p}} end)()")
+                          .find("\"points\" has more than " + std::to_string(limits.steps) + " points"),
+                  std::string::npos);
+        EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(20));
+    }
 }
 
-TEST_F(PreviewItemsTest, theLimits) {
+TEST_F(PreviewItemsTest, theLimitsOfEachPlace) {
     const auto dots = [](size_t n) {
         return "(function() local l = {} for i = 1, " + std::to_string(n) +
                " do l[i] = {kind = 'path', points = {}} end return l end)()";
     };
-    EXPECT_TRUE(drawing(dots(Drawing::MAX_ITEMS)));
-    EXPECT_EQ(refusal(dots(Drawing::MAX_ITEMS + 1)), "a preview has at most 4000 items");
     const auto line = [](size_t n, const char* close) {
         return "(function() local p = {} for i = 1, " + std::to_string(2 * n) +
                " do p[i] = i % 100 end return {{kind = 'path', color = 0, points = p, close = " + close + "}} end)()";
     };
-    EXPECT_TRUE(drawing(line(Drawing::MAX_PATH_STEPS, "false")));
-    EXPECT_EQ(refusal(line(Drawing::MAX_PATH_STEPS, "true")),
-              "item 1 (path): the paths of a drawing have at most 20000 steps together");
-    // An arc is several steps
-    EXPECT_EQ(refusal("(function() local s = {} for i = 1, 3000 do s[i] = {'arc', 0, 0, 1, 0, 360} end "
-                      "return {{kind = 'path', steps = s}} end)()"),
-              "item 1 (path): the paths of a drawing have at most 20000 steps together");
+    EXPECT_EQ(rules.limits.items, 1000U) << "what a tool gets";
+    EXPECT_EQ(rules.limits.steps, 4000U);
+    EXPECT_EQ(refusal(dots(1001)), "a preview has at most 1000 items");
+    for (const auto& [place, limits]: PLACES) {
+        SCOPED_TRACE(place);
+        rules.limits = limits;
+        const std::string steps = std::to_string(limits.steps);
+        EXPECT_TRUE(drawing(dots(limits.items)));
+        EXPECT_EQ(refusal(dots(limits.items + 1)), "a preview has at most " + std::to_string(limits.items) + " items");
+        EXPECT_TRUE(drawing(line(limits.steps, "false")));
+        EXPECT_EQ(refusal(line(limits.steps, "true")),
+                  "item 1 (path): the paths of a drawing have at most " + steps + " steps together");
+        EXPECT_EQ(refusal(line(limits.steps + 1, "false")),
+                  "item 1 (path): \"points\" has more than " + steps + " points");
+        // An arc is several steps
+        EXPECT_EQ(refusal("(function() local s = {} for i = 1, 3000 do s[i] = {'arc', 0, 0, 1, 0, 360} end "
+                          "return {{kind = 'path', steps = s}} end)()"),
+                  "item 1 (path): the paths of a drawing have at most " + steps + " steps together");
+    }
 }
 
 TEST_F(PreviewItemsTest, gradients) {
@@ -493,6 +515,7 @@ TEST_F(PreviewItemsTest, theRulesOfADrawing) {
 
 /// xournalpp-unit --gtest_also_run_disabled_tests --gtest_filter='*DISABLED_tenThousandPoints'
 TEST_F(PreviewItemsTest, DISABLED_tenThousandPoints) {
+    rules.limits = Drawing::AREA_LIMITS;
     ASSERT_EQ(luaL_dostring(L, "numbers, tables = {}, {} for i = 1, 10000 do "
                                "local x, y = i % 700, 200 + 100 * math.sin(i / 90) "
                                "numbers[2 * i - 1], numbers[2 * i] = x, y tables[i] = {x = x, y = y} end"),

@@ -99,9 +99,9 @@ auto picture(std::shared_ptr<const std::string> bytes, double x, double y, doubl
     return item;
 }
 
-std::shared_ptr<const Drawing> made(Items items) {
+std::shared_ptr<const Drawing> made(Items items, const Drawing::Limits& limits = Drawing::PREVIEW_LIMITS) {
     Drawing::Problem problem;
-    auto drawing = Drawing::make(std::move(items), problem);
+    auto drawing = Drawing::make(std::move(items), problem, limits);
     EXPECT_TRUE(drawing) << problem.what;
     return drawing;
 }
@@ -261,13 +261,20 @@ TEST(Drawing, saysWhichItemIsWrong) {
 
 TEST(Drawing, refusesMoreThanItsLimits) {
     const auto dot = ellipse(0, 0, 1, 1, RED);  // no path steps
-    EXPECT_TRUE(made(Items(Drawing::MAX_ITEMS, dot)));
-    refused(Items(Drawing::MAX_ITEMS + 1, dot), "items");
+    Drawing::Problem problem;
+    EXPECT_FALSE(Drawing::make(Items(1001, dot), problem)) << "without a word, the limits of a preview";
+    for (const auto limits: {Drawing::PREVIEW_LIMITS, Drawing::AREA_LIMITS}) {
+        SCOPED_TRACE(limits.items);
+        EXPECT_TRUE(made(Items(limits.items, dot), limits));
+        EXPECT_FALSE(Drawing::make(Items(limits.items + 1, dot), problem, limits));
+        EXPECT_NE(problem.what.find("at most " + std::to_string(limits.items) + " items"), std::string::npos);
 
-    std::vector<PathStep> steps{PathStep::move(0, 0)};
-    steps.resize(Drawing::MAX_PATH_STEPS, PathStep::line(1, 1));
-    EXPECT_TRUE(made({path(steps, RED)}));
-    refused({path(steps, RED), path({PathStep::move(0, 0)}, RED)}, "steps");
+        std::vector<PathStep> steps{PathStep::move(0, 0)};
+        steps.resize(limits.steps, PathStep::line(1, 1));
+        EXPECT_TRUE(made({path(steps, RED)}, limits));
+        EXPECT_FALSE(Drawing::make({path(steps, RED), path({PathStep::move(0, 0)}, RED)}, problem, limits));
+        EXPECT_NE(problem.what.find("at most " + std::to_string(limits.steps) + " steps"), std::string::npos);
+    }
 
     const std::string half(Drawing::MAX_TEXT_BYTES / 2, 'a');
     EXPECT_TRUE(made({words(half, 0, 0, 1, 100), words(half, 0, 0, 1, 100)}));
@@ -596,7 +603,7 @@ TEST(Drawing, longLinesAreThinnedAndStrokedInPiecesAndLookTheSame) {
                     Canvas expected(200, zoom, dpi);
                     strokeAtOnce(expected.cr.get(), steps, width);
                     Canvas got(200, zoom, dpi);
-                    got.draw(*made({path(steps, RED, {}, width)}));
+                    got.draw(*made({path(steps, RED, {}, width)}, Drawing::AREA_LIMITS));
                     EXPECT_LE(differing(expected, got), 0.01);
                 }
             }
@@ -792,31 +799,72 @@ TEST(DrawingSpeed, DISABLED_replacingTwoHundredItems) {
     std::printf("200 items at zoom 2: make %.2f ms, clear and paint %.2f ms per replacement\n", making / ROUNDS,
                 painting / ROUNDS);
 
-    // The limits, at their worst
-    const auto timed = [&](const char* what, Items list) {
+    // The limits of each place, at their worst
+    Drawing::Limits limits = Drawing::PREVIEW_LIMITS;
+    bool fast = true;  ///< as a preview is painted
+    const auto timed = [&](const std::string& what, Items list) {
         const auto start = std::chrono::steady_clock::now();
-        const auto d = made(std::move(list));
+        const auto d = made(std::move(list), limits);
         const auto built = std::chrono::steady_clock::now();
         Canvas page(842, 2);
+        if (fast) {
+            cairo_set_antialias(page.cr.get(), CAIRO_ANTIALIAS_FAST);
+            cairo_set_tolerance(page.cr.get(), 0.25);
+        }
         xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(page.cr.get()));
         cairo_surface_flush(page.surface.get());
-        std::printf("%s: make %.1f ms, paint %.1f ms\n", what, ms(start, built),
+        std::printf("%s: make %.1f ms, paint %.1f ms\n", what.c_str(), ms(start, built),
                     ms(built, std::chrono::steady_clock::now()));
     };
-    std::mt19937 rng(1);
-    std::uniform_real_distribution<double> at(0, 595);
-    std::vector<PathStep> scribble{PathStep::move(0, 0)};
-    while (scribble.size() < Drawing::MAX_PATH_STEPS) {
-        scribble.push_back(PathStep::line(at(rng), at(rng) * 1.4));
+    for (const bool area: {false, true}) {
+        limits = area ? Drawing::AREA_LIMITS : Drawing::PREVIEW_LIMITS;
+        fast = !area;
+        const std::string place = area ? "area" : "preview";
+        std::mt19937 rng(1);
+        std::uniform_real_distribution<double> at(0, 595);
+        std::vector<PathStep> scribble{PathStep::move(0, 0)};
+        while (scribble.size() < limits.steps) {
+            scribble.push_back(PathStep::line(at(rng), at(rng) * 1.4));
+        }
+        timed(place + ", crossing lines, stroked", {path(scribble, RED, {}, 3)});
+        timed(place + ", crossing lines, translucent", {path(scribble, HALF_RED, {}, 3)});
+        timed(place + ", crossing lines, filled", {path(scribble, {}, HALF_RED)});
+        timed(place + ", page-sized translucent ellipses", Items(limits.items, ellipse(0, 0, 595, 842, {}, HALF_RED)));
+        // Seven turned boxes around all, and one more for each item, which is a group of its own: the most groups
+        for (const bool clipped: {false, true}) {
+            DrawingPlace outer;
+            const auto turnedBox = [&](int degrees) {
+                cairo_matrix_t turned{1, 0, 0, 1, 0, 0};
+                cairo_matrix_translate(&turned, 297, 421);
+                cairo_matrix_rotate(&turned, degrees * 0.0174533);
+                cairo_matrix_translate(&turned, -297, -421);
+                return DrawingPlace::Clip{turned, {20, 20, 555, 802}};
+            };
+            for (int i = 1; clipped && i <= 7; ++i) {
+                outer.clips.push_back(turnedBox(3 * i));
+            }
+            Items list;
+            for (size_t i = 0; i < (limits.items - 7) / 2; ++i) {
+                auto own = std::make_shared<DrawingPlace>(outer);
+                if (clipped) {
+                    own->clips.push_back(turnedBox(static_cast<int>(i % 90)));
+                }
+                auto item = rect(0, 0, 595, 842, {}, HALF_RED);
+                item.place = own;
+                list.push_back(std::move(item));
+            }
+            timed(place + (clipped ? ", page-sized boxes in 8 turned clips" : ", the same boxes without clips"),
+                  std::move(list));
+        }
     }
-    timed("20000 crossing lines, stroked", {path(scribble, RED, {}, 3)});
-    timed("20000 crossing lines, translucent", {path(scribble, HALF_RED, {}, 3)});
-    timed("20000 crossing lines, filled", {path(scribble, {}, HALF_RED)});
+    limits = Drawing::AREA_LIMITS;
+    fast = false;
+
     // As a plot of 700 pixels, at 200 %: one stroke as before, and as it is painted now
     for (const size_t n: {size_t{4000}, size_t{10000}}) {
         for (const bool noise: {false, true}) {
             const auto steps = plot(n, 350, noise);
-            const auto d = made({path(steps, RED, {}, 2)});
+            const auto d = made({path(steps, RED, {}, 2)}, Drawing::AREA_LIMITS);
             double atOnce = 0;
             double now = 0;
             for (int i = 0; i < 5; ++i) {
@@ -835,6 +883,5 @@ TEST(DrawingSpeed, DISABLED_replacingTwoHundredItems) {
                         now);
         }
     }
-    timed("4000 page-sized translucent ellipses", Items(Drawing::MAX_ITEMS, ellipse(0, 0, 595, 842, {}, HALF_RED)));
     timed("10000 bytes of text", {words(std::string(Drawing::MAX_TEXT_BYTES, 'x'), 0, 0, 8, 595)});
 }

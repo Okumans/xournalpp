@@ -298,14 +298,15 @@ auto Drawing::textSize(const std::string& text, const XojFont& font, double widt
     return xoj::util::Point<double>{pango_units_to_double(logical.width), pango_units_to_double(logical.height)};
 }
 
-auto Drawing::make(std::vector<DrawingItem> items, Problem& problem) -> std::shared_ptr<const Drawing> {
+auto Drawing::make(std::vector<DrawingItem> items, Problem& problem, const Limits& limits)
+        -> std::shared_ptr<const Drawing> {
     problem = {};
     const auto fail = [&](size_t index, std::string_view what) -> std::shared_ptr<const Drawing> {
         problem = {index, std::string(what)};
         return nullptr;
     };
-    if (items.size() > MAX_ITEMS) {
-        problem.what = "a drawing has at most " + std::to_string(MAX_ITEMS) + " items";
+    if (items.size() > limits.items) {
+        problem.what = "a drawing has at most " + std::to_string(limits.items) + " items";
         return nullptr;
     }
 
@@ -332,8 +333,8 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem) -> std::sha
                     }
                 }
                 steps += item.path.size();
-                if (steps > MAX_PATH_STEPS) {
-                    return fail(i, "the paths of a drawing have at most " + std::to_string(MAX_PATH_STEPS) +
+                if (steps > limits.steps) {
+                    return fail(i, "the paths of a drawing have at most " + std::to_string(limits.steps) +
                                            " steps together");
                 }
                 problem = checkPath(item.path, range);

@@ -55,8 +55,8 @@ the group. Groups go up to 8 deep. A group scaled to 0 shows nothing.
 
 ## Limits
 
-One preview has at most 4000 items (those of groups included), 20,000 points and steps (an arc is several), 10,000
-bytes of text and groups 8 deep. A number has to be finite, and what is painted within +-100,000 points. What is wrong
+One preview has at most 1000 items (those of groups included), 4000 points and steps (an arc is several), 10,000
+bytes of text and groups 8 deep. They are what can be painted again at every motion of the pointer. A number has to be finite, and what is painted within +-100,000 points. What is wrong
 is an error which names the item, as in `item 2 (group): item 1 (path): ...`.
 
 An opaque path without a filling is painted fastest: the app can leave out points which fall into one column of

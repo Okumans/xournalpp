@@ -57,8 +57,8 @@ struct Reading {
     }
     /// @throw ScriptError if the paths have more steps than a drawing may, with these `more`
     void checkSteps(size_t more) const {
-        if (steps + more > Drawing::MAX_PATH_STEPS) {
-            throw ScriptError("the paths of a drawing have at most " + std::to_string(Drawing::MAX_PATH_STEPS) +
+        if (steps + more > rules.limits.steps) {
+            throw ScriptError("the paths of a drawing have at most " + std::to_string(rules.limits.steps) +
                               " steps together");
         }
     }
@@ -159,8 +159,8 @@ std::vector<PathStep> readPointPath(Reading& r, int list) {
         lua_pop(L, 1);
     }
     const size_t count = plain ? (length + 1) / 2 : length;
-    if (count > Drawing::MAX_PATH_STEPS) {
-        throw ScriptError("\"points\" has more than " + std::to_string(Drawing::MAX_PATH_STEPS) + " points");
+    if (count > r.rules.limits.steps) {
+        throw ScriptError("\"points\" has more than " + std::to_string(r.rules.limits.steps) + " points");
     }
     if (plain && length % 2 != 0) {
         throw ScriptError("\"points\" has an x without a y");
@@ -225,8 +225,8 @@ void appendArc(std::vector<PathStep>& path, double cx, double cy, double radius,
 std::vector<PathStep> readStepPath(Reading& r, int list) {
     lua_State* L = r.L;
     const size_t count = lua_rawlen(L, list);
-    if (count > Drawing::MAX_PATH_STEPS) {
-        throw ScriptError("\"steps\" has more than " + std::to_string(Drawing::MAX_PATH_STEPS) + " steps");
+    if (count > r.rules.limits.steps) {
+        throw ScriptError("\"steps\" has more than " + std::to_string(r.rules.limits.steps) + " steps");
     }
     r.checkSteps(count);
     std::vector<PathStep> path;
@@ -646,8 +646,8 @@ void readItems(Reading& r, int list, size_t count) {
     for (size_t i = 1; i <= count; ++i) {
         std::string where = "item " + std::to_string(i);
         try {
-            if (++r.count > Drawing::MAX_ITEMS) {
-                throw ScriptError("a preview has at most " + std::to_string(Drawing::MAX_ITEMS) +
+            if (++r.count > r.rules.limits.items) {
+                throw ScriptError("a preview has at most " + std::to_string(r.rules.limits.items) +
                                   " items, those of its groups included");
             }
             if (lua_rawgeti(L, list, static_cast<lua_Integer>(i)) != LUA_TTABLE) {
@@ -692,13 +692,13 @@ std::optional<std::shared_ptr<const Drawing>> readPreview(lua_State* L, int inde
         }
         return std::shared_ptr<const Drawing>();
     }
-    if (count > Drawing::MAX_ITEMS) {
-        throw ScriptError("a preview has at most " + std::to_string(Drawing::MAX_ITEMS) + " items");
+    if (count > rules.limits.items) {
+        throw ScriptError("a preview has at most " + std::to_string(rules.limits.items) + " items");
     }
     Reading reading{L, rules};
     readItems(reading, lua_absindex(L, index), count);
     Drawing::Problem problem;
-    auto drawing = Drawing::make(std::move(reading.items), problem);
+    auto drawing = Drawing::make(std::move(reading.items), problem, rules.limits);
     if (!drawing) {
         throw ScriptError(problem.item ? reading.names[*problem.item] + ": " + problem.what : problem.what);
     }

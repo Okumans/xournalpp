@@ -122,8 +122,18 @@ public:
     static constexpr double MAX_WIDTH = 1000;
     static constexpr double MIN_FONT_SIZE = 0.1;
     static constexpr double MAX_FONT_SIZE = 1000;  ///< Pango counts 1/1024 of a point as int
-    static constexpr size_t MAX_ITEMS = 4000;
-    static constexpr size_t MAX_PATH_STEPS = 20000;  ///< all paths together: Cairo grows faster than linearly
+    /**
+     * How much one drawing may hold of what costs most to paint. It belongs to the place which shows the drawing, not
+     * to the kind of an item.
+     */
+    struct Limits {
+        size_t items;
+        size_t steps;  ///< of all paths together: Cairo grows faster than linearly
+    };
+    /// A preview of a tool is painted on the main thread at every motion of the pointer
+    static constexpr Limits PREVIEW_LIMITS{1000, 4000};
+    /// An area of a plugin is painted beside the main thread
+    static constexpr Limits AREA_LIMITS{4000, 20000};
     static constexpr size_t MAX_TEXT_BYTES = 10000;  ///< all texts together
     static constexpr size_t MAX_GROUP_DEPTH = 8;
     static constexpr size_t MIN_STOPS = 2;
@@ -145,7 +155,8 @@ public:
      * here; an image is unpacked here unless a drawing which still exists has unpacked the same bytes (the same
      * object) before.
      */
-    static std::shared_ptr<const Drawing> make(std::vector<DrawingItem> items, Problem& problem);
+    static std::shared_ptr<const Drawing> make(std::vector<DrawingItem> items, Problem& problem,
+                                               const Limits& limits = PREVIEW_LIMITS);
 
     /**
      * The width and height which these words take, as a text item paints them, without its anchor. `width` > 0 wraps

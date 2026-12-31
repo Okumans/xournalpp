@@ -17,10 +17,9 @@
 #include <optional>     // for optional
 #include <string_view>  // for string_view
 
-#include "model/Font.h"  // for XojFont
-#include "util/Color.h"  // for Color
-
-class Drawing;
+#include "model/Drawing.h"  // for Drawing::Limits
+#include "model/Font.h"     // for XojFont
+#include "util/Color.h"     // for Color
 
 extern "C" {
 #include <lua.h>  // for lua_State
@@ -39,6 +38,8 @@ struct ItemRules {
     /// Of a text which names no font, or no color. Without: those of a new text element
     std::optional<XojFont> font;
     std::optional<Color> ink;
+    /// How much one list may hold. Without a word of the place, that of a preview, the smaller one
+    Drawing::Limits limits = Drawing::PREVIEW_LIMITS;
 };
 
 /**
