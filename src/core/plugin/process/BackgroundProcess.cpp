@@ -1,5 +1,6 @@
 #include "BackgroundProcess.h"
 
+#include <algorithm>  // for any_of
 #include <array>    // for array
 #include <utility>  // for move, exchange
 
@@ -10,6 +11,7 @@
 #endif
 
 #include "util/PathUtil.h"          // for toGFilename
+#include "util/Util.h"              // for isFlatpakInstallation
 #include "util/raii/GLibGuards.h"   // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
@@ -105,8 +107,24 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
     }
 #endif
 
+    std::vector<std::string> command = request.argv;
 #ifdef G_OS_WIN32
-    if (const auto problem = batchFileProblem(request.argv, request.folder)) {
+    // GLib would look for it in the PATH of env, so it is looked for here
+    const char* searchPath = g_getenv("PATH");
+    const auto found = findProgram(
+            command.front(), request.folder, searchPath ? searchPath : "", [](const fs::path& file) {
+                const auto name = Util::toGFilename(file);
+                return g_file_test(name.c_str(), G_FILE_TEST_EXISTS) && !g_file_test(name.c_str(), G_FILE_TEST_IS_DIR);
+            });
+    if (found) {
+        fs::path file = *found;
+        command.front() = Util::toGFilename(file.make_preferred()).c_str();
+    } else if (std::any_of(request.env.begin(), request.env.end(),
+                           [](const auto& variable) { return !g_ascii_strcasecmp(variable.first.c_str(), "PATH"); })) {
+        error = "there is no program of this name";
+        return nullptr;
+    }
+    if (const auto problem = batchFileProblem(request.argv, command.front())) {
         error = *problem;
         return nullptr;
     }
@@ -131,7 +149,7 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
     }
 
     std::vector<const char*> argv;
-    for (const std::string& argument: request.argv) {
+    for (const std::string& argument: command) {
         argv.push_back(argument.c_str());
     }
     argv.push_back(nullptr);
@@ -142,6 +160,9 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                          xoj::util::adopt);
     if (!state->process) {
         error = failure ? failure->message : "";
+        if (Util::isFlatpakInstallation()) {
+            error += ". Xournal++ runs as a Flatpak and sees only the programs in it";
+        }
         return nullptr;
     }
     state->tree.adopt(state->process.get());

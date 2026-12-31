@@ -207,7 +207,7 @@ TEST_F(PluginLiveInputTest, aPluginWhichGoesWhileAWriteWaitsTakesItsProgramWithI
         local process = xoj.process.run{ argv = {talker, 'pid', 'own', 'sleep', '60000'}, keepInput = true,
             onDone = function() report('done') end }
         process:write(('x'):rep(8 * 1024 * 1024))
-        function onUnload() report(process:write('last word')) end)LUA");
+        function onUnload() report(process:write('last word')) end)LUA");  // accepted; it may not arrive
     ASSERT_TRUE(waitFor([&] { return readPid(p.dir / "own") > 0; }));
     const long own = readPid(p.dir / "own");
     ASSERT_TRUE(p.unload());
@@ -240,6 +240,19 @@ TEST_F(PluginLiveInputTest, theProgramIsLookedForInThePathOfTheApplication) {
     EXPECT_TRUE(reports(p, 1, 10));
     EXPECT_EQ(p.output(), Strings{"/nowhere"});
     g_setenv("PATH", before.c_str(), true);
+}
+
+TEST_F(PluginLiveInputTest, envCannotLoadCodeIntoAProgram) {
+    const Strings out = run(talkerInLua() + R"LUA(
+        for _, name in ipairs{ 'LD_PRELOAD', 'LD_AUDIT', 'LD_LIBRARY_PATH', 'DYLD_INSERT_LIBRARIES', 'DYLD_X' } do
+            local ok, e = pcall(xoj.process.run, { argv = {talker}, env = { [name] = '/tmp/x' } })
+            report(not ok and tostring(e):find('env.' .. name .. ' is not allowed', 1, true) ~= nil)
+            report(pcall(xoj.process.run, { argv = {talker}, env = { [name] = false } }))
+        end)LUA");
+    ASSERT_EQ(out.size(), 10U);
+    for (size_t i = 0; i < out.size(); ++i) {
+        EXPECT_TRUE(out[i].starts_with(i % 2 ? "false " : "true")) << i << " " << out[i];
+    }
 }
 
 TEST_F(PluginLiveInputTest, aWrongEnvIsAnErrorWhichShowsNoValue) {

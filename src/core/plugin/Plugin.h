@@ -354,7 +354,6 @@ public:
                      std::string& error);
     /// Kills it. Does nothing for a process which is not there
     void cancelProcess(int process) { processes.erase(process); }
-    /// Asks it to end; its onDone is called. Does nothing for a process which is not there
     /// CLOSED for a process which is over or was cancelled
     BackgroundProcess::Written writeProcess(int process, std::string bytes) {
         const auto it = processes.find(process);
@@ -365,6 +364,7 @@ public:
             it->second->closeInput();
         }
     }
+    /// Asks it to end; its onDone is called. Does nothing for a process which is not there
     void stopProcess(int process) {
         if (const auto it = processes.find(process); it != processes.end()) {
             it->second->stop();

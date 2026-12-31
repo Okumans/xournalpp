@@ -143,6 +143,8 @@ WriteThread::WriteThread(void* handle, std::shared_ptr<void> keep, std::function
         state(std::make_shared<State>()) {
     state->keep = std::move(keep);
     state->close = std::move(close);
+    // GLib makes it inheritable: a program which something else starts would hold it, and closing it would not be seen
+    SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
     thread = startThread([state = state, handle] {
         std::unique_lock lock(state->mutex);
         while (true) {

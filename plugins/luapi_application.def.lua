@@ -1554,14 +1554,16 @@ function Process:closeInput() end
 --- Asks the program and everything it started to end, and kills after 2 seconds what is left (Windows has no way to
 --- ask: only the input is closed). What they still write is thrown away, and no more lines are handed on. `onDone` is
 --- called, with `stopped = true`, once nothing of them is left and nothing holds the output; also for a program which
---- has ended by then. Calling it again, or after onDone, does nothing.
+--- has ended by then. Calling it again, or after onDone, does nothing. A script which starts a new program at once gets
+--- the onDone of the old one later: use cancel() then, or check which program it is.
 --- 
 --- Example: process:stop()
 function Process:stop() end
 
 --- Writes to the input of a program which was started with keepInput = true, after what was written before. It returns
---- at once, also while the program is not reading: true says that the text is on its way, not that it was read. Add the
---- line end yourself if the program reads lines.
+--- at once, also while the program is not reading: true says that the text is accepted, not that the program has read
+--- it. Add the line end yourself if the program reads lines. The programs are killed right after onUnload(): what is
+--- written there may not arrive any more.
 --- 
 --- nil, "closed": the program has ended or was stopped or cancelled, has closed its input, or closeInput() was called.
 --- That it closed its input may only show at a later call. nil, "full": more than 32 MiB would wait for the program;
@@ -1945,8 +1947,8 @@ function xoj.plugin.reload() end
 
 --- Starts a program and lets it run beside the application. No shell is involved: every entry of `argv` reaches the
 --- program as it is. The program is looked for as a shell would, in PATH. It is killed, and everything it started with
---- it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
---- not get far. A plugin can run 8 programs at once.
+--- it, when the plugin ends (switched off, loaded again, the application closed), right after onUnload(): a program
+--- which is started there does not get far, and what is written there may not arrive. A plugin can run 8 programs at once.
 --- 
 --- @param opts {argv:string[], input:string, keepInput:boolean, env:table, cwd:string, onDone:function, onLine:function,
 ---   onOutput:function, onErrorLine:function}
@@ -1958,7 +1960,9 @@ function xoj.plugin.reload() end
 ---    for more until process:closeInput(), and is closed when the program ends
 ---  - env: variables which the program gets beside those of Xournal++, such as { LANG = "C", DEBUG = false }; false
 ---    takes one away. The program itself is looked for in the PATH of Xournal++, also when env gives another one. Put
----    a key here and never into `argv`, which every user of the computer can read
+---    a key here and never into `argv`, which every user of the computer can read. Names which load code into the
+---    program are an error: LD_PRELOAD, LD_AUDIT, LD_LIBRARY_PATH and all which begin with DYLD_ (more may be refused
+---    later). On Windows capitals do not count in names, so do not give two which differ only in them
 ---  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
 ---  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
 ---    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB,
@@ -1984,11 +1988,13 @@ function xoj.plugin.reload() end
 --- a row the program is stopped, as with process:stop().
 --- 
 --- Most programs keep their output back in blocks while nobody sits at a terminal. If nothing arrives, tell the program
---- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program.
+--- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program. If it reads lines, see that
+--- each write() ends with "\n": without it both wait for the other.
 --- 
 --- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error. On Windows
---- a .bat or .cmd file is run by cmd.exe, which reads the arguments again: one with " % ! ^ & | < > ( ) or a line break
---- is an error for such a program. Give such text to it through its input.
+--- a .bat or .cmd file is run by cmd.exe, which reads the arguments again: one with " % ! ^ & | < > or a line break
+--- is an error for such a program. Give such text to it through its input. A batch file also splits an argument without
+--- a space at , ; and =.
 --- 
 --- What a user wrote, or a PDF, goes through `input` or write() and not into `argv`: there a text which begins with "-"
 --- is taken for an option.
