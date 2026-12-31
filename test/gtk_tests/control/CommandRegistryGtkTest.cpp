@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "../control/ToolFixture.h"
+#include "control/RecentManager.h"
 #include "control/commands/CommandRegistry.h"
 #include "gui/CommandPalette.h"
 #include "gui/ShortcutSheet.h"
@@ -71,6 +72,16 @@ protected:
             }
         }
         return nullptr;
+    }
+
+    /// Without the recent files: the list of the system changes at any time, e.g. for a document of an earlier test
+    size_t menuSizeWithoutRecentFiles() const {
+        auto all = xoj::menu::collectMenuCommands(window->getMenuModel());
+        std::erase_if(all, [](const auto& c) {
+            return c.action == "win.open-file-at" || c.action == "win.remove-file-at" ||
+                   c.action == "win.clear-recent-files" || c.action == "always-disabled-action";
+        });
+        return all.size();
     }
 
     std::vector<Registration> registrations;
@@ -251,9 +262,13 @@ TEST_F(CommandRegistryTest, commandsComeAndGoWhileMenuPaletteAndToolbarAreShown)
     auto model = [this] { return window->getMenuModel(); };
     CommandPalette palette(win, window->get("popoverAnchor"), model, [] {});
     ShortcutSheet sheet(win, window->get("popoverAnchor"), model, [] {});
-    const size_t menuSize = xoj::menu::collectMenuCommands(window->getMenuModel()).size();
+    const size_t menuSize = menuSizeWithoutRecentFiles();
+    const fs::path recentFile = fs::temp_directory_path() / "comes-while-the-menu-is-shown.xopp";
     int ran = 0;
     for (int i = 0; i < 100; ++i) {
+        if (i == 5) {
+            RecentManager::addRecentFileFilename(recentFile);
+        }
         auto spec = makeSpec("come.and.go", [&] { ++ran; });
         spec.menuPath = "Some/Where";
         spec.toolbarName = "Plugin::come.and.go";
@@ -282,13 +297,14 @@ TEST_F(CommandRegistryTest, commandsComeAndGoWhileMenuPaletteAndToolbarAreShown)
             pump();
             ASSERT_EQ(findButton(action), nullptr);
         }
-        ASSERT_EQ(xoj::menu::collectMenuCommands(window->getMenuModel()).size(), menuSize);
+        ASSERT_EQ(menuSizeWithoutRecentFiles(), menuSize);
         ASSERT_FALSE(g_action_map_lookup_action(G_ACTION_MAP(win), action.c_str() + 4));
         ASSERT_FALSE(commands().handleKey(key(GDK_KEY_j)));
         char** left = gtk_application_get_actions_for_accel(app, "<Control><Shift>F9");
         ASSERT_EQ(g_strv_length(left), 0u);
         g_strfreev(left);
     }
+    RecentManager::removeRecentFileFilename(recentFile);
     pump();
 }
 

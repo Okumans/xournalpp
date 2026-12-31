@@ -84,7 +84,7 @@ void Menubar::populate(const GladeSearchpath* gladeSearchPath, MainWindow* win) 
     forEachSubmenu([&](auto& subm) { subm.addToMenubar(*this); });
 
     if (!ctrl->getAudioController()) {
-        removeItemsWithClass(G_MENU(menu), "audio");
+        removeAudioItems();
     }
 
     undoRedoSection = G_MENU(gtk_builder_get_object(builder.get(), UNDO_REDO_SECTION_ID));
@@ -110,6 +110,12 @@ void Menubar::setRedoDescription(const std::string& description) {
     xoj_assert(undoRedoSection);
     g_menu_remove(undoRedoSection, 1);
     g_menu_append_item(undoRedoSection, makeItem(description, _("Redo"), "win.redo").get());
+}
+
+void Menubar::removeAudioItems() {
+    if (menu) {
+        removeItemsWithClass(G_MENU(menu), "audio");
+    }
 }
 
 void Menubar::setDisabled(bool disabled) {
