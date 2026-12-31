@@ -132,6 +132,7 @@ struct WriteThread::State {
     std::mutex mutex;
     std::condition_variable changed;
     std::deque<std::string> waiting;
+    size_t bytes = 0;  ///< Of those, and of what is being written
     bool closing = false;
     bool stopped = false;
     std::shared_ptr<void> keep;
@@ -161,11 +162,13 @@ WriteThread::WriteThread(void* handle, std::shared_ptr<void> keep, std::function
                 written += done;
             }
             lock.lock();
+            state->bytes -= bytes.size();
             if (failed) {
                 break;  // The program has closed its end, or has ended
             }
         }
         state->waiting.clear();
+        state->bytes = 0;
         state->closing = true;
         lock.unlock();
         state->close();
@@ -181,12 +184,27 @@ WriteThread::~WriteThread() {
     endThread(thread);
 }
 
-void WriteThread::write(std::string bytes) {
+bool WriteThread::write(std::string bytes) {
     const std::lock_guard lock(state->mutex);
-    if (!state->closing && !bytes.empty()) {
+    if (state->closing) {
+        return false;
+    }
+    if (!bytes.empty()) {
+        state->bytes += bytes.size();
         state->waiting.push_back(std::move(bytes));
         state->changed.notify_all();
     }
+    return true;
+}
+
+bool WriteThread::isOpen() const {
+    const std::lock_guard lock(state->mutex);
+    return !state->closing;
+}
+
+size_t WriteThread::waiting() const {
+    const std::lock_guard lock(state->mutex);
+    return state->bytes;
 }
 
 void WriteThread::closeWhenDone() {

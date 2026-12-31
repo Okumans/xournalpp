@@ -10,6 +10,7 @@
 
 #ifdef _WIN32
 
+#include <cstddef>      // for size_t
 #include <functional>   // for function
 #include <memory>       // for shared_ptr
 #include <string>       // for string
@@ -53,7 +54,11 @@ public:
     WriteThread& operator=(const WriteThread&) = delete;
     ~WriteThread();
 
-    void write(std::string bytes);
+    /// false: closed, or to be closed
+    bool write(std::string bytes);
+    bool isOpen() const;
+    /// What was taken and is not written yet
+    size_t waiting() const;
     void closeWhenDone();
 
 private:

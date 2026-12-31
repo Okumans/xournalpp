@@ -313,7 +313,9 @@ Changes of the Okumans/xournalpp fork:
   a program and hears from it
 * For plugin authors: the output of a program can be read while it runs:
   `onLine`, `onOutput` and `onErrorLine` of `xoj.process.run`, and
-  `process:stop()`, which ends the program and still calls `onDone`. An option of
+  `process:stop()`, which ends the program and still calls `onDone`. With
+  `keepInput` a plugin goes on writing to it with `process:write`, and `env`
+  sets its variables. An option of
   `xoj.process.run` which does not exist is now an error
 * The programs which plugins run end with Xournal++ also when its terminal is
   closed, and after a bus error the open document is saved for recovery

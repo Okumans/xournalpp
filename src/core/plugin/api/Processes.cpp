@@ -64,7 +64,8 @@ int checkArgv(lua_State* L) {
     return argv;
 }
 
-constexpr std::array OPTIONS = {"argv", "cwd", "input", "onDone", "onLine", "onOutput", "onErrorLine"};
+constexpr std::array OPTIONS = {"argv",   "cwd",    "input",    "keepInput",  "env",
+                                "onDone", "onLine", "onOutput", "onErrorLine"};
 
 /// A Lua error for an option of the table at index 1 which does not exist: a typing mistake would never be found
 void checkOptionNames(lua_State* L) {
@@ -79,6 +80,35 @@ void checkOptionNames(lua_State* L) {
             luaL_error(L, "\"%s\" is not an option of xoj.process.run", name.data());
         }
     }
+}
+
+/// A Lua error unless "env" of the options at index 1 is not there or a table of texts and false. Where it is on the
+/// stack, 0 if there is none. No message shows a value: it may be a key
+int checkEnvironment(lua_State* L) {
+    const int type = lua_getfield(L, 1, "env");
+    if (type == LUA_TNIL) {
+        return 0;
+    }
+    if (type != LUA_TTABLE) {
+        luaL_error(L, "\"env\" must be a table");
+    }
+    const int env = lua_gettop(L);
+    lua_pushnil(L);
+    while (lua_next(L, env)) {
+        size_t length = 0;
+        const char* name = lua_type(L, -2) == LUA_TSTRING ? lua_tolstring(L, -2, &length) : nullptr;
+        if (!name || length == 0 || std::strlen(name) != length || std::strchr(name, '=')) {
+            luaL_error(L, "The names in \"env\" are texts without \"=\" and zero bytes, and not empty");
+        }
+        const bool taken = lua_isboolean(L, -1) && !lua_toboolean(L, -1);
+        size_t size = 0;
+        const char* value = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &size) : nullptr;
+        if (!taken && (!value || std::strlen(value) != size)) {
+            luaL_error(L, "env.%s must be a string without zero bytes, or false", name);
+        }
+        lua_pop(L, 1);
+    }
+    return env;
 }
 
 /// Where the function of this option is on the stack, 0 if there is none. A Lua error if it is something else
@@ -122,12 +152,17 @@ void xoj::plugin::api::pushProcessResult(lua_State* L, const BackgroundProcess::
  * it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
  * not get far. A plugin can run 8 programs at once.
  *
- * @param opts {argv:string[], input:string, cwd:string, onDone:function, onLine:function, onOutput:function,
- *   onErrorLine:function}
+ * @param opts {argv:string[], input:string, keepInput:boolean, env:table, cwd:string, onDone:function, onLine:function,
+ *   onOutput:function, onErrorLine:function}
  *   only `argv` is needed. An option which does not exist is an error
  *  - argv: the program and its arguments
  *  - input: written to the program's input, which is closed then. Without it the input is empty. A program which does
  *    not read it is no problem
+ *  - keepInput: true leaves the input open for process:write(), after `input` if that is given. The program then waits
+ *    for more until process:closeInput(), and is closed when the program ends
+ *  - env: variables which the program gets beside those of Xournal++, such as { LANG = "C", DEBUG = false }; false
+ *    takes one away. The program itself is looked for in the PATH of Xournal++, also when env gives another one. Put
+ *    a key here and never into `argv`, which every user of the computer can read
  *  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
  *  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
  *    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB,
@@ -155,7 +190,12 @@ void xoj::plugin::api::pushProcessResult(lua_State* L, const BackgroundProcess::
  * Most programs keep their output back in blocks while nobody sits at a terminal. If nothing arrives, tell the program
  * to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program.
  *
- * A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error.
+ * A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error. On Windows
+ * a .bat or .cmd file is run by cmd.exe, which reads the arguments again: one with " % ! ^ & | < > ( ) or a line break
+ * is an error for such a program. Give such text to it through its input.
+ *
+ * What a user wrote, or a PDF, goes through `input` or write() and not into `argv`: there a text which begins with "-"
+ * is taken for an option.
  *
  * Example:
  * local process = xoj.process.run{ argv = { "ping", "-c", "3", "example.org" },
@@ -177,6 +217,12 @@ static int applib_processRun(lua_State* L) {
     const int onLine = functionOption(L, "onLine");
     const int onOutput = functionOption(L, "onOutput");
     const int onErrorLine = functionOption(L, "onErrorLine");
+    const int keepType = lua_getfield(L, 1, "keepInput");
+    if (keepType != LUA_TNIL && keepType != LUA_TBOOLEAN) {
+        return luaL_error(L, "\"keepInput\" must be true or false");
+    }
+    const bool keepInput = lua_toboolean(L, -1);
+    const int env = checkEnvironment(L);
     if (onLine && onOutput) {
         return luaL_error(L, "\"onLine\" and \"onOutput\" cannot both be given");
     }
@@ -198,6 +244,17 @@ static int applib_processRun(lua_State* L) {
         }
         if (input) {
             request.input.emplace(input, inputLength);
+        }
+        request.keepInput = keepInput;
+        if (env) {
+            lua_pushnil(L);
+            while (lua_next(L, env)) {
+                auto& value = request.env[lua_tostring(L, -2)];
+                if (lua_type(L, -1) == LUA_TSTRING) {
+                    value = lua_tostring(L, -1);
+                }
+                lua_pop(L, 1);
+            }
         }
         request.folder = plugin->getPath();
         if (folder) {
@@ -223,6 +280,7 @@ static int applib_processRun(lua_State* L) {
     }
     lua_pushinteger(L, id);
     lua_setfield(L, -2, "id");
+    setBoolean(L, "keepInput", keepInput);
     return 1;
 }
 
@@ -236,6 +294,61 @@ static int checkProcess(lua_State* L, const char* method) {
         return luaL_error(L, "This is not a process: call it with a colon, as in process:%s()", method);
     }
     return static_cast<int>(id);
+}
+
+/**
+ * Writes to the input of a program which was started with keepInput = true, after what was written before. It returns
+ * at once, also while the program is not reading: true says that the text is on its way, not that it was read. Add the
+ * line end yourself if the program reads lines.
+ *
+ * nil, "closed": the program has ended or was stopped or cancelled, has closed its input, or closeInput() was called.
+ * That it closed its input may only show at a later call. nil, "full": more than 32 MiB would wait for the program;
+ * nothing of this text was taken. One text of more than 32 MiB is an error, and so is a process without keepInput.
+ *
+ * @param text string
+ * @return boolean|nil, string|nil problem
+ *
+ * Example: process:write("2 ^ 100\n")
+ */
+static int applib_processWrite(lua_State* L) {
+    luaL_checktype(L, 2, LUA_TSTRING);
+    lua_settop(L, 2);
+    const int id = checkProcess(L, "write");
+    lua_getfield(L, 1, "keepInput");
+    if (!lua_toboolean(L, -1)) {
+        return luaL_error(L, "The input of this program is closed: start it with keepInput = true");
+    }
+    size_t length = 0;
+    const char* text = lua_tolstring(L, 2, &length);
+    if (length > BackgroundProcess::MAX_WAITING) {
+        return luaL_error(L, "process:write takes at most 32 MiB at once");
+    }
+    switch (Plugin::getPluginFromLua(L)->writeProcess(id, std::string(text, length))) {
+        case BackgroundProcess::Written::TAKEN:
+            lua_pushboolean(L, true);
+            return 1;
+        case BackgroundProcess::Written::CLOSED:
+            lua_pushnil(L);
+            lua_pushliteral(L, "closed");
+            return 2;
+        case BackgroundProcess::Written::FULL:
+            break;
+    }
+    lua_pushnil(L);
+    lua_pushliteral(L, "full");
+    return 2;
+}
+
+/**
+ * Says that nothing more comes: the input is closed once all which was written is in. Most programs finish their work
+ * then, and all they still write arrives. Does nothing for a program without keepInput, or one which has ended.
+ *
+ * Example: process:closeInput()
+ */
+static int applib_processCloseInput(lua_State* L) {
+    const int id = checkProcess(L, "closeInput");
+    Plugin::getPluginFromLua(L)->closeProcessInput(id);
+    return 0;
 }
 
 /**
@@ -268,7 +381,10 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::processFunctions[] = {
         {"run", applib_processRun, xoj::plugin::Permission::PROCESSES, xoj::plugin::api::NOT_DRAWING},
         {nullptr, nullptr}};
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::processMethods[] = {
-        {"cancel", applib_processCancel}, {"stop", applib_processStop}, {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::processMethods[] = {{"write", applib_processWrite},
+                                                                     {"closeInput", applib_processCloseInput},
+                                                                     {"cancel", applib_processCancel},
+                                                                     {"stop", applib_processStop},
+                                                                     {nullptr, nullptr}};
 
 #endif

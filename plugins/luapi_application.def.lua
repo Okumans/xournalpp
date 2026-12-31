@@ -1538,6 +1538,12 @@ function Panel:value(id) end
 --- Example: process:cancel()
 function Process:cancel() end
 
+--- Says that nothing more comes: the input is closed once all which was written is in. Most programs finish their work
+--- then, and all they still write arrives. Does nothing for a program without keepInput, or one which has ended.
+--- 
+--- Example: process:closeInput()
+function Process:closeInput() end
+
 --- Asks the program and everything it started to end, and kills after 2 seconds what is left (Windows has no way to
 --- ask: only the input is closed). What they still write is thrown away, and no more lines are handed on. `onDone` is
 --- called, with `stopped = true`, once nothing of them is left and nothing holds the output; also for a program which
@@ -1545,6 +1551,20 @@ function Process:cancel() end
 --- 
 --- Example: process:stop()
 function Process:stop() end
+
+--- Writes to the input of a program which was started with keepInput = true, after what was written before. It returns
+--- at once, also while the program is not reading: true says that the text is on its way, not that it was read. Add the
+--- line end yourself if the program reads lines.
+--- 
+--- nil, "closed": the program has ended or was stopped or cancelled, has closed its input, or closeInput() was called.
+--- That it closed its input may only show at a later call. nil, "full": more than 32 MiB would wait for the program;
+--- nothing of this text was taken. One text of more than 32 MiB is an error, and so is a process without keepInput.
+--- 
+--- @param text string
+--- @return boolean|nil, string|nil problem
+--- 
+--- Example: process:write("2 ^ 100\n")
+function Process:write(text) end
 
 --- Takes the settings off the page. The stored values stay. Does nothing if that was done before.
 --- 
@@ -1906,12 +1926,17 @@ function xoj.plugin.reload() end
 --- it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
 --- not get far. A plugin can run 8 programs at once.
 --- 
---- @param opts {argv:string[], input:string, cwd:string, onDone:function, onLine:function, onOutput:function,
----   onErrorLine:function}
+--- @param opts {argv:string[], input:string, keepInput:boolean, env:table, cwd:string, onDone:function, onLine:function,
+---   onOutput:function, onErrorLine:function}
 ---   only `argv` is needed. An option which does not exist is an error
 ---  - argv: the program and its arguments
 ---  - input: written to the program's input, which is closed then. Without it the input is empty. A program which does
 ---    not read it is no problem
+---  - keepInput: true leaves the input open for process:write(), after `input` if that is given. The program then waits
+---    for more until process:closeInput(), and is closed when the program ends
+---  - env: variables which the program gets beside those of Xournal++, such as { LANG = "C", DEBUG = false }; false
+---    takes one away. The program itself is looked for in the PATH of Xournal++, also when env gives another one. Put
+---    a key here and never into `argv`, which every user of the computer can read
 ---  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
 ---  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
 ---    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB,
@@ -1939,7 +1964,12 @@ function xoj.plugin.reload() end
 --- Most programs keep their output back in blocks while nobody sits at a terminal. If nothing arrives, tell the program
 --- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program.
 --- 
---- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error.
+--- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error. On Windows
+--- a .bat or .cmd file is run by cmd.exe, which reads the arguments again: one with " % ! ^ & | < > ( ) or a line break
+--- is an error for such a program. Give such text to it through its input.
+--- 
+--- What a user wrote, or a PDF, goes through `input` or write() and not into `argv`: there a text which begins with "-"
+--- is taken for an option.
 --- 
 --- Example:
 --- local process = xoj.process.run{ argv = { "ping", "-c", "3", "example.org" },

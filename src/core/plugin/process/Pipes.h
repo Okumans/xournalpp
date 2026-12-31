@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstddef>     // for size_t
 #include <functional>  // for function
 #include <memory>      // for unique_ptr, shared_ptr
 #include <string>      // for string
@@ -34,8 +35,12 @@ public:
 class PipeWriter {
 public:
     virtual ~PipeWriter() = default;
-    /// Returns at once, also if the program does not read
-    virtual void write(std::string bytes) = 0;
+    /// Takes all of it and returns at once, also if the program does not read. false: the pipe is closed, or is to be
+    virtual bool write(std::string bytes) = 0;
+    /// false once closeWhenDone() was called, or the program was found to have closed its end
+    virtual bool isOpen() const = 0;
+    /// How much of what was taken is not written yet. A text counts until all of it is written
+    virtual size_t waiting() const = 0;
     /// Closes the pipe when all is written
     virtual void closeWhenDone() = 0;
 

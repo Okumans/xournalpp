@@ -348,6 +348,16 @@ public:
     /// Kills it. Does nothing for a process which is not there
     void cancelProcess(int process) { processes.erase(process); }
     /// Asks it to end; its onDone is called. Does nothing for a process which is not there
+    /// CLOSED for a process which is over or was cancelled
+    BackgroundProcess::Written writeProcess(int process, std::string bytes) {
+        const auto it = processes.find(process);
+        return it == processes.end() ? BackgroundProcess::Written::CLOSED : it->second->write(std::move(bytes));
+    }
+    void closeProcessInput(int process) {
+        if (const auto it = processes.find(process); it != processes.end()) {
+            it->second->closeInput();
+        }
+    }
     void stopProcess(int process) {
         if (const auto it = processes.find(process); it != processes.end()) {
             it->second->stop();

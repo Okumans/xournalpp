@@ -14,6 +14,7 @@
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
+#include "BatchFile.h"
 #include "OutputSink.h"
 #include "Pipes.h"
 #include "ProcessTree.h"
@@ -39,6 +40,7 @@ struct BackgroundProcess::State {
     unsigned drained = 0;          ///< How long it was read since the program ended
     bool exited = false;
     bool stopped = false;
+    bool keepsInput = false;
     Done done;  ///< Empty once it was called, or when nobody waits for it any more
 
     static void finish(const std::shared_ptr<State>& self);
@@ -103,13 +105,30 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
     }
 #endif
 
+#ifdef G_OS_WIN32
+    if (const auto problem = batchFileProblem(request.argv, request.folder)) {
+        error = *problem;
+        return nullptr;
+    }
+#endif
+
     auto flags = static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE);
-    if (request.input) {
+    if (request.input || request.keepInput) {
         flags = static_cast<GSubprocessFlags>(flags | G_SUBPROCESS_FLAGS_STDIN_PIPE);
     }
     xoj::util::GObjectSPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(flags), xoj::util::adopt);
     g_subprocess_launcher_set_cwd(launcher.get(), Util::toGFilename(request.folder).c_str());
     ProcessTree::prepare(launcher.get());
+    if (!request.env.empty()) {
+        // The program is still looked for in the PATH of the application
+        char** environment = g_get_environ();
+        for (const auto& [name, value]: request.env) {
+            environment = value ? g_environ_setenv(environment, name.c_str(), value->c_str(), true) :
+                                  g_environ_unsetenv(environment, name.c_str());
+        }
+        g_subprocess_launcher_set_environ(launcher.get(), environment);
+        g_strfreev(environment);
+    }
 
     std::vector<const char*> argv;
     for (const std::string& argument: request.argv) {
@@ -145,10 +164,15 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                 });
     }
 
-    if (request.input) {
+    state->keepsInput = request.keepInput;
+    if (request.input || request.keepInput) {
         state->input = PipeWriter::start(g_subprocess_get_stdin_pipe(state->process.get()));
-        state->input->write(*request.input);
-        state->input->closeWhenDone();
+        if (request.input) {
+            state->input->write(*request.input);
+        }
+        if (!request.keepInput) {
+            state->input->closeWhenDone();
+        }
     }
 
     g_subprocess_wait_async(
@@ -159,6 +183,9 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                     return;
                 }
                 (*state)->exited = true;
+                if ((*state)->keepsInput) {
+                    (*state)->input.reset();  // What it left running sees the end of the input
+                }
                 (*state)->tree.forgetIfEmpty();
                 State::finishIfComplete(*state);
                 if ((*state)->done) {
@@ -219,6 +246,23 @@ void BackgroundProcess::stop() {
             },
             new std::shared_ptr<State>(state),
             +[](gpointer data) { delete static_cast<std::shared_ptr<State>*>(data); });
+}
+
+BackgroundProcess::Written BackgroundProcess::write(std::string bytes) {
+    PipeWriter* input = state->keepsInput ? state->input.get() : nullptr;
+    if (!state->done || !input || !input->isOpen()) {
+        return Written::CLOSED;
+    }
+    if (input->waiting() + bytes.size() > MAX_WAITING) {
+        return Written::FULL;
+    }
+    return input->write(std::move(bytes)) ? Written::TAKEN : Written::CLOSED;
+}
+
+void BackgroundProcess::closeInput() {
+    if (state->keepsInput && state->input) {
+        state->input->closeWhenDone();
+    }
 }
 
 void BackgroundProcess::resume() {
