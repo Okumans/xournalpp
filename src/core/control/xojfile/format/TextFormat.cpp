@@ -46,11 +46,12 @@ public:
         const bool sizeSaysIt = homogeneous && (nearEnough(t.getTransformation().xx, 1.) ||
                                                 (t.getWrap() == Text::NO_WRAP && t.getStyleRuns().empty()));
         text->setAttrib(xoj::xml_attrs::SIZE_STR, sizeSaysIt ? t.getTransformation().xx * f.getSize() : f.getSize());
-        if (homogeneous) {  // Versions which know no matrix still find its place
-            const auto& origin = t.getTransformation().shift;
-            text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
-            text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
-        }
+        // Versions which know no matrix ask for a place, or refuse the whole file. They show a turned, mirrored or
+        // sheared text upright, at the corner of the box around it
+        const auto box = t.getBoundingBox();
+        const auto& origin = t.getTransformation().shift;
+        text->setAttrib(xoj::xml_attrs::X_COORD_STR, homogeneous ? origin.x : box.x);
+        text->setAttrib(xoj::xml_attrs::Y_COORD_STR, homogeneous ? origin.y : box.y);
         if (!sizeSaysIt) {
             text->setAttrib(xoj::xml_attrs::MATRIX_STR, matrixOf(t));
         }
