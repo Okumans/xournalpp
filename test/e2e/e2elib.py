@@ -175,6 +175,43 @@ def resample_nearest(img: Frame, w: int, h: int) -> Frame:
     return img[ys][:, xs]
 
 
+def read_png(path: str | Path) -> Frame:
+    """A PNG with 8 bits for each channel, as cairo writes it, over white."""
+    data, pos, packed = Path(path).read_bytes(), 8, b""
+    width = height = channels = 0
+    while pos < len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + length]
+        if kind == b"IHDR":
+            width, height, depth, color, _, _, interlaced = struct.unpack(">IIBBBBB", body)
+            channels = {2: 3, 6: 4}.get(color, 0)
+            if depth != 8 or not channels or interlaced:
+                raise ValueError(f"{path}: this kind of PNG is not read here")
+        elif kind == b"IDAT":
+            packed += body
+        pos += length + 12
+    raw, stride = zlib.decompress(packed), width * channels
+    above, rows = bytearray(stride), bytearray()
+    for y in range(height):
+        kept, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        if kept in (1, 2):  # the usual ones, fast
+            new: Frame = np.ndarray(shape=(width, channels), dtype=np.uint8, buffer=line)
+            old: Frame = np.ndarray(shape=(width, channels), dtype=np.uint8, buffer=above)
+            line = bytearray((new.cumsum(axis=0, dtype=np.uint8) if kept == 1 else new + old).tobytes())
+        for x in range(stride) if kept > 2 else ():
+            a, b = line[x - channels] if x >= channels else 0, above[x]
+            c = above[x - channels] if x >= channels else 0
+            near = min((abs(b - c), 0, a), (abs(a - c), 1, b), (abs(a + b - 2 * c), 2, c))[2]
+            line[x] = (line[x] + (0, a, b, (a + b) // 2, near)[kept]) & 255
+        rows += line
+        above = line
+    img: Frame = np.ndarray(shape=(height, width, channels), dtype=np.uint8, buffer=rows)
+    if channels == 3:
+        return img
+    alpha = img[..., 3:].astype(np.uint16)
+    return ((img[..., :3] * alpha + 255 * (255 - alpha) + 127) // 255).astype(np.uint8)
+
+
 def write_png(path: str | Path, img: Frame) -> None:
     h, w = img.shape[:2]
     raw = b"".join(b"\x00" + img[y].tobytes() for y in range(h))

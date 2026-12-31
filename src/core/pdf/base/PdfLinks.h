@@ -68,4 +68,7 @@ void writeLinks(cairo_t* cr, const std::vector<PdfLink>& links);
 /// An address as a URI: those have only ASCII characters, the others are percent-encoded
 std::string toUri(const std::string& address);
 
+/// The attribute of a cairo link or bookmark which leads to this address
+std::string uriAttribute(const std::string& uri);
+
 }  // namespace xoj::pdf

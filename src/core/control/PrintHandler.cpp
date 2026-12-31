@@ -112,17 +112,14 @@ void drawPage(cairo_t* cr, const XojPdfDocument& pdfDoc, DocumentView& view, con
 
     // For better quality printing, we use a dedicated pdf-renderer in this case
     XojPdfPageSPtr popplerPage;
-    if (page->getBackgroundType().isPdfPage()) {
+    if (page->getBackgroundType().isPdfPage() && page->isLayerVisible(0)) {
         popplerPage = pdfDoc.getPage(page->getPdfPageNr());
         if (popplerPage) {
             popplerPage->renderForPrinting(cr);
         }
     }
 
-    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL;
-    flags.showPDF = xoj::view::HIDE_PDF_BACKGROUND;  // Already printed (if any)
-
-    view.drawPage(page, cr, true /* dont render eraseable */, flags);
+    view.drawPage(page, cr, true /* dont render eraseable */, xoj::view::BACKGROUND_WITHOUT_PDF);
 
     // For a print to a PDF file
     xoj::pdf::writeLinks(cr, xoj::pdf::collectLinks(xoj::pdf::visibleLayersOf(*page), printedPages, popplerPage.get()));

@@ -20,67 +20,16 @@
 #include "PopplerPageRotation.h"
 #include "cairo.h"              // for cairo_region_create, cairo_reg...
 
-PopplerGlibPage::PopplerGlibPage(PopplerPage* page, PopplerDocument* parentDoc, std::shared_ptr<std::mutex> mutex,
-                                 bool lockAlreadyHeld):
-        page(page), document(parentDoc), mutex(mutex ? std::move(mutex) : std::make_shared<std::mutex>()) {
-    if (page != nullptr) {
-        std::unique_lock<std::mutex> lock;
-        if (!lockAlreadyHeld) {
-            lock = std::unique_lock<std::mutex>(*this->mutex);
-        }
-        g_object_ref(page);
-    }
-}
-
-PopplerGlibPage::PopplerGlibPage(const PopplerGlibPage& other):
-        textLayout(other.textLayout),
-        linksCache(other.linksCache),
-        page(other.page),
-        document(other.document),
-        mutex(other.mutex) {
-    if (page != nullptr) {
-        std::lock_guard guard(*mutex);
-        g_object_ref(page);
-    }
-}
-
-PopplerGlibPage::~PopplerGlibPage() {
-    if (page) {
-        std::lock_guard guard(*mutex);
-        g_object_unref(page);
-        page = nullptr;
-    }
-}
-
-PopplerGlibPage& PopplerGlibPage::operator=(const PopplerGlibPage& other) {
-    if (&other == this) {
-        return *this;
-    }
-    if (page) {
-        std::lock_guard guard(*mutex);
-        g_object_unref(page);
-        page = nullptr;
-    }
-
-    document = other.document;
-    mutex = other.mutex;
-    textLayout = other.textLayout;
-    linksCache = other.linksCache;
-    page = other.page;
-    if (page != nullptr) {
-        std::lock_guard guard(*mutex);
-        g_object_ref(page);
-    }
-
-    return *this;
-}
+PopplerGlibPage::PopplerGlibPage(std::shared_ptr<PopplerPage> page, PopplerDocument* parentDoc,
+                                 std::shared_ptr<std::mutex> mutex):
+        page(std::move(page)), document(parentDoc), mutex(std::move(mutex)) {}
 
 auto PopplerGlibPage::getWidthUnlocked() const -> double {
     if (page == nullptr) {
         return 0.0;
     }
     double width = 0;
-    poppler_page_get_size(const_cast<PopplerPage*>(page), &width, nullptr);
+    poppler_page_get_size(page.get(), &width, nullptr);
 
     return width;
 }
@@ -90,7 +39,7 @@ auto PopplerGlibPage::getHeightUnlocked() const -> double {
         return 0.0;
     }
     double height = 0;
-    poppler_page_get_size(const_cast<PopplerPage*>(page), nullptr, &height);
+    poppler_page_get_size(page.get(), nullptr, &height);
 
     return height;
 }
@@ -105,7 +54,7 @@ auto PopplerGlibPage::getRotation() const -> int {
         return 0;
     }
     std::lock_guard guard(*mutex);
-    const int idx = poppler_page_get_index(const_cast<PopplerPage*>(page));
+    const int idx = poppler_page_get_index(page.get());
     return idx >= 0 ? xoj::popplerapi::pageRotation(document, static_cast<size_t>(idx)) : 0;
 }
 
@@ -122,7 +71,7 @@ void PopplerGlibPage::render(cairo_t* cr) const {
     cairo_save(cr);
     cairo_set_source_rgb(cr, 1., 1., 1.);
     cairo_paint(cr);
-    poppler_page_render(page, cr);
+    poppler_page_render(page.get(), cr);
     cairo_restore(cr);
 }
 
@@ -131,7 +80,7 @@ void PopplerGlibPage::renderForPrinting(cairo_t* cr) const {
         return;
     }
     std::lock_guard guard(*mutex);
-    poppler_page_render_for_printing(page, cr);
+    poppler_page_render_for_printing(page.get(), cr);
 }
 
 auto PopplerGlibPage::getPageId() const -> int {
@@ -139,7 +88,7 @@ auto PopplerGlibPage::getPageId() const -> int {
         return -1;
     }
     std::lock_guard guard(*mutex);
-    return poppler_page_get_index(page);
+    return poppler_page_get_index(page.get());
 }
 
 auto PopplerGlibPage::getPageLabel() const -> std::string {
@@ -147,7 +96,7 @@ auto PopplerGlibPage::getPageLabel() const -> std::string {
         return "";
     }
     std::lock_guard guard(*mutex);
-    gchar* label{poppler_page_get_label(page)};
+    gchar* label{poppler_page_get_label(page.get())};
     std::string cpp_label{label ? label : ""};
     g_free(label);
     return cpp_label;
@@ -161,7 +110,7 @@ auto PopplerGlibPage::findText(const std::string& text) -> std::vector<XojPdfRec
 
     std::lock_guard guard(*mutex);
     double height = getHeightUnlocked();
-    GList* matches = poppler_page_find_text(page, text.c_str());
+    GList* matches = poppler_page_find_text(page.get(), text.c_str());
     for (auto& rect: GListView<PopplerRectangle>(matches)) {
         findings.emplace_back(rect.x1, height - rect.y2, rect.x2, height - rect.y1);
         poppler_rectangle_free(&rect);
@@ -183,7 +132,7 @@ bool PopplerGlibPage::hasTextAt(double x, double y) {
         std::lock_guard guard(*mutex);
         PopplerRectangle* rectArray = nullptr;
         guint numRects = 0;
-        if (poppler_page_get_text_layout(this->page, &rectArray, &numRects) && rectArray && numRects) {
+        if (poppler_page_get_text_layout(this->page.get(), &rectArray, &numRects) && rectArray && numRects) {
             textLayout->rectangles.assign(rectArray, rectArray + numRects);
         }
         g_free(rectArray);
@@ -220,12 +169,12 @@ auto PopplerGlibPage::selectText(const XojPdfRectangle& rect, XojPdfPageSelectio
     if (style == XojPdfPageSelectionStyle::Area) {
         PopplerRectangle* rawRectArray = nullptr;
         guint numRects = 0;
-        const bool ok = poppler_page_get_text_layout_for_area(this->page, &pRect, &rawRectArray, &numRects);
+        const bool ok = poppler_page_get_text_layout_for_area(this->page.get(), &pRect, &rawRectArray, &numRects);
         std::unique_ptr<PopplerRectangle[], decltype(&g_free)> rectArray(rawRectArray, g_free);
         if (!ok || !rectArray || numRects == 0) {
             return "";
         }
-        std::unique_ptr<char, decltype(&g_free)> textBytes(poppler_page_get_text_for_area(page, &pRect), g_free);
+        std::unique_ptr<char, decltype(&g_free)> textBytes(poppler_page_get_text_for_area(page.get(), &pRect), g_free);
         if (!textBytes) {
             return "";
         }
@@ -261,7 +210,7 @@ auto PopplerGlibPage::selectText(const XojPdfRectangle& rect, XojPdfPageSelectio
         }
         return ss.str();
     } else {
-        char* text = poppler_page_get_selected_text(page, pStyle, &pRect);
+        char* text = poppler_page_get_selected_text(page.get(), pStyle, &pRect);
         if (text) {
             std::string ret(text);
             g_free(text);
@@ -282,7 +231,7 @@ auto PopplerGlibPage::selectTextRegionUnlocked(const XojPdfRectangle& rect, XojP
     // The computed region is technically wrong for
     // XojPdfPageSelectionStyle::Area, but there is no selection preview with
     // area select.
-    cairo_region_t* region = poppler_page_get_selected_region(page, 1.0, pStyle, &pRect);
+    cairo_region_t* region = poppler_page_get_selected_region(page.get(), 1.0, pStyle, &pRect);
     return region;
 }
 
@@ -317,13 +266,13 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
     if (style == XojPdfPageSelectionStyle::Area) {
         // We always want to select in the "proper" rectangle.
         PopplerRectangle area{rect.x1, rect.y1, rect.x2, rect.y2};
-        const bool ok = poppler_page_get_text_layout_for_area(this->page, &area, &rawRectArray, &numRects);
+        const bool ok = poppler_page_get_text_layout_for_area(this->page.get(), &area, &rawRectArray, &numRects);
         if (!ok) {
             g_free(rawRectArray);
             rawRectArray = nullptr;
         }
     } else {
-        const bool ok = poppler_page_get_text_layout(this->page, &rawRectArray, &numRects);
+        const bool ok = poppler_page_get_text_layout(this->page.get(), &rawRectArray, &numRects);
         if (!ok) {
             g_free(rawRectArray);
             rawRectArray = nullptr;
@@ -342,10 +291,10 @@ auto PopplerGlibPage::selectTextLines(const XojPdfRectangle& selectRect, XojPdfP
         region = selectTextRegionUnlocked(selectRect, style);
     }
 
-    const int rotation =
-            (document != nullptr && poppler_page_get_index(this->page) >= 0) ?
-                    xoj::popplerapi::pageRotation(document, static_cast<size_t>(poppler_page_get_index(this->page))) :
-                    0;
+    const int rotation = (document != nullptr && poppler_page_get_index(this->page.get()) >= 0) ?
+                                 xoj::popplerapi::pageRotation(
+                                         document, static_cast<size_t>(poppler_page_get_index(this->page.get()))) :
+                                 0;
     const bool vertical = (rotation == 90 || rotation == 270);
 
     const auto isSameLine = [&](const auto& r1, const auto& r2) {
@@ -479,7 +428,7 @@ auto PopplerGlibPage::getLinks() -> std::vector<Link> {
         std::lock_guard guard(*mutex);
         const double height = getHeightUnlocked();
 
-        GList* links = poppler_page_get_link_mapping(this->page);
+        GList* links = poppler_page_get_link_mapping(this->page.get());
         for (GList* l = links; l != NULL; l = g_list_next(l)) {
             const auto& link = *static_cast<PopplerLinkMapping*>(l->data);
 

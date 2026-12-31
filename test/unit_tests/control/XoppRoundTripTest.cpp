@@ -20,12 +20,16 @@
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
+#include "model/DocumentHandler.h"
 #include "model/Element.h"
 #include "model/Layer.h"
+#include "model/Text.h"
 #include "model/XojPage.h"
+#include "pdf/base/XojPdfPage.h"
 #include "util/PathUtil.h"
 #include "util/StringUtils.h"
 
+#include "DocumentEdit.h"
 #include "TempDir.h"
 #include "XoppXml.h"
 #include "filesystem.h"
@@ -202,5 +206,59 @@ TEST(XoppRoundTrip, savedXmlIsUnchangedAndLosesNoAttribute) {
         EXPECT_STREQ(sum, golden.sha256) << char_cast(golden.file);
         g_free(sum);
         expectNoAttributeLost(trip, char_cast(golden.file));
+    }
+}
+
+/// A box which was resized by a corner handle: it wraps and looks as before, and older versions, which know no matrix,
+/// still find its place
+TEST(XoppRoundTrip, aScaledTextIsSavedAsItLooks) {
+    for (const double factor: {2.0, 0.5, 1.3741}) {
+        SCOPED_TRACE(factor);
+        xoj::test::TempDir tmp;
+        DocumentHandler handler;
+        Document doc(&handler);
+        auto page = std::make_shared<XojPage>(600, 800);
+        doc.addPage(xoj::test::writeTo(doc), page);
+
+        auto text = std::make_unique<Text>();
+        text->setText("Some words which are wrapped, one of them bold and one raised");
+        text->setFont(XojFont("Sans", 12.0));
+        text->setWrap(150.0);
+        text->setBold(42, 46, true);
+        text->setFontSize(5, 10, 17.0);
+        text->setAttribute(55, 61, Text::SUPERSCRIPT, true);
+        text->move(20, 30);
+        text->scale(20.0, 30.0, factor, factor, 0.0, false);
+        const auto bounds = text->getBoundingBox();
+        const auto words = text->findText("raised");
+        ASSERT_EQ(words.size(), 1U);
+        page->getSelectedLayer()->addElement(xoj::test::writeTo(*page->getSelectedLayer()), std::move(text));
+
+        const auto save = [&](Document* document, const char* name) {
+            SaveHandler saver;
+            saver.prepareSave(document, tmp.path() / name);
+            saver.saveTo(tmp.path() / name);
+            EXPECT_EQ(saver.getErrorMessage(), "");
+            return readXml(tmp.path() / name);
+        };
+        const std::string first = save(&doc, "a.xopp");
+        EXPECT_NE(first.find(" x=\""), std::string::npos) << first;
+        std::vector<std::string> errors;
+        auto loaded = LoadHandler(&errors).loadDocument(tmp.path() / "a.xopp");
+        ASSERT_NE(loaded, nullptr);
+        const auto& element = *loaded->getPage(0)->getLayersView()[0]->getElementsView().begin();
+        const auto& t = dynamic_cast<const Text&>(*element);
+        const auto after = t.getBoundingBox();
+        EXPECT_NEAR(after.x, bounds.x, 1e-3);
+        EXPECT_NEAR(after.y, bounds.y, 1e-3);
+        EXPECT_NEAR(after.width, bounds.width, 1e-2);
+        EXPECT_NEAR(after.height, bounds.height, 1e-2);
+        const auto found = t.findText("raised");
+        ASSERT_EQ(found.size(), 1U);
+        EXPECT_NEAR(found[0].x1, words[0].x1, 1e-2);
+        EXPECT_NEAR(found[0].y1, words[0].y1, 1e-2);
+        // A bold word of the size of the box still has that size
+        EXPECT_EQ(t.getFontAtByteOffset(42).getSize(), t.getFontSize());
+        EXPECT_EQ(save(loaded.get(), "a.xopp"), first);
     }
 }

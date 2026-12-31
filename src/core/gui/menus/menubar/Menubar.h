@@ -55,6 +55,9 @@ public:
         return w;
     }
 
+    /// Audio turned out not to work
+    void removeAudioItems();
+
 private:
     xoj::util::GObjectSPtr<GtkBuilder> builder;
     GMenuModel* menu;  // owned by `builder`

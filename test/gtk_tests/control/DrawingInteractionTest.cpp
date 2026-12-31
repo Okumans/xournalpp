@@ -1113,7 +1113,7 @@ TEST_F(DrawingInteractionTest, pdfTextCanBeHighlightedInAChosenColorWithoutLeavi
     control->getToolController().selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();
-    toolbox->newSelection(55, 60);
+    toolbox->newSelection(55, 60, control->getCurrentPage());
     auto* selected = toolbox->getSelection();
     selected->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
     ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
@@ -1138,7 +1138,7 @@ TEST_F(DrawingInteractionTest, presetColorHighlightsPdfTextInOneClickAndSupports
     control->getToolController().selectTool(TOOL_SMART_SELECT);
     const auto penColor = control->getToolHandler()->getTool(TOOL_PEN).getColor();
     auto* toolbox = window->getPdfToolbox();
-    toolbox->newSelection(55, 60);
+    toolbox->newSelection(55, 60, control->getCurrentPage());
     auto* selected = toolbox->getSelection();
     selected->currentPos(250, 80, XojPdfPageSelectionStyle::Linear);
     ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));

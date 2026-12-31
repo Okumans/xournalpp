@@ -36,6 +36,7 @@ public:
         size_t pdfBackgroundPageNumber;
         double height = 0;                          ///< of the page of the notebook
         std::vector<xoj::pdf::PdfLink> links = {};  ///< the page numbers are those of the output
+        bool hiddenBackground = false;              ///< the PDF page stays in its place, but shows nothing of its own
     };
     /// Occurrences of a given background page
     struct Occurrences {

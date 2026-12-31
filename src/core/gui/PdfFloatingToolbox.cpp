@@ -197,8 +197,21 @@ bool PdfFloatingToolbox::hasSelection() const { return this->getSelection() != n
 
 void PdfFloatingToolbox::clearSelection() { this->pdfElemSelection.reset(); }
 
-auto PdfFloatingToolbox::newSelection(double x, double y) -> const PdfElemSelection* {
-    this->pdfElemSelection = std::make_unique<PdfElemSelection>(x, y, this->theMainWindow->getControl());
+auto PdfFloatingToolbox::newSelection(double x, double y, const PageRef& page) -> const PdfElemSelection* {
+    this->pdfElemSelection.reset();
+    Document* doc = this->theMainWindow->getControl()->getDocument();
+    XojPdfPageSPtr pdf;
+    size_t pdfPageNr = npos;
+    {
+        std::shared_lock lock(*doc);
+        pdfPageNr = page->getPdfPageNr();
+        if (pdfPageNr != npos) {
+            pdf = doc->getPdfPage(pdfPageNr);  // Null if the file is missing, or has fewer pages
+        }
+    }
+    if (pdf) {
+        this->pdfElemSelection = std::make_unique<PdfElemSelection>(x, y, std::move(pdf), pdfPageNr);
+    }
     return this->pdfElemSelection.get();
 }
 

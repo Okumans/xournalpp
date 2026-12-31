@@ -22,7 +22,6 @@ class PageType;
 
 namespace xoj {
 namespace view {
-class PdfPart;
 
 class BackgroundView {
 public:
@@ -41,8 +40,7 @@ public:
     static bool drawRuled(cairo_t* cr, double width, double height, Color backgroundColor, const PageType& pt,
                           double lineWidthFactor = 1.0);
 
-    static void drawForPage(cairo_t* cr, ConstPageRef page, xoj::view::BackgroundFlags bgFlags,
-                            const PdfPart* pdfPart = nullptr);
+    static void drawForPage(cairo_t* cr, ConstPageRef page, xoj::view::BackgroundFlags bgFlags);
 
     /**
      * @brief Draws the page as it looks while its background's content is not there yet

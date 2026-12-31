@@ -9,7 +9,6 @@
 #include "gui/PdfFloatingToolbox.h"                 // for PdfFloatingToolbox
 #include "gui/inputdevices/PositionInputData.h"     // for PositionInputData
 #include "model/XojPage.h"                          // for XojPage
-#include "util/Util.h"                              // for npos
 #include "view/overlays/PdfElementSelectionView.h"  // for PdfElementSelectionView
 
 #include "PdfElemSelection.h"  // for PdfElemSelection
@@ -23,13 +22,13 @@ PdfElemSelection* PdfTextGesture::unfinished() const {
 
 void PdfTextGesture::start(double x, double y) {
     toolbox().dropSelection();
-    if (this->page->getPdfPageNr() == npos) {
+    const auto* selection = toolbox().newSelection(x, y, this->page);
+    if (!selection) {
         return;
     }
     toolbox().selectionStyle = this->style;
     this->view.addOverlayView(std::make_unique<xoj::view::PdfElementSelectionView>(
-            toolbox().newSelection(x, y), &this->view,
-            this->control->getSettings()->getCanvasColor(CanvasRole::Selection)));
+            selection, &this->view, this->control->getSettings()->getCanvasColor(CanvasRole::Selection)));
 }
 
 void PdfTextGesture::startAgain(const PositionInputData& pos, double zoom) {

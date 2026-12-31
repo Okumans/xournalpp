@@ -17,7 +17,6 @@
 #define POINTERHOLDER_TRANSITION 4  // Only used for QPDF 11
 #endif
 #include <qpdf/QPDF.hh>
-#include <qpdf/QPDFNameTreeObjectHelper.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
 #include <qpdf/QPDFPageObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
@@ -25,6 +24,7 @@
 #include "util/StringUtils.h"  // for char_cast
 
 #include "PdfPageTransformer.h"  // for PdfPageTransformer
+#include "QPdfNamedTargets.h"    // for NamedTargets
 #endif
 
 namespace xoj::pdf {
@@ -52,46 +52,8 @@ QPDFPageObjectHelper pageAt(const std::vector<QPDFPageObjectHelper>& pages, size
     return pages[n];
 }
 
-/**
- * The targets which a file names (in the catalog's /Dests, or in its name tree) are lost with its catalog when its
- * pages are copied into another PDF, where the same names may stand for other places.
- */
-class NamedTargets {
-public:
-    explicit NamedTargets(QPDF& pdf):
-            dictionary(pdf.getRoot().getKey("/Dests")),
-            tree(pdf.getRoot().getKey("/Names").isDictionary() ? pdf.getRoot().getKey("/Names").getKey("/Dests") :
-                                                                 QPDFObjectHandle::newNull()),
-            pdf(pdf) {}
-
-    /// The explicit destination (an array) which `target` stands for. Anything else if there is none.
-    QPDFObjectHandle resolve(QPDFObjectHandle target) {
-        if (target.isName()) {
-            target = lookUp(target.getName());
-        } else if (target.isString()) {
-            const std::string name = target.getUTF8Value();
-            QPDFObjectHandle found;
-            if (tree.isDictionary() && QPDFNameTreeObjectHelper(tree, pdf).findObject(name, found)) {
-                target = found;
-            } else {
-                target = lookUp("/" + name);
-            }
-        }
-        return target.isDictionary() ? target.getKey("/D") : target;
-    }
-
-private:
-    QPDFObjectHandle lookUp(const std::string& name) {
-        return dictionary.isDictionary() ? dictionary.getKey(name) : QPDFObjectHandle::newNull();
-    }
-
-    QPDFObjectHandle dictionary;
-    QPDFObjectHandle tree;
-    QPDF& pdf;
-};
-
 /// Gives the links of the page explicit targets. Those which lead to a page not in `taken` lose theirs.
-void resolveLinks(QPDFPageObjectHelper page, NamedTargets& names, const std::set<QPDFObjGen>& taken) {
+void resolveLinks(QPDFPageObjectHelper page, xoj::pdf::NamedTargets& names, const std::set<QPDFObjGen>& taken) {
     auto annotations = page.getObjectHandle().getKey("/Annots");
     if (!annotations.isArray()) {
         return;
@@ -147,7 +109,9 @@ auto PdfDocumentEditor::appendPagesFromFile(const PdfBytes& base, const fs::path
         for (size_t n: pages) {
             taken.insert(pageAt(sourcePages, n).getObjectHandle().getObjGen());
         }
-        NamedTargets names(from);
+        // The named targets of `from` are lost with its catalog when its pages are copied into another PDF, where the
+        // same names may stand for other places
+        xoj::pdf::NamedTargets names(from);
         for (size_t n: pages) {
             resolveLinks(sourcePages[n], names, taken);
         }

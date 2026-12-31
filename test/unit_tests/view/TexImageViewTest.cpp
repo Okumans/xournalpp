@@ -45,7 +45,7 @@ std::string formulaPdf() {
 std::string pixelsOf(const TexImage& formula) {
     xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 40, 24), xoj::util::adopt);
     xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
-    xoj::view::TexImageView(&formula).draw(xoj::view::Context::createDefault(cr.get()));
+    xoj::view::TexImageView(&formula).draw(xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY));
     cairo_surface_flush(surface.get());
     return std::string(reinterpret_cast<const char*>(cairo_image_surface_get_data(surface.get())),
                        static_cast<size_t>(cairo_image_surface_get_stride(surface.get())) * 24);

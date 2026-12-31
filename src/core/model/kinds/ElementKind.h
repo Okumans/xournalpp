@@ -29,6 +29,7 @@
 #include "model/Font.h"           // for XojFont
 #include "model/LineStyle.h"      // for LineStyle
 #include "model/Point.h"          // for Point
+#include "model/ShapeBinding.h"   // for BindTargetGeometry
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle
 #include "util/Color.h"           // for Color
 #include "util/Registration.h"    // for Registration
@@ -164,6 +165,13 @@ public:
     /// The name of the tool whose settings (sizes, opacity of the fill) such an element takes: "pen", "highlighter",
     /// "eraser", "shape". Default: the pen
     virtual std::string_view styleTool(const Element& e) const;
+
+    /// Where arrows and lines can be bound to the element: its outline, under the id of Element::getBindingId().
+    /// Default: nothing, they cannot
+    virtual std::optional<xoj::shape::BindTargetGeometry> bindTarget(const Element& e) const;
+
+    /// What another program gets as text if the element is copied. Default: nothing
+    virtual std::optional<std::string> plainText(const Element& e) const;
 
     struct Replaced {
         size_t count = 0;          ///< How often it was found

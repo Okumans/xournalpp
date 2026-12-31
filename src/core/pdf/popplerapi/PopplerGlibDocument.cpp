@@ -11,6 +11,7 @@
 #include "PopplerGlibPage.h"                  // for PopplerGlibPage
 #include "PopplerGlibPageBookmarkIterator.h"  // for PopplerGlibPageBookmark...
 #include "PopplerPageRotation.h"              // for rememberPdfSource
+#include "PopplerRelease.h"                   // for adoptObject
 #include "filesystem.h"                       // for path
 
 class XojPdfBookmarkIterator;
@@ -44,22 +45,6 @@ PopplerDocument* loadFromBytes(const std::shared_ptr<const std::string>& data, c
 
 PopplerGlibDocument::PopplerGlibDocument(): mutex(std::make_shared<std::mutex>()) {}
 
-PopplerGlibDocument::PopplerGlibDocument(const PopplerGlibDocument& doc):
-        document(doc.document), pageCount(doc.pageCount), mutex(doc.mutex) {
-    if (document) {
-        std::lock_guard guard(*mutex);
-        g_object_ref(document);
-    }
-}
-
-PopplerGlibDocument::~PopplerGlibDocument() {
-    if (document) {
-        std::lock_guard guard(*mutex);
-        g_object_unref(document);
-        document = nullptr;
-    }
-}
-
 auto PopplerGlibDocument::clone() const -> std::unique_ptr<XojPdfDocumentInterface> {
     return std::make_unique<PopplerGlibDocument>(*this);
 }
@@ -69,21 +54,7 @@ void PopplerGlibDocument::assign(XojPdfDocumentInterface* doc) {
     if (!popplerdoc || this == popplerdoc) {
         return;
     }
-    if (document) {
-        std::lock_guard guard(*mutex);
-        g_object_unref(document);
-        document = nullptr;
-    }
-
-    mutex = popplerdoc->mutex;
-    pageCount = popplerdoc->pageCount;
-    {
-        std::lock_guard guard(*mutex);
-        document = popplerdoc->document;
-        if (document) {
-            g_object_ref(document);
-        }
-    }
+    *this = *popplerdoc;
 }
 
 auto PopplerGlibDocument::equals(XojPdfDocumentInterface* doc) const -> bool {
@@ -91,7 +62,6 @@ auto PopplerGlibDocument::equals(XojPdfDocumentInterface* doc) const -> bool {
     if (!popplerdoc) {
         return false;
     }
-    std::lock_guard guard(*mutex);
     return document == popplerdoc->document;
 }
 
@@ -105,18 +75,15 @@ auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bo
     if (!uri) {
         return false;
     }
-    return poppler_document_save(document, uri->c_str(), error);
+    return poppler_document_save(document.get(), uri->c_str(), error);
 }
 
 auto PopplerGlibDocument::replaceBy(PopplerDocument* loaded) -> bool {
     if (!loaded) {
         return false;  // keep what we have
     }
-    if (document) {
-        g_object_unref(document);
-    }
-    document = loaded;
-    pageCount = static_cast<size_t>(poppler_document_get_n_pages(document));
+    document = xoj::popplerapi::adoptObject(loaded, mutex);
+    pageCount = static_cast<size_t>(poppler_document_get_n_pages(loaded));
     return true;
 }
 
@@ -130,7 +97,7 @@ auto PopplerGlibDocument::load(fs::path const& file, string password, GError** e
     if (!replaceBy(poppler_document_new_from_file(uri->c_str(), password.c_str(), error))) {
         return false;
     }
-    xoj::popplerapi::rememberPdfSource(document, nullptr, file, std::move(password));
+    xoj::popplerapi::rememberPdfSource(document.get(), nullptr, file, std::move(password));
     return true;
 }
 
@@ -147,22 +114,17 @@ auto PopplerGlibDocument::load(std::shared_ptr<const std::string> data, string p
     if (!replaceBy(loadFromBytes(data, password, error))) {
         return false;
     }
-    xoj::popplerapi::rememberPdfSource(document, std::move(data), {}, std::move(password));
+    xoj::popplerapi::rememberPdfSource(document.get(), std::move(data), {}, std::move(password));
     return true;
 }
 
 auto PopplerGlibDocument::isLoaded() const -> bool {
-    std::lock_guard guard(*mutex);
     return this->document != nullptr;
 }
 
 void PopplerGlibDocument::reset() {
-    std::lock_guard guard(*mutex);
     pageCount = 0;
-    if (document) {
-        g_object_unref(document);
-        document = nullptr;
-    }
+    document.reset();
 }
 
 auto PopplerGlibDocument::getPage(size_t page) const -> XojPdfPageSPtr {
@@ -171,14 +133,11 @@ auto PopplerGlibDocument::getPage(size_t page) const -> XojPdfPageSPtr {
         return nullptr;
     }
 
-    PopplerPage* pg = poppler_document_get_page(document, int(page));
+    PopplerPage* pg = poppler_document_get_page(document.get(), int(page));
     if (pg == nullptr) {
         return nullptr;
     }
-    XojPdfPageSPtr pageptr = std::make_shared<PopplerGlibPage>(pg, document, mutex, true);
-    g_object_unref(pg);
-
-    return pageptr;
+    return std::make_shared<PopplerGlibPage>(xoj::popplerapi::adoptObject(pg, mutex), document.get(), mutex);
 }
 
 auto PopplerGlibDocument::getPageCount() const -> size_t { return pageCount; }
@@ -189,11 +148,11 @@ auto PopplerGlibDocument::getContentsIter() const -> XojPdfBookmarkIterator* {
         return nullptr;
     }
 
-    PopplerIndexIter* iter = poppler_index_iter_new(document);
+    PopplerIndexIter* iter = poppler_index_iter_new(document.get());
 
     if (iter == nullptr) {
         return nullptr;
     }
 
-    return new PopplerGlibPageBookmarkIterator(iter, document, mutex, true);
+    return new PopplerGlibPageBookmarkIterator(iter, document, mutex);
 }
