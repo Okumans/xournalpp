@@ -46,6 +46,33 @@ struct PathStep {
 };
 
 /**
+ * Where the items of a group are: its transform, and what it cuts off. All items of a group share one, so that the
+ * groups are not kept as a tree: painting, limits and bounds are a loop over one list.
+ */
+struct DrawingPlace {
+    /// A box in the coordinates of its matrix, outside of which nothing is painted
+    struct Clip {
+        cairo_matrix_t matrix;
+        xoj::util::Rectangle<double> box;
+    };
+    cairo_matrix_t matrix{1, 0, 0, 1, 0, 0};  ///< From the coordinates of the item to those of the drawing
+    std::vector<Clip> clips;                  ///< All of them, the outermost first
+};
+
+/// A fill which changes from color to color: along the line from `from` to `to`, or from the centre of a circle
+struct DrawingGradient {
+    struct Stop {
+        double at = 0;  ///< 0 to 1, not before the one in front of it
+        Color color;    ///< With its opacity
+    };
+    bool radial = false;
+    xoj::util::Point<double> from;  ///< The centre if radial
+    xoj::util::Point<double> to;    ///< not used if radial
+    double radius = 0;              ///< radial only
+    std::vector<Stop> stops;
+};
+
+/**
  * One shape of a Drawing. Which fields count depends on the type, the others are ignored. The rules (fill of open
  * paths, caps and joins, the anchor of a text, units, ...) are written down at Drawing.
  */
@@ -60,6 +87,12 @@ struct DrawingItem {
     double width = 1;                          ///< of the stroke
     std::string text;                          ///< Text
     XojFont font{"Sans", 12};                  ///< Text
+    /// Text: which point of it is at (box.x, box.y), as parts of its width and height: 0, 0 is the top left corner,
+    /// 0.5, 0.5 the centre. Drawing::make() takes it into box.x and box.y
+    double anchorX = 0;
+    double anchorY = 0;
+    std::shared_ptr<const DrawingGradient> gradient;  ///< Path: fills it, instead of `fill`
+    std::shared_ptr<const DrawingPlace> place;        ///< Of a group; none: the coordinates of the drawing
     std::shared_ptr<const std::string> image;  ///< Image: the bytes of a PNG or JPEG file
 };
 
@@ -67,15 +100,18 @@ struct DrawingItem {
  * A list of shapes, painted by C++ (see view/DrawingView.h). It never changes after it is made, so any thread may read
  * and paint it.
  *
- * Numbers are page points from the top left corner of the page, y downwards. Items are painted in their order, each
+ * Numbers are page points from the top left corner of the page, y downwards (in an item with a `place`: those of
+ * its group). Items are painted in their order, each
  * over the ones before; inside an item first the fill, then the stroke.
  *
  * A path starts with a move. Filled paths follow the non-zero rule, an open part is filled as if it were closed while
  * its stroke stays open. Caps and joins are round, there are no dashes, the stroke is centred on the line. Without
  * stroke and fill a path or ellipse paints nothing.
  *
- * An ellipse is inscribed in `box`. A text has its first line's top left corner at (box.x, box.y); `box.width` > 0
- * wraps the lines there, 0 does not wrap, `box.height` is not used and nothing is cut off; it is painted in `fill`.
+ * An ellipse is inscribed in `box`. A text has its first line's top left corner at (box.x, box.y), unless it has an
+ * anchor; `box.width` > 0 wraps the lines there, 0 does not wrap, `box.height` is not used and nothing is cut off; it
+ * is painted in `fill`. The anchor also aligns the lines. To the right of 0 it is measured at the words which are
+ * there, not at the width where they break.
  * An image is stretched into `box`, and turned as its EXIF data says. An ellipse or image without width or height
  * paints nothing.
  */
@@ -86,9 +122,14 @@ public:
     static constexpr double MAX_WIDTH = 1000;
     static constexpr double MIN_FONT_SIZE = 0.1;
     static constexpr double MAX_FONT_SIZE = 1000;  ///< Pango counts 1/1024 of a point as int
-    static constexpr size_t MAX_ITEMS = 1000;
-    static constexpr size_t MAX_PATH_STEPS = 4000;   ///< all paths together: Cairo grows faster than linearly
+    static constexpr size_t MAX_ITEMS = 4000;
+    static constexpr size_t MAX_PATH_STEPS = 20000;  ///< all paths together: Cairo grows faster than linearly
     static constexpr size_t MAX_TEXT_BYTES = 10000;  ///< all texts together
+    static constexpr size_t MAX_GROUP_DEPTH = 8;
+    static constexpr size_t MIN_STOPS = 2;
+    static constexpr size_t MAX_STOPS = 16;   ///< of a gradient
+    static constexpr double MAX_SCALE = 1e6;  ///< of all groups around an item together
+    static constexpr double MIN_SCALE = 1e-6;
     static constexpr size_t MAX_FAMILY_BYTES = 200;
     static constexpr size_t MAX_IMAGE_BYTES = size_t{16} << 20;
     static constexpr size_t MAX_IMAGE_PIXELS = size_t{1} << 24;  ///< all images together, unpacked
@@ -105,6 +146,14 @@ public:
      * object) before.
      */
     static std::shared_ptr<const Drawing> make(std::vector<DrawingItem> items, Problem& problem);
+
+    /**
+     * The width and height which these words take, as a text item paints them, without its anchor. `width` > 0 wraps
+     * the lines there.
+     * @return nullopt and a filled `problem` if they are no words for a text item
+     */
+    static std::optional<xoj::util::Point<double>> textSize(const std::string& text, const XojFont& font, double width,
+                                                            std::string& problem);
 
     const std::vector<DrawingItem>& items() const { return itemList; }
 

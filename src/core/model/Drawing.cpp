@@ -36,6 +36,91 @@ std::string checkBox(const xoj::util::Rectangle<double>& box) {
     return {};
 }
 
+/// The message about what is wrong with the words and the font of a text item
+std::string checkWords(const DrawingItem& item) {
+    if (!isValidUtf8(item.text) || !isValidUtf8(item.font.getName())) {
+        return "the text and the font have to be valid UTF-8";
+    }
+    if (item.font.getName().empty() || item.font.getName().size() > Drawing::MAX_FAMILY_BYTES) {
+        return "the font needs a name of at most 200 bytes";
+    }
+    const double size = item.font.getSize();
+    if (!(size >= Drawing::MIN_FONT_SIZE && size <= Drawing::MAX_FONT_SIZE)) {
+        return "the font size has to be from 0.1 to 1000 points";
+    }
+    return {};
+}
+
+std::string checkGradient(const DrawingGradient& g) {
+    if (!isWithin(g.from) || (!g.radial && !isWithin(g.to)) ||
+        (g.radial && !(g.radius > 0 && g.radius <= Drawing::MAX_COORDINATE))) {
+        return "a gradient needs points within +-100000, and a radius above 0";
+    }
+    if (g.stops.size() < Drawing::MIN_STOPS || g.stops.size() > Drawing::MAX_STOPS) {
+        return "a gradient has 2 to 16 stops";
+    }
+    double last = 0;
+    for (const auto& stop: g.stops) {
+        if (!(stop.at >= last && stop.at <= 1)) {
+            return "the stops of a gradient are at places from 0 to 1, in their order";
+        }
+        last = stop.at;
+    }
+    return {};
+}
+
+/// The factor by which the matrix makes areas larger, as a length
+double scaleOf(const cairo_matrix_t& m) { return std::sqrt(std::abs(m.xx * m.yy - m.xy * m.yx)); }
+
+bool isUsable(const cairo_matrix_t& m) {
+    for (const double v: {m.xx, m.yx, m.xy, m.yy, m.x0, m.y0}) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    const double scale = scaleOf(m);
+    return scale >= Drawing::MIN_SCALE && scale <= Drawing::MAX_SCALE;
+}
+
+/// The box around `range` once the matrix has moved it
+Range transformed(const Range& range, const cairo_matrix_t& matrix) {
+    Range result;
+    for (const double x: {range.minX, range.maxX}) {
+        for (const double y: {range.minY, range.maxY}) {
+            double px = x;
+            double py = y;
+            cairo_matrix_transform_point(&matrix, &px, &py);
+            result.addPoint(px, py);
+        }
+    }
+    return result;
+}
+
+/// What of the range, which is in the coordinates of an item with this place, is painted on the drawing
+std::string placed(Range& range, const DrawingPlace& place) {
+    if (!isUsable(place.matrix)) {
+        return "the groups around it scale it out of all use";
+    }
+    for (const auto& clip: place.clips) {
+        if (!isUsable(clip.matrix) || !checkBox(clip.box).empty()) {
+            return "the box of \"clip\" needs numbers within +-100000, its width and height not negative";
+        }
+    }
+    if (!range.isValid()) {
+        return {};
+    }
+    range = transformed(range, place.matrix);
+    if (!isWithin(range) || !isWithin(xoj::util::Point<double>{place.matrix.x0, place.matrix.y0})) {
+        return "the group puts it outside of +-100000";
+    }
+    for (const auto& clip: place.clips) {
+        const auto& box = clip.box;
+        const Range shown = transformed(Range(box.x, box.y, box.x + box.width, box.y + box.height), clip.matrix);
+        range = range.intersect(shown);
+    }
+    return {};
+}
+
 std::string checkStroke(const DrawingItem& item) {
     if (item.stroke && !(item.width > 0 && item.width <= Drawing::MAX_WIDTH)) {
         return "the line width has to be above 0 and at most 1000";
@@ -155,7 +240,63 @@ std::string checkPath(const std::vector<PathStep>& path, Range& range) {
     return {};
 }
 
+std::shared_ptr<::Text> textOf(const DrawingItem& item) {
+    auto text = std::make_shared<::Text>();
+    text->setText(item.text);
+    text->setFont(item.font);
+    if (item.fill) {
+        text->setColor(*item.fill);
+    }
+    if (item.box.width > 0) {
+        text->setWrap(item.box.width);
+    }
+    if (item.anchorX > 0) {
+        text->setAlignment(item.anchorX < 1 ? TextAlignment::CENTER : TextAlignment::RIGHT);
+    }
+    return text;
+}
+
+/**
+ * Moves the top left corner of the text, so that the point its anchor names is where box.x, box.y was. To the right of
+ * 0 the words are measured, not the width where they break: the lines of a short text do not reach it.
+ */
+void anchor(DrawingItem& item, PangoLayout* layout) {
+    if (item.anchorX == 0 && item.anchorY == 0) {
+        return;
+    }
+    PangoRectangle logical;
+    pango_layout_get_extents(layout, nullptr, &logical);
+    if (item.anchorX > 0) {
+        item.box.x -= pango_units_to_double(logical.x) + item.anchorX * pango_units_to_double(logical.width);
+    }
+    item.box.y -= item.anchorY * pango_units_to_double(logical.height);
+    item.anchorX = item.anchorY = 0;
+}
+
 }  // namespace
+
+auto Drawing::textSize(const std::string& text, const XojFont& font, double width, std::string& problem)
+        -> std::optional<xoj::util::Point<double>> {
+    DrawingItem item;
+    item.type = DrawingItem::Type::Text;
+    item.text = text;
+    item.font = font;
+    item.box = {0, 0, width, 0};
+    if (text.size() > MAX_TEXT_BYTES) {
+        problem = "the texts of a drawing have at most 10000 bytes together";
+    } else if (!(width >= 0 && width <= MAX_COORDINATE)) {
+        problem = "the width has to be above 0 and at most 100000";
+    } else {
+        problem = checkWords(item);
+    }
+    if (!problem.empty()) {
+        return std::nullopt;
+    }
+    const auto layout = layoutWords(*textOf(item));
+    PangoRectangle logical;
+    pango_layout_get_extents(layout.get(), nullptr, &logical);
+    return xoj::util::Point<double>{pango_units_to_double(logical.width), pango_units_to_double(logical.height)};
+}
 
 auto Drawing::make(std::vector<DrawingItem> items, Problem& problem) -> std::shared_ptr<const Drawing> {
     problem = {};
@@ -181,6 +322,15 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem) -> std::sha
         std::string problem;
         switch (item.type) {
             case DrawingItem::Type::Path:
+                if (item.gradient) {
+                    if (item.fill) {
+                        return fail(i, "a path is filled with a color or with a gradient");
+                    }
+                    problem = checkGradient(*item.gradient);
+                    if (!problem.empty()) {
+                        break;
+                    }
+                }
                 steps += item.path.size();
                 if (steps > MAX_PATH_STEPS) {
                     return fail(i, "the paths of a drawing have at most " + std::to_string(MAX_PATH_STEPS) +
@@ -216,25 +366,15 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem) -> std::sha
                 if (!item.fill) {
                     return fail(i, "a text needs a fill colour");
                 }
-                if (!isValidUtf8(item.text) || !isValidUtf8(item.font.getName())) {
-                    return fail(i, "the text and the font have to be valid UTF-8");
-                }
-                if (item.font.getName().empty() || item.font.getName().size() > MAX_FAMILY_BYTES) {
-                    return fail(i, "the font needs a name of at most 200 bytes");
+                if (std::string what = checkWords(item); !what.empty()) {
+                    return fail(i, what);
                 }
                 const double size = item.font.getSize();
-                if (!(size >= MIN_FONT_SIZE && size <= MAX_FONT_SIZE)) {
-                    return fail(i, "the font size has to be from 0.1 to 1000 points");
-                }
-                auto text = std::make_shared<::Text>();
-                text->setText(item.text);
-                text->setFont(item.font);
-                text->setColor(*item.fill);
-                if (item.box.width > 0) {
-                    text->setWrap(item.box.width);
-                }
+                auto text = textOf(item);
                 if (!item.text.empty()) {
-                    range = extentsOf(layoutWords(*text).get(), size);
+                    const auto layout = layoutWords(*text);
+                    anchor(items[i], layout.get());
+                    range = extentsOf(layout.get(), size);
                     range.translate(item.box.x, item.box.y);
                     if (!isWithin(range)) {
                         return fail(i, "the text is too large to be laid out");
@@ -270,11 +410,23 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem) -> std::sha
         if (!problem.empty()) {
             return fail(i, problem);
         }
-        if (item.type == DrawingItem::Type::Path || item.type == DrawingItem::Type::Ellipse) {
+        if (item.gradient) {
+            if (item.stroke && isVisible(item.stroke)) {
+                range.addPadding(item.width / 2);
+            } else if (std::none_of(item.gradient->stops.begin(), item.gradient->stops.end(),
+                                    [](const auto& stop) { return stop.color.alpha != 0; })) {
+                range = Range();
+            }
+        } else if (item.type == DrawingItem::Type::Path || item.type == DrawingItem::Type::Ellipse) {
             if (isVisible(item.stroke)) {
                 range.addPadding(item.width / 2);
             } else if (!isVisible(item.fill)) {
                 range = Range();
+            }
+        }
+        if (item.place) {
+            if (std::string what = placed(range, *item.place); !what.empty()) {
+                return fail(i, what);
             }
         }
         if (range.isValid()) {
