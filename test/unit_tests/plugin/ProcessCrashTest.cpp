@@ -26,6 +26,7 @@
 #include "plugin/process/BackgroundProcess.h"
 #include "plugin/process/ProcessTree.h"
 
+#include "DeathTestLocale.h"
 #include "DocumentEdit.h"
 #include "Talker.h"
 
@@ -88,6 +89,7 @@ protected:
 
     fs::path folder;
     bool owner = false;
+    xoj::test::DeathTestLocale locale;
 };
 
 #ifdef _WIN32
