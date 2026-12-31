@@ -28,13 +28,11 @@ void PlaceholderRegistry::setValue(std::string_view id, std::string value) {
 }
 
 auto PlaceholderRegistry::listen(PlaceholderListener& listener) -> xoj::util::Registration {
-    listeners.push_back(&listener);
-    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { std::erase(listeners, l); }));
+    listeners.add(&listener);
+    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { listeners.remove(l); }));
 }
 
 void PlaceholderRegistry::notify(void (PlaceholderListener::*message)(const Placeholder&),
                                  const Placeholder& placeholder) {
-    for (PlaceholderListener* listener: listeners) {
-        (listener->*message)(placeholder);
-    }
+    listeners.tell([&](PlaceholderListener& listener) { (listener.*message)(placeholder); });
 }

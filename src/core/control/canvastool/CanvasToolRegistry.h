@@ -16,6 +16,7 @@
 #include <string_view>  // for string_view
 #include <vector>       // for vector
 
+#include "util/ListenerList.h"    // for ListenerList
 #include "util/Registration.h"    // for Registration
 #include "util/raii/AliveFlag.h"  // for AliveFlag
 
@@ -63,7 +64,7 @@ private:
     void remove(const CanvasTool* tool);
 
     std::vector<std::unique_ptr<CanvasTool>> tools;
-    std::vector<CanvasToolListener*> listeners;
+    xoj::util::ListenerList<CanvasToolListener> listeners;
     xoj::util::AliveFlag aliveFlag;
 };
 

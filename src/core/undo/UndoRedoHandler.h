@@ -20,6 +20,8 @@
 #include <vector>      // for vector
 
 #include "model/PageRef.h"      // for PageRef
+#include "util/CallbackList.h"  // for CallbackList
+#include "util/ListenerList.h"  // for ListenerList
 #include "util/Registration.h"  // for Registration
 
 #include "UndoAction.h"  // for UndoActionPtr
@@ -135,10 +137,10 @@ private:
     std::optional<StateId> uncommittedState;
     std::atomic<StateId> publishedState = 0;
 
-    std::vector<UndoRedoListener*> listener;
+    /// Both may get more while they are told something, see ListenerList
+    xoj::util::ListenerList<UndoRedoListener> listeners;
     /// Shared with the registrations, which may outlive the handler
-    std::shared_ptr<std::vector<std::shared_ptr<PostActionHook>>> postActionHooks =
-            std::make_shared<std::vector<std::shared_ptr<PostActionHook>>>();
+    xoj::util::CallbackList<const std::vector<PageRef>&> postActionHooks;
 
     Document& doc;
     Control* control;
