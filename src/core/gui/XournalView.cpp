@@ -952,7 +952,9 @@ void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
         // Presentation: the page sits in the exact center of the window, never glued to the top or bottom edge
         layout->centerRectInView(x, y, width, height);
     } else {
-        layout->ensureRectIsVisible(x, y, width, height);
+        // Clear of the floating palette, also if the page is wider than the window
+        const int inset = layout->getLeftInset();
+        layout->ensureRectIsVisible(x - inset, y, width + inset, height);
     }
 
     // Select the page

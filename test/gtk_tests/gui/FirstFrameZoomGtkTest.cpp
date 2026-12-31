@@ -23,6 +23,7 @@
 #include "gui/Layout.h"
 #include "gui/MainWindow.h"
 #include "gui/XournalView.h"
+#include "gui/scroll/ScrollHandling.h"
 
 #include "WaitFor.h"
 
@@ -65,6 +66,8 @@ protected:
     std::unique_ptr<Control> control;
     std::unique_ptr<MainWindow> window;
 };
+
+class WidePageGtkTest: public FirstFrameZoomGtkTest {};
 
 struct Frame {
     double zoom;
@@ -123,6 +126,35 @@ TEST_P(FirstFrameZoomGtkTest, theZoomOfTheFirstFrameStays) {
     for (size_t i = 0; i < frames.size(); ++i) {
         EXPECT_DOUBLE_EQ(frames[i].zoom, last.zoom) << "frame " << i;
         EXPECT_EQ(frames[i].inset, last.inset) << "frame " << i;
+    }
+}
+
+/// Wider than the window: going to a page puts its left edge beside the floating palette, not below it
+TEST_F(WidePageGtkTest, aPageWiderThanTheWindowStartsBesideThePalette) {
+    control = std::make_unique<Control>(G_APPLICATION(app), &paths);
+    control->getSettings()->setAutosaveEnabled(false);
+    control->getSettings()->setSidebarVisible(false);
+    control->getSettings()->setMainWndSize(680, 700);
+    window = std::make_unique<MainWindow>(&paths, control.get(), app);
+    control->initWindow(window.get(), true);
+    window->populate(&paths);
+    window->show(nullptr);
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
+            fs::path(PROJECT_SOURCE_DIR) / "test" / "files" / "load" / "pages.xopp", false, -1, [](bool) {});
+    xoj::test::runMainLoop(400);
+
+    Layout* layout = window->getLayout();
+    ASSERT_GT(layout->getLeftInset(), 0) << "The palette is shown";
+    control->getZoomControl()->setZoomFitMode(false);
+    control->getZoomControl()->setZoom(4 * control->getZoomControl()->getZoom100Value());
+    xoj::test::runMainLoop(200);
+    GtkAdjustment* horizontal = window->getXournal()->getScrollHandling()->getHorizontal();
+    for (size_t page: {size_t(0), size_t(1)}) {
+        gtk_adjustment_set_value(horizontal, gtk_adjustment_get_upper(horizontal));
+        window->getXournal()->scrollTo(page);
+        const double left = layout->getPixelCoordinatesOfEntry(page).x - gtk_adjustment_get_value(horizontal);
+        EXPECT_GE(left, layout->getLeftInset()) << "page " << page;
+        EXPECT_LT(left, layout->getLeftInset() + 20) << "page " << page;
     }
 }
 
