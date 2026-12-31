@@ -61,10 +61,10 @@ TEST(UpstreamReaders, theCheckFindsAMissingSide) {
     EXPECT_EQ(xoj::test::refusedBy138(R"(<stroke tool="pen" width="1">1 1 2 2</stroke>)"),
               (std::vector<std::string>{"stroke: color"}));
     EXPECT_EQ(xoj::test::refusedBy138(R"(<teximage matrix="1 0 0 1 0 0" text="x">x</teximage>)"),
-              (std::vector<std::string>{"teximage with matrix"}));
+              (std::vector<std::string>{"teximage: left", "teximage: top", "teximage: right", "teximage: bottom"}));
 }
 
-/// Every kind, turned ones among them: nothing but the known exception stands in the way
+/// Every kind, turned ones among them
 TEST(UpstreamReaders, everyKindOpens) {
     Document doc(nullptr);
     auto page = std::make_shared<XojPage>(595.0, 842.0);
@@ -74,12 +74,7 @@ TEST(UpstreamReaders, everyKindOpens) {
     doc.addPage(xoj::test::writeTo(doc), page);
 
     for (const std::string& xml: {written<SaveHandler>(doc), written<LegacyXoppExportHandler>(doc)}) {
-        const auto refused = xoj::test::refusedBy138(xml);
-        for (const auto& line: refused) {
-            EXPECT_TRUE(xoj::test::isKnownRefusal(line)) << line;
-        }
-        // Present state: the turned text, picture and formula are what fails. Remove with the exception
-        EXPECT_FALSE(refused.empty()) << "repaired? Remove the exception in OpenableBy138.h";
+        EXPECT_EQ(xoj::test::refusedBy138(xml), std::vector<std::string>{});
     }
 }
 
@@ -89,8 +84,9 @@ TEST(UpstreamReaders, theKeptFilesOfPicturesOpen) {
         SCOPED_TRACE(name);
         const std::string xml = read(fs::path(GET_TESTFILE(u8"tests-of-today")) / name);
         ASSERT_FALSE(xml.empty());
+        // The turned and the mirrored one were written before the four sides were written always: kept as they are
         const bool upright = std::string(name) != "picture-turned.xopp" && std::string(name) != "picture-mirrored.xopp";
-        EXPECT_EQ(xoj::test::refusedBy138(xml),
-                  upright ? std::vector<std::string>{} : std::vector<std::string>{"image with matrix"});
+        const std::vector<std::string> noPlace = {"image: left", "image: top", "image: right", "image: bottom"};
+        EXPECT_EQ(xoj::test::refusedBy138(xml), upright ? std::vector<std::string>{} : noPlace);
     }
 }
