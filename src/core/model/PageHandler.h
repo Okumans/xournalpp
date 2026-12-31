@@ -11,10 +11,10 @@
 
 #pragma once
 
-#include <list>  // for list
 #include <vector>
 
-#include "util/Range.h"  // for Range
+#include "util/ListenerList.h"  // for ListenerList
+#include "util/Range.h"         // for Range
 
 class Element;
 class PageListener;
@@ -24,6 +24,7 @@ template <class T>
 class Rectangle;
 }  // namespace xoj::util
 
+/// Listeners may come and go while they are told something, see ListenerList
 class PageHandler {
 public:
     PageHandler();
@@ -49,7 +50,7 @@ private:
     void removeListener(PageListener* l);
 
 private:
-    std::list<PageListener*> listeners;
+    xoj::util::ListenerList<PageListener> listeners;
 
     friend class PageListener;
 };
