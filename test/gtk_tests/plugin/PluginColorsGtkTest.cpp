@@ -268,13 +268,13 @@ TEST_F(PluginColors, theShadesOfAnyAccentCanBeRead) {
     }
 }
 
-/// Fields may stand in a row or a column with a background: the name, what is typed and the message are read there too
+/// Fields on the panel and in a row or a column with a background: the name, what is typed and the message are read
 TEST_F(PluginColors, fieldsOnEveryBackgroundCanBeRead) {
     startWith(withBlocks(R"LUA(
 local all = { gap = 'xs' }
 local refused = function() return BLOCK end
-for i, hue in ipairs(HUES) do
-    all[i] = { kind = 'column', id = 'on.' .. hue, background = hue,
+for i, hue in ipairs{ 'none', table.unpack(HUES) } do
+    all[i] = { kind = 'column', id = 'on.' .. hue, background = hue ~= 'none' and hue or nil,
         { kind = 'text', id = hue .. '.text', label = BLOCK, default = BLOCK },
         { kind = 'text', id = hue .. '.refused', label = BLOCK, default = BLOCK, check = refused },
         { kind = 'text', id = hue .. '.lines', label = BLOCK, default = BLOCK, lines = 2, check = refused },
