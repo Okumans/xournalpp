@@ -57,6 +57,10 @@ std::vector<std::string> keyCaps(std::string_view label);
 /// The bare key that triggers the menu command `action` + `target` (as in the menu item), if any.
 std::optional<std::string> bareKeyFor(const std::string& action, GVariant* target);
 
+/// On a layout without Latin letters (Cyrillic, Greek, Thai, ...) the keyval of a key never matches a letter or digit.
+/// @return the first Latin keyval of the same physical key in another layout group, else `fallback`
+guint latinKeyval(GdkDisplay* display, guint keycode, int level, guint fallback);
+
 /// Handles a bare tool/color/size key. Normally only while the canvas has focus; with fromChrome the caller has
 /// already checked that focus sits on a toolbar or header widget (never a text field).
 /// The hardware keycode (0 if unknown) lets the keys work on layouts without Latin letters (Cyrillic, Greek, ...).

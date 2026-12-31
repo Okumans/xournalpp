@@ -24,6 +24,7 @@
 namespace xoj::blocks {
 
 class BlockContents;
+class ButtonKeys;
 
 /**
  * The only one which compares, moves and removes the widgets of blocks. A block with the same id and kind as before
@@ -111,6 +112,7 @@ private:
     xoj::util::GSourceURef waiting;                  ///< While an update waits for a widget at which the user is
     xoj::util::GSourceURef pending;
     xoj::util::AliveFlag alive;
+    std::unique_ptr<ButtonKeys> buttonKeys;  ///< The keys of the buttons
 };
 
 }  // namespace xoj::blocks

@@ -83,6 +83,19 @@ ImageProbeInfo probeEncodedImage(std::string_view bytes);
  */
 std::optional<uint64_t> pixelCountOfHeader(std::string_view bytes);
 
+/// What a PNG or JPEG file says about its picture without being unpacked
+struct PictureHeader {
+    /// As it is painted, turned if the file says so
+    xoj::util::Size<int> size;
+    /// Whether that is sure. If not, only unpacking the picture tells
+    bool sureSize = true;
+};
+/**
+ * Goes through the structure of the file, not through its pixels: a PNG to its end, a JPEG to where its pixels begin.
+ * @return nothing if a part is missing or ends too soon, and for another format
+ */
+std::optional<PictureHeader> inspectPicture(std::string_view bytes);
+
 /// Converts a GdkPixbuf into an ARGB32 Cairo image surface (CLI-safe).
 xoj::util::raii::CairoSurfaceSPtr surfaceFromPixbuf(GdkPixbuf* pixbuf);
 

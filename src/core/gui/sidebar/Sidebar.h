@@ -66,6 +66,8 @@ public:
     void selectTab(std::string_view id);
     /// Gives the keyboard to the contents of the open tab
     void focusTab();
+    /// Whether this tab is the open one and on screen
+    bool isShowing(std::string_view id) const;
 
 public:
     // DocumentListener interface

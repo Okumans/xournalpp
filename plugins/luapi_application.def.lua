@@ -1461,6 +1461,12 @@ function Panel:select(row) end
 ---  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
 ---  - space: free room. One above and one below bring a block to the middle
 ---  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
+---  - picture: image from xoj.image() and label (both needed; the label is what a screen reader says). Never larger than
+---    it is, as wide as the panel at most, at most 400 pixels high. 50 megapixels for all of a panel, beyond that the
+---    label is shown
+---  - progress: label (needed) above a bar. value from 0 to 1; without it the bar moves
+---  - a button also takes key: a letter, a digit or "space", once in a panel. It presses the button while the keyboard
+---    is in the panel and not in a field, and is named in the tooltip
 --- 
 --- A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
 --- system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;
@@ -1512,6 +1518,7 @@ function Panel:setRows(rows) end
 function Panel:setValue(id, value) end
 
 --- Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
+--- The keyboard goes into the panel if it was not on screen before.
 --- 
 --- Example: panel:show()
 function Panel:show() end
@@ -1780,11 +1787,23 @@ function xoj.events.on(event, run) end
 --- "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
 --- script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
 --- 
+--- Reading the file does not wait for the picture to be unpacked, which takes long for a large one. An error at once:
+--- there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels or a side of more than 32767
+--- pixels, it is not a PNG or JPEG picture, it is a PNG which ends too soon or lacks a part, or a JPEG which ends before
+--- its pixels begin. A JPEG which is cut off within its pixels is shown as far as it goes. Damaged pixels show only when
+--- the picture is unpacked: then `onReady` is told, a panel shows the label in its place, and a preview or
+--- layer:insert() is an error.
+--- 
+--- The pictures which a plugin holds have at most 100 megapixels together: those which the script or a panel still has.
+--- 
 --- @param name string the file, such as "stamp.png"
+--- @param opts? {onReady:fun(ok:boolean, message:string|nil)} onReady: called once, from the main loop, when the picture
+---                                is unpacked: with true, or with false and what is wrong. Not after the plugin was
+---                                switched off or loaded again
 --- @return Image
 --- 
---- Example: local stamp = xoj.image("stamp.png")
-function xoj.image(name) end
+--- Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, why) print(ok, why) end })
+function xoj.image(name, opts?) end
 
 --- Adds a panel: a tab of the sidebar. What it shows is given with panel:setContent(), or for a
 --- list alone with panel:setRows(), as often as something changes. A plugin has at most 4 panels.
