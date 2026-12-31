@@ -470,4 +470,28 @@ TEST_F(SidebarManyPagesGtkTest, cardsComeAndGoWhilePicturesAreDrawn) {
     expectRightCards();
 }
 
+/// A page changes and then gets another size before the picture of the change is drawn
+TEST_F(SidebarManyPagesGtkTest, aPageResizedWhileItsPictureIsOrderedGetsARightPicture) {
+    makeDistinctPages(3);
+    runMainLoop(300);
+    control->getScheduler()->stop();
+    edit([&](const DocumentWrite& write) {
+        control->getDocument()->getPage(1)->setBackgroundColor(write, Color(0xff2040c0U));
+    });
+    control->firePageChanged(1);
+    edit([&](const DocumentWrite& write) { control->getDocument()->getPage(1)->setSize(write, 700, 700); });
+    control->firePageSizeChanged(1);
+    control->getScheduler()->start();
+    runMainLoop(800);
+    GtkWidget* miniature = miniatureOf(card(1));
+    const auto picture = canvasPicture(miniature);
+    const auto at = [&](double x, double y) {
+        return picture.pixels[static_cast<size_t>(picture.height * y) * static_cast<size_t>(picture.width) +
+                              static_cast<size_t>(picture.width * x)] &
+               0xffffffU;
+    };
+    EXPECT_EQ(at(0.2, 0.5), 0x2040c0U) << std::hex << at(0.2, 0.5);
+    EXPECT_EQ(at(0.9, 0.5), 0x2040c0U) << std::hex << at(0.9, 0.5);
+}
+
 }  // namespace

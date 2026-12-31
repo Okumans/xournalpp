@@ -5,6 +5,7 @@
 #include <mutex>   // for lock_guard
 #include <optional>  // for optional
 #include <string>  // for string
+#include <utility>  // for exchange
 
 #include "control/jobs/Scheduler.h"  // for JOB_PRIORITY_URGENT, JOB_PRIORIT...
 #include "gui/PageView.h"            // for XojPageView
@@ -157,11 +158,23 @@ void XournalScheduler::cancelStalePreloadPages(std::uint64_t preloadGeneration) 
 }
 
 void XournalScheduler::addRepaintSidebar(SidebarPreviewBaseEntry* preview) {
-    if (existsSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH)) {
+    Job* job = new PreviewJob(preview);
+    Job* outdated = nullptr;
+    {
+        // One which waits already would draw the entry as it was: with its old size, for an old version of the page
+        std::lock_guard lock{this->jobQueueMutex};
+        for (Job*& queued: *this->jobQueue[JOB_PRIORITY_HIGH]) {
+            if (queued->getType() == JOB_TYPE_PREVIEW && queued->getSource() == preview) {
+                outdated = std::exchange(queued, job);
+                break;
+            }
+        }
+    }
+    if (outdated) {
+        outdated->deleteJob();
+        outdated->unref();
         return;
     }
-
-    auto* job = new PreviewJob(preview);
     addJob(job, JOB_PRIORITY_HIGH);
     job->unref();
 }
