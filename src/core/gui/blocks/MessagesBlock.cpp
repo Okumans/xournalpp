@@ -48,11 +48,12 @@ constexpr int ANSWER_GAP = 18, EXCHANGE_GAP = 32, SAME_GAP = 6;
 constexpr int BUBBLE_Y[] = {8, 9}, BUBBLE_X[] = {12, 14}, BUBBLE_FREE[] = {12, 24};
 constexpr int WORKING_GAP = 12, SPINNER_GAP = 8;
 /// What is made at once, before the first frame: the newest messages, up to so many letters and so many messages
-constexpr size_t FIRST_LETTERS = 4000, FIRST_MESSAGES = 30, FIRST_LEAST = 6;
+constexpr size_t FIRST_LETTERS = 2000, FIRST_MESSAGES = 30, FIRST_LEAST = 6;
 /// A step of the work which is left, in microseconds. The frame after it needs time too
 constexpr gint64 STEP = 3000;
 
 size_t bubbleMeasures = 0;
+double longestStep = 0;  ///< Of the work in idle time, in milliseconds
 
 struct Item {
     std::string id;
@@ -77,8 +78,7 @@ struct Spec {
 /// A widget with a layout of its own: the bubble, the text in it, and the sign that more comes
 class Message {
 public:
-    Message(const Item& item, const BlockHost& host): host(host), root(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0),
-                                                                      xoj::util::adopt) {
+    Message(const Item& item, const BlockHost& host): host(host), root(newRoot(), xoj::util::adopt) {
         GtkWidget* widget = root.get();
         g_object_set_data(G_OBJECT(widget), "xoj-message", this);
         gtk_widget_add_css_class(widget, "blocks-message");
@@ -103,6 +103,12 @@ public:
     ~Message() { g_object_set_data(G_OBJECT(root.get()), "xoj-message", nullptr); }
     Message(const Message&) = delete;
     Message& operator=(const Message&) = delete;
+
+    /// A group, so that a screen reader reads who wrote it
+    static GtkWidget* newRoot() {
+        return GTK_WIDGET(g_object_new(GTK_TYPE_BOX, "orientation", GTK_ORIENTATION_VERTICAL, "accessible-role",
+                                       GTK_ACCESSIBLE_ROLE_GROUP, nullptr));
+    }
 
     static Message* of(GtkWidget* widget) {
         return static_cast<Message*>(g_object_get_data(G_OBJECT(widget), "xoj-message"));
@@ -132,6 +138,12 @@ public:
             gtk_box_append(GTK_BOX(root.get()), working);
         } else if (!item.busy && working) {
             gtk_box_remove(GTK_BOX(root.get()), std::exchange(working, nullptr));
+        }
+        if (!item.own && !item.name.empty()) {
+            gtk_accessible_update_property(GTK_ACCESSIBLE(root.get()), GTK_ACCESSIBLE_PROPERTY_LABEL, item.name.c_str(),
+                                           -1);
+        } else {
+            gtk_accessible_reset_property(GTK_ACCESSIBLE(root.get()), GTK_ACCESSIBLE_PROPERTY_LABEL);
         }
         shown = item;
         measuredFor = -1;
@@ -342,6 +354,9 @@ void MessagesWidget::update(const Block& now) {
         }
         entries.push_back(std::move(entry));
     }
+    for (const auto& [id, gone]: before) {
+        told.erase(id);
+    }
     older = spec.older;
     emptyText = spec.empty;
     first = false;
@@ -437,7 +452,8 @@ void MessagesWidget::later() {
 }
 
 bool MessagesWidget::work() {
-    const gint64 deadline = g_get_monotonic_time() + STEP;
+    const gint64 begin = g_get_monotonic_time();
+    const gint64 deadline = begin + STEP;
     std::vector<Message*> made;
     bool left = false;
     for (size_t i = entries.size(); i-- > 0;) {
@@ -454,7 +470,9 @@ bool MessagesWidget::work() {
         arrange();
         prepareRow(column, entries[i].message->widget());
     }
-    return measureStale(column, deadline) || left;
+    left = measureStale(column, deadline) || left;
+    longestStep = std::max(longestStep, static_cast<double>(g_get_monotonic_time() - begin) / 1000);
+    return left;
 }
 
 void MessagesWidget::addMenu() {
@@ -619,6 +637,7 @@ std::shared_ptr<Block> readMessages(BlockReader& reader) {
 }  // namespace
 
 size_t countBubbleMeasures() { return bubbleMeasures; }
+double takeLongestIdleStep() { return std::exchange(longestStep, 0); }
 
 const BlockKind MESSAGES_BLOCK = {"messages", readMessages};
 

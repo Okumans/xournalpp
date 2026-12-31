@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "../gui/SidebarGtkFixture.h"  // for PoisonFreedMemory
+#include "gui/blocks/BlockReader.h"
 #include "gui/blocks/MessagesBlock.h"
 
 #include "BlocksDriver.h"
@@ -178,6 +180,7 @@ show()
                                                 }
                                             }),
                                             &first);
+    xoj::blocks::takeLongestIdleStep();
     ASSERT_TRUE(control->getCommands().run("calltest.fill"));
     while (!first.painted && g_get_monotonic_time() - begin < 10 * G_USEC_PER_SEC) {
         g_main_context_iteration(nullptr, true);
@@ -209,6 +212,8 @@ show()
     std::printf("500 long messages: first frame %.1f ms with %zu made, all after %.0f ms, slowest turn of the main "
                 "loop %.1f ms of %d\n",
                 static_cast<double>(first.painted - begin) / 1000, first.made, all, slowestTurn, turns);
+    // No bound: how long it takes is the machine's. Measured on 31 December: 35 to 55 ms and 5 to 11 ms
+    std::printf("longest step in idle time %.1f ms\n", xoj::blocks::takeLongestIdleStep());
     // Up to the oldest one, and back
     gtk_adjustment_set_value(scroll(), 0);
     settle();
@@ -360,6 +365,114 @@ TEST_F(PluginMessages, rightClickCopiesTheMessageAsItWasGiven) {
             &copied);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return !copied.empty(); }, 5));
     EXPECT_EQ(copied, "Say **this** aloud");
+}
+
+/// What a script says about a chat: its messages, each a table of texts and truths
+struct Given {
+    std::string id, text, name;
+    bool own = false;
+    bool busy = false;
+    bool markdown = false;
+};
+
+class MessageSource final: public xoj::blocks::BlockSource {
+public:
+    explicit MessageSource(Given given): given(std::move(given)) {}
+    std::optional<std::string> takeString(std::string_view name) override {
+        return name == "from" && given.own ? std::optional<std::string>("user") : std::nullopt;
+    }
+    std::optional<std::string> takeText(std::string_view name, size_t, bool) override {
+        if (name == "text") {
+            return given.text;
+        }
+        return name == "name" && !given.name.empty() ? std::optional(given.name) : std::nullopt;
+    }
+    std::optional<bool> takeBool(std::string_view name) override {
+        return name == "busy" ? given.busy : name == "markdown" && given.markdown;
+    }
+    std::optional<std::string> takeId() override { return given.id; }
+    std::shared_ptr<const xoj::blocks::Action> takeAction(std::string_view) override { return nullptr; }
+    std::optional<std::string> takeIcon(std::string_view) override { return std::nullopt; }
+    void takeRows(xoj::blocks::ListSpec&, size_t) override {}
+    size_t countChildren() override { return 0; }
+    std::unique_ptr<xoj::blocks::BlockSource> child(size_t) override { return nullptr; }
+    std::optional<std::string> unknownOption() const override { return std::nullopt; }
+
+private:
+    Given given;
+};
+
+/// The content of a panel which is one chat, or the chat block itself
+class ChatSource final: public xoj::blocks::BlockSource {
+public:
+    ChatSource(std::vector<Given> messages, bool isContent): messages(std::move(messages)), isContent(isContent) {}
+    std::optional<std::string> takeString(std::string_view name) override {
+        return !isContent && name == "kind" ? std::optional<std::string>("messages") : std::nullopt;
+    }
+    std::optional<std::string> takeText(std::string_view, size_t, bool) override { return std::nullopt; }
+    std::optional<bool> takeBool(std::string_view) override { return std::nullopt; }
+    std::optional<std::string> takeId() override { return isContent ? std::nullopt : std::optional<std::string>("log"); }
+    std::shared_ptr<const xoj::blocks::Action> takeAction(std::string_view) override { return nullptr; }
+    std::optional<std::string> takeIcon(std::string_view) override { return std::nullopt; }
+    void takeRows(xoj::blocks::ListSpec&, size_t) override {}
+    size_t countChildren() override { return isContent ? 1 : 0; }
+    std::unique_ptr<xoj::blocks::BlockSource> child(size_t) override {
+        return std::make_unique<ChatSource>(messages, false);
+    }
+    std::optional<size_t> countItems(std::string_view) override { return messages.size(); }
+    std::unique_ptr<xoj::blocks::BlockSource> item(std::string_view, size_t at) override {
+        return std::make_unique<MessageSource>(messages[at]);
+    }
+    std::optional<std::string> unknownOption() const override { return std::nullopt; }
+
+private:
+    std::vector<Given> messages;
+    const bool isContent;
+};
+
+struct Host final: public xoj::blocks::BlockHost {
+    void activate(const std::string&) override {}
+    void leave() override {}
+    void lostKeyboard() override {}
+    int getPanelWidth() const override { return 240; }
+    void notePanelWidth(int) override {}
+};
+
+class MessagesNews: public ::testing::Test {
+protected:
+    static void SetUpTestSuite() { ASSERT_TRUE(gtk_init_check()); }
+    static std::shared_ptr<const xoj::blocks::Block> chat(const std::vector<Given>& messages) {
+        ChatSource source(messages, true);
+        return xoj::blocks::readContent(source)->children()[0];
+    }
+    std::string show(const std::vector<Given>& messages) {
+        const auto block = chat(messages);
+        if (!widget) {
+            widget = block->makeWidget(host, "log", nullptr);
+        }
+        widget->update(*block);
+        return widget->takeNews();
+    }
+
+    Host host;
+    std::unique_ptr<xoj::blocks::BlockWidget> widget;
+};
+
+TEST_F(MessagesNews, aNewMessageIsSaidOnceWhenItIsComplete) {
+    const Given old{"1", "Before", "Assistant"}, question{"2", "Why?", "", true};
+    EXPECT_EQ(show({old}), "") << "what is there when the chat comes is not said";
+    EXPECT_EQ(show({old, question}), "") << "the user's own words";
+    Given answer{"3", "Because **of", "Assistant", false, true, true};
+    EXPECT_EQ(show({old, question, answer}), "");
+    answer.text = "Because **of the light";
+    EXPECT_EQ(show({old, question, answer}), "") << "not word by word";
+    answer.text = "Because **of the light**.";
+    answer.busy = false;
+    EXPECT_EQ(show({old, question, answer}), "Assistant: Because of the light.");
+    EXPECT_EQ(show({old, question, answer}), "") << "the same content again";
+    answer.text = "Because of the light, mostly.";
+    EXPECT_EQ(show({old, question, answer}), "") << "changed afterwards: no new message";
+    EXPECT_EQ(show({old, question, answer, {"4", std::string(3000, 'a')}}), std::string(1000, 'a')) << "cut";
 }
 
 }  // namespace

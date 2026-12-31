@@ -103,6 +103,7 @@ show()
 | `column` | blocks below each other; `gap`, `padding`, `align`, `grow`, `background` |
 | `space` | free room. One above and one below bring a block to the middle |
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
+| `messages` | `id` (needed), `label`, `items`, `empty`: the view of a chat, see "Messages" below. Not in a row |
 
 An option or a name which does not exist is an error which names the place, such as
 `block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
@@ -164,6 +165,47 @@ A button without an `id` whose label changes counts as a new one: give an `id` t
 a label which changes all the time, such as "Stop (12 s)", gives a button which can never be pressed.
 A button takes no click in the first moment after it appeared, so that a double click does not press what appears under
 the pointer. A held key runs one button or one row only, whatever comes under the keyboard while it is down.
+
+### Messages
+
+The block `messages` shows a chat. The script gives all messages each time, from the first to the last, and the panel
+changes what differs. It takes the room which is left and scrolls: who is at the end stays at the end while new text
+arrives, who has scrolled up stays there.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "chat", label = "Chat", icon = "chat-message-new-symbolic" }
+local items = {
+  { id = 1, from = "user", text = "Why are leaves green?" },
+  { id = 2, name = "Assistant", markdown = true, busy = true, text = "Chlorophyll takes in **red** and" },
+}
+
+panel:setContent{
+  { kind = "messages", id = "log", label = "Chat", items = items, empty = "Ask something about your notes" },
+}
+```
+
+| Field of a message | Value | If left out |
+|---|---|---|
+| `id` | text or whole number, once in the list. The same id is the same message | an error |
+| `text` | text | an error |
+| `from` | `"user"`: the user's own words, shown in a bubble | written by another |
+| `name` | who wrote it. A screen reader reads it; it is not shown | none |
+| `busy` | `true`: more comes. A small sign "Working…" is shown below | `false` |
+| `error` | `true`: shown in red | `false` |
+| `markdown` | `true`: bold, italic, code, code blocks, lists and headings are shown formatted | as written |
+
+While an answer arrives, set the content again with the longer `text` and `busy = true`: only this message is laid out
+anew, and what the user has marked in another one stays marked. A screen reader says a new message of others once, when
+it is no longer `busy`.
+
+In Markdown there are no links: the address is shown behind the words. Pictures are not loaded, and nothing in the text
+is run. The lines of a table are shown in a box as they are written, and what else is not of the part above is shown as
+it is. A right click or the menu key on a
+message copies it (what is marked, else the text as given).
+
+The newest 500 messages are shown, a message has 50,000 letters at most and all of them together a million: what is
+older is left out, with a line which says so.
 
 ## Headings
 
