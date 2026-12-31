@@ -102,6 +102,7 @@ auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& rang
                 } else {
                     info = {false, p->getPdfPageNr()};
                 }
+                info.hiddenBackground = !p->isLayerVisible(0);
             }
             if (info.hasOverlay) {
                 exportPage(i, false /* omit background if PDF */);

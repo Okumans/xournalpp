@@ -4,8 +4,10 @@
 #include <cstdio>  // for snprintf
 #include <ctime>   // for tm, localtime, time
 #include <string>  // for string, allocator
+#include <utility>  // for move
 
 #include <glib.h>  // for g_get_monotonic_time
+#include <portaudiocpp/PortAudioCpp.hxx>  // for AutoSystem
 
 #include "audio/AudioPlayer.h"                   // for AudioPlayer
 #include "audio/AudioRecorder.h"                 // for AudioRecorder
@@ -22,16 +24,57 @@
 using std::string;
 using std::vector;
 
-AudioController::AudioController(const Settings& settings, Control& control):
+namespace {
+std::shared_ptr<void> initPortAudio() { return std::make_shared<portaudio::AutoSystem>(); }
+}  // namespace
+
+AudioController::AudioController(const Settings& settings, Control& control,
+                                 std::function<void(const std::string&)> onUnavailable,
+                                 xoj::audio::AudioSystem::Initializer init):
         settings(settings),
         control(control),
-        audioRecorder(std::make_unique<AudioRecorder>(settings)),
-        audioPlayer(std::make_unique<AudioPlayer>(control, settings)) {}
+        onUnavailable(std::move(onUnavailable)),
+        system(init ? std::move(init) : initPortAudio) {}
 
 AudioController::~AudioController() = default;
 
+void AudioController::lookForDevices() {
+    system.lookInBackground([this, token = alive.token()]() {
+        token.post([this]() {
+            if (!system.wait()) {
+                reportUnavailable();
+            }
+        });
+    });
+}
+
+bool AudioController::isAvailable() {
+    if (!system.wait()) {
+        // Later: whoever asks may still be using this object
+        alive.post([this]() { reportUnavailable(); });
+        return false;
+    }
+    if (!audioRecorder) {
+        audioRecorder = std::make_unique<AudioRecorder>(settings);
+        audioPlayer = std::make_unique<AudioPlayer>(control, settings);
+    }
+    return true;
+}
+
+void AudioController::reportUnavailable() {
+    if (std::exchange(reported, true)) {
+        return;
+    }
+    // Destroys this object: nothing of it may be used afterwards
+    auto tell = onUnavailable;
+    tell(system.getError());
+}
+
 
 auto AudioController::startRecording() -> bool {
+    if (!this->isAvailable()) {
+        return false;
+    }
     if (!this->isRecording()) {
         if (getAudioFolder().empty()) {
             return false;
@@ -65,7 +108,7 @@ auto AudioController::startRecording() -> bool {
 }
 
 auto AudioController::stopRecording() -> bool {
-    if (this->audioRecorder->isRecording()) {
+    if (this->isRecording()) {
         audioFilename = "";
         this->timestamp = 0;
 
@@ -76,11 +119,16 @@ auto AudioController::stopRecording() -> bool {
     return true;
 }
 
-auto AudioController::isRecording() -> bool { return this->audioRecorder->isRecording(); }
+// These two are asked often, e.g. for every stroke: they never wait for the sound devices
 
-auto AudioController::isPlaying() -> bool { return this->audioPlayer->isPlaying(); }
+auto AudioController::isRecording() -> bool { return this->audioRecorder && this->audioRecorder->isRecording(); }
+
+auto AudioController::isPlaying() -> bool { return this->audioPlayer && this->audioPlayer->isPlaying(); }
 
 auto AudioController::startPlayback(fs::path const& file, unsigned int timestamp) -> bool {
+    if (!this->isAvailable()) {
+        return false;
+    }
     this->audioPlayer->stop();
     bool status = this->audioPlayer->start(file, timestamp);
     if (status) {
@@ -93,23 +141,41 @@ auto AudioController::startPlayback(fs::path const& file, unsigned int timestamp
     return status;
 }
 
+// Without a player nothing was ever played, and there is nothing to pause, to seek or to stop
+
 void AudioController::pausePlayback() {
     this->control.getActionDatabase()->setActionState(Action::AUDIO_PAUSE_PLAYBACK, true);
 
-    this->audioPlayer->pause();
+    if (this->audioPlayer) {
+        this->audioPlayer->pause();
+    }
 }
 
-void AudioController::seekForwards() { this->audioPlayer->seek(as_signed(this->settings.getDefaultSeekTime())); }
+void AudioController::seekForwards() {
+    if (this->audioPlayer) {
+        this->audioPlayer->seek(as_signed(this->settings.getDefaultSeekTime()));
+    }
+}
 
-void AudioController::seekBackwards() { this->audioPlayer->seek(-1 * as_signed(this->settings.getDefaultSeekTime())); }
+void AudioController::seekBackwards() {
+    if (this->audioPlayer) {
+        this->audioPlayer->seek(-1 * as_signed(this->settings.getDefaultSeekTime()));
+    }
+}
 
 void AudioController::continuePlayback() {
     this->control.getActionDatabase()->setActionState(Action::AUDIO_PAUSE_PLAYBACK, false);
 
-    this->audioPlayer->play();
+    if (this->audioPlayer) {
+        this->audioPlayer->play();
+    }
 }
 
-void AudioController::stopPlayback() { this->audioPlayer->stop(); }
+void AudioController::stopPlayback() {
+    if (this->audioPlayer) {
+        this->audioPlayer->stop();
+    }
+}
 
 auto AudioController::getAudioFilename() const -> fs::path const& { return this->audioFilename; }
 
@@ -127,6 +193,10 @@ auto AudioController::getAudioFolder() const -> fs::path {
 
 auto AudioController::getStartTime() const -> size_t { return this->timestamp; }
 
-auto AudioController::getOutputDevices() const -> vector<DeviceInfo> { return this->audioPlayer->getOutputDevices(); }
+auto AudioController::getOutputDevices() -> vector<DeviceInfo> {
+    return this->isAvailable() ? this->audioPlayer->getOutputDevices() : vector<DeviceInfo>{};
+}
 
-auto AudioController::getInputDevices() const -> vector<DeviceInfo> { return this->audioRecorder->getInputDevices(); }
+auto AudioController::getInputDevices() -> vector<DeviceInfo> {
+    return this->isAvailable() ? this->audioRecorder->getInputDevices() : vector<DeviceInfo>{};
+}
