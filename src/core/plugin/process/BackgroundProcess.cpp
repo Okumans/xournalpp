@@ -56,6 +56,7 @@ void BackgroundProcess::State::finish(const std::shared_ptr<State>& self) {
     if (!done) {
         return;
     }
+    self->tree.leaveAlone();
     Result result;
     GSubprocess* process = self->process.get();
     if (g_subprocess_get_if_exited(process)) {

@@ -330,6 +330,20 @@ TEST_F(PluginBackgroundTest, aPluginRunsAtMostEightProgramsAtOnce) {
     EXPECT_EQ(p.output(), (Strings{"false at most 8", "true"}));
 }
 
+TEST_F(PluginBackgroundTest, programsWhichStayOpenDoNotHoldUpReadingFiles) {
+    // On Windows GIO would read each pipe in the pool which also reads files: this needs threads of our own there
+    auto& p = withTalker(R"LUA(
+        for i = 1, 8 do xoj.process.run{ argv = {talker, 'sleep', '60000'} } end
+        report('started'))LUA");
+    ASSERT_TRUE(reports(p, 1));
+    xoj::util::GObjectSPtr<GFile> file(g_file_new_for_path((p.dir / "main.lua").string().c_str()), xoj::util::adopt);
+    bool read = false;
+    g_file_load_contents_async(
+            file.get(), nullptr, +[](GObject*, GAsyncResult*, gpointer flag) { *static_cast<bool*>(flag) = true; },
+            &read);
+    EXPECT_TRUE(waitFor([&] { return read; }, 5));
+}
+
 TEST_F(PluginBackgroundTest, onDoneWaitsForTheBlockToEnd) {
     control->block("job");
     auto& p = withTalker(R"LUA(xoj.process.run{ argv = {talker}, onDone = function(r) report('done') end })LUA");

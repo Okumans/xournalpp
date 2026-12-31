@@ -17,7 +17,11 @@
 #endif
 
 /**
- * A process group on Linux and macOS, a job object on Windows
+ * A process group on Linux and macOS, a job object on Windows.
+ *
+ * The programs run when the application is gone, so three things end them then:
+ * on Linux the kernel kills the program (not what it started) when Xournal++ is gone in any way; on Linux and macOS the
+ * crash handler kills the whole groups (killAllAfterCrash()); Windows ends a job with the last handle to it.
  */
 class ProcessTree final {
 public:
@@ -32,11 +36,17 @@ public:
     void adopt(GSubprocess* process);
     /// Ends the program and all it started, at once
     void kill(GSubprocess* process);
+    /// The program ended by itself: what it left running, a viewer for example, is left alone from now on
+    void leaveAlone();
+
+    /// Ends every tree there is. Only what a signal handler may do: it is for the crash of the application
+    static void killAllAfterCrash() noexcept;
 
 private:
 #ifdef G_OS_WIN32
     gpointer job = nullptr;  ///< A HANDLE
 #else
     pid_t group = 0;
+    int slot = -1;  ///< Of the list for the crash handler
 #endif
 };

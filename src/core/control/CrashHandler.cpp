@@ -13,6 +13,7 @@
 
 #include "control/AutosaveRecord.h"       // for emergencySaveNote
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
+#include "plugin/process/ProcessTree.h"   // for ProcessTree
 #include "util/PathUtil.h"
 #include "util/Stacktrace.h"
 #include "util/VersionInfo.h"
@@ -111,6 +112,7 @@ void installSignal(int sig, void (*handler)(int)) noexcept {
 #endif
 
 extern "C" void forceClose(int sig) {
+    ProcessTree::killAllAfterCrash();  // The programs of the plugins end with the application
 #if defined(__unix__) || defined(__APPLE__)
     writeStr(STDERR_FILENO, "\nForce close requested with signal ");
     writeInt(STDERR_FILENO, sig);
@@ -172,6 +174,7 @@ void emergencySave() {
 /// Print a backtrace asynchronously-signal-safely on POSIX
 extern "C" void crashHandler(int sig) {
     int crash = ++alreadyCrashed;
+    ProcessTree::killAllAfterCrash();  // First: what follows may hang or crash again
 
 #if defined(__unix__) || defined(__APPLE__)
     writeStr(STDERR_FILENO, "\n\n\n*************************************************************************\n\n");
