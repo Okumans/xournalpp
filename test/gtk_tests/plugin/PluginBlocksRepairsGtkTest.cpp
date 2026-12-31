@@ -249,29 +249,33 @@ void writePhotograph(const fs::path& file) {
 
 TEST_F(BlocksRepairs, aPictureWhichIsWaitedForGoesFirst) {
     add(R"LUA(
-local all = {}
-local small
+local big, small
+local function insert(image)
+  xoj.document.edit('x', function()
+    xoj.document.currentPage().layerInUse:insert{kind = 'image', image = image, x = 1, y = 1, width = 40, height = 30}
+  end)
+  report('done')
+end
+cmd('one', function() big = xoj.image('a.jpg') insert(big) end)
 cmd('many', function()
   -- Each is to be told how it went, so each is unpacked, kept or not
   for i = 1, 30 do xoj.image('a.jpg', { onReady = function() end }) end
   small = xoj.image('small.png')
 end)
-cmd('insert', function()
-  xoj.document.edit('x', function()
-    xoj.document.currentPage().layerInUse:insert{kind = 'image', image = small, x = 1, y = 1, width = 40, height = 30}
-  end)
-  report('done')
-end)
+cmd('insert', function() insert(small) end)
 )LUA");
     writePhotograph(folder() / "a.jpg");
     png("small.png", 40, 30);
     open();
+    // What one large picture takes on this computer: the measure for the small one
+    const double one = secondsFor("one");
     // More than the threads which GLib has for this
     run("many");
     const double seconds = secondsFor("insert");
-    EXPECT_EQ(output(), Lines{"done"});
-    std::cout << "[ TIME     ] the insert took " << seconds << " s\n";
-    EXPECT_LT(seconds, 0.6);
+    EXPECT_EQ(output(), (Lines{"done", "done"}));
+    std::cout << "[ TIME     ] the insert took " << seconds << " s, a large picture alone " << one << " s\n";
+    // Behind the others it waits for three rounds of them or more
+    EXPECT_LT(seconds, 2 * one + 0.3);
 }
 
 /// The copy which is made for the screen beside the window is of the picture before: it is not for the new one
