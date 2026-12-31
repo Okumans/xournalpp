@@ -103,9 +103,9 @@ protected:
         GtkWidget* cards = findWidget(GTK_WIDGET(control->getGtkWindow()), [](GtkWidget* w) {
             return g_strcmp0(gtk_widget_get_name(w), "pagesFlowBox") == 0;
         });
-        GtkFlowBoxChild* first = cards ? gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(cards), 0) : nullptr;
         GtkWidget* area =
-                first ? findWidget(GTK_WIDGET(first), [](GtkWidget* w) { return GTK_IS_DRAWING_AREA(w); }) : nullptr;
+                cards ? findWidget(cards, [](GtkWidget* w) { return GTK_IS_DRAWING_AREA(w) && gtk_widget_get_mapped(w); }) :
+                        nullptr;
         if (!area) {
             ADD_FAILURE() << "no miniature of the page";
             return {};

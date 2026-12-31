@@ -178,8 +178,7 @@ protected:
     std::vector<size_t> marked(const char* cssClass) const {
         std::vector<size_t> res;
         for (size_t i = 0; i < control->getDocument()->getPageCount(); ++i) {
-            GtkWidget* box = gtk_flow_box_child_get_child(GTK_FLOW_BOX_CHILD(card(static_cast<int>(i))));
-            if (gtk_widget_has_css_class(box, cssClass)) {
+            if (gtk_widget_has_css_class(cardBox(card(static_cast<int>(i))), cssClass)) {
                 res.push_back(i);
             }
         }
@@ -481,7 +480,7 @@ TEST_F(SidebarReorderGtkTest, goingToAPageOutsideTheSelectionClearsIt) {
     EXPECT_EQ(selected(), (std::vector<size_t>{0, 1}));
     control->firePageSelected(size_t{3});
     EXPECT_TRUE(selected().empty());
-    EXPECT_FALSE(gtk_widget_has_css_class(gtk_flow_box_child_get_child(GTK_FLOW_BOX_CHILD(card(0))), "is-selected"));
+    EXPECT_FALSE(gtk_widget_has_css_class(cardBox(card(0)), "is-selected"));
 }
 
 TEST_F(SidebarReorderGtkTest, hiddenSelectionDoesNotCount) {
@@ -546,10 +545,14 @@ TEST_F(SidebarReorderGtkTest, theCurrentPageChangedWhileHiddenIsInViewOnceShown)
 
     GtkWidget* scroller = scrollerOf(flowBox());
     waitFor([&] {
+        if (!card(19)) {
+            return false;
+        }
         const graphene_rect_t card19 = boundsIn(card(19), scroller);
         return gtk_widget_get_height(scroller) > 0 && card19.size.height > 0 && card19.origin.y >= -1 &&
                card19.origin.y + card19.size.height <= gtk_widget_get_height(scroller) + 1;
     });
+    ASSERT_TRUE(card(19));
     const graphene_rect_t bounds = boundsIn(card(19), scroller);
     EXPECT_GE(bounds.origin.y, -1);
     EXPECT_LE(bounds.origin.y + bounds.size.height, gtk_widget_get_height(scroller) + 1);
