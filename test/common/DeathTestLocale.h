@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include <clocale>
 #include <locale>
+#include <string>
 
 namespace xoj::test {
 /**
@@ -18,11 +20,15 @@ namespace xoj::test {
 class DeathTestLocale {
 public:
     DeathTestLocale() = default;
-    ~DeathTestLocale() { std::locale::global(this->before); }
+    ~DeathTestLocale() {
+        std::locale::global(this->before);
+        std::setlocale(LC_ALL, this->beforeInC.c_str());  // global() sets all of it, but numbers stay in the "C" locale
+    }
     DeathTestLocale(const DeathTestLocale&) = delete;
     DeathTestLocale& operator=(const DeathTestLocale&) = delete;
 
 private:
+    std::string beforeInC = std::setlocale(LC_ALL, nullptr);  ///< The first one: the next changes it
     std::locale before = std::locale::global(std::locale::classic());
 };
 }  // namespace xoj::test
