@@ -262,7 +262,7 @@ protected:
     std::string picture() {
         return checksumOf([this](cairo_t* cr) {
             std::shared_lock lock(*control->getDocument());
-            DocumentView().drawPage(page, cr, true);
+            DocumentView().drawPage(page, cr, true, xoj::view::BACKGROUND_WITHOUT_PDF);
         });
     }
 

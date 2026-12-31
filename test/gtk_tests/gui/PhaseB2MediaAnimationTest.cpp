@@ -935,7 +935,7 @@ TEST_F(PhaseB2MediaAnimationTest, HigherLayerOcclusionMinimizeDuringPendingReren
         xoj::util::CairoSPtr cr(cairo_create(exportSurf.get()), xoj::util::adopt);
         DocumentView exportView;
         std::shared_lock<Document> docLock(*control->getDocument());
-        exportView.drawPage(page0, cr.get(), true);
+        exportView.drawPage(page0, cr.get(), true, xoj::view::BACKGROUND_WITHOUT_PDF);
         docLock.unlock();
         cairo_surface_flush(exportSurf.get());
 
