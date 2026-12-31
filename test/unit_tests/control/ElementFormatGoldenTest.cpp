@@ -78,8 +78,7 @@ std::string withoutLabelHeights(const std::string& xml) {
 /// A version without a matrix shows a turned text upright, at the corner of the box around it. Where that is depends
 /// on the fonts of the machine too (TurnedElementFileTest compares it with the box)
 std::string withoutCornersOfTurnedTexts(const std::string& xml) {
-    return std::regex_replace(xml,
-                              std::regex("(<text [^>]*) x=\"[^\"]*\" y=\"[^\"]*\"( matrix=\"(?!\\S+ 0 ))"),
+    return std::regex_replace(xml, std::regex("(<text [^>]*) x=\"[^\"]*\" y=\"[^\"]*\"( matrix=\"(?!\\S+ 0 ))"),
                               "$1 x=\"\" y=\"\"$2");
 }
 

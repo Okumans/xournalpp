@@ -15,10 +15,10 @@
 #include <glib-object.h>  // for g_object_unref, g_signal_connect
 
 #include "control/tools/EditSelection.h"          // for EditSelection
-#include "model/XojPage.h"  // for XojPage
 #include "model/Element.h"                        // for Element, ELEMENT_IMAGE
 #include "model/Image.h"                          // for Image
 #include "model/ImageCodec.h"                     // for probeEncodedImage, supportedClipboardImageMimes
+#include "model/XojPage.h"                        // for XojPage
 #include "model/kinds/ElementKind.h"              // for kindOf
 #include "util/GtkUtil.h"                         // for cairoSurfaceToGdkTexture
 #include "util/Util.h"                            // for DPI_NORMALIZATION_FACTOR

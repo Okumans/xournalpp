@@ -611,12 +611,10 @@ void LoadHandler::finalizeImage() {
     if (frame) {
         // To compute the transformation matrix, we need the natural size of the image
         // If it has been read from the xml file, use it, otherwise, we need to load the image via getNaturalSize()
-        auto [width, height] = naturalSize ?
-                                       *naturalSize :
-                                       this->image->getNaturalSize();  // Effectively loads the image
+        auto [width, height] =
+                naturalSize ? *naturalSize : this->image->getNaturalSize();  // Effectively loads the image
         if (width != 0 && height != 0) {
-            this->image->setTransformation(xoj::util::Matrix::SCALING(frame->width / width,
-                                                                      frame->height / height));
+            this->image->setTransformation(xoj::util::Matrix::SCALING(frame->width / width, frame->height / height));
             this->image->setNaturalSize({width, height});
         }
         this->image->move(frame->x, frame->y);
