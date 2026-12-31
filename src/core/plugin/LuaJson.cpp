@@ -46,6 +46,9 @@ public:
             L(L), marks(marks == JsonMarks::YES), maxBytes(maxBytes), budget(maxBytes) {}
 
     bool convert(int index, json::Value& out, size_t depth = 0) {
+        if (marks && valuesLeft-- == 0) {
+            return fail("it has more than " + std::to_string(MAX_JSON_VALUES) + " values");
+        }
         switch (lua_type(L, index)) {
             case LUA_TBOOLEAN:
                 out.data = lua_toboolean(L, index) != 0;
@@ -110,8 +113,9 @@ private:
     }
 
     bool table(int index, json::Value& out, size_t depth) {
-        if (depth > json::MAX_DEPTH) {
-            return fail("tables are nested more than " + std::to_string(json::MAX_DEPTH) + " deep");
+        const size_t maxDepth = marks ? MAX_JSON_DEPTH : json::MAX_DEPTH;
+        if (depth > maxDepth) {
+            return fail("tables are nested more than " + std::to_string(maxDepth) + " deep");
         }
         const void* self = lua_topointer(L, index);
         if (std::find(path.begin(), path.end(), self) != path.end()) {
@@ -176,6 +180,7 @@ private:
     std::vector<const void*> path;  ///< The tables which are being read
     size_t maxBytes;
     size_t budget;
+    size_t valuesLeft = MAX_JSON_VALUES;  ///< With marks: no more than xoj.json.decode reads
 };
 
 }  // namespace
@@ -213,7 +218,7 @@ std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std:
     if (!value) {
         return std::nullopt;
     }
-    auto text = json::write(*value);
+    auto text = json::write(*value, marks == JsonMarks::YES ? MAX_JSON_DEPTH : json::MAX_DEPTH);
     if (!text) {
         problem = "it cannot be written";
     }

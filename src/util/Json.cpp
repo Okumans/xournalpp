@@ -10,18 +10,24 @@
 
 namespace xoj::json {
 
-bool isUtf8(std::string_view s) {
+namespace {
+/// How many bytes from the start are valid UTF-8
+size_t validUtf8Length(std::string_view s) {
     // g_utf8_validate stops at a NUL byte and reports it as invalid: those are fine here
     size_t begin = 0;
     while (begin < s.size()) {
         const size_t end = std::min(s.find('\0', begin), s.size());
-        if (!g_utf8_validate(s.data() + begin, static_cast<gssize>(end - begin), nullptr)) {
-            return false;
+        const char* stopped = nullptr;
+        if (!g_utf8_validate(s.data() + begin, static_cast<gssize>(end - begin), &stopped)) {
+            return static_cast<size_t>(stopped - s.data());
         }
         begin = end + 1;
     }
-    return true;
+    return s.size();
 }
+}  // namespace
+
+bool isUtf8(std::string_view s) { return validUtf8Length(s) == s.size(); }
 
 namespace {
 
@@ -37,10 +43,15 @@ bool uniqueNames(const Object& object) {
 
 class Parser {
 public:
-    Parser(std::string_view text, size_t maxValues): text(text), valuesLeft(maxValues) {}
+    Parser(std::string_view text, const Limits& limits):
+            text(text),
+            valuesLeft(limits.values),
+            maxDepth(limits.depth),
+            replaceHalf(limits.halfPairs == HalfPairs::REPLACE) {}
 
     bool parseDocument(Value& out) {
         if (!isUtf8(text)) {
+            pos = validUtf8Length(text);
             return fail("the text is not valid UTF-8");
         }
         skipSpace();
@@ -116,7 +127,7 @@ private:
     }
 
     bool parseObject(Value& out, size_t depth) {
-        if (depth > MAX_DEPTH) {
+        if (depth > maxDepth) {
             return fail("nested too deeply");
         }
         ++pos;
@@ -155,7 +166,7 @@ private:
     }
 
     bool parseArray(Value& out, size_t depth) {
-        if (depth > MAX_DEPTH) {
+        if (depth > maxDepth) {
             return fail("nested too deeply");
         }
         ++pos;
@@ -226,13 +237,24 @@ private:
             return false;
         }
         if (code >= 0xD800 && code <= 0xDBFF) {
+            const size_t after = pos;
             unsigned low = 0;
-            if (!takeWord("\\u") || !parseHex4(low) || low < 0xDC00 || low > 0xDFFF) {
+            if (takeWord("\\u") && !parseHex4(low)) {
+                return false;
+            }
+            if (low >= 0xDC00 && low <= 0xDFFF) {
+                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+            } else if (replaceHalf) {
+                pos = after;  // What follows stands for itself
+                code = 0xFFFD;
+            } else {
                 return fail("half a surrogate pair");
             }
-            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
         } else if (code >= 0xDC00 && code <= 0xDFFF) {
-            return fail("half a surrogate pair");
+            if (!replaceHalf) {
+                return fail("half a surrogate pair");
+            }
+            code = 0xFFFD;
         }
         char buffer[6];
         out.append(buffer, static_cast<size_t>(g_unichar_to_utf8(code, buffer)));
@@ -310,6 +332,8 @@ private:
     std::string_view text;
     size_t pos = 0;
     size_t valuesLeft;
+    size_t maxDepth;
+    bool replaceHalf;
 };
 
 void writeString(std::string& out, std::string_view s) {
@@ -361,7 +385,7 @@ std::string formatDouble(double value) {
     return text;
 }
 
-bool writeValue(std::string& out, const Value& value, size_t depth) {
+bool writeValue(std::string& out, const Value& value, size_t depth, size_t maxDepth) {
     if (std::holds_alternative<std::nullptr_t>(value.data)) {
         out += "null";
     } else if (const auto* b = std::get_if<bool>(&value.data)) {
@@ -379,7 +403,7 @@ bool writeValue(std::string& out, const Value& value, size_t depth) {
         }
         writeString(out, *s);
     } else if (const auto* array = std::get_if<Array>(&value.data)) {
-        if (depth >= MAX_DEPTH) {
+        if (depth >= maxDepth) {
             return false;
         }
         out += '[';
@@ -387,14 +411,14 @@ bool writeValue(std::string& out, const Value& value, size_t depth) {
             if (&element != &array->front()) {
                 out += ',';
             }
-            if (!writeValue(out, element, depth + 1)) {
+            if (!writeValue(out, element, depth + 1, maxDepth)) {
                 return false;
             }
         }
         out += ']';
     } else {
         const Object& object = std::get<Object>(value.data);
-        if (depth >= MAX_DEPTH || !uniqueNames(object)) {
+        if (depth >= maxDepth || !uniqueNames(object)) {
             return false;
         }
         out += '{';
@@ -407,7 +431,7 @@ bool writeValue(std::string& out, const Value& value, size_t depth) {
             }
             writeString(out, member.name);
             out += ':';
-            if (!writeValue(out, member.value, depth + 1)) {
+            if (!writeValue(out, member.value, depth + 1, maxDepth)) {
                 return false;
             }
         }
@@ -418,8 +442,8 @@ bool writeValue(std::string& out, const Value& value, size_t depth) {
 
 }  // namespace
 
-std::optional<Value> parse(std::string_view text, std::string* error, size_t maxValues) {
-    Parser parser(text, maxValues);
+std::optional<Value> parse(std::string_view text, std::string* error, const Limits& limits) {
+    Parser parser(text, limits);
     Value value;
     if (!parser.parseDocument(value)) {
         if (error) {
@@ -430,9 +454,9 @@ std::optional<Value> parse(std::string_view text, std::string* error, size_t max
     return value;
 }
 
-std::optional<std::string> write(const Value& value) {
+std::optional<std::string> write(const Value& value, size_t maxDepth) {
     std::string out;
-    if (!writeValue(out, value, 0)) {
+    if (!writeValue(out, value, 0, maxDepth)) {
         return std::nullopt;
     }
     return out;
