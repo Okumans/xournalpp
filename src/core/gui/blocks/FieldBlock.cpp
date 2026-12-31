@@ -230,9 +230,11 @@ public:
         row->show(this->state->getValue());
         formItem = std::make_unique<form::FormItem>(
                 block.part.spec, std::move(row), this->state->getMemory(), [this]() { return this->host.values(); },
-                form::FormItem::Listener{
-                        [this]() { changed(); }, [this]() { entered(); }, {}, [this]() { return runs; },
-                        [this]() { this->host.userLeft(this->key); }});
+                form::FormItem::Listener{[this]() { changed(); },
+                                         [this]() { entered(); },
+                                         {},
+                                         [this]() { return runs; },
+                                         [this]() { this->host.userLeft(this->key); }});
         layout.message = formItem->getMessage();
         gtk_widget_add_css_class(layout.message, "blocks-reading");
         // A choice and a switch are as wide as they are

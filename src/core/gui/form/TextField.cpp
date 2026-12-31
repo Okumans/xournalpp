@@ -1,4 +1,4 @@
-#include <cmath>      // for round
+#include <cmath>  // for round
 
 #include <adwaita.h>
 

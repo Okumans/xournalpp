@@ -179,6 +179,5 @@ TEST(FieldState, r2_aRefusedSettingWhichNewOptionsChangeShowsWhatIsStored) {
     state.typed({int64_t(50)}, false, nullptr);
     state.storeAnswered(false);
     state.contentSet(*numberUpTo(10), &stored);
-    EXPECT_TRUE(state.isUnstored() || xoj::form::isSame(state.getValue(), stored))
-            << "10 is shown as stored, and 1 is";
+    EXPECT_TRUE(state.isUnstored() || xoj::form::isSame(state.getValue(), stored)) << "10 is shown as stored, and 1 is";
 }

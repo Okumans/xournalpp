@@ -1626,9 +1626,8 @@ TEST_F(PluginFields, r2_theDescriptionIsSaidBesideTheValue) {
 set{ { kind = 'color', id = 'c', label = 'C', description = 'The ink', default = 0x102030 } }
 )LUA"));
     GtkWidget* color = inField("color c", [](GtkWidget* w) { return GTK_IS_COLOR_DIALOG_BUTTON(w); });
-    g_autofree char* wrong = gtk_test_accessible_check_property(GTK_ACCESSIBLE(color),
-                                                                GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
-                                                                "#102030\nThe ink");
+    g_autofree char* wrong = gtk_test_accessible_check_property(
+            GTK_ACCESSIBLE(color), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "#102030\nThe ink");
     EXPECT_FALSE(wrong) << wrong;
 }
 
