@@ -28,10 +28,11 @@ auto PictureDecoding::start(std::shared_ptr<const std::string> bytes, xoj::util:
             },
             nullptr);
     g_task_set_task_data(task, new Shared(self), +[](gpointer d) { delete static_cast<Shared*>(d); });
-    g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
-        (*static_cast<Shared*>(data))->decode();
-        g_task_return_boolean(task, true);
-    });
+    g_task_run_in_thread(
+            task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
+                (*static_cast<Shared*>(data))->decode();
+                g_task_return_boolean(task, true);
+            });
     g_object_unref(task);
     return self;
 }
@@ -70,8 +71,8 @@ auto PictureDecoding::pixels() const -> cairo_surface_t* {
 auto PictureDecoding::size() const -> xoj::util::Size<int> {
     cairo_surface_t* surface = pixels();
     return surface ? xoj::util::Size<int>{cairo_image_surface_get_width(surface),
-                                          cairo_image_surface_get_height(surface)}
-                   : headerSize;
+                                          cairo_image_surface_get_height(surface)} :
+                     headerSize;
 }
 
 auto PictureDecoding::isBroken() const -> bool {

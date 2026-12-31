@@ -229,8 +229,8 @@ set{ { kind = 'picture', id = 'p', label = 'A map of the harbour', image = xoj.i
         settle();
         return text("A map of the harbour") != nullptr;
     }));
-    EXPECT_TRUE(findWidget(block("picture p"),
-                           [](GtkWidget* w) { return GTK_IS_IMAGE(w) && gtk_widget_get_mapped(w); }));
+    EXPECT_TRUE(
+            findWidget(block("picture p"), [](GtkWidget* w) { return GTK_IS_IMAGE(w) && gtk_widget_get_mapped(w); }));
     // Small, not the room which the picture would have taken
     EXPECT_LT(gtk_widget_get_height(block("picture p")), 100);
     expectInside();

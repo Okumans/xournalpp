@@ -308,8 +308,8 @@ std::optional<uint32_t> orientationOfExif(std::string_view exif) {
 struct JpegFrame {
     uint32_t width = 0;
     uint32_t height = 0;
-    bool turned = false;    ///< Painted on its side
-    bool sureTurn = true;   ///< Whether the Exif data could be made out
+    bool turned = false;     ///< Painted on its side
+    bool sureTurn = true;    ///< Whether the Exif data could be made out
     bool hasPixels = false;  ///< The segment with the pixels follows
 };
 

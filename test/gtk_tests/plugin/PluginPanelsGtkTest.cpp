@@ -238,8 +238,8 @@ p:setContent{ { kind = 'label', text = 'A' }, { kind = 'button', id = 'b', label
         bool sidebarOut;
         bool onScreen;
     };
-    for (const Before& before: {Before{"hidden", false, false}, Before{"another tab", true, false},
-                                Before{"on screen", true, true}}) {
+    for (const Before& before:
+         {Before{"hidden", false, false}, Before{"another tab", true, false}, Before{"on screen", true, true}}) {
         const auto leaveIt = [&]() {
             if (!before.onScreen) {
                 control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
