@@ -100,7 +100,7 @@ TEST_F(PluginDocumentation, theStampIsTheOneWhichIsShipped) {
 
 TEST_F(PluginDocumentation, everyExampleOfAPanelLoads) {
     const auto all = examples("panels.md");
-    ASSERT_EQ(all.size(), 5U);
+    ASSERT_EQ(all.size(), 6U);
     for (const std::string& example: all) {
         TestPlugin& p = load(example, "api=2\npermissions=\n");
         EXPECT_TRUE(p.valid()) << p.loadProblem() << "\n" << example;
@@ -108,6 +108,10 @@ TEST_F(PluginDocumentation, everyExampleOfAPanelLoads) {
         EXPECT_TRUE(messageDialogs().empty()) << example;
         plugins.clear();
     }
+}
+
+TEST_F(PluginDocumentation, theFlashcardsAreThoseWhichAreShipped) {
+    EXPECT_NE(pageOf("panels.md").find(textOf(PROJECT / "plugins" / "Flashcards" / "main.lua")), std::string::npos);
 }
 
 TEST_F(PluginDocumentation, theHeadingsAreThoseWhichAreShipped) {
