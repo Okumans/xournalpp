@@ -44,14 +44,14 @@ namespace {
 /// A way by which the third page (object 5), or something of it, stays reachable
 struct Route {
     std::string name;
-    std::string catalog{};                  ///< more entries of the catalog
-    std::string pages{};                    ///< more entries of the root of the page tree
-    std::string first{};                    ///< more entries of page 1
-    std::string third{};                    ///< more entries of page 3
-    std::vector<std::string> objects{};     ///< from object 10 on
-    std::vector<std::string> gone{};        ///< markers, beside "SECRET-CONTENT", which must not be written
-    std::vector<std::string> stays{};       ///< markers which belong to the document or to a kept page
-    std::string thirdResources = "<< >>";   ///< of page 3; empty if inherited
+    std::string catalog{};                 ///< more entries of the catalog
+    std::string pages{};                   ///< more entries of the root of the page tree
+    std::string first{};                   ///< more entries of page 1
+    std::string third{};                   ///< more entries of page 3
+    std::vector<std::string> objects{};    ///< from object 10 on
+    std::vector<std::string> gone{};       ///< markers, beside "SECRET-CONTENT", which must not be written
+    std::vector<std::string> stays{};      ///< markers which belong to the document or to a kept page
+    std::string thirdResources = "<< >>";  ///< of page 3; empty if inherited
 };
 
 std::string stream(const std::string& dictionary, const std::string& data) {
@@ -107,13 +107,12 @@ std::vector<Route> routes() {
              .catalog = "/StructTreeRoot 10 0 R /MarkInfo << /Marked true >>",
              .first = "/StructParents 0",
              .third = "/StructParents 1",
-             .objects =
-                     {"<< /Type /StructTreeRoot /K 11 0 R /ParentTree 14 0 R /IDTree << /Names [(a) 13 0 R] >> >>",
-                      "<< /Type /StructElem /S /Document /P 10 0 R /K [12 0 R 13 0 R] >>",
-                      "<< /Type /StructElem /S /P /P 11 0 R /Pg 3 0 R /K 0 /ActualText (KEPT-SPOKEN) >>",
-                      "<< /Type /StructElem /S /P /P 11 0 R /Pg 5 0 R /K 0 /ID (a) /ActualText (SECRET-SPOKEN) "
-                      "/Alt (SECRET-ALT) /T (SECRET-TITLE) >>",
-                      "<< /Nums [0 [12 0 R] 1 [13 0 R]] >>"},
+             .objects = {"<< /Type /StructTreeRoot /K 11 0 R /ParentTree 14 0 R /IDTree << /Names [(a) 13 0 R] >> >>",
+                         "<< /Type /StructElem /S /Document /P 10 0 R /K [12 0 R 13 0 R] >>",
+                         "<< /Type /StructElem /S /P /P 11 0 R /Pg 3 0 R /K 0 /ActualText (KEPT-SPOKEN) >>",
+                         "<< /Type /StructElem /S /P /P 11 0 R /Pg 5 0 R /K 0 /ID (a) /ActualText (SECRET-SPOKEN) "
+                         "/Alt (SECRET-ALT) /T (SECRET-TITLE) >>",
+                         "<< /Nums [0 [12 0 R] 1 [13 0 R]] >>"},
              .gone = {"SECRET-SPOKEN", "SECRET-ALT", "SECRET-TITLE"},
              .stays = {"KEPT-SPOKEN"}},
             {.name = "markedContentInAForm",
@@ -258,8 +257,8 @@ std::string exportWithout(const Route& r, Left how) {
         page->setLayerVisible(xoj::test::writeTo(*page), 0, false);
     }
     const auto out = tmp.dir / "out.pdf";
-    ExportHelper::exportPdf(OutputSource::headless(doc), out, how == Left::OUT_OF_THE_EXPORT ? "1-2" : nullptr,
-                            nullptr, EXPORT_BACKGROUND_ALL, false, PdfExportBackend::QPDF);
+    ExportHelper::exportPdf(OutputSource::headless(doc), out, how == Left::OUT_OF_THE_EXPORT ? "1-2" : nullptr, nullptr,
+                            EXPORT_BACKGROUND_ALL, false, PdfExportBackend::QPDF);
     return read(out);
 }
 
@@ -287,8 +286,8 @@ TEST_P(LeftOutPages, notTakenIntoAnotherPdf) {
     TempDir tmp;
     const auto source = tmp.dir / "source.pdf";
     const auto bytes = make(GetParam());
-    ASSERT_TRUE(g_file_set_contents(source.string().c_str(), bytes->data(), static_cast<gssize>(bytes->size()),
-                                    nullptr));
+    ASSERT_TRUE(
+            g_file_set_contents(source.string().c_str(), bytes->data(), static_cast<gssize>(bytes->size()), nullptr));
     const auto result = xoj::pdf::PdfDocumentEditor::appendPagesFromFile(nullptr, source, {0, 1});
     ASSERT_TRUE(result) << result.errorMessage;
     Route r = GetParam();
@@ -325,8 +324,8 @@ TEST(LeftOutPagesKeep, whatTheOtherPagesUse) {
     writer.setOutputMemory();
     writer.write();
     const auto buffer = writer.getBufferSharedPointer();
-    const auto withDrawing = std::make_shared<const std::string>(
-            reinterpret_cast<const char*>(buffer->getBuffer()), buffer->getSize());
+    const auto withDrawing =
+            std::make_shared<const std::string>(reinterpret_cast<const char*>(buffer->getBuffer()), buffer->getSize());
 
     const auto pruned = xoj::pdf::PdfDocumentEditor::pruneToPages(withDrawing, {0, 1});
     ASSERT_NE(pruned, nullptr);
