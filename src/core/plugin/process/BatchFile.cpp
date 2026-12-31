@@ -36,8 +36,8 @@ std::optional<fs::path> findProgram(const std::string& program, const fs::path& 
     }
     // npm puts "claude", a script for other systems, beside "claude.cmd": a name without a dot is never taken as it is
     const bool hasEnding = program.find('.', slash == std::string::npos ? 0 : slash) != std::string::npos;
-    const auto endings = hasEnding ? std::vector<const char*>{""} :
-                                     std::vector<const char*>{".com", ".exe", ".bat", ".cmd"};
+    const auto endings =
+            hasEnding ? std::vector<const char*>{""} : std::vector<const char*>{".com", ".exe", ".bat", ".cmd"};
     for (const fs::path& in: folders) {
         for (const char* ending: endings) {
             fs::path file = in / Util::fromGFilename((program + ending).c_str());  // An absolute one replaces `in`

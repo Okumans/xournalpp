@@ -18,9 +18,9 @@
 #include "filesystem.h"  // for path
 
 /**
- * The file which is started for `program`, as the C library of Windows looks for it: in `folder`, then in the folders of
- * `searchPath` (a name with a path only in `folder`). A name with a dot is taken as it is, one without gets .com, .exe,
- * .bat and .cmd in turn. Nothing if there is none.
+ * The file which is started for `program`, as the C library of Windows looks for it: in `folder`, then in the folders
+ * of `searchPath` (a name with a path only in `folder`). A name with a dot is taken as it is, one without gets .com,
+ * .exe, .bat and .cmd in turn. Nothing if there is none.
  */
 std::optional<fs::path> findProgram(const std::string& program, const fs::path& folder, const std::string& searchPath,
                                     const std::function<bool(const fs::path&)>& exists);

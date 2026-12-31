@@ -18,8 +18,8 @@ namespace {
 
 std::optional<std::string> found(const std::string& program, const std::set<std::string>& files) {
     const std::string path = std::string("/one") + G_SEARCHPATH_SEPARATOR_S + "\"/two\"";
-    const auto file = findProgram(program, "/here", path,
-                                  [&](const fs::path& f) { return files.contains(f.generic_string()); });
+    const auto file =
+            findProgram(program, "/here", path, [&](const fs::path& f) { return files.contains(f.generic_string()); });
     return file ? std::make_optional(file->generic_string()) : std::nullopt;
 }
 

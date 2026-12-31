@@ -111,8 +111,8 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
 #ifdef G_OS_WIN32
     // GLib would look for it in the PATH of env, so it is looked for here
     const char* searchPath = g_getenv("PATH");
-    const auto found = findProgram(
-            command.front(), request.folder, searchPath ? searchPath : "", [](const fs::path& file) {
+    const auto found =
+            findProgram(command.front(), request.folder, searchPath ? searchPath : "", [](const fs::path& file) {
                 const auto name = Util::toGFilename(file);
                 return g_file_test(name.c_str(), G_FILE_TEST_EXISTS) && !g_file_test(name.c_str(), G_FILE_TEST_IS_DIR);
             });

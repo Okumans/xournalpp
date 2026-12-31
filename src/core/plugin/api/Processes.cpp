@@ -156,7 +156,8 @@ void xoj::plugin::api::pushProcessResult(lua_State* L, const BackgroundProcess::
  * Starts a program and lets it run beside the application. No shell is involved: every entry of `argv` reaches the
  * program as it is. The program is looked for as a shell would, in PATH. It is killed, and everything it started with
  * it, when the plugin ends (switched off, loaded again, the application closed), right after onUnload(): a program
- * which is started there does not get far, and what is written there may not arrive. A plugin can run 8 programs at once.
+ * which is started there does not get far, and what is written there may not arrive. A plugin can run 8 programs at
+ * once.
  *
  * @param opts {argv:string[], input:string, keepInput:boolean, env:table, cwd:string, onDone:function, onLine:function,
  *   onOutput:function, onErrorLine:function}

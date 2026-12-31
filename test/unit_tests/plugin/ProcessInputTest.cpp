@@ -1,7 +1,8 @@
 /*
  * Xournal++
  *
- * Writing to a program which runs. Without a window, so that it also runs on Windows, whose pipes have code of their own
+ * Writing to a program which runs. Without a window, so that it also runs on Windows, whose pipes have code of their
+ * own
  *
  * @license GNU GPLv2 or later
  */
@@ -115,8 +116,8 @@ TEST(ProcessInputTest, variablesAreSetAndTakenAway) {
     request.folder = fs::temp_directory_path();
     std::optional<BackgroundProcess::Result> result;
     std::string error;
-    const auto process = BackgroundProcess::start(
-            request, [&](BackgroundProcess::Result r) { result = std::move(r); }, error);
+    const auto process =
+            BackgroundProcess::start(request, [&](BackgroundProcess::Result r) { result = std::move(r); }, error);
     ASSERT_TRUE(process) << error;
     ASSERT_TRUE(waitFor([&] { return result.has_value(); }, 30));
     std::string out = *result->out;
@@ -135,8 +136,8 @@ TEST(ProcessInputTest, theProgramIsLookedForInThePathOfTheApplication) {
     request.folder = fs::temp_directory_path();
     std::optional<BackgroundProcess::Result> result;
     std::string error;
-    const auto process = BackgroundProcess::start(
-            request, [&](BackgroundProcess::Result r) { result = std::move(r); }, error);
+    const auto process =
+            BackgroundProcess::start(request, [&](BackgroundProcess::Result r) { result = std::move(r); }, error);
     g_setenv("PATH", before.c_str(), true);
     ASSERT_TRUE(process) << error;
     ASSERT_TRUE(waitFor([&] { return result.has_value(); }, 30));
