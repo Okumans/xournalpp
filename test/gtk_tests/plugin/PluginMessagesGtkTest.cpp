@@ -301,6 +301,7 @@ show()
 }
 
 TEST_F(PluginMessages, theWidthOfABubbleIsMeasuredOnce) {
+    const size_t before = xoj::blocks::countBubbleMeasures();
     startWith(withBlocks(std::string(CHAT) + R"LUA(
 for i = 1, 20 do add{ from = 'user', text = 'Question number ' .. i } end
 local answer = add{ busy = true, text = 'Start' }
@@ -310,6 +311,8 @@ show()
     ASSERT_TRUE(waitForAll(21));
     settle();
     const size_t measured = xoj::blocks::countBubbleMeasures();
+    // GTK asks a message more than once for its height: its text is measured for the first of these only
+    EXPECT_EQ(measured - before, 20U);
     for (int i = 0; i < 5; ++i) {
         run("grow");
     }
