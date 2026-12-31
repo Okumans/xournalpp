@@ -43,8 +43,8 @@ public:
     };
 
     struct Result {
-        std::optional<int> code;    ///< The exit code, if it ended by itself
-        std::optional<int> signal;  ///< The signal which ended it, if one did
+        std::optional<int> code;         ///< The exit code, if it ended by itself
+        std::optional<int> signal;       ///< The signal which ended it, if one did
         std::optional<std::string> out;  ///< Not there if it was given to a sink of the request
         std::optional<std::string> err;
         bool outTruncated = false;
