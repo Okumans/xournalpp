@@ -8,15 +8,24 @@
 
 #include "Kinds.h"  // for LABEL_BLOCK...
 
-#include <iterator>  // for begin, end
+#include <vector>  // for vector
+
+#include "gui/form/Field.h"  // for fieldKinds
 
 #include "BlockReader.h"  // for BlockKind, blockKinds
 
 namespace xoj::blocks {
 
 std::span<const BlockKind> blockKinds() {
-    static const BlockKind KINDS[] = {LABEL_BLOCK, BUTTON_BLOCK, ROW_BLOCK,     COLUMN_BLOCK,
-                                      SPACE_BLOCK, LIST_BLOCK,   PICTURE_BLOCK, PROGRESS_BLOCK};
+    static const std::vector<BlockKind> KINDS = []() {
+        std::vector<BlockKind> kinds = {LABEL_BLOCK, BUTTON_BLOCK, ROW_BLOCK, COLUMN_BLOCK, SPACE_BLOCK, LIST_BLOCK,
+                                        PICTURE_BLOCK, PROGRESS_BLOCK};
+        // Each kind of field is a block
+        for (const form::FieldKind& field: form::fieldKinds()) {
+            kinds.push_back({field.name, readFieldBlock});
+        }
+        return kinds;
+    }();
     return KINDS;
 }
 

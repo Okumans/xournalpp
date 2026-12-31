@@ -58,6 +58,10 @@ public:
     void pageChanged(size_t page) override;
 
 private:
+    size_t getEntryCount() const override;
+    void forEachEntry(const std::function<void(SidebarPreviewBaseEntry&)>& visit) override;
+    std::optional<graphene_rect_t> getEntryBounds(size_t index) override;
+
     void attachLayerRowControllers(SidebarPreviewLayerEntry* entry);
     void attachBackgroundControllers(SidebarPreviewLayerEntry* entry);
     /// The gap a drop at height y goes into, and the line that shows it
@@ -76,6 +80,9 @@ private:
 
     LayerController* lc = nullptr;
     bool stacked = false;
+
+    /// The rows of the list, from the top. The background is not one of them
+    std::vector<std::unique_ptr<SidebarPreviewLayerEntry>> previews;
 
     GtkListBox* listBox = nullptr;
     GtkWidget* bgFooterContainer = nullptr;

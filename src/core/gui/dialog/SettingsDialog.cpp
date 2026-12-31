@@ -916,7 +916,7 @@ void SettingsDialog::load() {
     setAudioRecordingFolder(settings->getAudioFolder());
     this->audioRecordingsFolder = settings->getAudioFolder();  // Also if it is not there now, e.g. on another drive
     // Without a controller nobody knows the devices: their rows stay empty, and are not saved
-    if (auto* audio = this->control->getAudioController()) {
+    if (auto* audio = this->control->getAudioController(); audio && audio->isAvailable()) {
         this->audioInputDevices = audio->getInputDevices();
         loadAudioDevices(ADW_COMBO_ROW(builder.get("cbAudioInputDevice")), *this->audioInputDevices,
                          settings->getAudioInputDevice() == Settings::AUDIO_INPUT_SYSTEM_DEFAULT);

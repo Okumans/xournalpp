@@ -10,11 +10,6 @@
 
 namespace xoj::form {
 
-const json::Value* find(const json::Object& object, std::string_view name) {
-    const auto it = std::find_if(object.begin(), object.end(), [name](const auto& m) { return m.name == name; });
-    return it == object.end() ? nullptr : &it->value;
-}
-
 void put(json::Object& object, std::string_view name, json::Value value) {
     if (const auto* there = find(object, name)) {
         const_cast<json::Value*>(there)->data = std::move(value.data);
@@ -128,6 +123,7 @@ std::shared_ptr<const Field> readField(json::Object given) {
     if (!options.rest().empty()) {
         throw FormError("a " + kindName + " has no option \"" + options.rest().front().name + "\"");
     }
+    field->kind = kindName;
     field->id = std::move(id);
     field->label = std::move(label);
     field->shortLabel = std::move(shortLabel);

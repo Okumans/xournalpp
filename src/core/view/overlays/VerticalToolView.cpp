@@ -1,5 +1,7 @@
 #include "VerticalToolView.h"
 
+#include <utility>  // for exchange
+
 #include "control/settings/Settings.h"
 #include "control/zoom/ZoomControl.h"
 #include "util/raii/CairoWrappers.h"
@@ -45,13 +47,23 @@ void VerticalToolView::draw(cairo_t* cr) const {
 void VerticalToolView::drawWithoutDrawingAids(cairo_t* cr) const {
     xoj::util::CairoSaveGuard saveGuard(cr);
 
+    if (this->parent->getVisiblePart().empty()) {
+        // A page out of sight has no visible part for the mask to cover: only its overview is painted, once
+        mask.reset();
+        cairo_translate(cr, 0, toolHandler->getEndY() - toolHandler->getStartY());
+        xoj::view::ElementContainerView(this->toolHandler)
+                .draw(xoj::view::Context::createDefault(cr, this->parent->getHighlighterOperator(),
+                                                        this->parent->getDpiScaleFactor()));
+        return;
+    }
+
     if (!mask.isInitialized() ||
         mask.getDpiScale() != Mask::targetDpiScale(cairo_get_target(cr), this->parent->getDpiScaleFactor())) {
         // Initialize the mask on first call, when changing sides, upon zoom change, or upon HiDPI scale change
         mask = createMask(cr);
         xoj::view::ElementContainerView v(this->toolHandler);
-        auto context = xoj::view::Context::createDefault(mask.get(), this->parent->getDpiScaleFactor());
-        context.highlighterOperator = this->parent->getHighlighterOperator();
+        auto context = xoj::view::Context::createDefault(mask.get(), this->parent->getHighlighterOperator(),
+                                                         this->parent->getDpiScaleFactor());
         v.draw(context);
     }
 
@@ -61,10 +73,8 @@ void VerticalToolView::drawWithoutDrawingAids(cairo_t* cr) const {
 }
 
 Range VerticalToolView::getDrawnRange() const {
-    if (!mask.isInitialized()) {
-        return {};
-    }
-    Range rg = mask.getExtent();
+    // Without a mask the elements themselves were drawn
+    Range rg = mask.isInitialized() ? mask.getExtent() : toolHandler->getElementsBounds();
     rg.translate(0, toolHandler->getEndY() - toolHandler->getStartY());
     rg.addPadding(2.0 / std::max(0.1, this->parent->getZoom()));
     return rg;
@@ -86,18 +96,21 @@ Range VerticalToolView::getOverlayBounds() const {
 bool VerticalToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->toolHandler; }
 
 void VerticalToolView::on(VerticalToolView::SetVerticalShiftRequest, double shift) {
+    const double before = std::exchange(this->lastShift, shift);
     Range rg = this->parent->getVisiblePart();
+    if (rg.empty()) {
+        return;
+    }
     auto side = this->toolHandler->getSide();
 
     // Padding for taking into account the drawing aid line width
     const double padding = 0.5 * BORDER_WIDTH_IN_PIXELS / this->parent->getZoom();
     if (side == VerticalToolHandler::Side::Above) {
-        rg.maxY = std::clamp(std::max(shift, this->lastShift) + padding, rg.minY, rg.maxY);
+        rg.maxY = std::clamp(std::max(shift, before) + padding, rg.minY, rg.maxY);
     } else {
-        rg.minY = std::clamp(std::min(shift, this->lastShift) - padding, rg.minY, rg.maxY);
+        rg.minY = std::clamp(std::min(shift, before) - padding, rg.minY, rg.maxY);
     }
     this->parent->flagDirtyRegion(rg);
-    this->lastShift = shift;
 }
 
 void VerticalToolView::on(VerticalToolView::SwitchDirectionRequest) {

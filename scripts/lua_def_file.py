@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 import glob
+import io
 import re
 import sys
 import os.path
@@ -10,7 +11,7 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
               "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
               "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
-              "settingsFunctions": "xoj.settings.", "settingsGroupMethods": "SettingsGroup:", "imageFunctions": "xoj.", "formsFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
+              "settingsFunctions": "xoj.settings.", "settingsGroupMethods": "SettingsGroup:", "imageFunctions": "xoj.", "textFunctions": "xoj.", "formsFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
               "toolMethods": "Tool:", "panelsFunctions": "xoj.panels.", "panelMethods": "Panel:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
               "layerMethods": "Layer:", "elementMethods": "Element:"}
 
@@ -99,13 +100,14 @@ def gather_functions(file_name):
         Yields:
             (c_function_name (str), lua_function_name with its table (str), such as "app.export")
 
-        Assumption: the file has its functions in "const luaL_Reg <name>[] = {...};"
+        Assumption: the file has its functions in "const luaL_Reg <name>[] = {...};". A file without such a table and
+        without any applib_ function is a helper of the others and gives nothing
     '''
     with open(file_name, 'r') as file:
         content = file.read()
 
     tables = re.findall(r'const (?:\w+::)*(?:luaL_Reg|ApiReg) (?:\w+::)*(\w+)\[\] = \{(.*?)\};', content, re.DOTALL)
-    if not tables:
+    if not tables and "applib_" in content:
         raise Exception(f"No ApiReg/luaL_Reg table found in {file_name} -> is this file really defining the lua-API?")
 
     for table_name, table in tables:
@@ -338,8 +340,8 @@ if __name__ == "__main__":
     if not file_names:
         raise Exception(f"No files of the API in {folder}")
 
-    # real work
-    with open(fn_out, 'w') as f_out:
+    # real work. The output file is written at the end, so that a failure does not leave half of it
+    with io.StringIO() as f_out:
         print("---@meta", file=f_out)
         print("app = {}", file=f_out)
 
@@ -436,3 +438,6 @@ if __name__ == "__main__":
         insertValuesForEnum("orderChangeNames", "OrderChange", "src/core/control/tools/EditSelection.h")
         insertValuesForEnum("NAMES", "Alignment", "src/core/model/TextAlignment.h")
         print("}", file=f_out)
+
+        with open(fn_out, 'w') as file:
+            file.write(f_out.getvalue())

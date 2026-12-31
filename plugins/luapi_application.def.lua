@@ -1405,6 +1405,14 @@ function Page:move(number) end
 --- Example: if #page:elements() == 0 then page:remove() end
 function Page:remove() end
 
+--- Gives the keyboard to this block, such as a field which the user is to fill in next. Only after an action of the
+--- user. The panel has to be seen: else nothing happens.
+--- 
+--- @param id string the id of a block
+--- 
+--- Example: panel:focus("formula")
+function Panel:focus(id) end
+
 --- Takes the panel away. Calling this again does nothing.
 --- 
 --- Example: panel:remove()
@@ -1426,16 +1434,26 @@ function Panel:select(row) end
 --- kind as before keep their widget: the marked row and the keyboard stay, and the panel does not scroll. Without an id,
 --- kind and place count.
 --- 
+--- Fields, in which the user types or chooses: "text", "number", "switch", "choice", "color", "font", "file", with the
+--- options of xoj.dialog, and label (the name) and id (needed). Also: change = function(value, values), called after
+--- the user changed it (a text: a moment after the last key, and before each run); run = function(value, values) for
+--- Enter in a text or number; lines = 2 to 10 for a text of several lines (then Shift+Enter is a new line, and Enter
+--- too without run); enabled; check. What is typed belongs to the user: it stays when the content is set again, only
+--- panel:setValue() goes over it. `default` counts when the field appears for the first time. A text in place of a
+--- block, such as "stampWidth", shows the setting of that name of xoj.settings.add and stores it at once.
+--- A button with needsValid = true runs only if no field is refused. All functions get `values`, those of all fields.
+--- 
 --- Kinds, and their options:
 ---  - label: a text to read. text (needed). size: "xs", "sm", "md" (default), "lg", "xl", "2xl", "3xl"; a large text
 ---    which does not fit takes the next smaller size. bold. style: "heading", "dimmed", "success", "warning", "error".
 ---    font: "sans" (default), "serif", "mono", "hand"; a script which a font does not have, such as Thai in "hand" and
 ---    "mono", is shown in the usual font. color: a hue. background: a hue or "#rrggbb", on which the app picks black or
 ---    white for the text. padding, by default "md" with a background
----  - button: label and run (needed). icon: then only the icon is shown, and the label is its name. description: a
----    longer tooltip. style: "primary", "danger". enabled: false greys it. run: function(values), an action of the user
----    A button without an id whose label changes counts as a new one, which takes no click in the first moment: give
----    an id to a button which is to stay. A held key runs one button or row only
+---  - button: label and run (needed). needsValid: it first asks all fields. icon: then only the icon is shown, and the
+---    label is its name. description: a longer tooltip. style: "primary", "danger". enabled: false greys it. run:
+---    function(values), an action of the user. A button without an id whose label changes counts as a new one, which
+---    takes no click in the first moment: give an id to a button which is to stay. A held key runs one button or row
+--- only
 ---  - row and column also take background: a hue, which brings a padding of "md"
 ---  - row: blocks side by side. What does not fit goes into the next line. At most 8, and no list. gap (default "sm"),
 ---    padding, align: "start", "center", "end", "fill" (default). A row of buttons alone takes the whole width also in
@@ -1490,17 +1508,43 @@ function Panel:setContent(content) end
 --- Example: panel:setRows{ { id = 1, label = "First page", target = xoj.document.page(1) } }
 function Panel:setRows(rows) end
 
+--- Puts a value into a field, also over what the user typed. Nothing is called. A value which the field cannot have is
+--- an error, and so is a call from the "check" of a field.
+--- 
+--- @param id string
+--- @param value any
+--- 
+--- Example: panel:setValue("formula", "x^2")
+function Panel:setValue(id, value) end
+
 --- Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
 --- The keyboard goes into the panel if it was not on screen before.
 --- 
 --- Example: panel:show()
 function Panel:show() end
 
+--- What is in this field now. The value of a number is the last one which was taken over, with Enter or by leaving the
+--- field. An unknown id is an error.
+--- 
+--- @param id string the id of a field, which is the name of a setting for a setting
+--- @return any as the values of xoj.dialog
+--- 
+--- Example: local formula = panel:value("formula")
+function Panel:value(id) end
+
 --- Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the
 --- program has ended, does nothing.
 --- 
 --- Example: process:cancel()
 function Process:cancel() end
+
+--- Asks the program and everything it started to end, and kills after 2 seconds what is left (Windows has no way to
+--- ask: only the input is closed). What they still write is thrown away, and no more lines are handed on. `onDone` is
+--- called, with `stopped = true`, once nothing of them is left and nothing holds the output; also for a program which
+--- has ended by then. Calling it again, or after onDone, does nothing.
+--- 
+--- Example: process:stop()
+function Process:stop() end
 
 --- Takes the settings off the page. The stored values stay. Does nothing if that was done before.
 --- 
@@ -1832,24 +1876,44 @@ function xoj.plugin.reload() end
 --- it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
 --- not get far. A plugin can run 8 programs at once.
 --- 
---- @param opts {argv:string[], input:string, cwd:string, onDone:function}
----   only `argv` is needed
+--- @param opts {argv:string[], input:string, cwd:string, onDone:function, onLine:function, onOutput:function,
+---   onErrorLine:function}
+---   only `argv` is needed. An option which does not exist is an error
 ---  - argv: the program and its arguments
 ---  - input: written to the program's input, which is closed then. Without it the input is empty. A program which does
 ---    not read it is no problem
 ---  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
----  - onDone: called once when the program has ended, with {code:integer|nil, signal:integer|nil, stdout:string,
----    stderr:string, stdoutTruncated:boolean, stderrTruncated:boolean}: `code` is the exit code, `signal` what
----    ended it otherwise. The first 4 MiB of each output are kept, the rest is thrown away and the flag is set. The
----    bytes are as the program wrote them, not checked to be UTF-8. If the program ends but something it started
----    keeps its output open, this is called one second later. A call has 200 ms.
+---  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
+---    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB,
+---    without a character of UTF-8 which would be cut in two, and cut = true; the rest up to its end is thrown away
+---  - onOutput: function(text), called with the output in pieces of at most 64 KiB as it arrives, also without line
+---    ends. No piece ends inside of a character of UTF-8, and all pieces together are the output, byte for byte. Not
+---    together with onLine
+---  - onErrorLine: as onLine, for the error output
+---  - onDone: called once when the program has ended, after all output, with {code:integer|nil, signal:integer|nil,
+---    stdout:string|nil, stderr:string|nil, stdoutTruncated:boolean, stderrTruncated:boolean, stopped:boolean}:
+---    `code` is the exit code, `signal` what ended it otherwise. `stopped` is true if process:stop() was called before
+---    onDone came (or the program was stopped for its failures): output may then be missing. `stdout` is nil if onLine
+---    or onOutput got it, `stderr` if onErrorLine got it. What is not listened to is collected: the first 4 MiB of each,
+---    the rest is thrown away and the flag is set. The bytes are as the program wrote them, not checked to be UTF-8
+--- 
+--- onDone comes when the program has ended and everything which holds its output, such as what it started, has closed
+--- it. What still holds it after the program has ended is waited for one second, counted only while the output is read:
+--- if it writes faster than the script reads, onDone may never come by itself. process:stop() ends this at any time.
 --- @return Process
+--- 
+--- The functions are called one after the other, in turns, so that the window goes on. While they are behind, the
+--- program waits at its next write: nothing is lost, and nothing grows. Each call has 200 ms. After three failures in
+--- a row the program is stopped, as with process:stop().
+--- 
+--- Most programs keep their output back in blocks while nobody sits at a terminal. If nothing arrives, tell the program
+--- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program.
 --- 
 --- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error.
 --- 
 --- Example:
---- local process = xoj.process.run{ argv = { "git", "status", "--short" }, cwd = "/home/me/notes",
----                                  onDone = function(result) print(result.code, result.stdout) end }
+--- local process = xoj.process.run{ argv = { "ping", "-c", "3", "example.org" },
+---                                  onLine = function(line) xoj.toast(line) end }
 function xoj.process.run(opts) end
 
 --- Shows settings of this plugin to the user: on the page "Plugins" of the preferences, under a heading for each group.
@@ -1906,13 +1970,27 @@ function xoj.settings.remove(name) end
 --- functions, userdata, tables which contain themselves, NaN and infinity. A value may take up to 64 KB, as JSON text,
 --- and all settings of a plugin 1 MB; larger data belongs into a file, see app.getFolder().
 --- 
---- For a field of xoj.settings.add, a value which the field cannot have is an error. Its `check` is not asked.
+--- For a field of xoj.settings.add, a value which the field cannot have is an error. Its `check` is not asked. Calling
+--- this from the "check" of a field is an error.
 --- 
 --- @param name string 1 to 128 bytes of valid text
 --- @param value any
 --- 
 --- Example: xoj.settings.set("recent", { "a.pdf", "b.pdf" })
 function xoj.settings.set(name, value) end
+
+--- The size which words take in an item of a drawing (kind "text"), without its anchor: in points in the preview of a
+--- tool. A text there is never hinted, so this size holds at every zoom.
+--- 
+--- @param text string
+--- @param font {name:string, size:number}|nil as of a text item; nil, or a part left out: that of a new text element
+--- @param width number|nil where the lines break
+--- @return number width
+--- @return number height
+--- 
+--- Example:
+--- local width, height = xoj.textSize("Total: 12", { name = "Sans", size = 10 })
+function xoj.textSize(text, font, width) end
 
 --- Calls a function again and again, until the timer is removed or the plugin ends. The function gets the timer, so that
 --- it can remove it: a function which is to run once does that.
@@ -1961,11 +2039,20 @@ function xoj.toast(text) end
 ---  - color, lineWidth: what the tool is set to, if it has "color" or "widths"
 --- `cancel` gets only `g`: it is called instead of `release` when the gesture is broken off.
 --- 
---- The preview is a list of items. nil keeps the preview, false or an empty list removes it. An item is an element as
---- layer:insert() takes it (kind "shape" with "rectangle" or "ellipse", "text" with x, y, font and color, or "image"),
---- or a path, which only a preview has:
---- {kind = "path", points = {{x, y}, ...} or steps = {{"move", x, y}, {"line", x, y}, {"curve", x1, y1, x2, y2, x, y},
---- {"close"}}, close = boolean, color = color, lineWidth = number, fill = color, opacity = 0..1, fillOpacity = 0..1}
+--- The preview is a list of items. nil keeps the preview, false or an empty list removes it. The last one is on top.
+--- An item is an element as layer:insert() takes it (kind "shape" with "rectangle" or "ellipse", "text" with x, y, font
+--- and color, or "image"), or one of the two which only a preview has:
+---  - {kind = "path", points = {x1, y1, x2, y2, ...} or {{x = , y = }, ...}, or steps = {{"move", x, y},
+---    {"line", x, y}, {"curve", x1, y1, x2, y2, x, y}, {"arc", cx, cy, r, from, to}, {"close"}}, close = boolean,
+---    color = color, lineWidth = number, fill = color or gradient, opacity = 0..1, fillOpacity = 0..1}
+---    An arc is in degrees, clockwise, 0 is on the right. A gradient is {from = {x = , y = }, to = {x = , y = }, stops}
+---    or {center = {x = , y = }, radius = number, stops}, with stops = {{color = , opacity = 0..1, at = 0..1}, ...}
+---  - {kind = "group", x = , y = , scale = , angle = , clip = {x = , y = , width = , height = }, item, ...}: the items
+---    are moved, scaled, turned (degrees, clockwise) and clipped, up to 8 deep
+--- A text of a preview may also have anchor = "top-left" (default), "top", "top-right", "left", "center", "right",
+--- "bottom-left", "bottom" or "bottom-right": which point of it is at x, y, and width = number, where lines break.
+--- See xoj.textSize() and docs/plugins/drawing.md. A preview has at most 1000 items (those of its groups included),
+--- 40 items with a gradient, 4000 points and steps and 10000 bytes of text.
 --- 
 --- @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
 --- description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,

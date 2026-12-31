@@ -158,21 +158,21 @@ protected:
         gate.reached.get_future().wait();
     }
 
-    /// removeSidebar(preview) on another thread
-    std::future<void> remove(void* preview) {
+    /// removePage(view) on another thread
+    std::future<void> remove(void* view) {
         return std::async(std::launch::async,
-                          [this, preview] { scheduler.removeSidebar(static_cast<SidebarPreviewBaseEntry*>(preview)); });
+                          [this, view] { scheduler.removePage(reinterpret_cast<XojPageView*>(view)); });
     }
 
     Gate gate;
     XournalScheduler scheduler;
-    int entry = 0;
+    int view = 0;
     int other = 0;
 };
 
 TEST_F(SchedulerWaitTest, removingASourceDoesNotWaitForAnUnrelatedJob) {
-    hold(JOB_TYPE_AUTOSAVE, nullptr);
-    auto removed = remove(&entry);
+    hold(JOB_TYPE_RENDER, &other);
+    auto removed = remove(&view);
     EXPECT_EQ(removed.wait_for(2s), std::future_status::ready);
     gate.release.set_value();
     removed.wait();
@@ -180,8 +180,8 @@ TEST_F(SchedulerWaitTest, removingASourceDoesNotWaitForAnUnrelatedJob) {
 }
 
 TEST_F(SchedulerWaitTest, removingASourceWaitsForItsRunningJob) {
-    hold(JOB_TYPE_PREVIEW, &entry);
-    auto removed = remove(&entry);
+    hold(JOB_TYPE_RENDER, &view);
+    auto removed = remove(&view);
     EXPECT_EQ(removed.wait_for(200ms), std::future_status::timeout);
     gate.release.set_value();
     removed.wait();

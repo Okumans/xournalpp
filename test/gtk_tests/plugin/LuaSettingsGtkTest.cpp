@@ -548,8 +548,8 @@ TEST_F(LuaSettingsPageTest, aLongSentenceFitsOnItsToast) {
         gtk_widget_set_size_request(overlay, width, 400);
         gtk_window_present(GTK_WINDOW(narrow));
         ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_width(overlay) == width; }));
-        AdwToast* toast = xoj::gui::showLongToast(ADW_TOAST_OVERLAY(overlay), sentence, 0);
-        GtkWidget* label = adw_toast_get_custom_title(toast);
+        const xoj::gui::Toast toast = xoj::gui::showLongToast(ADW_TOAST_OVERLAY(overlay), sentence, 0);
+        GtkWidget* label = adw_toast_get_custom_title(toast.get());
         ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_height(label) > 0; }));
         int needed = 0;
         gtk_widget_measure(label, GTK_ORIENTATION_VERTICAL, gtk_widget_get_width(label), &needed, nullptr, nullptr,
@@ -557,7 +557,7 @@ TEST_F(LuaSettingsPageTest, aLongSentenceFitsOnItsToast) {
         // What is measured has the margins, the height has not
         const int margins = gtk_widget_get_margin_top(label) + gtk_widget_get_margin_bottom(label);
         EXPECT_GE(gtk_widget_get_height(label) + margins, needed) << width;
-        adw_toast_dismiss(toast);
+        adw_toast_dismiss(toast.get());
         ASSERT_TRUE(xoj::test::waitFor([&]() { return toastText(overlay).empty(); }));
     }
     gtk_window_destroy(GTK_WINDOW(narrow));

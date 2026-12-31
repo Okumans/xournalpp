@@ -64,7 +64,9 @@ file (GLOB_RECURSE test-units-sources CONFIGURE_DEPENDS
 )
 # Redirects XDG_*_HOME to a temporary directory so that running the binary directly never touches the real user config
 set(test-xdg-isolation-source "${CMAKE_CURRENT_SOURCE_DIR}/xdg_isolation.cpp")
-list(APPEND test-units-sources "${test-xdg-isolation-source}" "${test-paths-source}")
+# The test programs wait for the threads which were left, as the program does
+set(test-program-end-source "${CMAKE_CURRENT_SOURCE_DIR}/program_end.cpp")
+list(APPEND test-units-sources "${test-xdg-isolation-source}" "${test-program-end-source}" "${test-paths-source}")
 
 # Define test-units target
 add_executable (test-units EXCLUDE_FROM_ALL ${test-units-sources})
@@ -81,7 +83,7 @@ target_include_directories(test-units PRIVATE "${PROJECT_BINARY_DIR}/test" "${PR
 file (GLOB_RECURSE test-gtk-sources CONFIGURE_DEPENDS
         gtk_tests/*.cpp
         )
-list(APPEND test-gtk-sources "${test-xdg-isolation-source}" "${test-paths-source}")
+list(APPEND test-gtk-sources "${test-xdg-isolation-source}" "${test-program-end-source}" "${test-paths-source}")
 
 # Define test-gtk-integration target
 add_executable (test-gtk-integration EXCLUDE_FROM_ALL ${test-gtk-sources})
@@ -101,6 +103,15 @@ foreach (test-target test-units test-gtk-integration)
     target_compile_options(${test-target} PRIVATE
             "$<$<AND:$<CONFIG:RelWithDebInfo>,$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>>:-O0>")
 endforeach ()
+
+# The program which the tests of plugins run, instead of programs of others
+pkg_check_modules(TalkerModules REQUIRED IMPORTED_TARGET "gio-2.0")
+add_executable (talker EXCLUDE_FROM_ALL helpers/talker.cpp)
+target_compile_features(talker PRIVATE cxx_std_20)
+target_link_libraries (talker PRIVATE PkgConfig::TalkerModules)
+set_target_properties(talker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_dependencies(test-units talker)
+add_dependencies(test-gtk-integration talker)
 
 ###############################################################################
 # Discover and Register Tests
@@ -139,7 +150,7 @@ gtest_discover_tests(test-gtk-integration
 ###############################################################################
 
 file (GLOB_RECURSE benchmarks-sources CONFIGURE_DEPENDS benchmarks/*.cpp)
-add_executable (benchmarks EXCLUDE_FROM_ALL ${benchmarks-sources} "${test-paths-source}")
+add_executable (benchmarks EXCLUDE_FROM_ALL ${benchmarks-sources} "${test-program-end-source}" "${test-paths-source}")
 target_link_libraries (benchmarks xoj::core xoj::util gtest_main gtest)
 target_include_directories(benchmarks PRIVATE "${PROJECT_BINARY_DIR}/test" "${CMAKE_CURRENT_SOURCE_DIR}/common")
 target_compile_options(benchmarks PRIVATE "-O2") # Always optimize for benchmarks

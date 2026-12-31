@@ -66,7 +66,7 @@ function show()
       { kind = "button", id = "easy", label = "Easy", key = "3", run = function() rate(3) end } }
   else
     content[3] = { kind = "button", id = "open", label = "Show answer", style = "primary", key = "space",
-                   run = function() open = true show() end }
+                   run = function() open = true show() panel:focus("good") end }
   end
   panel:setContent(content)
 end

@@ -19,6 +19,7 @@
 
 #include "gui/sidebar/SidebarTabs.h"  // for SidebarTab
 #include "model/DocumentTarget.h"     // for DocumentTarget
+#include "util/Registration.h"        // for Registration
 
 #include "ScriptRows.h"  // for ListFunctions
 
@@ -51,6 +52,8 @@ public:
 
     const PanelDefinition& definition() const { return def; }
     void setContent(std::shared_ptr<const blocks::Block> content);
+    /// The blocks with what they keep, such as the values of fields
+    blocks::BlockContents& getContents() const { return *contents; }
     /// Gone with the panel: no function of its blocks is called any more
     std::weak_ptr<const void> lifetime() const { return alive; }
     size_t countLists() const;
@@ -65,6 +68,7 @@ private:
     Plugin& plugin;
     const PanelDefinition def;
     const std::shared_ptr<blocks::BlockContents> contents;
+    xoj::util::Registration settings;                                   ///< Hears of changed settings
     const std::shared_ptr<const void> alive = std::make_shared<int>();  ///< Gone: no function is called any more
 };
 

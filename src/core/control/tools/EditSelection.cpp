@@ -448,7 +448,8 @@ auto EditSelection::rearrangeInsertionOrder(const OrderChange change) -> UndoAct
                 return;
             case OrderChange::BringForward:
                 desc = _("Bring forward");
-                i = order.back().pos + 1;  // on top of the next one
+                // Together, on top of the one above the uppermost: by one, however many are selected
+                i = order.back().pos + 2 - static_cast<Element::Index>(order.size());
                 break;
             case OrderChange::SendBackward:
                 desc = _("Send backward");

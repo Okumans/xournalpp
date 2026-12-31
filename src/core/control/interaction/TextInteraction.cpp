@@ -12,13 +12,6 @@
 
 namespace xoj::interaction {
 
-Hit TextInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
-    if (ctx.purpose == HitPurpose::Bind) {
-        return hitTestBindTarget(e, x, y, ctx, /*wholeInterior=*/true);
-    }
-    return ElementInteraction::hitTest(e, x, y, ctx);
-}
-
 std::unique_ptr<xoj::view::LinkLook> TextInteraction::linkLook(const Element& e) const {
     const auto& text = static_cast<const Text&>(e);
     return std::make_unique<xoj::view::UnderlineLook>(

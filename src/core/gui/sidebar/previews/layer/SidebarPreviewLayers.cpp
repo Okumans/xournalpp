@@ -118,6 +118,23 @@ void SidebarPreviewLayers::enableSidebar() {
     rebuildLayerMenu();
 }
 
+size_t SidebarPreviewLayers::getEntryCount() const { return this->previews.size(); }
+
+void SidebarPreviewLayers::forEachEntry(const std::function<void(SidebarPreviewBaseEntry&)>& visit) {
+    for (auto& entry: this->previews) {
+        visit(*entry);
+    }
+}
+
+std::optional<graphene_rect_t> SidebarPreviewLayers::getEntryBounds(size_t index) {
+    GtkWidget* row = this->previews[index]->getRowWidget();
+    graphene_rect_t bounds;
+    if (!gtk_widget_get_mapped(row) || !gtk_widget_compute_bounds(row, getScrolledContent(), &bounds)) {
+        return std::nullopt;
+    }
+    return bounds;
+}
+
 void SidebarPreviewLayers::pageSizeChanged(size_t page) {
     if (page != this->lc->getCurrentPageId() || !enabled) {
         return;
@@ -257,9 +274,9 @@ void SidebarPreviewLayers::updatePreviews() {
 
     // New rows start with the picture of the row of the same layer, not with an empty one
     std::unordered_map<const Layer*, SidebarPreviewBaseEntry::Miniature> shown;
-    const auto remember = [&](SidebarPreviewBaseEntry* entry) {
+    const auto remember = [&](SidebarPreviewLayerEntry* entry) {
         if (entry && entry->getPage() == page) {
-            shown.emplace(static_cast<SidebarPreviewLayerEntry*>(entry)->getLayerIdentity(), entry->getMiniature());
+            shown.emplace(entry->getLayerIdentity(), entry->getMiniature());
         }
     };
     for (const auto& entry: this->previews) {
@@ -318,7 +335,7 @@ void SidebarPreviewLayers::layerVisibilityChanged() {
     const Layer::Index count = p->getLayerCount();
     for (size_t i = 0; i < this->previews.size(); ++i) {
         const Layer::Index id = count - i;
-        static_cast<SidebarPreviewLayerEntry*>(this->previews[i].get())->setVisibleState(p->isLayerVisible(id));
+        this->previews[i]->setVisibleState(p->isLayerVisible(id));
     }
     if (this->bgEntry) {
         this->bgEntry->setVisibleState(p->isLayerVisible(0));
@@ -333,7 +350,7 @@ void SidebarPreviewLayers::updateSelectedLayer() {
 
     this->selectedEntry = entryIndex;
     for (size_t i = 0; i < this->previews.size(); ++i) {
-        static_cast<SidebarPreviewLayerEntry*>(this->previews[i].get())->setActiveState(i == entryIndex);
+        this->previews[i]->setActiveState(i == entryIndex);
     }
     if (entryIndex != npos) {
         requestScrollToPreview();
@@ -391,17 +408,17 @@ GdkContentProvider* SidebarPreviewLayers::prepareDrag(GtkWidget* item) {
 void SidebarPreviewLayers::dragStarted(GtkWidget* item) {
     this->activeDraggedLayerId = layerOfRow(item);
     const auto row = static_cast<size_t>(gtk_list_box_row_get_index(GTK_LIST_BOX_ROW(item)));
-    static_cast<SidebarPreviewLayerEntry*>(this->previews[row].get())->setDragging(true);
+    this->previews[row]->setDragging(true);
 }
 
 GtkWidget* SidebarPreviewLayers::createDragIcon(GtkWidget* item) const {
     const auto row = static_cast<size_t>(gtk_list_box_row_get_index(GTK_LIST_BOX_ROW(item)));
-    return static_cast<SidebarPreviewLayerEntry*>(this->previews[row].get())->createDragIcon();
+    return this->previews[row]->createDragIcon();
 }
 
 void SidebarPreviewLayers::dragEnded() {
     for (auto& preview: this->previews) {
-        static_cast<SidebarPreviewLayerEntry*>(preview.get())->setDragging(false);
+        preview->setDragging(false);
     }
     this->activeDraggedLayerId = 0;
 }
@@ -451,7 +468,7 @@ std::pair<size_t, double> SidebarPreviewLayers::findGap(double y) const {
     double lineY = 4.0;
     const size_t n = this->previews.size();
     for (size_t i = 0; i < n; ++i) {
-        GtkWidget* row = static_cast<SidebarPreviewLayerEntry*>(this->previews[i].get())->getRowWidget();
+        GtkWidget* row = this->previews[i]->getRowWidget();
         if (const auto b = this->reorder->getBounds(row)) {
             if (y < b->origin.y + b->size.height * 0.5) {
                 return {i, b->origin.y};

@@ -24,6 +24,7 @@
 #include <glib.h>     // for guint
 #include <gtk/gtk.h>  // for GtkLabel
 
+#include "audio/AudioSystem.h"                      // for AudioSystem
 #include "control/OutputSource.h"                   // for OutputSource
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/SettingsListeners.h"     // for SettingsGroup
@@ -544,7 +545,17 @@ private:
 
     // Keep after the ActionDatabase so it is destroyed first: ~AudioController refers to the ActionDatabase
     std::unique_ptr<AudioController> audioController;
+    /// Audio turned out not to work after the window was made: takes the controller and its buttons away
+    void removeAudio(const std::string& error);
+    xoj::audio::AudioSystem::Initializer audioSystemInitializer;
 
+public:
+    /// What initializes the audio system instead of PortAudio; before initWindow(). For tests
+    void setAudioSystemInitializer(xoj::audio::AudioSystem::Initializer init) {
+        this->audioSystemInitializer = std::move(init);
+    }
+
+private:
     std::unique_ptr<PrintHandler::PrintSession> printSession;
     xoj::util::AliveFlag aliveFlag;
 };

@@ -21,4 +21,8 @@ extern const BlockKind LIST_BLOCK;
 extern const BlockKind PICTURE_BLOCK;
 extern const BlockKind PROGRESS_BLOCK;
 
+/// The block of a field, for each of fieldKinds(), and for a setting
+std::shared_ptr<Block> readFieldBlock(BlockReader& reader);
+std::shared_ptr<Block> makeFieldBlock(FieldPart part, bool enabled);
+
 }  // namespace xoj::blocks

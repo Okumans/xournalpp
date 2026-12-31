@@ -1,6 +1,6 @@
 #include "Job.h"
 
-#include <utility>  // for exchange
+#include <utility>  // for exchange, move
 
 #include <glib.h>  // for g_idle_add, g_source_remove
 
@@ -40,6 +40,17 @@ void Job::onDelete() {}
 void Job::execute() { this->run(); }
 
 auto Job::getSource() -> void* { return nullptr; }
+
+void Job::setOutsideLane(OutsideLane outside) { this->outsideLane = std::move(outside); }
+
+bool Job::runOutsideLane(const std::function<void()>& work) {
+    if (this->outsideLane) {
+        this->sourceGone = !this->outsideLane(work);
+    } else {
+        work();
+    }
+    return !this->sourceGone;
+}
 
 auto Job::callAfterCallback(Job* job) -> bool {
     if (job->isAfterRunWanted()) {

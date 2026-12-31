@@ -71,8 +71,15 @@ SIZE_Y0, SIZE_DY = 128, 36
 
 
 def _sep(t: T, expected_groups: Sequence[str]) -> list[int]:
-    seps = separators(t.frame())
-    if len(seps) != len(expected_groups) - 1:
+    # The row may come after the tool has settled, on a busy machine
+    seps: list[int] = []
+
+    def shown() -> bool:
+        nonlocal seps
+        seps = separators(t.frame())
+        return len(seps) == len(expected_groups) - 1
+
+    if not t.wait_for(shown, 5, what="style bar groups"):
         t.check(False, f"row shows {len(expected_groups)} groups ({', '.join(expected_groups)})",
                 f"separators at {seps}")
         raise RuntimeError(f"unexpected separators {seps} for {expected_groups}")

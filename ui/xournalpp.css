@@ -1057,3 +1057,23 @@ preferencesgroup.invalid-range .labels > .body {
   box-shadow: 0 0 0 1px alpha(@window_fg_color, 0.14),
               0 2px 5px alpha(black, 0.25);
 }
+/* A field of a panel: small controls, not the framed rows of the Preferences */
+.blocks-field entry,
+.blocks-field spinbutton > text { padding-left: 12px; padding-right: 12px; }
+.blocks-narrow .blocks-field entry { padding-left: 10px; padding-right: 10px; }
+/* The buttons of a number take their room: beside its name at 180 px only with less around the digits */
+.blocks-narrow .blocks-field spinbutton > text { padding-left: 6px; padding-right: 6px; }
+.blocks-lines {
+  border-radius: 6px;
+  padding: 8px 12px;
+  background-color: alpha(currentColor, 0.1);
+}
+.blocks-narrow .blocks-lines { padding-left: 10px; padding-right: 10px; }
+.blocks-lines textview,
+.blocks-lines textview > text { background: none; }
+.blocks-lines:focus-within { outline: 2px solid alpha(@accent_color, 0.5); outline-offset: -2px; }
+/* libadwaita writes what is refused in its red, which is under 4.5 in a control on the panel, and worse on a background of
+ * a plugin's choice. The text keeps its color; the message below and a line around the control say that it is refused.
+ * The line is made with the colors of blocks, see gui/blocks/Colors.cpp */
+.blocks-field .error,
+.blocks-field .error > * { color: inherit; }

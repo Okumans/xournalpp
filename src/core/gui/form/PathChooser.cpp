@@ -94,6 +94,8 @@ void PathChooser::ask(GtkWindow* parent, const Question& question, std::function
     start(dialog.get(), parent, asking->cancellable.get(), done, data);
 }
 
+bool PathChooser::isAsking() const { return asking && !asking->over; }
+
 void PathChooser::close() {
     const auto old = std::exchange(asking, nullptr);
     if (!old || old->over) {

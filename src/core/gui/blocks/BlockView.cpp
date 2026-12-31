@@ -9,12 +9,15 @@
 #include "BlockView.h"
 
 #include <utility>  // for move
+#include <vector>   // for vector
 
 #include <gtk/gtk.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/x11/gdkx.h>  // for gdk_x11_get_server_time
 #endif
 
+#include "gui/form/FieldRow.h"     // for FieldRow
+#include "gui/form/FormItem.h"     // for FormItem
 #include "gui/widgets/HeldKeys.h"  // for HeldKeys
 #include "util/Assert.h"           // for xoj_assert
 #include "util/GtkUtil.h"          // for announce
@@ -76,6 +79,26 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
     addKeys();
     xoj_assert(!contents->changed);
     contents->changed = [this]() { scheduleUpdate(); };
+    contents->valueSet = [this](const std::string& key) {
+        if (const auto found = widgets.find(key); found != widgets.end()) {
+            found->second.widget->refresh();
+        }
+    };
+    contents->isTypedIn = [this](const std::string& key) {
+        const auto found = widgets.find(key);
+        GtkWidget* focus = focusOf(root.get());
+        return found != widgets.end() && gtk_widget_get_mapped(root.get()) &&
+               (GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus)) && isInside(focus, found->second.widget->widget());
+    };
+    // A panel which is hidden waits for nobody: what waits is shown
+    g_signal_connect(root.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
+                         auto* self = static_cast<BlockView*>(d);
+                         if (self->waiting) {
+                             self->waiting =
+                                     g_idle_add_full(G_PRIORITY_HIGH_IDLE, &BlockView::updateLater, self, nullptr);
+                         }
+                     }),
+                     this);
     g_signal_connect(root.get(), "map",
                      G_CALLBACK(+[](GtkWidget*, gpointer self) { static_cast<BlockView*>(self)->scheduleUpdate(); }),
                      this);
@@ -84,6 +107,8 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
 
 BlockView::~BlockView() {
     contents->changed = {};
+    contents->valueSet = {};
+    contents->isTypedIn = {};
     g_signal_handlers_disconnect_by_data(root.get(), this);
 }
 
@@ -109,6 +134,15 @@ void BlockView::notePanelWidth(int width) {
                     // The last width: one layout measures at several
                     if (widthClass(self->panelWidth) != self->laidOutFor) {
                         self->laidOutFor = widthClass(self->panelWidth);
+                        // In a narrow panel there is less room inside of the fields, see the style sheet
+                        if (self->laidOutFor == widthClass(0)) {
+                            gtk_widget_add_css_class(self->holder, "blocks-narrow");
+                        } else {
+                            gtk_widget_remove_css_class(self->holder, "blocks-narrow");
+                        }
+                        for (const auto& [key, entry]: self->widgets) {
+                            entry.widget->forgetLayout();
+                        }
                         resizeAll(self->holder);
                     }
                     return G_SOURCE_REMOVE;
@@ -162,19 +196,95 @@ void BlockView::addKeys() {
 }
 
 bool BlockView::keyPressed(guint key) {
-    // Only what presses a button is stopped here: a list asks for itself, and text takes repeats
-    return GTK_IS_BUTTON(focusOf(root.get())) && xoj::gui::HeldKeys::isRepeat(root.get(), key);
+    // Only what presses or turns something is stopped here: a list asks for itself, and text takes repeats
+    GtkWidget* focus = focusOf(root.get());
+    return (GTK_IS_BUTTON(focus) || GTK_IS_SWITCH(focus)) && xoj::gui::HeldKeys::isRepeat(root.get(), key);
 }
 
 void BlockView::activate(const std::string& key) {
     // From the main loop: what is called may take this view away
     alive.post([this, key]() {
-        const auto content = contents->getContent();  // Held: the action may set another one
-        const Block* block = contents->find(key);
-        if (const Action* action = block ? block->action() : nullptr) {
-            action->call({});
+        const auto held = contents;  // What is called may take this view away
+        commitFields();
+        // What waits to hear of a value is called before the fields are asked, and what it does is shown
+        const auto stillHere = alive.token();
+        held->flush();
+        if (!stillHere) {
+            return;
+        }
+        if (pending) {
+            pending.cancel();
+            update();
+        }
+        const Block* block = held->find(key);
+        // A disabled button does nothing, and so asks no field
+        if (!block || (block->needsValid() && block->action() && !validateFields())) {
+            return;
+        }
+        held->activate(key);
+    });
+}
+
+void BlockView::userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) {
+    contents->userChanged(key, value, picked);
+}
+
+void BlockView::userLeft(const std::string& key) { contents->userLeft(key); }
+
+json::Object BlockView::values() const { return contents->values(); }
+
+void BlockView::forEachField(const Block& block, const std::function<void(form::FormItem&)>& fn) const {
+    const auto found = widgets.find(keyOf(block));
+    if (found != widgets.end()) {
+        if (form::FormItem* item = found->second.widget->item()) {
+            fn(*item);
+        }
+    }
+    for (const auto& child: block.children()) {
+        forEachField(*child, fn);
+    }
+}
+
+void BlockView::recheckFields() {
+    if (shown) {
+        const json::Object all = values();
+        forEachField(*shown, [&all](form::FormItem& item) { item.recheck(all); });
+    }
+}
+
+void BlockView::commitFields() {
+    if (shown) {
+        forEachField(*shown, [](form::FormItem& item) { item.getRow().commit(); });
+    }
+}
+
+bool BlockView::validateFields() {
+    if (!shown) {
+        return true;
+    }
+    const json::Object all = values();
+    form::FormItem* first = nullptr;
+    forEachField(*shown, [&](form::FormItem& item) {
+        // The user cannot fill in what is disabled
+        if (gtk_widget_is_sensitive(item.getRow().getWidget()) && !item.validate(all) && !first) {
+            first = &item;
         }
     });
+    if (first) {
+        first->goTo();
+    }
+    return !first;
+}
+
+void BlockView::giveRequestedFocus() {
+    if (!gtk_widget_get_mapped(root.get())) {
+        return;
+    }
+    const std::string key = contents->takeFocusRequest();
+    const auto found = widgets.find(key);
+    if (found != widgets.end()) {
+        focusFirst(found->second.widget->widget());
+    }
 }
 
 void BlockView::scheduleUpdate() {
@@ -191,8 +301,36 @@ void BlockView::scheduleUpdate() {
     }
 }
 
+gboolean BlockView::updateLater(gpointer d) {
+    auto* self = static_cast<BlockView*>(d);
+    self->waiting.consume();
+    self->update();
+    return G_SOURCE_REMOVE;
+}
+
+bool BlockView::wouldDisturb(const Fates& fates) const {
+    for (const auto& [key, entry]: widgets) {
+        const auto fate = fates.find(key);
+        // A block which goes for good ends what the user was at
+        if (fate != fates.end() && fate->second != Fate::STAYS && entry.widget->isBusy()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void BlockView::update() {
     const auto content = contents->getContent();
+    const Fates fates = decide(content.get());
+    // What the user is at is not ended by a block which moves: the newest content is shown afterwards
+    if (gtk_widget_get_mapped(root.get()) && wouldDisturb(fates)) {
+        constexpr guint ASK_AGAIN_MS = 100;
+        if (!waiting) {
+            waiting = g_timeout_add(ASK_AGAIN_MS, &BlockView::updateLater, this);
+        }
+        return;
+    }
+    waiting.cancel();
     GtkWidget* focus = focusOf(root.get());
     const bool hadKeyboard = isInside(focus, root.get());
     // The widget of the block which has the keyboard: the innermost one
@@ -207,9 +345,17 @@ void BlockView::update() {
     }
     // Held: GTK drops the last reference of a widget which leaves its box
     const xoj::util::WidgetSPtr held(focus, xoj::util::ref);
-    const auto giveBack = focusedWidget ? widgets.at(focused).widget->keepKeyboard(focus) : std::function<bool()>();
-
-    const Fates fates = decide(content.get());
+    std::function<bool()> giveBack = [focus]() -> bool { return gtk_widget_grab_focus(focus); };
+    // Only for a block which goes to another place: the others are left as they are
+    if (const auto fate = fates.find(focused);
+        focusedWidget && fate != fates.end() && (fate->second == Fate::MOVES || fate->second == Fate::CARRIED)) {
+        giveBack = widgets.at(focused).widget->keepKeyboard(focus);
+    }
+    // A widget which is made anew takes over what the user has typed into the old one
+    std::optional<std::string> unfinished;
+    if (const auto fate = fates.find(focused); focusedWidget && fate != fates.end() && fate->second == Fate::MADE) {
+        unfinished = widgets.at(focused).widget->takeUnfinished();
+    }
     takeOut(fates);
     std::erase_if(widgets, [&](const auto& entry) {
         const auto fate = fates.find(entry.first);
@@ -224,13 +370,24 @@ void BlockView::update() {
         sayNews(*content);
     }
 
+    if (unfinished) {
+        widgets.at(focused).widget->resume(*unfinished);
+    }
+    recheckFields();
     if (!hadKeyboard) {
+        giveRequestedFocus();
         return;
     }
     const auto fate = fates.find(focused);
-    // Its widget may have others inside than before: a list, other rows
+    // A block which needs another widget keeps the keyboard. Its widget may also have others inside than before: a
+    // list, other rows
+    if (fate != fates.end() && fate->second == Fate::MADE && focusFirst(widgets.at(focused).widget->widget())) {
+        giveRequestedFocus();
+        return;
+    }
     if (fate == fates.end() || fate->second == Fate::MADE || !isInside(focus, root.get())) {
         lostKeyboard();
+        giveRequestedFocus();
         return;
     }
     if (fate->second != Fate::STAYS) {
@@ -243,6 +400,7 @@ void BlockView::update() {
             lostKeyboard();
         }
     }
+    giveRequestedFocus();
 }
 
 BlockView::Fates BlockView::decide(const Block* content) const {
@@ -319,6 +477,14 @@ void BlockView::arrange(GtkBox* box, const std::string& in, std::span<const std:
             gtk_box_reorder_child_after(box, widget, before);
         }
         before = widget;
+    }
+    std::vector<BlockWidget*> run;
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        run.push_back(widgets.at(keyOf(*blocks[i])).widget.get());
+        if (i + 1 == blocks.size() || blocks[i + 1]->kind != blocks[i]->kind) {
+            run.front()->shareLayout(run);
+            run.clear();
+        }
     }
 }
 

@@ -395,7 +395,7 @@ auto Control::checkChangedDocument(Control* control) -> bool {
 void Control::saveSettings() {
     this->toolHandler->saveState();
 
-    if (this->win) {
+    if (this->win && gtk_widget_get_visible(GTK_WIDGET(getGtkWindow()))) {  // else it has no size or state any more
         gint width = gtk_widget_get_width(GTK_WIDGET(getGtkWindow()));
         gint height = gtk_widget_get_height(GTK_WIDGET(getGtkWindow()));
 
@@ -416,14 +416,9 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 
 #ifdef ENABLE_AUDIO
     if (!(disableAudio || this->settings->isAudioDisabled())) {
-        try {
-            this->audioController = std::make_unique<AudioController>(*this->settings, *this);
-        } catch (const std::exception& e) {
-            XojMsgBox::showErrorToUser(
-                    GTK_WINDOW(win->getWindow()),
-                    FS(_F("Initialization of audio devices failed. You can disable audio support in Settings->Audio") %
-                       e.what()));
-        }
+        this->audioController = std::make_unique<AudioController>(
+                *this->settings, *this, [this](const std::string& error) { removeAudio(error); },
+                this->audioSystemInitializer);
     }
 #endif
 
@@ -498,6 +493,19 @@ void Control::runWhenWindowIsShown(std::function<void()> fn) {
         waitingForWindow.push_back(std::move(fn));
     }
 }
+
+#ifdef ENABLE_AUDIO
+void Control::removeAudio(const std::string& error) {
+    g_warning("Audio does not work: %s", error.c_str());
+    this->audioController.reset();
+    if (this->win) {
+        this->win->removeAudioControls();
+    }
+    XojMsgBox::showErrorToUser(
+            getGtkWindow(),
+            _("Initialization of audio devices failed. You can disable audio support in Settings->Audio"));
+}
+#endif
 
 void Control::windowShown() {
     isWindowShown = true;
@@ -1292,6 +1300,13 @@ void Control::quit(bool allowCancel) {
             }
 #endif
             this->events->close();
+            // A page of a PDF which is being rendered cannot be stopped: the user does not have to see that it is
+            // waited for below
+            saveSettings();
+            if (this->win) {
+                gtk_widget_set_visible(GTK_WIDGET(getGtkWindow()), false);
+                gdk_display_flush(gtk_widget_get_display(GTK_WIDGET(getGtkWindow())));
+            }
             this->pluginController->stopBackgroundWork();
             this->scheduler->lock();
             this->scheduler->removeAllJobs();

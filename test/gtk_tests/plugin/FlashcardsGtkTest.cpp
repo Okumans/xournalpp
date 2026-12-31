@@ -17,7 +17,10 @@
 #include "model/Text.h"
 #include "undo/ElementSteps.h"
 
+#include "model/PluginData.h"
+
 #include "BlocksDriver.h"
+#include "RealInput.h"
 
 #ifdef ENABLE_PLUGINS
 
@@ -68,6 +71,16 @@ protected:
         g_signal_emit_by_name(w, "clicked");
         settle();
     }
+    /// Of the texts in their order, -1 if a text has none
+    std::vector<int> known() const {
+        std::vector<int> found;
+        for (const auto& e: control->getDocument()->getPage(0)->getSelectedLayer()->getElements()) {
+            const std::string* data = xoj::PluginData("Flashcards").find(e->getExtras());
+            const size_t at = data ? data->rfind(':') : std::string::npos;
+            found.push_back(at == std::string::npos ? -1 : std::stoi(data->substr(at + 1)));
+        }
+        return found;
+    }
     int written = 0;
 };
 
@@ -113,6 +126,75 @@ TEST_F(FlashcardsTest, theKeysAnswerAndRate) {
     settle();
     EXPECT_EQ(textOfBlock("label front"), "Capital of Chile");
 }
+
+/// The space bar shows the answer, and again it means "Good"
+TEST_F(FlashcardsTest, spaceAfterShowAnswerMeansGood) {
+    start();
+    writeText("Capital of Peru :: Lima");
+    writeText("Capital of Chile :: Santiago");
+    readAgain();
+    ASSERT_TRUE(gtk_widget_grab_focus(block("button open")));
+    letButtonsAge();
+    key(GDK_KEY_space);
+    xoj::test::runMainLoop(400);
+    ASSERT_TRUE(block("button good"));
+    EXPECT_EQ(gtk_root_get_focus(GTK_ROOT(gtkWindow())), block("button good"));
+    letButtonsAge();
+    key(GDK_KEY_space);
+    xoj::test::runMainLoop(400);
+    EXPECT_EQ(textOfBlock("label front"), "Capital of Chile");
+    EXPECT_EQ(known(), (std::vector<int>{1, -1}));
+}
+
+#ifndef _WIN32
+TEST_F(FlashcardsTest, realSpaceWhichIsHeldShowsTheAnswerAndRatesNothing) {
+    start();
+    writeText("Capital of Peru :: Lima");
+    writeText("Capital of Chile :: Santiago");
+    readAgain();
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "no X server with XTEST";
+    }
+    ASSERT_TRUE(gtk_widget_grab_focus(block("button open")));
+    letButtonsAge();
+    input.hold(0x20, 1500);
+    EXPECT_EQ(textOfBlock("label back"), "Lima");
+    EXPECT_EQ(known(), (std::vector<int>{-1, -1}));
+    EXPECT_EQ(gtk_root_get_focus(GTK_ROOT(gtkWindow())), block("button good"));
+    input.tap(0x20);
+    EXPECT_EQ(textOfBlock("label front"), "Capital of Chile");
+    EXPECT_EQ(known(), (std::vector<int>{1, -1}));
+}
+
+/// From the command on, the mouse is not needed
+TEST_F(FlashcardsTest, realKeysAloneForARound) {
+    start();
+    writeText("Capital of Peru :: Lima");
+    writeText("Capital of Chile :: Santiago");
+    readAgain();
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "no X server with XTEST";
+    }
+    gtk_root_set_focus(GTK_ROOT(gtkWindow()), nullptr);
+    ASSERT_TRUE(control->getCommands().run("panel:Flashcards.cards"));
+    settle();
+    letButtonsAge();
+    ASSERT_EQ(gtk_root_get_focus(GTK_ROOT(gtkWindow())), block("button open"));
+    input.tap(0x20);  // Show answer
+    input.tap(0x20);  // Good
+    EXPECT_EQ(textOfBlock("label front"), "Capital of Chile");
+    ASSERT_EQ(gtk_root_get_focus(GTK_ROOT(gtkWindow())), block("button open"));
+    input.tap(0x20);
+    input.tap('3');  // Easy
+    EXPECT_TRUE(text("Done for today"));
+    EXPECT_EQ(known(), (std::vector<int>{1, 3}));
+    ASSERT_EQ(gtk_root_get_focus(GTK_ROOT(gtkWindow())), block("button again"));
+    input.tap(0x20);
+    EXPECT_EQ(textOfBlock("progress progress"), "Card 1 of 2");
+}
+#endif
 
 TEST_F(FlashcardsTest, saysHowToWriteACardIfThereIsNone) {
     start();

@@ -97,7 +97,7 @@ TEST(Mask, StrokeViewContextDpiScaleAppliesToRecordingSurface) {
                                           xoj::util::adopt);
     xoj::util::CairoSPtr cr(cairo_create(recording.get()), xoj::util::adopt);
     xoj::view::StrokeView sv(&s);
-    sv.draw(xoj::view::Context::createDefault(cr.get(), 2));
+    sv.draw(xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY, 2));
     EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
 }
 
@@ -171,7 +171,7 @@ TEST(Mask, OfATranslucentStrokeOnlyThePartUnderTheClipIsMade) {
     xoj::util::CairoSPtr cr(cairo_create(image.get()), xoj::util::adopt);
     cairo_scale(cr.get(), 200, 200);
     cairo_translate(cr.get(), -250, -100);
-    xoj::view::StrokeView(&stroke).draw(xoj::view::Context::createDefault(cr.get()));
+    xoj::view::StrokeView(&stroke).draw(xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY));
     EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
     cairo_surface_flush(image.get());
     const auto* data = cairo_image_surface_get_data(image.get());

@@ -102,13 +102,14 @@ show()
 | `kind` | Options |
 |---|---|
 | `label` | `text` (needed); `size`, `bold`, `style`: `heading`, `dimmed`, `success`, `warning`, `error`; `font`, `color`, `background`, `padding` |
-| `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled`, `key` |
+| `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled`, `key`; `needsValid`, see below |
 | `row` | blocks side by side, at most 8, no list; `gap`, `padding`, `align`, `background` |
 | `column` | blocks below each other; `gap`, `padding`, `align`, `grow`, `background` |
 | `space` | free room. One above and one below bring a block to the middle |
 | `picture` | `image` from `xoj.image`, `label` (both needed; the label is what a screen reader says) |
 | `progress` | `label` (needed), `value` from 0 to 1; without it the bar moves: working. It stands still if animations are switched off or the window is out of sight |
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
+| `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
 
 An option or a name which does not exist is an error which names the place, such as
 `block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
@@ -151,11 +152,13 @@ A picture which turns out to be damaged shows a small sign and its label in the 
 so one which was read just before holds the window there until it is unpacked.
 
 The **`key`** of a button is a letter, a digit or `"space"`, once in a panel. It presses the button while the keyboard
-is in the panel and not in a field of text, before the app chooses a tool or a color with it. With Ctrl or Alt it is not
-the key of the button, and with Shift only if what is typed is a digit, as on a French keyboard. A held key presses one button only. A button which is not enabled keeps its key, and
-Space stays with what presses itself with it, such as another button or a row of a list. The tooltip of the button names
-the key. The key is found by its place on a keyboard without Latin letters. A sign or a letter of a Latin keyboard is found
-by its place only if that is a digit of the number row: the French `&` may be 1, and `,` is never `m`.
+is in the panel and not in a field of text or an open list of choices, before the app chooses a tool or a color with it.
+With Ctrl or Alt it is not the key of the button, and with Shift only if what is typed is a digit, as on a French
+keyboard. A held key presses one button only. A button which is not enabled keeps its key, a button with `needsValid`
+asks the fields first as with a click, and Space stays with what presses itself with it, such as another button or a row
+of a list. The tooltip of the button names the key. The key is found by its place on a keyboard without Latin letters. A
+sign or a letter of a Latin keyboard is found by its place only if that is a digit of the number row: the French `&` may
+be 1, and `,` is never `m`.
 
 ### Font and color
 
@@ -211,11 +214,80 @@ a label which changes all the time, such as "Stop (12 s)", gives a button which 
 A button takes no click in the first moment after it appeared, so that a double click does not press what appears under
 the pointer. A held key runs one button or one row only, whatever comes under the keyboard while it is down.
 
+## Fields
+
+A block of the kind `text`, `number`, `switch`, `choice`, `color`, `font` or `file` is a field: the user types or chooses
+in it. It has the options of the same field of a dialog (see [forms.md](forms.md)). `id` and `label` are needed.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "words", label = "Word count", icon = "view-list-symbolic" }
+local answer, bold = "Type a text and press Enter", false
+
+local function show()
+  panel:setContent{
+    { kind = "text", id = "text", label = "Text", lines = 3, run = function(text)
+        local words = select(2, text:gsub("%S+", ""))
+        answer = words .. " words"
+        show()
+      end },
+    { kind = "switch", id = "bold", label = "Bold answer", change = function(on) bold = on show() end },
+    { kind = "label", id = "answer", bold = bold, text = answer },
+  }
+end
+
+show()
+```
+
+**The value belongs to the user.** Setting the content again changes the words of a field, not what is in it: the text
+which is being typed, the cursor and the keyboard stay. `default` counts when the field appears for the first time. Only
+`panel:setValue(id, value)` puts another value into it; it calls nothing. `panel:value(id)` reads a field, also while
+the sidebar shows another tab.
+
+| Option | |
+|---|---|
+| `change` | `function(value, values)`, after the user changed the field. For a text, a moment after the last key, and before each `run` |
+| `run` | `function(value, values)`, on Enter in a `text` or `number`: an action of the user |
+| `lines` | `2` to `10`: a text of several lines. Enter calls `run` and Shift+Enter makes a new line; without `run`, Enter makes a new line |
+| `check` | `function(value, values)`: the text it returns refuses the value and is shown below the field |
+| `enabled` | `false` greys the field |
+
+`values` holds the values of all fields, by their ids. `change` has 200 ms: keep longer work for `run`. It may edit the
+document, but each call is a step of undo of its own, so a plugin should rather do that in `run`. A change while the
+program is busy, as during a save, is told afterwards. An error in `change` is shown once; after three errors in a row
+it is not called any more for this field, until the content is set again and the user changes the field again.
+
+A button with `needsValid = true` first calls each `change` which waits, then asks all fields, and does not run while one
+of them is refused. A field with `enabled = false` is not asked, but its value is in `values` all the same. The `run` of
+a button gets `values` too.
+
+A text holds at most 65000 letters, and a text of one line at most 65534 bytes, which is about 21000 letters of Thai or
+Chinese. Of what is typed or pasted, as much as fits is taken; a script which gives more gets an error. Lines end with
+`\n` in what is read: `\r` and other control characters are turned into line ends or spaces, so a value which was read
+can always be set again.
+
+A `check` only looks at the values: `panel:setContent`, `panel:setRows`, `panel:setValue`, `xoj.settings.set` and
+`xoj.settings.remove` are errors in it. A `check` which itself fails with an error accepts the value.
+
+While the user is in the middle of something which moving a field would end, such as a window for a color or a file or a
+character which is composed, content which moves that field is shown once it is done.
+
+`panel:focus(id)` gives the keyboard to a field or another block, only after an action of the user. While a field has the
+keyboard, letters are typed into it and choose no tool.
+
+**A setting of the plugin** is shown by its name in place of a block: `"stampWidth"` is the setting `stampWidth` of
+`xoj.settings.add`. It is stored as soon as the user changes it, and follows a change made in the Preferences. It must
+be one which the Preferences show. A value which its `check` refuses is shown but not stored, and is stored as soon as
+another change makes it valid. If the setting is changed elsewhere, the field takes the new value and drops the refused
+one; while the user is typing in the field, what they type stays until they leave. `panel:setValue` on a setting does
+not ask its `check`.
+
 ## Flashcards
 
 This is the plugin `Flashcards`. A text of the document such as `Capital of Peru :: Lima` is a card. How often it was
 known is kept in `data` of the text, and so in the file; each rating is a step of undo. This rating is only an example,
-not a plan for learning. With the keyboard in the panel, Space shows the answer and 1, 2 and 3 rate it.
+not a plan for learning. With the keyboard in the panel, Space shows the
+answer and then, the keyboard being on "Good", rates it so; 1, 2 and 3 rate too.
 
 ```lua
 local xoj = require("xoj")
@@ -286,7 +358,7 @@ function show()
       { kind = "button", id = "easy", label = "Easy", key = "3", run = function() rate(3) end } }
   else
     content[3] = { kind = "button", id = "open", label = "Show answer", style = "primary", key = "space",
-                   run = function() open = true show() end }
+                   run = function() open = true show() panel:focus("good") end }
   end
   panel:setContent(content)
 end

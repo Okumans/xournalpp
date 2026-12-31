@@ -32,6 +32,7 @@
 
 #include "GladeGui.h"            // for GladeGui
 #include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIONS_LEN
+#include "config-features.h"     // for ENABLE_AUDIO
 
 class Control;
 class Layout;
@@ -81,6 +82,8 @@ public:
      * This is especially useful when a change in the SettingsDialog should be reflected right away
      */
     void reloadToolbars();
+    /// Takes every control of the audio functions away: menu items, toolbar buttons and the tool which plays
+    void removeAudioControls();
     /// The same, once, when the present event is dealt with
     void scheduleToolbarReload();
 
@@ -158,6 +161,8 @@ public:
     void revealCanvas();
 
 private:
+    /// Once, when the window is first painted
+    void onFirstFrame();
     void initXournalWidget();
     void initHeaderBar();
     /// Keep pages and zoom-to-fit clear of the floating color card.
@@ -231,6 +236,7 @@ private:
     GdkSurface* monitoredSurface = nullptr;
     gulong enterMonitorHandlerId = 0;
     guint revealCanvasTimeoutId = 0;
+    bool firstFramePainted = false;
 
     /// Queued UI-thread work checks this token; it expires with the window, so late callbacks become no-ops.
     xoj::util::AliveFlag aliveFlag;

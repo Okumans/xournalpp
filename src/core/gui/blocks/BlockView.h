@@ -60,6 +60,10 @@ private:
     using Fates = std::unordered_map<std::string, Fate>;
 
     void activate(const std::string& key) override;
+    void userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) override;
+    void userLeft(const std::string& key) override;
+    void recheckFields() override;
+    json::Object values() const override;
     void leave() override { leaveView(); }
     void lostKeyboard() override;
     int getPanelWidth() const override { return panelWidth; }
@@ -69,8 +73,20 @@ private:
     void addKeys();
     bool keyPressed(guint key);
 
+    /// Calls `fn` for the field of each block which has one, in their order
+    void forEachField(const Block& block, const std::function<void(form::FormItem&)>& fn) const;
+    /// What is typed and not finished becomes the value
+    void commitFields();
+    /// Asks all fields. @return whether none is refused; else the first such one has the keyboard
+    bool validateFields();
+    /// The block which was asked to have the keyboard gets it
+    void giveRequestedFocus();
+
     void scheduleUpdate();
     void update();
+    static gboolean updateLater(gpointer self);
+    /// Whether a widget at which the user is would be taken out of its box
+    bool wouldDisturb(const Fates& fates) const;
     /// Decided once, before anything is changed: all of update() goes by it
     Fates decide(const Block* content) const;
     /// Takes each widget out of its box which does not stay there, so that none is ever put into itself
@@ -93,6 +109,7 @@ private:
     xoj::util::GSourceURef relayout;
     std::unordered_map<std::string, Shown> widgets;  ///< By key
     std::shared_ptr<const Block> shown;              ///< Held: the widgets refer to its blocks
+    xoj::util::GSourceURef waiting;                  ///< While an update waits for a widget at which the user is
     xoj::util::GSourceURef pending;
     xoj::util::AliveFlag alive;
     std::unique_ptr<ButtonKeys> buttonKeys;  ///< The keys of the buttons

@@ -13,6 +13,7 @@
 
 #include "control/AutosaveRecord.h"       // for emergencySaveNote
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
+#include "plugin/process/ProcessTree.h"   // for ProcessTree
 #include "util/PathUtil.h"
 #include "util/Stacktrace.h"
 #include "util/VersionInfo.h"
@@ -107,10 +108,19 @@ void installSignal(int sig, void (*handler)(int)) noexcept {
     ::sigaction(sig, &sa, nullptr);
 }
 
+/// Under nohup, or in the background of a shell, a signal may come to us ignored: it stays so then
+void installUnlessIgnored(int sig, void (*handler)(int)) noexcept {
+    struct sigaction before{};
+    if (::sigaction(sig, nullptr, &before) == 0 && before.sa_handler != SIG_IGN) {
+        installSignal(sig, handler);
+    }
+}
+
 }  // namespace
 #endif
 
 extern "C" void forceClose(int sig) {
+    ProcessTree::killAllAfterCrash();  // The programs of the plugins end with the application
 #if defined(__unix__) || defined(__APPLE__)
     writeStr(STDERR_FILENO, "\nForce close requested with signal ");
     writeInt(STDERR_FILENO, sig);
@@ -172,6 +182,7 @@ void emergencySave() {
 /// Print a backtrace asynchronously-signal-safely on POSIX
 extern "C" void crashHandler(int sig) {
     int crash = ++alreadyCrashed;
+    ProcessTree::killAllAfterCrash();  // First: what follows may hang or crash again
 
 #if defined(__unix__) || defined(__APPLE__)
     writeStr(STDERR_FILENO, "\n\n\n*************************************************************************\n\n");
@@ -237,7 +248,10 @@ void installCrashHandlers() {
     cacheDiagnostics();
     installSignal(SIGTERM, forceClose);
     installSignal(SIGINT, forceClose);
+    installUnlessIgnored(SIGHUP, forceClose);
+    installUnlessIgnored(SIGQUIT, forceClose);
     installSignal(SIGSEGV, crashHandler);
+    installSignal(SIGBUS, crashHandler);
     installSignal(SIGFPE, crashHandler);
     installSignal(SIGILL, crashHandler);
     installSignal(SIGABRT, crashHandler);

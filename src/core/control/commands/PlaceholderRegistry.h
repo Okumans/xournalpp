@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>  // for vector
 
+#include "util/ListenerList.h"    // for ListenerList
 #include "util/Registration.h"    // for Registration
 #include "util/raii/AliveFlag.h"  // for AliveFlag
 
@@ -54,6 +55,6 @@ private:
     void notify(void (PlaceholderListener::*message)(const Placeholder&), const Placeholder& placeholder);
 
     std::vector<std::shared_ptr<Placeholder>> entries;
-    std::vector<PlaceholderListener*> listeners;
+    xoj::util::ListenerList<PlaceholderListener> listeners;
     xoj::util::AliveFlag aliveFlag;
 };

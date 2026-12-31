@@ -14,10 +14,6 @@
 
 #include <gtest/gtest.h>
 
-#ifndef _WIN32
-#include <csignal>  // for kill
-#endif
-
 #include "control/Control.h"
 #include "gui/inputdevices/InputContext.h"
 #include "gui/inputdevices/InputEvents.h"
@@ -27,6 +23,7 @@
 
 #include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
+#include "Talker.h"
 #include "ToastTexts.h"
 #include "WaitFor.h"
 
@@ -35,32 +32,13 @@
 namespace {
 
 using Strings = std::vector<std::string>;
+using xoj::test::isAlive;
+using xoj::test::readPid;
 using xoj::test::runMainLoop;
+using xoj::test::talkerInLua;
 using xoj::test::toastTexts;
 using xoj::test::waitFor;
 
-/// The tests of programs use a shell and its tools
-#ifdef _WIN32
-#define NEEDS_SH() GTEST_SKIP() << "needs sh"
-#else
-#define NEEDS_SH() static_cast<void>(0)
-#endif
-
-bool isAlive(long pid) {
-#ifdef _WIN32
-    static_cast<void>(pid);
-    return false;
-#else
-    return pid > 0 && kill(static_cast<pid_t>(pid), 0) == 0;
-#endif
-}
-
-/// The number a script wrote into the file, 0 while there is none
-long readPid(const fs::path& file) {
-    long pid = 0;
-    std::ifstream(file) >> pid;
-    return pid;
-}
 
 size_t countOf(const Strings& lines, const std::string& line) {
     return static_cast<size_t>(std::count(lines.begin(), lines.end(), line));
@@ -83,10 +61,13 @@ protected:
         return waitFor([&] { return p.output().size() >= count; }, seconds);
     }
 
-    /// Runs `argv = {"sh", "-c", script}` and returns what onDone reported, with the given Lua expression
-    Strings sh(const std::string& script, const std::string& report, const std::string& options = "") {
-        TestPlugin& p = load("xoj.process.run{ argv = {'sh', '-c', [==[" + script + "]==]}, " + options +
-                             "onDone = function(r) report(" + report + ") end }");
+    /// Loads a script which finds the program of the tests in `talker`
+    TestPlugin& withTalker(const std::string& script) { return load(talkerInLua() + script); }
+
+    /// Runs the program of the tests with these arguments and returns what onDone reported, with the Lua expression
+    Strings talk(const std::string& arguments, const std::string& report, const std::string& options = "") {
+        TestPlugin& p = withTalker("xoj.process.run{ argv = {talker, " + arguments + "}, " + options +
+                                   "onDone = function(r) report(" + report + ") end }");
         EXPECT_TRUE(reports(p, 1));
         return p.output();
     }
@@ -206,80 +187,80 @@ TEST_F(PluginBackgroundTest, whatATimerChangesIsOneUndoStepOfThePlugin) {
 // ---------------------------------------------------------------- processes
 
 TEST_F(PluginBackgroundTest, onDoneGetsTheExitCodeAndBothOutputs) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("printf out; printf err >&2; exit 3",
-                 "r.code, r.signal, r.stdout, r.stderr, r.stdoutTruncated, r.stderrTruncated"),
+    EXPECT_EQ(talk("'print', 'out', 'eprint', 'err', 'exit', '3'",
+                   "r.code, r.signal, r.stdout, r.stderr, r.stdoutTruncated, r.stderrTruncated"),
               Strings{"3 nil out err false false"});
 }
 
 TEST_F(PluginBackgroundTest, onDoneGetsTheSignalWhichEndedTheProgram) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("kill -TERM $$", "r.code, r.signal"), Strings{"nil 15"});
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no signals";
+#endif
+    EXPECT_EQ(talk("'die'", "r.code, r.signal"), Strings{"nil 15"});
 }
 
 TEST_F(PluginBackgroundTest, argumentsReachTheProgramAsTheyAre) {
-    NEEDS_SH();
-    auto& p = load(R"LUA(
-        xoj.process.run{ argv = {'printf', '%s|', '$HOME; true', 'a b', ''},
-                         onDone = function(r) report(r.stdout) end })LUA");
-    ASSERT_TRUE(reports(p, 1));
-    EXPECT_EQ(p.output(), Strings{"$HOME; true|a b||"});
+    EXPECT_EQ(talk("'args', '$HOME; true', 'a b', 'q\"uo\\\\te'", "r.stdout"), Strings{"$HOME; true|a b|q\"uo\\te|"});
+}
+
+TEST_F(PluginBackgroundTest, anEmptyArgumentReachesTheProgram) {
+#ifdef _WIN32
+    GTEST_SKIP() << "GLib loses an empty argument on Windows";
+#endif
+    EXPECT_EQ(talk("'args', '', 'x'", "r.stdout"), Strings{"|x|"});
 }
 
 TEST_F(PluginBackgroundTest, aProgramWhichCannotBeStartedIsAnError) {
-    EXPECT_EQ(run(R"LUA(
+    EXPECT_EQ(run(talkerInLua() + R"LUA(
         local ok, e = pcall(xoj.process.run, { argv = {'no-such-program-xoj'} })
         report(ok, e:match('Could not start "no%-such%-program%-xoj"') ~= nil)
-        ok, e = pcall(xoj.process.run, { argv = {'sh'}, cwd = 'no/such/folder' })
+        ok, e = pcall(xoj.process.run, { argv = {talker}, cwd = 'no/such/folder' })
         report(ok, e:match('Could not start') ~= nil)
         for _, argv in ipairs{ {}, {1}, {'a\0b'}, 'ls' } do
             report((pcall(xoj.process.run, { argv = argv })))
         end
-        report((pcall(xoj.process.run, { argv = {'sh'}, input = 1 })))
-        report((pcall(xoj.process.run, { argv = {'sh'}, onDone = 'x' }))))LUA"),
+        report((pcall(xoj.process.run, { argv = {talker}, input = 1 })))
+        report((pcall(xoj.process.run, { argv = {talker}, onDone = 'x' }))))LUA"),
               (Strings{"false true", "false true", "false", "false", "false", "false", "false", "false"}));
 }
 
 TEST_F(PluginBackgroundTest, theWorkingFolderIsThePluginsUnlessSaidOtherwise) {
-    NEEDS_SH();
-    auto& p = load(R"LUA(
-        xoj.process.run{ argv = {'sh', '-c', 'test -f main.lua && printf here'},
-                         onDone = function(r) report(r.stdout) end }
-        xoj.process.run{ argv = {'pwd'}, cwd = '/', onDone = function(r) report('cwd', (r.stdout:gsub('\n', ''))) end })LUA");
+    auto& p = withTalker(R"LUA(
+        xoj.process.run{ argv = {talker, 'cwd'}, onDone = function(r) report('own ' .. r.stdout) end }
+        xoj.process.run{ argv = {talker, 'cwd'}, cwd = '..', onDone = function(r) report('up ' .. r.stdout) end })LUA");
     ASSERT_TRUE(reports(p, 2));
-    const Strings out = p.output();
-    EXPECT_EQ(countOf(out, "here"), 1U);
-    EXPECT_EQ(countOf(out, "cwd /"), 1U);
+    for (const std::string& line: p.output()) {
+        const bool own = line.starts_with("own ");
+        const std::string folder = line.substr(line.find(' ') + 1);
+        EXPECT_TRUE(fs::equivalent(fs::path(std::u8string(folder.begin(), folder.end())),
+                                   own ? p.dir : p.dir.parent_path()))
+                << line;
+    }
 }
 
 TEST_F(PluginBackgroundTest, theFirstFourMiBOfEachOutputAreKept) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("head -c 10000000 /dev/zero; head -c 10000000 /dev/zero >&2",
-                 "#r.stdout, #r.stderr, r.stdoutTruncated, r.stderrTruncated, r.code"),
+    EXPECT_EQ(talk("'zeros', '10000000', 'ezeros', '10000000'",
+                   "#r.stdout, #r.stderr, r.stdoutTruncated, r.stderrTruncated, r.code"),
               Strings{"4194304 4194304 true true 0"});
 }
 
 TEST_F(PluginBackgroundTest, outputWhichIsNotUtf8ComesAsItIs) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("printf '\\377\\000x'", "#r.stdout, r.stdout:byte(1, -1)"), Strings{"3 255 0 120"});
+    EXPECT_EQ(talk("'hex', 'ff0078'", "#r.stdout, r.stdout:byte(1, -1)"), Strings{"3 255 0 120"});
 }
 
 TEST_F(PluginBackgroundTest, inputIsWrittenToTheProgramAndClosed) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("cat", "r.stdout", "input = 'hello', "), Strings{"hello"});
+    EXPECT_EQ(talk("'echo'", "r.stdout", "input = 'hello', "), Strings{"hello"});
 }
 
 TEST_F(PluginBackgroundTest, withoutInputTheProgramsInputIsEmpty) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("cat; printf done", "r.stdout"), Strings{"done"});
+    EXPECT_EQ(talk("'echo', 'print', 'done'", "r.stdout"), Strings{"done"});
 }
 
 TEST_F(PluginBackgroundTest, inputWhichIsNotReadDoesNoHarm) {
-    NEEDS_SH();
-    auto& p = load(R"LUA(
+    auto& p = withTalker(R"LUA(
         local big = string.rep('x', 8 * 1024 * 1024)
-        xoj.process.run{ argv = {'true'}, input = big, onDone = function(r) report('true', r.code) end }
-        xoj.process.run{ argv = {'sh', '-c', 'exec <&-; sleep 0.2; printf ok'}, input = big,
+        xoj.process.run{ argv = {talker}, input = big, onDone = function(r) report('true', r.code) end }
+        xoj.process.run{ argv = {talker, 'close-input', 'sleep', '200', 'print', 'ok'}, input = big,
                          onDone = function(r) report('closed', r.code, r.stdout) end })LUA");
     ASSERT_TRUE(reports(p, 2));
     const Strings out = p.output();
@@ -287,22 +268,45 @@ TEST_F(PluginBackgroundTest, inputWhichIsNotReadDoesNoHarm) {
     EXPECT_EQ(countOf(out, "closed 0 ok"), 1U);
 }
 
-TEST_F(PluginBackgroundTest, aProgramWhichClosesItsOutputIsWaitedFor) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("exec >&- 2>&-; sleep 0.3; exit 7", "r.code"), Strings{"7"});
+TEST_F(PluginBackgroundTest, aProgramWhichDoesNotReadItsInputDoesNotStopTheWindow) {
+    // 1 MiB is far more than a pipe holds. If writing it waited, the timer could not tick before the program ends
+    auto& p = withTalker(R"LUA(
+        local process = xoj.process.run{ argv = {talker, 'sleep', '5000'}, input = string.rep('x', 1024 * 1024),
+                                         onDone = function() report('ended') end }
+        local ticks = 0
+        xoj.timer(50, function(timer)
+            ticks = ticks + 1
+            if ticks == 3 then report('ticking') process:cancel() timer:remove() end
+        end))LUA");
+    ASSERT_TRUE(reports(p, 1));
+    EXPECT_EQ(p.output(), Strings{"ticking"});
 }
 
-TEST_F(PluginBackgroundTest, whatAProgramLeavesBehindDoesNotHoldUpOnDone) {
-    NEEDS_SH();
-    EXPECT_EQ(sh("sleep 5 & printf done", "r.code, r.stdout"), Strings{"0 done"});
+TEST_F(PluginBackgroundTest, inputArrivesWholeAtAProgramWhichReadsItLate) {
+    EXPECT_EQ(talk("'sleep', '300', 'count'", "r.stdout", "input = string.rep('x', 1024 * 1024), "),
+              Strings{"1048576"});
+}
+
+TEST_F(PluginBackgroundTest, aProgramWhichClosesItsOutputIsWaitedFor) {
+    EXPECT_EQ(talk("'close-output', 'sleep', '300', 'exit', '7'", "r.code"), Strings{"7"});
+}
+
+TEST_F(PluginBackgroundTest, whatAProgramLeavesBehindDoesNotHoldUpOnDoneAndGoesOn) {
+    auto& p = withTalker(R"LUA(
+        xoj.process.run{ argv = {talker, 'spawn', 'child', '5000', 'print', 'done'},
+                         onDone = function(r) report(r.code, r.stdout) end })LUA");
+    ASSERT_TRUE(reports(p, 1, 4)) << "before what was left behind ends";
+    EXPECT_EQ(p.output(), Strings{"0 done"});
+    const long child = readPid(p.dir / "child");
+    runMainLoop(200);
+    EXPECT_TRUE(isAlive(child)) << "a viewer, for example, stays open";
+    xoj::test::endProgram(child);
 }
 
 TEST_F(PluginBackgroundTest, cancelKillsTheProgramAndWhatItStarted) {
-    NEEDS_SH();
-    auto& p = load(R"LUA(
-        local process = xoj.process.run{
-            argv = {'sh', '-c', 'echo $$ > own; sleep 60 & echo $! > child; wait'},
-            onDone = function() report('done') end }
+    auto& p = withTalker(R"LUA(
+        local process = xoj.process.run{ argv = {talker, 'pid', 'own', 'spawn', 'child', '60000', 'wait'},
+                                         onDone = function() report('done') end }
         function stop() process:cancel() process:cancel() end)LUA");
     ASSERT_TRUE(waitFor([&] { return readPid(p.dir / "own") > 0 && readPid(p.dir / "child") > 0; }));
     const long own = readPid(p.dir / "own");
@@ -316,32 +320,57 @@ TEST_F(PluginBackgroundTest, cancelKillsTheProgramAndWhatItStarted) {
 }
 
 TEST_F(PluginBackgroundTest, aPluginRunsAtMostEightProgramsAtOnce) {
-    NEEDS_SH();
-    auto& p = load(R"LUA(
+    auto& p = withTalker(R"LUA(
         local processes = {}
-        for i = 1, 8 do processes[i] = xoj.process.run{ argv = {'sleep', '60'} } end
-        local ok, e = pcall(xoj.process.run, { argv = {'true'} })
+        for i = 1, 8 do processes[i] = xoj.process.run{ argv = {talker, 'sleep', '60000'} } end
+        local ok, e = pcall(xoj.process.run, { argv = {talker} })
         report(ok, e:match('at most 8'))
         processes[1]:cancel()
-        report((pcall(xoj.process.run, { argv = {'true'} }))))LUA");
+        report((pcall(xoj.process.run, { argv = {talker} }))))LUA");
     EXPECT_EQ(p.output(), (Strings{"false at most 8", "true"}));
 }
 
+TEST_F(PluginBackgroundTest, programsWhichStayOpenDoNotHoldUpReadingFiles) {
+    // On Windows GIO would read each pipe in the pool which also reads files: this needs threads of our own there
+    auto& p = withTalker(R"LUA(
+        for i = 1, 8 do xoj.process.run{ argv = {talker, 'sleep', '60000'} } end
+        report('started'))LUA");
+    ASSERT_TRUE(reports(p, 1));
+    xoj::util::GObjectSPtr<GFile> file(g_file_new_for_path((p.dir / "main.lua").string().c_str()), xoj::util::adopt);
+    bool read = false;
+    g_file_load_contents_async(
+            file.get(), nullptr, +[](GObject*, GAsyncResult*, gpointer flag) { *static_cast<bool*>(flag) = true; },
+            &read);
+    EXPECT_TRUE(waitFor([&] { return read; }, 5));
+}
+
 TEST_F(PluginBackgroundTest, onDoneWaitsForTheBlockToEnd) {
-    NEEDS_SH();
     control->block("job");
-    auto& p = load(R"LUA(xoj.process.run{ argv = {'true'}, onDone = function(r) report('done') end })LUA");
+    auto& p = withTalker(R"LUA(xoj.process.run{ argv = {talker}, onDone = function(r) report('done') end })LUA");
     runMainLoop(300);
     EXPECT_TRUE(p.output().empty());
     control->unblock("job");
     EXPECT_TRUE(reports(p, 1));
 }
 
+TEST_F(PluginBackgroundTest, aProgramCancelledWhileItsOnDoneWaitsIsSilent) {
+    // Both wait for the block to end; whichever is told first cancels the other
+    control->block("job");
+    auto& p = withTalker(R"LUA(
+        local first, second
+        first = xoj.process.run{ argv = {talker}, onDone = function() report('told') second:cancel() end }
+        second = xoj.process.run{ argv = {talker}, onDone = function() report('told') first:cancel() end })LUA");
+    runMainLoop(500);
+    control->unblock("job");
+    ASSERT_TRUE(reports(p, 1));
+    runMainLoop(300);
+    EXPECT_EQ(p.output(), Strings{"told"});
+}
+
 TEST_F(PluginBackgroundTest, whatOnDoneChangesIsAnUndoStepOfThePlugin) {
-    NEEDS_SH();
-    auto& p = load(R"LUA(
+    auto& p = withTalker(R"LUA(
         xoj.events.on("pagesEdited", function(c) report('[' .. c.origin .. ']') end)
-        xoj.process.run{ argv = {'true'}, onDone = function()
+        xoj.process.run{ argv = {talker}, onDone = function()
             app.addStrokes{strokes = {{x = {1, 2}, y = {1, 2}}}, allowUndoRedoAction = 'grouped'}
         end })LUA");
     ASSERT_TRUE(reports(p, 1));
@@ -350,8 +379,7 @@ TEST_F(PluginBackgroundTest, whatOnDoneChangesIsAnUndoStepOfThePlugin) {
 }
 
 TEST_F(PluginBackgroundTest, anErrorInOnDoneIsReported) {
-    NEEDS_SH();
-    load(R"LUA(xoj.process.run{ argv = {'true'}, onDone = function() error('broken') end })LUA");
+    withTalker(R"LUA(xoj.process.run{ argv = {talker}, onDone = function() error('broken') end })LUA");
     EXPECT_TRUE(waitFor([] { return messageDialogs().size() == 1U; }));
 }
 
@@ -427,7 +455,7 @@ TEST_F(PluginToastTest, aTextWhichIsNotUtf8IsShownAnyway) {
 const char* const RUNNING = R"LUA(
 report('loaded')
 xoj.timer(50, function() report('tick') end)
-xoj.process.run{ argv = {'sh', '-c', 'echo $$ > ' .. resultFile .. '.pid; exec sleep 60'},
+xoj.process.run{ argv = {talker, 'pid', resultFile .. '.pid', 'sleep', '60000'},
                  onDone = function() report('done') end }
 )LUA";
 
@@ -442,7 +470,7 @@ protected:
     }
     /// The script may only write into files which are removed
     void startRunning(const std::string& script = RUNNING) {
-        install(script);
+        install(talkerInLua() + script);
         files.push_back(pidFile());
     }
     bool ticks() {
@@ -458,7 +486,6 @@ protected:
 };
 
 TEST_F(PluginBackgroundLifeTest, switchingOffEndsTimersAndProcesses) {
-    NEEDS_SH();
     startRunning();
     const long pid = waitForPid();
     ASSERT_TRUE(ticks());
@@ -469,7 +496,6 @@ TEST_F(PluginBackgroundLifeTest, switchingOffEndsTimersAndProcesses) {
 }
 
 TEST_F(PluginBackgroundLifeTest, reloadingEndsThemAndStartsNewOnes) {
-    NEEDS_SH();
     startRunning();
     const long pid = waitForPid();
     fs::remove(pidFile());
@@ -483,10 +509,9 @@ TEST_F(PluginBackgroundLifeTest, reloadingEndsThemAndStartsNewOnes) {
 }
 
 TEST_F(PluginBackgroundLifeTest, aCallbackCanReloadOrSwitchOffItsPlugin) {
-    NEEDS_SH();
     startRunning(R"LUA(
 report('loaded')
-xoj.process.run{ argv = {'sh', '-c', 'echo $$ > ' .. resultFile .. '.pid; exec sleep 60'} }
+xoj.process.run{ argv = {talker, 'pid', resultFile .. '.pid', 'sleep', '60000'} }
 xoj.timer(50, function()
     local f = io.open(resultFile .. '.again')
     if f then f:close() report('disable') xoj.plugin.disable() return end
@@ -520,20 +545,18 @@ xoj.timer(60, function() report('other') end)
 }
 
 TEST_F(PluginBackgroundLifeTest, onDoneCanReloadItsPlugin) {
-    NEEDS_SH();
     startRunning(R"LUA(
 report('loaded')
 local f = io.open(resultFile .. '.pid')
 if f then f:close() return end
 io.open(resultFile .. '.pid', 'w'):close()
-xoj.process.run{ argv = {'true'}, onDone = function() xoj.plugin.reload() end }
+xoj.process.run{ argv = {talker}, onDone = function() xoj.plugin.reload() end }
 )LUA");
     EXPECT_TRUE(waitFor([&] { return countOf(output(), "loaded") == 2; }));
     EXPECT_TRUE(isQuiet());
 }
 
 TEST_F(PluginBackgroundLifeTest, closingTheWindowEndsThem) {
-    NEEDS_SH();
     startRunning();
     const long pid = waitForPid();
     ASSERT_TRUE(ticks());
@@ -543,7 +566,6 @@ TEST_F(PluginBackgroundLifeTest, closingTheWindowEndsThem) {
 }
 
 TEST_F(PluginBackgroundLifeTest, quittingEndsThemBeforeTheApplicationIsGone) {
-    NEEDS_SH();
     startRunning();
     const long pid = waitForPid();
     ASSERT_TRUE(ticks());

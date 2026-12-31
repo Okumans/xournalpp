@@ -153,8 +153,8 @@ def cards_doc(t: T) -> Path:
 
 @scenario("blocks.flashcards", "plugins")
 def flashcards(t: T) -> None:
-    """The shipped plugin Flashcards: after "Show Flashcards", Space shows the answer and 1 and 2 rate. The same keys choose
-    colors and tools on the page, and must not while the keyboard is in the panel."""
+    """The shipped plugin Flashcards: after "Show Flashcards", Space shows the answer, and Space again means "Good". The
+    keys 1 and 2 choose colors and tools on the page, and must not while the keyboard is in the panel."""
     t.launch(cards_doc(t), plugins=["Flashcards"],
              settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
     t.settle()
@@ -181,7 +181,7 @@ def flashcards(t: T) -> None:
     t.command("Show Flashcards")
     t.settle(timeout=3)
     press_key("space")  # On "Show answer", which has the keyboard
-    press_key("2")
+    press_key("space")  # The keyboard is on "Good" now
     t.snap("second card")
     for name in ("space", "1"):
         press_key(name)
@@ -192,4 +192,49 @@ def flashcards(t: T) -> None:
     t.check(saved.count("known") == 2, "both ratings are kept in the file", saved)
     press_key("2")
     t.check(stroke(380) != before, "on the page the key chooses a color")
+
+
+FIELDS = """
+local xoj = require('xoj')
+local panel = xoj.panels.add{ id = 'p', label = 'Fields', icon = 'view-list-symbolic' }
+panel:setContent{
+  { kind = 'text', id = 'question', label = 'Question',
+    run = function(text) report('run ' .. text) end },
+  { kind = 'switch', id = 'exact', label = 'Exact', change = function(on) report('exact ' .. tostring(on)) end } }
+xoj.commands.add{ id = 'ask', label = 'Ask', accelerator = '<Control><Shift>F10',
+                  run = function() panel:show() panel:focus('question') end }
+"""
+
+
+@scenario("blocks.fields", "plugins")
+def fields(t: T) -> None:
+    """Fields of a content: the letters are typed and choose no tool, Ctrl+Z, Enter, Tab and Space, Escape."""
+    add_plugin(t, "fields", FIELDS, ini="api=2\npermissions=files\n")
+    t.start(settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
+    press(t, "ctrl+shift+F10")
+    time.sleep(0.4)
+
+    def says(*keys: str) -> list[str]:
+        seen = len(reported(t))
+        for k in keys:
+            t.key(k)
+        t.settle(timeout=3)
+        time.sleep(0.4)
+        return reported(t)[seen:]
+
+    t.type("ehp")
+    got = says("Return")
+    t.check(got == ["run ehp"], "the letters are typed into the field and Enter runs it", str(got))
+    t.type("x")
+    t.combo("ctrl+z")
+    got = says("Return")
+    # How much one step takes back is GTK's affair
+    t.check(len(got) == 1 and got[0] != "run ehpx" and got[0].startswith("run "),
+            "Ctrl+Z takes back what was typed in the field", str(got))
+    t.snap("typed")
+    got = says("Tab", "space")
+    t.check(got == ["exact true"], "Tab goes on to the switch, and Space turns it", str(got))
+    t.snap("switched")
+    got = says("Escape", "space", "Return")
+    t.check(got == [], "after Escape the keys are the page's", str(got))
     t.check(t.alive(), "application alive")

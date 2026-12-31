@@ -50,6 +50,60 @@ private:
     Choices choices;
 };
 
+/// A label which is cut in place of pushing the panel wider
+GtkListItemFactory* cutLabels() {
+    GtkListItemFactory* factory = gtk_signal_list_item_factory_new();
+    g_signal_connect(factory, "setup", G_CALLBACK(+[](GtkSignalListItemFactory*, GObject* item, gpointer) {
+                         GtkWidget* label = gtk_label_new(nullptr);
+                         gtk_label_set_xalign(GTK_LABEL(label), 0);
+                         gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+                         gtk_list_item_set_child(GTK_LIST_ITEM(item), label);
+                     }),
+                     nullptr);
+    g_signal_connect(factory, "bind", G_CALLBACK(+[](GtkSignalListItemFactory*, GObject* item, gpointer) {
+                         auto* list = GTK_LIST_ITEM(item);
+                         gtk_label_set_text(
+                                 GTK_LABEL(gtk_list_item_get_child(list)),
+                                 gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(list))));
+                     }),
+                     nullptr);
+    return factory;
+}
+
+class ChoiceCompact final: public FieldRow {
+public:
+    explicit ChoiceCompact(const Choices& choices): FieldRow(gtk_drop_down_new(nullptr, nullptr)), choices(choices) {
+        xoj::util::GObjectSPtr<GtkStringList> labels(gtk_string_list_new(nullptr), xoj::util::adopt);
+        for (const Choice& choice: choices) {
+            gtk_string_list_append(labels.get(), choice.label.c_str());
+        }
+        const xoj::util::GObjectSPtr<GtkListItemFactory> factory(cutLabels(), xoj::util::adopt);
+        gtk_drop_down_set_factory(dropDown(), factory.get());
+        gtk_drop_down_set_model(dropDown(), G_LIST_MODEL(labels.get()));
+        changesWith(getWidget(), "notify::selected");
+    }
+
+    /// Its list is open
+    bool isBusy() const override {
+        for (GtkWidget* c = gtk_widget_get_first_child(getWidget()); c; c = gtk_widget_get_next_sibling(c)) {
+            if (GTK_IS_POPOVER(c)) {
+                return gtk_widget_get_visible(c);
+            }
+        }
+        return false;
+    }
+
+private:
+    GtkDropDown* dropDown() const { return GTK_DROP_DOWN(getWidget()); }
+    void display(const json::Value& value) override { gtk_drop_down_set_selected(dropDown(), indexOf(choices, value)); }
+    json::Value read() const override {
+        const guint selected = gtk_drop_down_get_selected(dropDown());
+        return selected < choices.size() ? json::Value{choices[selected].id} : getValue();
+    }
+
+    Choices choices;
+};
+
 class ChoiceInBar final: public BarControl {
 public:
     ChoiceInBar(BarHost& host, const Field& field, const Choices& choices):
@@ -136,6 +190,7 @@ public:
         return choices.size() > MOST_NAMED ? text + " and so on" : text;
     }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<ChoiceRow>(*this, choices); }
+    std::unique_ptr<FieldRow> makeCompact() const override { return std::make_unique<ChoiceCompact>(choices); }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<ChoiceInBar>(host, *this, choices);
     }

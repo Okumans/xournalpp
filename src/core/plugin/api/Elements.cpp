@@ -605,6 +605,26 @@ static int applib_addStrokes(lua_State* L) {
     return addElements(L, controlWithWindow(L), "strokes", "Missing stroke table!", readStroke);
 }
 
+XojFont xoj::plugin::api::textFontAt(lua_State* L, int index, const XojFont& without) {
+    index = lua_absindex(L, index);
+    if (lua_isnil(L, index)) {
+        return without;
+    }
+    if (!lua_istable(L, index)) {
+        luaL_error(L, "'font' value must be a table!");
+    }
+    lua_getfield(L, index, "name");
+    lua_getfield(L, index, "size");
+    // Both are read before anything is made which a Lua error would not free
+    const double size = lua_isnil(L, -1) ? without.getSize() : checkPositive(L, -1, "The font size");
+    const char* name = luaL_optstring(L, -2, without.getName().c_str());
+    XojFont font{};
+    font.setName(name);
+    font.setSize(size);
+    lua_pop(L, 2);
+    return font;
+}
+
 static void readText(lua_State* L, ElementBatch& batch) {
     batch.elements.push_back({std::make_unique<Text>(), {}, {}});
     auto* text = static_cast<Text*>(batch.elements.back().element.get());
@@ -616,47 +636,28 @@ static void readText(lua_State* L, ElementBatch& batch) {
 
     lua_getfield(L, -1, "text");
 
-    // handle font table
     lua_getfield(L, -2, "font");  // {name="", size=0}
-    if (lua_istable(L, -1)) {
-        lua_getfield(L, -1, "name");
-        lua_getfield(L, -2, "size");
-    } else if (lua_isnil(L, -1)) {
-        // push two dummy values if font is unset/no table
-        lua_pushnil(L);
-        lua_pushnil(L);
-    } else {
-        luaL_error(L, "'font' value must be a table!");
-    }
-
-    lua_getfield(L, -5, "color");
-    lua_getfield(L, -6, "x");
-    lua_getfield(L, -7, "y");
-    lua_getfield(L, -8, "wrap");
+    lua_getfield(L, -3, "color");
+    lua_getfield(L, -4, "x");
+    lua_getfield(L, -5, "y");
+    lua_getfield(L, -6, "wrap");
 
     // stack now has following:
     //    1 = global params table
-    //   -10 = texts array
-    //   -9 = current text-params table
-    //   -8 = text
-    //   -7 = font-table
-    //   -6 = fontname
-    //   -5 = fontsize
+    //   -8 = texts array
+    //   -7 = current text-params table
+    //   -6 = text
+    //   -5 = font-table
     //   -4 = color
     //   -3 = x
     //   -2 = y
     //   -1 = wrap
 
-    if (!lua_isstring(L, -8)) {
+    if (!lua_isstring(L, -6)) {
         luaL_error(L, "Missing text!/'text' must be a string");
     }
-    text->setText(lua_tostring(L, -8));
-
-    const double size = lua_isnil(L, -5) ? default_font.getSize() : checkPositive(L, -5, "The font size");
-    XojFont font{};
-    font.setName(luaL_optstring(L, -6, default_font.getName().c_str()));
-    font.setSize(size);
-    text->setFont(font);
+    text->setText(lua_tostring(L, -6));
+    text->setFont(xoj::plugin::api::textFontAt(L, -5, default_font));
 
     if (lua_isinteger(L, -4)) {  // Check if the color was provided
         uint32_t color = static_cast<uint32_t>(as_unsigned(lua_tointeger(L, -4)));

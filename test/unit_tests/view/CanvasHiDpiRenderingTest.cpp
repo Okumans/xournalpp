@@ -244,7 +244,7 @@ protected:
         DocumentView view;
         {
             std::shared_lock<Document> lock(*control->getDocument());
-            view.drawPage(page, cr, false);
+            view.drawPage(page, cr, false, xoj::view::BACKGROUND_WITHOUT_PDF);
         }
         cairo_destroy(cr);
         cairo_surface_flush(s);

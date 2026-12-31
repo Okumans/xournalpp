@@ -10,13 +10,19 @@
 
 #include <functional>  // for function
 #include <memory>  // for shared_ptr, unique_ptr
+#include <optional>  // for optional
 #include <span>    // for span
 #include <string>  // for string
 #include <vector>  // for vector
 
 #include <gtk/gtk.h>  // for GtkWidget
 
-#include "util/Json.h"  // for Object
+#include "gui/form/Field.h"  // for FormField, PickedFile
+#include "util/Json.h"       // for Object
+
+namespace xoj::form {
+class FormItem;
+}
 
 namespace xoj::blocks {
 
@@ -50,9 +56,32 @@ public:
 /// What a block does when the user asks it to. Whoever made the blocks knows what that is
 class Action {
 public:
+    struct Call {
+        const json::Object& values;          ///< Of all fields of the panel, by their id
+        const json::Value* value = nullptr;  ///< Of the field which asks, if it is one
+        /// The value was changed, and it comes often: what is called has less time
+        bool isChange = false;
+        bool tellError = true;  ///< An error is shown
+    };
     virtual ~Action() = default;
-    /// @param values those of all fields of the panel, by their id
-    virtual void call(const json::Object& values) const = 0;
+    /// @return whether it ran without an error
+    virtual bool call(const Call& how) const = 0;
+    /// If it cannot be called now, calls `later` when it can be. @return whether it does that
+    virtual bool postpone(std::function<void()> later) const { return false; }
+};
+
+/// What a block has which holds a field
+struct FieldPart {
+    form::FormField spec;
+    std::shared_ptr<const Action> run;     ///< Enter, or nullptr
+    std::shared_ptr<const Action> change;  ///< nullptr if nobody asks
+    /// Set if the field is a setting: keeps the value. @return why not, or an empty text
+    std::function<std::string(const json::Value&, const form::PickedFile*)> store;
+    json::Value stored;  ///< What the setting has
+    /// Notes a file which the user picked here
+    std::function<void(const form::PickedFile&)> picked;
+    /// Which control the field needs, as a text: the same for two fields which differ in words only
+    std::string control;
 };
 
 /// What a block gets from the view which shows it
@@ -61,6 +90,14 @@ public:
     virtual ~BlockHost() = default;
     /// The user has pressed the block. The action of the newest block with this key is called, from the main loop
     virtual void activate(const std::string& key) = 0;
+    /// The user has changed the value of the field of this key
+    virtual void userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) = 0;
+    /// The keyboard has left the field of this key
+    virtual void userLeft(const std::string& key) {}
+    /// Another field may be refused by the last change, or be no more
+    virtual void recheckFields() = 0;
+    /// Those of all fields, by their id
+    virtual json::Object values() const = 0;
     /// Takes the keyboard out of the blocks: the user has pressed Escape
     virtual void leave() = 0;
     /// The block which had the keyboard has no use for it any more
@@ -79,6 +116,18 @@ public:
     virtual bool fits(const Block&) const { return true; }
     /// Makes the widget show what the block says
     virtual void update(const Block& now) = 0;
+    /// Its state has a value from elsewhere: it is shown at once
+    virtual void refresh() {}
+    /// What was measured is to be measured anew: the panel is narrower or wider now
+    virtual void forgetLayout() {}
+    /// What the user has typed and not finished, which is not to be lost with this widget. Takes it out of it
+    virtual std::optional<std::string> takeUnfinished() { return std::nullopt; }
+    /// Puts that into the widget which takes its place
+    virtual void resume(const std::string& unfinished) {}
+    /// Whether the user is at something which taking the widget out would end, such as composed text or a window
+    virtual bool isBusy() const { return false; }
+    /// @param run the widgets of one kind which follow each other in a box, this one first: they may lay out alike
+    virtual void shareLayout(std::span<BlockWidget* const> run) {}
     /// Where the blocks inside of this one go, if it has any
     virtual GtkBox* childBox() { return nullptr; }
     /// Where the blocks inside stand, across
@@ -92,6 +141,8 @@ public:
     virtual std::function<bool()> keepKeyboard(GtkWidget* of) {
         return [of]() -> bool { return gtk_widget_grab_focus(of); };
     }
+    /// The field of the block, or nullptr
+    virtual form::FormItem* item() { return nullptr; }
     /// What a screen reader is to say of the block as it is now. Once: then it is empty until there is something new
     virtual std::string takeNews() { return {}; }
 };
@@ -115,6 +166,9 @@ public:
     virtual const Action* action() const { return nullptr; }
     /// The key which presses it while the keyboard is in the panel, a keyval of ASCII or GDK_KEY_space, or 0
     virtual guint shortcut() const { return 0; }
+    /// Whether a press asks all fields first, and does nothing if one is refused
+    virtual bool needsValid() const { return false; }
+    virtual const FieldPart* field() const { return nullptr; }
 
     virtual std::shared_ptr<BlockState> makeState() const { return nullptr; }
     virtual void updateState(BlockState&) const {}

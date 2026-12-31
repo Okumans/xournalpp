@@ -32,7 +32,7 @@ void ShapePreviewView::draw(cairo_t* cr) const {
 
 void ShapePreviewView::drawWithoutDrawingAids(cairo_t* cr) const {
     if (const Shape* shape = this->toolHandler->getPreview()) {
-        ShapeView(shape).draw(Context::createDefault(cr, this->parent->getDpiScaleFactor()));
+        ShapeView(shape).draw(Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY, this->parent->getDpiScaleFactor()));
     }
 }
 

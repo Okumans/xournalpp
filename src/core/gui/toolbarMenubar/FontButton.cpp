@@ -9,8 +9,9 @@
 #include "gui/FontWindows.h"                      // for setFont, getFont
 #include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractToolItem
 #include "gui/toolbarMenubar/ToolbarIcon.h"
-#include "util/GtkUtil.h"  // for setWidgetFollowActionEnabled
-#include "util/i18n.h"     // for _
+#include "gui/widgets/DialogButtons.h"  // for keepWhileAsking
+#include "util/GtkUtil.h"               // for setWidgetFollowActionEnabled
+#include "util/i18n.h"                  // for _
 #include "util/raii/GVariantSPtr.h"
 
 static constexpr const char* ICON_NAME = "xopp-font-button";
@@ -38,6 +39,7 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
         gtk_font_dialog_set_title(dialog, _("Select Font"));
         // gtk_font_dialog_button_new() takes ownership of dialog (transfer full)
         GtkWidget* btn = gtk_font_dialog_button_new(dialog);
+        xoj::gui::keepWhileAsking(GTK_FONT_DIALOG_BUTTON(btn));
 
         gtk_widget_set_tooltip_text(btn, getToolDisplayName().c_str());
         xoj::util::gtk::setWidgetFollowActionEnabled(btn, G_ACTION(gAction.get()));

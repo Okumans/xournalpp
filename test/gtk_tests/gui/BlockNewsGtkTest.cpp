@@ -51,6 +51,9 @@ struct Host final: public BlockHost {
     void lostKeyboard() override {}
     int getPanelWidth() const override { return 240; }
     void notePanelWidth(int) override {}
+    void userChanged(const std::string&, const xoj::json::Value&, const xoj::form::PickedFile*) override {}
+    void recheckFields() override {}
+    xoj::json::Object values() const override { return {}; }
 };
 
 std::shared_ptr<const Block> label(const std::string& text, const std::string& style) {

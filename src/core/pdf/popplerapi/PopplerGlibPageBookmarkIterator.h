@@ -23,9 +23,8 @@ class XojPdfAction;
 
 class PopplerGlibPageBookmarkIterator: public XojPdfBookmarkIterator {
 public:
-    PopplerGlibPageBookmarkIterator(PopplerIndexIter* iter, PopplerDocument* document,
-                                    std::shared_ptr<std::mutex> mutex = nullptr, bool lockAlreadyHeld = false);
-    ~PopplerGlibPageBookmarkIterator() override;
+    PopplerGlibPageBookmarkIterator(PopplerIndexIter* iter, std::shared_ptr<PopplerDocument> document,
+                                    std::shared_ptr<std::mutex> mutex);
 
 public:
     bool next() override;
@@ -34,7 +33,7 @@ public:
     XojPdfAction* getAction() override;
 
 private:
-    PopplerIndexIter* iter;
-    PopplerDocument* document;
+    std::shared_ptr<PopplerIndexIter> iter;
+    std::shared_ptr<PopplerDocument> document;
     std::shared_ptr<std::mutex> mutex;
 };

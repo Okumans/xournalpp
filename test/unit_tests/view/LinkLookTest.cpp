@@ -80,7 +80,7 @@ Picture drawPage(const PageRef& page, const LinkMarks* marks) {
     Picture p;
     DocumentView view;
     view.setLinkMarks(marks);
-    view.drawPage(page, p.context().get(), true);
+    view.drawPage(page, p.context().get(), true, xoj::view::BACKGROUND_WITHOUT_PDF);
     return p;
 }
 
@@ -194,7 +194,7 @@ TEST(LinkLook, aHiddenElementHasNeitherPictureNorMark) {
         DocumentView view;
         view.setLinkMarks(&marks);
         view.setHidden(&hidden);
-        view.drawPage(page, p.context().get(), true);
+        view.drawPage(page, p.context().get(), true, xoj::view::BACKGROUND_WITHOUT_PDF);
         EXPECT_TRUE(p == drawPage(empty, nullptr));
     }
 }

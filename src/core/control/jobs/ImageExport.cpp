@@ -20,6 +20,7 @@
 #include "view/LayerView.h"
 #include "view/View.h"
 #include "view/background/BackgroundView.h"
+#include "view/background/PlainBackgroundView.h"
 
 #include "ProgressListener.h"  // for ProgressListener
 
@@ -144,7 +145,12 @@ auto ImageExport::exportImagePage(size_t pageId, const fs::path& output, Documen
         return PageResult::NOT_WRITTEN;
     }
 
-    if (page->getBackgroundType().isPdfPage() && (exportBackground != EXPORT_BACKGROUND_NONE)) {
+    // A hidden background is nothing: transparent if the export has no background, else white
+    if (!page->isLayerVisible(0)) {
+        if (exportBackground != EXPORT_BACKGROUND_NONE) {
+            xoj::view::PlainBackgroundView(page->getWidth(), page->getHeight(), Colors::white).draw(cr);
+        }
+    } else if (page->getBackgroundType().isPdfPage() && exportBackground != EXPORT_BACKGROUND_NONE) {
         // Handle the pdf page separately, to call renderForPrinting for better quality.
         auto pgNo = page->getPdfPageNr();
         XojPdfPageSPtr popplerPage = doc->getPdfPage(pgNo);
@@ -156,8 +162,7 @@ auto ImageExport::exportImagePage(size_t pageId, const fs::path& output, Documen
         }
     }
 
-    xoj::view::BackgroundFlags flags;
-    flags.showPDF = xoj::view::HIDE_PDF_BACKGROUND;  // Already exported (if any)
+    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_WITHOUT_PDF;
     flags.showImage = exportBackground == EXPORT_BACKGROUND_NONE ? xoj::view::HIDE_IMAGE_BACKGROUND :
                                                                    xoj::view::SHOW_IMAGE_BACKGROUND;
     flags.showRuling = exportBackground <= EXPORT_BACKGROUND_UNRULED ? xoj::view::HIDE_RULING_BACKGROUND :
