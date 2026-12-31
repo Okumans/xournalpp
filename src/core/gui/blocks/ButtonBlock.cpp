@@ -11,6 +11,7 @@
 
 #include "gui/toolbarMenubar/ToolbarIcon.h"  // for newToolbarIcon
 #include "util/GtkUtil.h"                    // for setAccessibleLabel
+#include "util/raii/CStringWrapper.h"        // for OwnedCString
 #include "util/raii/GObjectSPtr.h"           // for WidgetSPtr
 
 #include "BlockReader.h"  // for BlockReader
@@ -37,6 +38,7 @@ struct ButtonLook {
     std::string icon;
     const ButtonStyle* style = nullptr;
     bool enabled = true;
+    guint key = 0;  ///< As Block::shortcut()
     bool needsValid = false;
 
     bool operator==(const ButtonLook&) const = default;
@@ -87,6 +89,7 @@ public:
         return traits;
     }
     const Action* action() const override { return look.enabled ? run.get() : nullptr; }
+    guint shortcut() const override { return look.key; }
     bool needsValid() const override { return look.needsValid; }
 
     ButtonLook look;
@@ -120,7 +123,16 @@ void ButtonWidget::show(const ButtonLook& look) {
         gtk_button_set_child(b, icon);
     }
     // An icon alone does not say what it does
-    const std::string& tooltip = !look.description.empty() ? look.description : look.icon.empty() ? "" : look.label;
+    std::string tooltip = !look.description.empty() ? look.description : look.icon.empty() ? "" : look.label;
+    if (look.key) {
+        const xoj::util::OwnedCString name = xoj::util::OwnedCString::assumeOwnership(
+                gtk_accelerator_get_label(look.key, static_cast<GdkModifierType>(0)));
+        tooltip = (tooltip.empty() ? look.label : tooltip) + " (" + name.get() + ")";
+        gtk_accessible_update_property(GTK_ACCESSIBLE(button.get()), GTK_ACCESSIBLE_PROPERTY_KEY_SHORTCUTS, name.get(),
+                                       -1);
+    } else {
+        gtk_accessible_reset_property(GTK_ACCESSIBLE(button.get()), GTK_ACCESSIBLE_PROPERTY_KEY_SHORTCUTS);
+    }
     gtk_widget_set_tooltip_text(button.get(), tooltip.empty() ? nullptr : tooltip.c_str());
     xoj::util::gtk::setAccessibleLabel(button.get(), look.label.c_str());
     for (const ButtonStyle& style: STYLES) {
@@ -131,6 +143,23 @@ void ButtonWidget::show(const ButtonLook& look) {
         }
     }
     gtk_widget_set_sensitive(button.get(), look.enabled);
+}
+
+/// "space", a letter or a digit, the letters small. @throw form::FormError
+guint readKey(BlockReader& reader) {
+    const auto given = reader.source.takeString("key");
+    if (!given) {
+        return 0;
+    }
+    const bool space = *given == "space";
+    if (!space && (given->size() != 1 || !g_ascii_isalnum((*given)[0]))) {
+        BlockReader::fail("key = \"" + BlockReader::shortened(*given) + "\": use a letter, a digit or \"space\"");
+    }
+    const guint key = space ? GDK_KEY_space : static_cast<guint>(g_ascii_tolower((*given)[0]));
+    if (!reader.totals.keys.insert(std::string(1, static_cast<char>(key))).second) {
+        BlockReader::fail("there is another button with the key \"" + *given + "\"");
+    }
+    return key;
 }
 
 std::shared_ptr<Block> readButton(BlockReader& reader) {
@@ -145,6 +174,7 @@ std::shared_ptr<Block> readButton(BlockReader& reader) {
     button->look.icon = source.takeIcon("icon").value_or("");
     button->look.style = reader.takeName("style", STYLES);
     button->look.enabled = source.takeBool("enabled").value_or(true);
+    button->look.key = readKey(reader);
     button->look.needsValid = source.takeBool("needsValid").value_or(false);
     return button;
 }

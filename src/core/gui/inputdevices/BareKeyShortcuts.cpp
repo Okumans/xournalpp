@@ -280,16 +280,21 @@ bool runShortcutSheet(Control*, GtkWidget* canvas, const Entry& entry, guint) {
     return gtk_widget_activate_action(canvas, entry.action, nullptr);
 }
 
-/// On a non-Latin layout (Cyrillic, Greek, Thai, ...) the translated keyval never matches a bare key. Look for the
-/// key's first Latin keyval in the other layout groups, so that the physical key keeps working.
-guint latinKeyvalForKeycode(GdkDisplay* display, guint keycode, int targetLevel, guint fallback) {
+const char* describe(const Entry& entry) {
+    return entry.description ? _(entry.description) :
+                               xoj::tool::getToolDisplayName(static_cast<ToolType>(entry.target));
+}
+
+}  // namespace
+
+guint latinKeyval(GdkDisplay* display, guint keycode, int level, guint fallback) {
     GdkKeymapKey* keys = nullptr;
     guint* keyvals = nullptr;
     int count = 0;
     guint result = fallback;
     if (gdk_display_map_keycode(display, keycode, &keys, &keyvals, &count)) {
         for (int i = 0; i < count; i++) {
-            if (keys[i].level == targetLevel && keyvals[i] != 0 && keyvals[i] <= 0x7f) {
+            if (keys[i].level == level && keyvals[i] != 0 && keyvals[i] <= 0x7f) {
                 result = keyvals[i];
                 break;
             }
@@ -299,13 +304,6 @@ guint latinKeyvalForKeycode(GdkDisplay* display, guint keycode, int targetLevel,
     }
     return result;
 }
-
-const char* describe(const Entry& entry) {
-    return entry.description ? _(entry.description) :
-                               xoj::tool::getToolDisplayName(static_cast<ToolType>(entry.target));
-}
-
-}  // namespace
 
 std::vector<BareKeyBinding> bareKeyBindings() {
     std::vector<BareKeyBinding> bindings;
@@ -396,7 +394,7 @@ bool handleBareKey(Control* control, guint keyval, GdkModifierType state, bool f
 
     if (keyval > 0x7f && keycode != 0) {
         const int targetLevel = (modifiers & GDK_SHIFT_MASK) ? 1 : 0;
-        keyval = latinKeyvalForKeycode(gtk_widget_get_display(canvas), keycode, targetLevel, keyval);
+        keyval = latinKeyval(gtk_widget_get_display(canvas), keycode, targetLevel, keyval);
     }
     keyval = gdk_keyval_to_lower(keyval);
     for (const auto& entry: registry) {

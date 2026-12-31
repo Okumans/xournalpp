@@ -435,7 +435,7 @@ std::string Plugin::addPanel(xoj::plugin::PanelDefinition definition) {
     command.label = FS(_F("Show {1}") % definition.label);
     command.icon = definition.icon;
     command.accelerator = definition.accelerator;
-    command.run = [this, panelId]() { showPanel(panelId, true); };
+    command.run = [this, panelId]() { showPanel(panelId, Keyboard::TAKE); };
 
     const auto panel = std::make_shared<xoj::plugin::ScriptPanel>(*this, std::move(definition));
     auto tab = control->getSidebarTabs().add(panel->makeTab(currentPlace()));
@@ -460,11 +460,12 @@ std::shared_ptr<xoj::plugin::ScriptPanel> Plugin::findPanel(const std::string& i
     return it == panels.end() ? nullptr : it->second.panel;
 }
 
-void Plugin::showPanel(const std::string& id, bool withKeyboard) {
+void Plugin::showPanel(const std::string& id, Keyboard keyboard) {
     if (Sidebar* sidebar = control->getSidebar(); sidebar && panels.contains(id)) {
+        const bool wasThere = sidebar->isShowing(id);
         control->setShowSidebar(true);
         sidebar->selectTab(id);
-        if (withKeyboard) {
+        if (keyboard == Keyboard::TAKE || !wasThere) {
             sidebar->focusTab();
         }
     }
@@ -1006,6 +1007,40 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin:
     return id;
 }
 
+void Plugin::tellPicture(std::shared_ptr<const LuaFunction> run, bool readable) {
+    if (closing || stoppedBackgroundWork) {
+        return;
+    }
+    const int id = ++lastPictureAnswer;
+    PictureAnswer& answer = pictureAnswers[id];
+    answer.run = std::move(run);
+    answer.readable = readable;
+    // Never at once: the script may still be in xoj.image
+    callAfter(answer.source, 0, [this, id]() { deliverPicture(id); });
+}
+
+void Plugin::deliverPicture(int id) {
+    const auto it = pictureAnswers.find(id);
+    if (!lua || !valid || closing || it == pictureAnswers.end()) {
+        return;
+    }
+    if (!isFreeForCallbacks()) {
+        retryWhenFree(it->second.source, [this, id]() { deliverPicture(id); });
+        return;
+    }
+    const auto run = std::move(it->second.run);
+    const bool readable = it->second.readable;
+    pictureAnswers.erase(it);  // The function may read the next one
+    run->push(lua.get());
+    lua_pushboolean(lua.get(), readable);
+    if (readable) {
+        lua_pushnil(lua.get());
+    } else {
+        lua_pushliteral(lua.get(), "the picture cannot be read");
+    }
+    runCallback(2, true);
+}
+
 std::string Plugin::addFields(PluginFieldGroup& group) {
     if (closing) {
         return "the plugin is being unloaded";
@@ -1184,6 +1219,7 @@ void Plugin::stopBackgroundWork() {
     cancelJob();
     timers.clear();
     processes.clear();
+    pictureAnswers.clear();
 }
 
 class Plugin::Running {

@@ -7,8 +7,14 @@ namespace xoj::gui {
 namespace {
 constexpr const char* HELD = "xoj-held-keys";
 
-/// Belongs to a window: the keys which are down, and whether they have repeated themselves
-using Held = std::unordered_map<guint, bool>;
+constexpr const char* HEARS = "xoj-held-keys-heard-by";
+
+struct Key {
+    bool repeated = false;
+    guint code = 0;  ///< Of the keyboard: the letter may be another one when the key goes up, the place is not
+};
+/// Belongs to a window: the keys which are down
+using Held = std::unordered_map<guint, Key>;
 
 Held* heldIn(GtkRoot* window) {
     return window ? static_cast<Held*>(g_object_get_data(G_OBJECT(window), HELD)) : nullptr;
@@ -25,11 +31,11 @@ void listenTo(GtkRoot* window) {
     GtkEventController* keys = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
     g_signal_connect(keys, "key-pressed",
-                     G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint, GdkModifierType, gpointer) {
+                     G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint code, GdkModifierType, gpointer) {
                          if (Held* held = heldIn(GTK_ROOT(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys))));
-                             held && HeldKeys::isPress(key)) {
-                             if (const auto [at, isNew] = held->try_emplace(key, false); !isNew) {
-                                 at->second = true;
+                             held && (HeldKeys::isPress(key) || g_unichar_isgraph(gdk_keyval_to_unicode(key)))) {
+                             if (const auto [at, isNew] = held->try_emplace(key, Key{false, code}); !isNew) {
+                                 at->second.repeated = true;
                              }
                          }
                          return gboolean(false);
@@ -37,13 +43,16 @@ void listenTo(GtkRoot* window) {
                      nullptr);
     g_signal_connect(
             keys, "key-released",
-            G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint, GdkModifierType, gpointer) {
+            G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint code, GdkModifierType, gpointer) {
                 if (Held* held = heldIn(GTK_ROOT(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys))))) {
-                    held->erase(key);
+                    std::erase_if(*held, [&](const auto& down) {
+                        return down.first == key || (code != 0 && down.second.code == code);
+                    });
                 }
             }),
             nullptr);
     gtk_widget_add_controller(GTK_WIDGET(window), keys);
+    g_object_set_data(G_OBJECT(window), HEARS, keys);
 
     if (GTK_IS_WINDOW(window)) {
         g_signal_connect(window, "notify::is-active", G_CALLBACK(+[](GtkWindow* window, GParamSpec*, gpointer) {
@@ -61,6 +70,19 @@ bool HeldKeys::isPress(guint key) {
            key == GDK_KEY_KP_Space;
 }
 
+void HeldKeys::listenFirst(GtkWidget* widget) {
+    GtkRoot* window = gtk_widget_get_root(widget);
+    listenTo(window);
+    if (!window) {
+        return;
+    }
+    // GTK asks what was added last first
+    auto* keys = static_cast<GtkEventController*>(g_object_get_data(G_OBJECT(window), HEARS));
+    g_object_ref(keys);
+    gtk_widget_remove_controller(GTK_WIDGET(window), keys);
+    gtk_widget_add_controller(GTK_WIDGET(window), keys);
+}
+
 void HeldKeys::watch(GtkWidget* widget) {
     listenTo(gtk_widget_get_root(widget));
     g_signal_connect(widget, "notify::root", G_CALLBACK(+[](GtkWidget* widget, GParamSpec*, gpointer) {
@@ -72,7 +94,7 @@ void HeldKeys::watch(GtkWidget* widget) {
 bool HeldKeys::isRepeat(GtkWidget* widget, guint key) {
     const Held* held = heldIn(gtk_widget_get_root(widget));
     const auto at = held ? held->find(key) : Held::const_iterator();
-    return held && at != held->end() && at->second;
+    return held && at != held->end() && at->second.repeated;
 }
 
 }  // namespace xoj::gui

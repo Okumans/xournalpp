@@ -20,6 +20,7 @@
 
 #include "Block.h"       // for Block, Blocks, Action
 #include "Containers.h"  // for ListSpec
+#include "Picture.h"     // for Picture
 
 namespace xoj::blocks {
 
@@ -49,6 +50,9 @@ public:
     /// An option which nobody has taken
     virtual std::optional<std::string> unknownOption() const = 0;
 
+    /// A number, also one which is not finite. A source which has no numbers or pictures leaves these
+    virtual std::optional<double> takeNumber(std::string_view) { return std::nullopt; }
+    virtual std::optional<Picture> takeImage(std::string_view) { return std::nullopt; }
     // What fields need. A source which has no fields leaves these
     /// All options which are left and are data, for the fields of a form, which read their own
     virtual json::Object takeRest() { return {}; }
@@ -87,6 +91,8 @@ public:
         size_t notShown = 0;
         size_t rows = MAX_ROWS;
         std::unordered_set<std::string> ids;
+        std::unordered_set<std::string> keys;  ///< Of buttons
+        PictureBudget pictures;
     };
 
     /// @param place where it stands, such as "3, 2". Empty for the content

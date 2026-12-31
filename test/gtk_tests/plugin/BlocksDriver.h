@@ -12,11 +12,13 @@
 #include <string>
 #include <vector>
 
+#include <cairo.h>
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
 #include "control/settings/Settings.h"
 #include "gui/MainWindow.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "PanelDriver.h"
 
@@ -108,6 +110,25 @@ protected:
                        return GTK_IS_LABEL(c) && gtk_label_get_text(GTK_LABEL(c)) == caption;
                    }) != nullptr;
         });
+    }
+    /// What the widget has on the screen, as ARGB32 words, row by row
+    static std::vector<guint32> pixelsOf(GtkWidget* w) {
+        const int width = gtk_widget_get_width(w);
+        const int height = gtk_widget_get_height(w);
+        xoj::util::GObjectSPtr<GdkPaintable> paintable(gtk_widget_paintable_new(w), xoj::util::adopt);
+        GtkSnapshot* snapshot = gtk_snapshot_new();
+        gdk_paintable_snapshot(paintable.get(), snapshot, width, height);
+        GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
+        std::vector<guint32> pixels(static_cast<size_t>(width * height), 0);
+        if (node) {
+            const graphene_rect_t all = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(width), static_cast<float>(height));
+            GdkTexture* texture =
+                    gsk_renderer_render_texture(gtk_native_get_renderer(gtk_widget_get_native(w)), node, &all);
+            gdk_texture_download(texture, reinterpret_cast<guchar*>(pixels.data()), static_cast<gsize>(width) * 4);
+            g_object_unref(texture);
+            gsk_render_node_unref(node);
+        }
+        return pixels;
     }
     /// A new button takes no click at once
     static void letButtonsAge() { xoj::test::runMainLoop(350); }

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>  // for any_of, find_if
+#include <atomic>     // for atomic
 #include <cstddef>    // for size_t
 #include <deque>      // for deque
 #include <functional>
@@ -182,6 +183,11 @@ public:
         return this->aliveFlag.bind(std::move(fn));
     }
 
+    /// The pixels of the pictures which the plugin holds, see xoj.image
+    const std::shared_ptr<std::atomic<size_t>>& getPictureAllowance() const { return pictureAllowance; }
+    /// Calls `run` with whether the picture can be read, from the main loop, once
+    void tellPicture(std::shared_ptr<const LuaFunction> run, bool readable);
+
     /// Adds a text which a toolbar layout can place. Nothing if the id is taken
     void registerPlaceholder(const std::string& id, const std::string& description);
     /// @return false if this plugin has no text of this id
@@ -312,8 +318,9 @@ public:
     void removePanel(const std::string& id);
     /// nullptr if there is none
     std::shared_ptr<xoj::plugin::ScriptPanel> findPanel(const std::string& id) const;
-    /// @param withKeyboard whether its list gets the keyboard
-    void showPanel(const std::string& id, bool withKeyboard);
+    /// Whether showing a panel moves the keyboard into it: always, or only if it was not on screen
+    enum class Keyboard { TAKE, IF_NEW };
+    void showPanel(const std::string& id, Keyboard keyboard);
 
     static constexpr size_t MAX_FIELD_GROUPS = 16;
     /// Gives the group its number. @return why it cannot be added, or an empty text
@@ -475,6 +482,7 @@ private:
     /// Runs `fn` from the main loop when that may be so again. `source` is what is waited with, if with any
     void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
     void fireTimer(int timer);
+    void deliverPicture(int answer);
     /// runProtected() with the time which a callback has
     bool runCallback(int nargs, bool report);
     /**
@@ -529,6 +537,14 @@ private:
     int lastTimer = 0;
     std::map<int, std::unique_ptr<xoj::plugin::ScriptProcess>> processes;  ///< By their number
     int lastProcess = 0;
+    struct PictureAnswer {
+        std::shared_ptr<const LuaFunction> run;
+        bool readable = false;
+        xoj::util::GSourceURef source;  ///< Of the call
+    };
+    std::map<int, PictureAnswer> pictureAnswers;  ///< Which wait to be told
+    int lastPictureAnswer = 0;
+    std::shared_ptr<std::atomic<size_t>> pictureAllowance = std::make_shared<std::atomic<size_t>>(0);
     std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
     int lastFieldGroup = 0;
     std::vector<xoj::form::PickedFile> pickedInDialogs;
