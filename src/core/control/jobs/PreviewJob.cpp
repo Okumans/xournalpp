@@ -2,8 +2,7 @@
 
 #include <algorithm>  // for max
 #include <memory>     // for __s...
-#include <mutex>      // for mutex
-#include <utility>    // for exchange
+#include <utility>    // for move
 #include <vector>     // for vector
 
 #include <glib-object.h>  // for g_o...
@@ -29,16 +28,27 @@
 PreviewJob::PreviewJob(SidebarPreviewBaseEntry* sidebar): sidebarPreview(sidebar) {
     if (sidebar) {
         this->params = {
-                std::max(1, sidebar->imageWidth), std::max(1, sidebar->imageHeight),
-                std::max(1, sidebar->DPIscaling), sidebar->getPreviewZoom(),
-                sidebar->targetRecolor(),         sidebar->lastRequest,
-                sidebar->getRenderType(),         sidebar->getLayer(),
+                std::max(1, sidebar->imageWidth),
+                std::max(1, sidebar->imageHeight),
+                std::max(1, sidebar->DPIscaling),
+                sidebar->getPreviewZoom(),
+                sidebar->targetRecolor(),
+                sidebar->picture->getVersion(),
+                sidebar->getRenderType(),
+                sidebar->getLayer(),
                 sidebar->sidebar->getCache(),
+                sidebar->sidebar->getControl()->getDocument(),
+                sidebar->page,
+                sidebar->picture,
         };
     }
 }
 
-PreviewJob::~PreviewJob() { this->sidebarPreview = nullptr; }
+PreviewJob::~PreviewJob() {
+    // These may be the last references, and this the worker
+    Util::releaseInUiThread(std::move(this->params.page));
+    Util::releaseInUiThread(std::move(this->params.picture));
+}
 
 void PreviewJob::onDelete() { this->sidebarPreview = nullptr; }
 
@@ -60,19 +70,15 @@ void PreviewJob::initGraphics() {
 void PreviewJob::finishPaint() {
     // The context holds a reference: the surface is to be released by the UI thread only
     this->cr.reset();
-    SidebarPreviewBaseEntry::Miniature previous;
-    {
-        auto lock = std::lock_guard(this->sidebarPreview->drawingMutex);
-        previous = std::exchange(this->sidebarPreview->miniature, {std::move(this->buffer), this->params.recolor,
-                                                                   this->params.dpiScale, this->params.request});
-    }
+    auto previous = this->params.picture->exchange(
+            {std::move(this->buffer), this->params.recolor, this->params.dpiScale, this->params.version});
     // GTK may still hold a render node that was painted from the old picture
     Util::releaseInUiThread(std::move(previous.surface));
-    Util::execInUiThread([btn = this->sidebarPreview->button]() { gtk_widget_queue_draw(btn.get()); });
+    Util::execInUiThread([picture = this->params.picture]() { picture->queueDraw(); });
 }
 
 bool PreviewJob::drawPage() {
-    Document& doc = *this->sidebarPreview->sidebar->getControl()->getDocument();
+    Document& doc = *this->params.document;
     xoj::view::PdfPart pdf;
     bool drawn = false;
     const bool finished = xoj::drawWithPdf(
@@ -87,7 +93,7 @@ bool PreviewJob::drawPage() {
                 }
                 xoj::util::CairoSaveGuard const saveGuard(cr.get());
                 clipToPage();
-                return xoj::view::PdfPartRequest::of(*this->sidebarPreview->page, cr.get(), visibility);
+                return xoj::view::PdfPartRequest::of(*this->params.page, cr.get(), visibility);
             },
             [&] { drawn = drawLocked(pdf); },
             [this](const std::function<void()>& work) { return runOutsideLane(work); });
@@ -103,7 +109,7 @@ bool PreviewJob::drawPage() {
 }
 
 bool PreviewJob::drawLocked(const xoj::view::PdfPart& pdf) {
-    ConstPageRef page = this->sidebarPreview->page;
+    ConstPageRef page = this->params.page;
     DocumentView view;
     const Layer::Index layer = this->params.layer;
 
@@ -160,12 +166,12 @@ bool PreviewJob::drawLocked(const xoj::view::PdfPart& pdf) {
 void PreviewJob::clipToPage() {
     // Only render within the preview page. Without this, the when preview jobs attempt
     // to clear the display, we fill a region larger than the inside of the preview page!
-    cairo_rectangle(cr.get(), 0, 0, this->sidebarPreview->page->getWidth(), this->sidebarPreview->page->getHeight());
+    cairo_rectangle(cr.get(), 0, 0, this->params.page->getWidth(), this->params.page->getHeight());
     cairo_clip(cr.get());
 }
 
 void PreviewJob::run() {
-    if (this->sidebarPreview == nullptr) {
+    if (!this->params.picture) {
         return;
     }
 

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <utility>
 
 #include "control/Control.h"
@@ -38,8 +39,14 @@ constexpr double DRAG_ICON_SCALE = 0.6;
 constexpr size_t MAX_COLUMNS = 7;
 /// Large enough for its miniature to be wider than any page number
 constexpr double PROBE_PAGE_SIZE = 600;
-/// For the pictures of pages which are out of sight: some hundred of them, at twice the scale a quarter of that
-constexpr size_t MAX_KEPT_BYTES = 32 << 20;
+
+size_t bytesOf(const SidebarPreviewPicture& picture) {
+    const auto miniature = picture.get();
+    cairo_surface_t* surface = miniature.surface.get();
+    return surface ? static_cast<size_t>(cairo_image_surface_get_stride(surface)) *
+                             static_cast<size_t>(cairo_image_surface_get_height(surface)) :
+                     0;
+}
 }  // namespace
 
 SidebarPreviewPages::SidebarPreviewPages(Control* control): SidebarPreviewBase(control, MENUS, TOOLBAR_ID) {
@@ -210,13 +217,9 @@ xoj::widgets::FlowLayout::Size SidebarPreviewPages::getItemSize(size_t index) co
 GtkWidget* SidebarPreviewPages::makeItem(size_t index) {
     Page& page = this->pages[index];
     page.card = std::make_unique<SidebarPreviewPageEntry>(this, page.page, index);
-    if (page.kept.surface) {
-        if (page.keptIsOld) {
-            page.card->restoreMiniature(std::move(page.kept));
-        } else {
-            page.card->adoptMiniature(std::move(page.kept));
-        }
-        page.kept = {};
+    if (page.kept) {
+        page.card->takePicture(page.kept);
+        page.kept.reset();
     }
     attachCardControllers(page.card.get());
     syncCard(index);
@@ -225,38 +228,33 @@ GtkWidget* SidebarPreviewPages::makeItem(size_t index) {
 
 void SidebarPreviewPages::dropItem(size_t index) {
     Page& page = this->pages[index];
-    page.kept = page.card->getMiniature();
-    page.keptIsOld = !page.card->isMiniatureFinished();
+    page.kept = page.card->getPicture();
+    page.kept->removePlaceholder();
     page.keptSince = ++this->keptCount;
-    if (page.kept.request == 0 && page.keptIsOld) {
-        page.kept = {};  // Only an empty page
-    }
     page.card.reset();
     limitKeptMiniatures();
 }
 
+size_t SidebarPreviewPages::getKeptBytes() const {
+    return std::accumulate(this->pages.begin(), this->pages.end(), size_t{0},
+                           [](size_t sum, const Page& page) { return sum + (page.kept ? bytesOf(*page.kept) : 0); });
+}
+
 void SidebarPreviewPages::limitKeptMiniatures() {
-    const auto bytes = [](const Page& page) {
-        cairo_surface_t* surface = page.kept.surface.get();
-        return surface ? static_cast<size_t>(cairo_image_surface_get_stride(surface)) *
-                                 static_cast<size_t>(cairo_image_surface_get_height(surface)) :
-                         0;
-    };
-    std::vector<Page*> keeping;
-    size_t total = 0;
-    for (Page& page: this->pages) {
-        if (page.kept.surface) {
-            keeping.push_back(&page);
-            total += bytes(page);
-        }
-    }
+    size_t total = getKeptBytes();
     if (total <= MAX_KEPT_BYTES) {
         return;
     }
+    std::vector<Page*> keeping;
+    for (Page& page: this->pages) {
+        if (page.kept) {
+            keeping.push_back(&page);
+        }
+    }
     std::sort(keeping.begin(), keeping.end(), [](Page* a, Page* b) { return a->keptSince < b->keptSince; });
     for (Page* page: keeping) {
-        total -= bytes(*page);
-        page->kept = {};
+        total -= std::min(total, bytesOf(*page->kept));
+        page->kept.reset();
         if (total <= MAX_KEPT_BYTES * 3 / 4) {
             break;
         }
@@ -266,9 +264,10 @@ void SidebarPreviewPages::limitKeptMiniatures() {
 void SidebarPreviewPages::lookChanged() {
     const auto update = [](SidebarPreviewPageEntry& card) { card.updateNumberingStyle(); };
     for (auto& page: this->pages) {
-        page.keptIsOld = true;
         if (page.card) {
             update(*page.card);
+        } else if (page.kept) {
+            page.kept->contentChanged();
         }
     }
     for (const auto& probe: this->probes) {
@@ -486,7 +485,7 @@ void SidebarPreviewPages::pageSizeChanged(size_t page) {
         return;
     }
     Page& p = this->pages[page];
-    p.kept = {};
+    p.kept.reset();
     if (p.card) {
         p.card->updateSize();
         p.card->repaint();
@@ -500,9 +499,10 @@ void SidebarPreviewPages::pageChanged(size_t page) {
         return;
     }
     Page& p = this->pages[page];
-    p.keptIsOld = true;
     if (p.card) {
         p.card->repaint();
+    } else if (p.kept) {
+        p.kept->contentChanged();
     }
 }
 

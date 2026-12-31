@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <tuple>  // for ignore
 
 #include "control/Control.h"
 #include "control/settings/Settings.h"
@@ -93,10 +94,7 @@ auto SidebarPreviewPageEntry::miniatureSize(const XojPage& page, double maxZoom)
 
 void SidebarPreviewPageEntry::updateSize() {
     SidebarPreviewBaseEntry::updateSize();
-    {
-        std::lock_guard lock(this->drawingMutex);
-        this->miniature = {};
-    }
+    std::ignore = this->picture->exchange({});
 }
 
 GtkWidget* SidebarPreviewPageEntry::getWidget() const { return this->item.get(); }

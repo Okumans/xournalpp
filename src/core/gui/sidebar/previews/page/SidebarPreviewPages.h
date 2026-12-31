@@ -54,6 +54,11 @@ public:
     void clearMultiSelection();
     void selectAllPages();
 
+    /// The most memory for the pictures of pages which are out of sight: some hundred of them, at twice the scale a
+    /// quarter of that
+    static constexpr size_t MAX_KEPT_BYTES = 32 << 20;
+    size_t getKeptBytes() const;
+
 public:
     // DocumentListener interface
     void pageSizeChanged(size_t page) override;
@@ -105,9 +110,8 @@ private:
     struct Page {
         PageRef page;
         std::unique_ptr<SidebarPreviewPageEntry> card;  ///< Only in and near the visible part of the list
-        /// The finished picture of the card which was here, for the next one
-        SidebarPreviewBaseEntry::Miniature kept;
-        bool keptIsOld = false;  ///< The page has changed since
+        /// Of the card which was here, for the next one. A job may still be drawing it
+        std::shared_ptr<SidebarPreviewPicture> kept;
         uint64_t keptSince = 0;
     };
     /// The pages of the document in the order the sidebar has been told of

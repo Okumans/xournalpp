@@ -171,8 +171,8 @@ namespace {
 /// Is in its lane until told to go on, then works outside of it until released
 class LateOutsideJob: public Job {
 public:
-    explicit LateOutsideJob(void* source): source(source) {}
-    JobType getType() override { return JOB_TYPE_PREVIEW; }
+    LateOutsideJob(JobType type, void* source): type(type), source(source) {}
+    JobType getType() override { return type; }
     void* getSource() override { return source; }
 
     std::promise<void> inLane;
@@ -192,6 +192,7 @@ protected:
     }
 
 private:
+    JobType type;
     void* source;
 };
 
@@ -199,7 +200,7 @@ private:
 class OutsideSourceJob: public Job {
 public:
     OutsideSourceJob(Source& source, std::atomic<int>& lateUses): source(source), lateUses(lateUses) {}
-    JobType getType() override { return JOB_TYPE_PREVIEW; }
+    JobType getType() override { return JOB_TYPE_RENDER; }
     void* getSource() override { return &source; }
 
 protected:
@@ -221,20 +222,47 @@ TEST(Scheduler, AJobWhichGoesOutsideWhileItsSourceIsRemovedIsTold) {
     XournalScheduler scheduler;
     scheduler.start();
     int source = 0;
-    auto* job = new LateOutsideJob(&source);
-    scheduler.addJob(job, JOB_PRIORITY_HIGH);
+    auto* job = new LateOutsideJob(JOB_TYPE_RENDER, &source);
+    scheduler.addJob(job, JOB_PRIORITY_URGENT);
     job->inLane.get_future().wait();
-    auto removed = std::async(std::launch::async,
-                              [&] { scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(&source)); });
+    auto removed =
+            std::async(std::launch::async, [&] { scheduler.removePage(reinterpret_cast<XojPageView*>(&source)); });
     EXPECT_EQ(removed.wait_for(200ms), std::future_status::timeout) << "the job is in its lane: to be waited for";
     job->goOutside.set_value();
     job->outside.get_future().wait();
     EXPECT_EQ(removed.wait_for(5s), std::future_status::ready);
-    // The entry is deleted here
+    // The view is deleted here
     job->release.set_value();
-    EXPECT_FALSE(job->sourceIsThere.get_future().get()) << "the job goes on with a deleted entry";
+    EXPECT_FALSE(job->sourceIsThere.get_future().get()) << "the job goes on with a deleted view";
     scheduler.stop();
     job->unref();
+}
+
+/// An entry of the sidebar goes away while the user scrolls. Its running job has all it needs, one in the queue goes
+TEST(Scheduler, ASidebarEntryIsRemovedWithoutWaitingForItsRunningJob) {
+    XournalScheduler scheduler;
+    scheduler.start();
+    std::atomic<int> lateRuns{0};
+    Source source;
+    auto* running = new LateOutsideJob(JOB_TYPE_PREVIEW, &source);
+    scheduler.addJob(running, JOB_PRIORITY_HIGH);
+    running->inLane.get_future().wait();
+    auto* queued = new SourceJob(JOB_TYPE_PREVIEW, source, lateRuns);
+    scheduler.addJob(queued, JOB_PRIORITY_HIGH);
+    queued->unref();
+
+    auto removed = std::async(std::launch::async, [&] {
+        scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(&source));
+        source.removed = true;
+    });
+    EXPECT_EQ(removed.wait_for(5s), std::future_status::ready);
+    running->goOutside.set_value();
+    running->release.set_value();
+    EXPECT_FALSE(running->sourceIsThere.get_future().get()) << "nobody wants the rest of it";
+    scheduler.finishTask();
+    scheduler.stop();
+    running->unref();
+    EXPECT_EQ(lateRuns, 0);
 }
 
 /// The same without any help: how often the removal meets it
@@ -248,11 +276,11 @@ TEST(Scheduler, NoJobComesBackToARemovedSource) {
     for (int i = 0; i < 50000; ++i) {
         Source& source = sources.emplace_back();
         auto* job = new OutsideSourceJob(source, lateUses);
-        scheduler.addJob(job, JOB_PRIORITY_HIGH);
+        scheduler.addJob(job, JOB_PRIORITY_URGENT);
         job->unref();
         const auto until = std::chrono::steady_clock::now() + std::chrono::nanoseconds(delay(random));
         while (std::chrono::steady_clock::now() < until) {}
-        scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(&source));
+        scheduler.removePage(reinterpret_cast<XojPageView*>(&source));
         source.removed = true;
     }
     scheduler.stop();
@@ -364,27 +392,33 @@ TEST(Scheduler, FinishTaskWaitsForAJobWhichIsBackBeforeItLooks) {
 }
 
 namespace {
-/// In its lane, outside of it, and back, twice. Whoever removes the source may delete it afterwards
+/// In its lane, outside of it, and back, twice. Whoever removes the source may delete it afterwards: a preview job has
+/// what it needs of it for itself
 class WanderingJob: public Job {
 public:
-    WanderingJob(JobType type, std::shared_ptr<int>* source): type(type), source(source) {}
+    WanderingJob(JobType type, std::shared_ptr<int>* source): type(type), source(source), kept(*source) {}
     JobType getType() override { return type; }
     void* getSource() override { return source; }
 
 protected:
     void run() override {
         for (int i = 0; i < 2; ++i) {
-            ++**source;  // The address sanitizer sees it if it is deleted
+            use();
             if (!runOutsideLane([] { std::this_thread::yield(); })) {
                 return;
             }
         }
-        ++**source;
+        use();
     }
 
 private:
+    void use() {
+        ++*(type == JOB_TYPE_PREVIEW ? kept : *source);  // The address sanitizer sees it if it is deleted
+    }
+
     JobType type;
     std::shared_ptr<int>* source;
+    std::shared_ptr<int> kept;
 };
 }  // namespace
 
@@ -460,7 +494,7 @@ TEST(Scheduler, AFinishedJobLeavesNothingToWaitFor) {
     job->unref();
 
     int other = 0;
-    auto* next = new LateOutsideJob(&other);
+    auto* next = new LateOutsideJob(JOB_TYPE_PREVIEW, &other);
     scheduler.addJob(next, JOB_PRIORITY_HIGH);
     next->inLane.get_future().wait();
     auto removed = std::async(std::launch::async, [&] {
@@ -473,15 +507,6 @@ TEST(Scheduler, AFinishedJobLeavesNothingToWaitFor) {
     EXPECT_TRUE(next->sourceIsThere.get_future().get());
     scheduler.stop();
     next->unref();
-}
-
-TEST(Scheduler, NoPreviewJobOfARemovedSidebarEntryRunsAfterwards) {
-    EXPECT_EQ(jobsOutlivingTheirSource(JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH,
-                                       [](XournalScheduler& scheduler, Source* source) {
-                                           // Only compared, never dereferenced
-                                           scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(source));
-                                       }),
-              0);
 }
 
 TEST(Scheduler, NoRenderJobOfARemovedPageRunsAfterwards) {

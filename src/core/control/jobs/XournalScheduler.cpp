@@ -20,13 +20,14 @@ XournalScheduler::XournalScheduler() { this->name = "XournalScheduler"; }
 XournalScheduler::~XournalScheduler() = default;
 
 void XournalScheduler::removeSidebar(SidebarPreviewBaseEntry* preview) {
-    // Wait for running jobs to finish: Currently running jobs may still be
-    //  using `preview`, and, as such, it is not completely removed.
-    bool waitForTaskCompletion = true;
-    removeSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH, waitForTaskCompletion);
+    // A running job has all it needs for itself: scrolling through the sidebar must not wait for a page to be drawn
+    removeSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH, false);
 }
 
-void XournalScheduler::removePage(XojPageView* view) { removeSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT); }
+void XournalScheduler::removePage(XojPageView* view) {
+    // A running job uses the view
+    removeSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT, true);
+}
 
 void XournalScheduler::removeAllJobs() {
     std::lock_guard lock{this->jobQueueMutex};
