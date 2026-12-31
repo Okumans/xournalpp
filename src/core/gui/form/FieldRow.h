@@ -9,6 +9,7 @@
 #pragma once
 
 #include <functional>  // for function
+#include <optional>    // for optional
 #include <string>      // for string
 #include <vector>      // for vector
 
@@ -58,6 +59,10 @@ public:
     virtual const PickedFile* getPicked() const { return nullptr; }
     /// Takes over what is typed and not finished
     virtual void commit() {}
+    /// What is typed and not finished, taken out of the row so that it does not become the value
+    virtual std::optional<std::string> takeUnfinished() { return std::nullopt; }
+    /// Puts it into the row which takes its place
+    virtual void resume(const std::string& unfinished) {}
     /// Whether the user is at something which ends if the row leaves its box: composed text of an input method, or a
     /// window or list which the row has opened
     virtual bool isBusy() const { return composing; }

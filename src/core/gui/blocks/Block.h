@@ -10,6 +10,7 @@
 
 #include <functional>  // for function
 #include <memory>  // for shared_ptr, unique_ptr
+#include <optional>  // for optional
 #include <span>    // for span
 #include <string>  // for string
 #include <vector>  // for vector
@@ -91,6 +92,8 @@ public:
     virtual void activate(const std::string& key) = 0;
     /// The user has changed the value of the field of this key
     virtual void userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) = 0;
+    /// The keyboard has left the field of this key
+    virtual void userLeft(const std::string& key) {}
     /// Another field may be refused by the last change, or be no more
     virtual void recheckFields() = 0;
     /// Those of all fields, by their id
@@ -115,6 +118,12 @@ public:
     virtual void update(const Block& now) = 0;
     /// Its state has a value from elsewhere: it is shown at once
     virtual void refresh() {}
+    /// What was measured is to be measured anew: the panel is narrower or wider now
+    virtual void forgetLayout() {}
+    /// What the user has typed and not finished, which is not to be lost with this widget. Takes it out of it
+    virtual std::optional<std::string> takeUnfinished() { return std::nullopt; }
+    /// Puts that into the widget which takes its place
+    virtual void resume(const std::string& unfinished) {}
     /// Whether the user is at something which taking the widget out would end, such as composed text or a window
     virtual bool isBusy() const { return false; }
     /// @param run the widgets of one kind which follow each other in a box, this one first: they may lay out alike

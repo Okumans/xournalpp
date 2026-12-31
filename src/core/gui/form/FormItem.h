@@ -34,10 +34,15 @@ public:
     bool isTouched() const { return touched; }
     bool isStrict() const { return strict; }
     /// What is shown below the field. Empty: nothing is wrong
-    const std::string& getMessage() const { return message; }
+    const std::string& getMessage() const { return message.empty() ? unstored : message; }
 
     /// The user has given the field a value
-    void typed() { touched = true; }
+    void typed() {
+        touched = true;
+        unstored.clear();
+    }
+    /// What the user gave is shown but was not stored, and no check says so. Empty: nothing of that kind
+    void notStored(std::string why) { unstored = std::move(why); }
     /// The value of the user is taken over by whoever asks. @return whether there was one
     bool takeTouched() { return std::exchange(touched, false); }
     /// A check has decided. @param keeps whether the field is asked again with each change from now on
@@ -52,6 +57,7 @@ private:
     bool touched = false;  ///< by the user
     bool strict = false;   ///< It was refused once: asked again with each change
     std::string message;
+    std::string unstored;  ///< See notStored()
 };
 
 class FormItem final {
@@ -61,6 +67,7 @@ public:
         std::function<void()> submitted;      ///< Enter in a text or a number
         std::function<void()> layoutChanged;  ///< A message came or went
         std::function<bool()> takesEnter{};   ///< Of a text of several lines, see FieldRow::Listener
+        std::function<void()> left{};         ///< The keyboard went to something else
     };
 
     /**

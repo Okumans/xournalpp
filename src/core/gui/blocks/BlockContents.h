@@ -36,6 +36,8 @@ public:
     bool isUnstored() const { return unstored; }
     /// `change` has not heard of the value
     bool hasChange() const { return changed; }
+    /// Of a setting: it was changed elsewhere while the user typed here. What they typed is stored when they leave
+    bool isHeldBack() const { return heldBack; }
     /// The file the user picked for this value, or nullptr
     const form::PickedFile* getPicked() const { return picked ? &*picked : nullptr; }
     /// Of `change`, in a row
@@ -47,12 +49,17 @@ public:
     void typed(json::Value given, bool tells, const form::PickedFile* file);
     /// The script has set it
     void setByScript(json::Value given);
-    /// A setting was stored or changed elsewhere. @return whether the field takes it
-    bool settingChanged(const json::Value& stored);
-    /// The setting was stored, or refused
-    void storeAnswered(bool accepted) { unstored = !accepted; }
+    /// The setting of this field may have another value now. @param typing whether the user is typing in the field
+    /// @return whether the field shows something else than before, or says so
+    bool settingChanged(const json::Value& stored, bool typing = false);
+    /// The setting was stored, or refused. @param why what is to be told at once, if `check` does not tell it
+    void storeAnswered(bool accepted, const std::string& why = {});
+    /// The user has left the field: what was held back is to be stored
+    void release() { heldBack = false; }
     /// `change` is to be called `in` a while
     void delayChange(guint source) { delayed = source; }
+    /// That while is over: the source is no more
+    void changeDue() { delayed.consume(); }
     /// `change` is called now. @return false if there is nothing to tell, or it has failed too often
     bool takeChange();
     void changeAnswered(bool ok) { failures = ok ? 0 : failures + 1; }
@@ -63,6 +70,9 @@ private:
     json::Value value;
     form::FieldMemory memory;
     std::optional<form::PickedFile> picked;
+    std::optional<json::Value> storedSeen;  ///< Of a setting: what it was last known to have
+    bool heldBack = false;                  ///< See isHeldBack()
+    bool renewed = false;                   ///< The content was set again since the user last changed the value
     unsigned revision = 0;
     bool hasValue = false;
     bool unstored = false;
@@ -94,6 +104,8 @@ public:
     void flush();
     /// Calls what a press on the block of this key does
     void activate(const std::string& key);
+    /// The user has left the field of this key
+    void userLeft(const std::string& key);
     /// The setting of this name has another value
     void settingChanged(const std::string& name, const json::Value& value);
     /// The block is to get the keyboard, by the view which shows it, if that is soon
@@ -134,12 +146,15 @@ public:
     std::function<void()> changed;
     /// The value of the field of this key came from elsewhere: its control takes it at once, before the next key
     std::function<void(const std::string& key)> valueSet;
+    /// Whether the user is typing in the field of this key now
+    std::function<bool(const std::string& key)> isTypedIn;
 
 private:
-    /// Stores what was refused and is accepted now, of all settings but the one of this key
-    void storeRefused(const std::string& except);
-    /// @return why the value of this field cannot be stored, or an empty text: then it is
-    std::string store(const FieldPart& part, const json::Value& value, const form::PickedFile* picked) const;
+    /// Stores what was refused and is accepted now, until nothing more is: one value may wait for another.
+    /// @param except not tried before something else was stored. @return whether something was stored
+    bool storeRefused(const std::string& except);
+    /// Stores the value of the field, if `check` and the setting take it. @return whether they do
+    bool store(const FieldPart& part, FieldState& state, const form::PickedFile* picked) const;
     /// Calls `change` of this field
     void tellChange(const std::string& key);
     void changeSoon(const std::string& key, FieldState& state, unsigned delayMs);

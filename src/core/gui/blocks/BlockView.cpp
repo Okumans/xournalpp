@@ -83,6 +83,12 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
             found->second.widget->refresh();
         }
     };
+    contents->isTypedIn = [this](const std::string& key) {
+        const auto found = widgets.find(key);
+        GtkWidget* focus = focusOf(root.get());
+        return found != widgets.end() && gtk_widget_get_mapped(root.get()) &&
+               (GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus)) && isInside(focus, found->second.widget->widget());
+    };
     // A panel which is hidden waits for nobody: what waits is shown
     g_signal_connect(root.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
                          auto* self = static_cast<BlockView*>(d);
@@ -101,6 +107,7 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
 BlockView::~BlockView() {
     contents->changed = {};
     contents->valueSet = {};
+    contents->isTypedIn = {};
     g_signal_handlers_disconnect_by_data(root.get(), this);
 }
 
@@ -131,6 +138,9 @@ void BlockView::notePanelWidth(int width) {
                             gtk_widget_add_css_class(self->holder, "blocks-narrow");
                         } else {
                             gtk_widget_remove_css_class(self->holder, "blocks-narrow");
+                        }
+                        for (const auto& [key, entry]: self->widgets) {
+                            entry.widget->forgetLayout();
                         }
                         resizeAll(self->holder);
                     }
@@ -177,6 +187,16 @@ void BlockView::activate(const std::string& key) {
     alive.post([this, key]() {
         const auto held = contents;  // What is called may take this view away
         commitFields();
+        // What waits to hear of a value is called before the fields are asked, and what it does is shown
+        const auto stillHere = alive.token();
+        held->flush();
+        if (!stillHere) {
+            return;
+        }
+        if (pending) {
+            pending.cancel();
+            update();
+        }
         const Block* block = held->find(key);
         if (!block || (block->needsValid() && !validateFields())) {
             return;
@@ -188,6 +208,8 @@ void BlockView::activate(const std::string& key) {
 void BlockView::userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) {
     contents->userChanged(key, value, picked);
 }
+
+void BlockView::userLeft(const std::string& key) { contents->userLeft(key); }
 
 json::Object BlockView::values() const { return contents->values(); }
 
@@ -305,8 +327,14 @@ void BlockView::update() {
     const xoj::util::WidgetSPtr held(focus, xoj::util::ref);
     std::function<bool()> giveBack = [focus]() -> bool { return gtk_widget_grab_focus(focus); };
     // Only for a block which goes to another place: the others are left as they are
-    if (const auto fate = fates.find(focused); focusedWidget && fate != fates.end() && fate->second != Fate::STAYS) {
+    if (const auto fate = fates.find(focused);
+        focusedWidget && fate != fates.end() && (fate->second == Fate::MOVES || fate->second == Fate::CARRIED)) {
         giveBack = widgets.at(focused).widget->keepKeyboard(focus);
+    }
+    // A widget which is made anew takes over what the user has typed into the old one
+    std::optional<std::string> unfinished;
+    if (const auto fate = fates.find(focused); focusedWidget && fate != fates.end() && fate->second == Fate::MADE) {
+        unfinished = widgets.at(focused).widget->takeUnfinished();
     }
     takeOut(fates);
     std::erase_if(widgets, [&](const auto& entry) {
@@ -322,6 +350,9 @@ void BlockView::update() {
         sayNews(*content);
     }
 
+    if (unfinished) {
+        widgets.at(focused).widget->resume(*unfinished);
+    }
     recheckFields();
     if (!hadKeyboard) {
         giveRequestedFocus();

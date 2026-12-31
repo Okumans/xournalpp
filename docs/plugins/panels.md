@@ -98,7 +98,7 @@ show()
 | `kind` | Options |
 |---|---|
 | `label` | `text` (needed); `size`, `bold`, `style`: `heading`, `dimmed`, `success`, `warning`, `error`; `font`, `color`, `background`, `padding` |
-| `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled` |
+| `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled`; `needsValid`, see below |
 | `row` | blocks side by side, at most 8, no list; `gap`, `padding`, `align`, `background` |
 | `column` | blocks below each other; `gap`, `padding`, `align`, `grow`, `background` |
 | `space` | free room. One above and one below bring a block to the middle |
@@ -207,13 +207,19 @@ the sidebar shows another tab.
 `values` holds the values of all fields, by their ids. `change` has 200 ms: keep longer work for `run`. It may edit the
 document, but each call is a step of undo of its own, so a plugin should rather do that in `run`. A change while the
 program is busy, as during a save, is told afterwards. An error in `change` is shown once; after three errors in a row
-it is not called any more for this field.
+it is not called any more for this field, until the content is set again and the user changes the field again.
 
-A button with `needsValid = true` asks all fields first, and does not run while one of them is refused. A field with
-`enabled = false` is not asked, but its value is in `values` all the same. The `run` of a button gets `values` too.
+A button with `needsValid = true` first calls each `change` which waits, then asks all fields, and does not run while one
+of them is refused. A field with `enabled = false` is not asked, but its value is in `values` all the same. The `run` of
+a button gets `values` too.
 
-A text holds at most 65000 letters. Of what is typed or pasted, as much as fits is taken; a script which gives more gets
-an error. A `check` only looks at the values: `panel:setContent`, `panel:setRows` and `panel:setValue` are errors in it.
+A text holds at most 65000 letters, and a text of one line at most 65534 bytes, which is about 21000 letters of Thai or
+Chinese. Of what is typed or pasted, as much as fits is taken; a script which gives more gets an error. Lines end with
+`\n` in what is read: `\r` and other control characters are turned into line ends or spaces, so a value which was read
+can always be set again.
+
+A `check` only looks at the values: `panel:setContent`, `panel:setRows`, `panel:setValue`, `xoj.settings.set` and
+`xoj.settings.remove` are errors in it. A `check` which itself fails with an error accepts the value.
 
 While the user is in the middle of something which moving a field would end, such as a window for a color or a file or a
 character which is composed, content which moves that field is shown once it is done.
@@ -223,7 +229,10 @@ keyboard, letters are typed into it and choose no tool.
 
 **A setting of the plugin** is shown by its name in place of a block: `"stampWidth"` is the setting `stampWidth` of
 `xoj.settings.add`. It is stored as soon as the user changes it, and follows a change made in the Preferences. It must
-be one which the Preferences show.
+be one which the Preferences show. A value which its `check` refuses is shown but not stored, and is stored as soon as
+another change makes it valid. If the setting is changed elsewhere, the field takes the new value and drops the refused
+one; while the user is typing in the field, what they type stays until they leave. `panel:setValue` on a setting does
+not ask its `check`.
 
 ## Headings
 

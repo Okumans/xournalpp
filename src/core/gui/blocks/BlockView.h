@@ -60,6 +60,7 @@ private:
 
     void activate(const std::string& key) override;
     void userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) override;
+    void userLeft(const std::string& key) override;
     void recheckFields() override;
     json::Object values() const override;
     void leave() override { leaveView(); }

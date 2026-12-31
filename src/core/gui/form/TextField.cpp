@@ -1,4 +1,3 @@
-#include <algorithm>  // for any_of, replace_if
 #include <cmath>      // for round
 
 #include <adwaita.h>
@@ -16,17 +15,53 @@ namespace {
 
 bool isControl(unsigned char c) { return c < 0x20 || c == 0x7f; }
 
-/// A pasted text can have several lines
-std::string onOneLine(std::string text) {
-    std::replace_if(text.begin(), text.end(), isControl, ' ');
-    return text;
+/**
+ * A text as a field keeps it: lines end with "\n" only, and what else is no letter is a space. In a text of one line
+ * the end of a line is a space too, and a tab. So each text which was typed or pasted can be set again
+ */
+std::string clean(const std::string& text, bool oneLine) {
+    std::string result;
+    result.reserve(text.size());
+    for (size_t i = 0; i < text.size(); ++i) {
+        char c = text[i];
+        if (c == '\r') {
+            if (i + 1 < text.size() && text[i + 1] == '\n') {
+                ++i;
+            }
+            c = '\n';
+        }
+        const bool stays = !oneLine && (c == '\n' || c == '\t');
+        result += isControl(static_cast<unsigned char>(c)) && !stays ? ' ' : c;
+    }
+    return result;
+}
+std::string onOneLine(const std::string& text) { return clean(text, true); }
+
+/// The most letters of a text
+constexpr int MOST_LETTERS = 65000;
+/// A GtkEntry, which shows a text of one line, holds no more bytes than this
+constexpr size_t MOST_BYTES_OF_A_LINE = 65534;
+
+bool isTooLong(const std::string& text, bool oneLine) {
+    return g_utf8_strlen(text.c_str(), static_cast<gssize>(text.size())) > MOST_LETTERS ||
+           (oneLine && text.size() > MOST_BYTES_OF_A_LINE);
 }
 
-/// The most letters of a text. A GtkEntry holds no more than 65535
-constexpr int MOST_LETTERS = 65000;
-
-bool isTooLong(const std::string& text) {
-    return g_utf8_strlen(text.c_str(), static_cast<gssize>(text.size())) > MOST_LETTERS;
+/// Into an entry, which limits what is typed and pasted, but what is shown must not be cut by that
+void showInEntry(GtkWidget* entry, const std::string& text) {
+    auto* editable = GTK_EDITABLE(entry);
+    auto* inner = GTK_TEXT(gtk_editable_get_delegate(editable));
+    // Setting the same text would move the cursor
+    if (text != gtk_editable_get_text(editable)) {
+        gtk_text_set_max_length(inner, 0);  // It may have been stored by hand
+        gtk_editable_set_text(editable, text.c_str());
+    }
+    const bool fits = !isTooLong(text, true);
+    if (fits) {
+        gtk_text_set_max_length(inner, MOST_LETTERS);
+    }
+    // One which the entry cannot hold is cut here: it cannot be changed, so it is not stored like this
+    gtk_editable_set_editable(editable, fits);
 }
 
 class TextRow final: public FieldRow {
@@ -38,12 +73,7 @@ public:
     }
 
 private:
-    void display(const json::Value& value) override {
-        const auto& text = std::get<std::string>(value.data);
-        gtk_editable_set_text(GTK_EDITABLE(getWidget()), text.c_str());
-        // One which the entry cannot hold is cut here: it cannot be changed, so it is not stored like this
-        gtk_editable_set_editable(GTK_EDITABLE(getWidget()), !isTooLong(text));
-    }
+    void display(const json::Value& value) override { showInEntry(getWidget(), std::get<std::string>(value.data)); }
     json::Value read() const override { return {onOneLine(gtk_editable_get_text(GTK_EDITABLE(getWidget())))}; }
 };
 
@@ -51,7 +81,6 @@ private:
 class TextCompact final: public FieldRow {
 public:
     TextCompact(): FieldRow(gtk_entry_new()) {
-        gtk_entry_set_max_length(GTK_ENTRY(getWidget()), MOST_LETTERS);
         gtk_editable_set_width_chars(GTK_EDITABLE(getWidget()), 1);
         changesWith(getWidget(), "changed");
         useTextOf(getWidget());
@@ -59,20 +88,7 @@ public:
     std::function<bool()> keepKeyboard(GtkWidget* of) override { return keepCursor(of); }
 
 private:
-    void display(const json::Value& value) override {
-        const auto& text = std::get<std::string>(value.data);
-        // Setting the same text would move the cursor
-        if (text != gtk_editable_get_text(GTK_EDITABLE(getWidget()))) {
-            // The limit cuts what is typed and pasted. It would cut this too, which may have been stored by hand
-            gtk_entry_set_max_length(GTK_ENTRY(getWidget()), 0);
-            gtk_editable_set_text(GTK_EDITABLE(getWidget()), text.c_str());
-        }
-        const bool fits = !isTooLong(text);
-        if (fits) {
-            gtk_entry_set_max_length(GTK_ENTRY(getWidget()), MOST_LETTERS);
-        }
-        gtk_editable_set_editable(GTK_EDITABLE(getWidget()), fits);
-    }
+    void display(const json::Value& value) override { showInEntry(getWidget(), std::get<std::string>(value.data)); }
     json::Value read() const override { return {onOneLine(gtk_editable_get_text(GTK_EDITABLE(getWidget())))}; }
 };
 
@@ -184,7 +200,7 @@ private:
         const auto text = xoj::util::OwnedCString::assumeOwnership(gtk_text_buffer_get_text(buffer, &from, &to, true));
         return text.get();
     }
-    json::Value read() const override { return {textOfView()}; }
+    json::Value read() const override { return {clean(textOfView(), false)}; }
 
     int lines;
     GtkWidget* view;
@@ -225,20 +241,20 @@ public:
 
     std::optional<json::Value> accept(const json::Value& value) const override {
         const auto* text = std::get_if<std::string>(&value.data);
-        // With several lines there may be tabs: they are pasted
-        const auto refused = [this](unsigned char c) {
-            return isControl(c) && !(lines > 1 && (c == '\n' || c == '\t'));
-        };
-        const bool fits = text && !isTooLong(*text) && std::none_of(text->begin(), text->end(), refused);
-        return fits ? std::optional(value) : std::nullopt;
+        if (!text) {
+            return std::nullopt;
+        }
+        std::string cleaned = clean(*text, lines <= 1);
+        return isTooLong(cleaned, lines <= 1) ? std::nullopt : std::optional(json::Value{std::move(cleaned)});
     }
     std::optional<json::Value> repair(const json::Value& value) const override {
         const auto* text = std::get_if<std::string>(&value.data);
-        return text ? std::optional(json::Value{lines > 1 ? *text : onOneLine(*text)}) : std::nullopt;
+        return text ? std::optional(json::Value{clean(*text, lines <= 1)}) : std::nullopt;
     }
     std::string describeValues() const override {
-        return std::string(lines > 1 ? "a text" : "a text of one line") + " of at most " +
-               std::to_string(MOST_LETTERS) + " letters";
+        const std::string letters = " of at most " + std::to_string(MOST_LETTERS) + " letters";
+        return lines > 1 ? "a text" + letters :
+                           "a text of one line" + letters + " and " + std::to_string(MOST_BYTES_OF_A_LINE) + " bytes";
     }
     bool hasEnter() const override { return true; }
     unsigned changeDelayMs() const override { return 300; }

@@ -81,6 +81,9 @@ void FormItem::recheck(const json::Object& all) {
 }
 
 void FormItem::left() {
+    if (listener.left) {
+        listener.left();
+    }
     if (!memory.isTouched() || memory.isStrict()) {
         return;
     }
@@ -99,7 +102,7 @@ void FormItem::left() {
 
 void FormItem::show(const std::string& text, bool announce) {
     memory.checked(text, !text.empty() && row->getOwnRefusal().empty());
-    present(text, announce);
+    present(memory.getMessage(), announce);
 }
 
 void FormItem::present(const std::string& text, bool announce) {

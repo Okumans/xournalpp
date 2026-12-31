@@ -23,6 +23,7 @@ void FieldState::fromElsewhere(json::Value given) {
     memory.reset();
     picked.reset();
     unstored = false;
+    heldBack = false;
     changed = false;
     delayed.cancel();
 }
@@ -30,11 +31,22 @@ void FieldState::fromElsewhere(json::Value given) {
 void FieldState::contentSet(const form::Field& field, const json::Value* stored) {
     if (!hasValue) {
         value = stored ? *stored : field.getDefault();
+        storedSeen = stored ? std::optional(*stored) : std::nullopt;
         hasValue = true;
         return;
     }
+    renewed = true;
     // The options may be others now
-    json::Value now = stored && !unstored ? *stored : field.effective(&value);
+    json::Value now = field.effective(&value);
+    if (stored) {
+        // What was refused stays, as long as the options allow it: whether the setting has changed is told apart
+        if (unstored && form::isSame(now, value)) {
+            return;
+        }
+        now = *stored;
+        storedSeen = *stored;
+        unstored = false;
+    }
     if (!form::isSame(now, value)) {
         fromElsewhere(std::move(now));
     }
@@ -42,6 +54,11 @@ void FieldState::contentSet(const form::Field& field, const json::Value* stored)
 
 void FieldState::typed(json::Value given, bool tells, const form::PickedFile* file) {
     value = std::move(given);
+    // The user is at it again: a `change` which failed may be another one by now
+    if (std::exchange(renewed, false)) {
+        failures = 0;
+    }
+    heldBack = false;
     memory.typed();
     picked = file ? std::optional(*file) : std::nullopt;
     changed = changed || tells;
@@ -49,13 +66,32 @@ void FieldState::typed(json::Value given, bool tells, const form::PickedFile* fi
 
 void FieldState::setByScript(json::Value given) { fromElsewhere(std::move(given)); }
 
-bool FieldState::settingChanged(const json::Value& stored) {
-    // What the user is at stays
-    if (unstored || form::isSame(value, stored)) {
+bool FieldState::settingChanged(const json::Value& stored, bool typing) {
+    const bool news = !storedSeen || !form::isSame(stored, *storedSeen);
+    storedSeen = stored;
+    if (form::isSame(value, stored)) {
+        if (!unstored) {
+            return false;
+        }
+        unstored = heldBack = false;
+        memory.reset();
+        return true;
+    }
+    // What was refused stays while the setting does, and while the user types: then it is stored when they leave
+    if (unstored && (!news || typing)) {
+        heldBack = heldBack || news;
         return false;
     }
     fromElsewhere(stored);
     return true;
+}
+
+void FieldState::storeAnswered(bool accepted, const std::string& why) {
+    unstored = !accepted;
+    if (accepted) {
+        storedSeen = value;
+    }
+    memory.notStored(why);
 }
 
 bool FieldState::takeChange() {
@@ -148,7 +184,7 @@ std::string BlockContents::setValue(const Block& block, const json::Value& given
     std::string refusal;
     if (part.store) {
         refusal = part.store(state->getValue(), nullptr);
-        state->storeAnswered(refusal.empty());
+        state->storeAnswered(refusal.empty(), refusal);
     }
     if (valueSet) {
         valueSet(key);
@@ -160,38 +196,60 @@ std::string BlockContents::setValue(const Block& block, const json::Value& given
     return refusal;
 }
 
-std::string BlockContents::store(const FieldPart& part, const json::Value& value,
-                                 const form::PickedFile* picked) const {
+bool BlockContents::store(const FieldPart& part, FieldState& state, const form::PickedFile* picked) const {
+    const json::Value value = state.getValue();
     std::string refusal = part.spec.field->refusal(value);
     if (refusal.empty() && part.spec.check) {
         refusal = part.spec.check(value, values());
     }
-    return refusal.empty() ? part.store(value, picked) : refusal;
+    if (!refusal.empty()) {
+        state.storeAnswered(false);  // The form says why, when the user leaves the field
+        return false;
+    }
+    const std::string why = part.store(value, picked);
+    state.storeAnswered(why.empty(), why);
+    return why.empty();
 }
 
-void BlockContents::storeRefused(const std::string& except) {
+bool BlockContents::storeRefused(const std::string& except) {
     if (storing) {
-        return;
+        return false;
     }
-    std::vector<std::string> waiting;
-    for (const auto& [key, block]: blocks) {
-        const auto state = fieldState(*block);
-        if (state && key != except && block->field()->store && state->isUnstored()) {
-            waiting.push_back(key);
+    std::vector<std::string> settings;  // In the order of the panel
+    const std::function<void(const Block&)> visit = [&](const Block& block) {
+        if (block.field() && block.field()->store) {
+            settings.push_back(keyOf(block));
         }
-    }
-    if (waiting.empty()) {
-        return;
+        for (const auto& child: block.children()) {
+            visit(*child);
+        }
+    };
+    if (content) {
+        visit(*content);
     }
     const auto held = content;
     storing = true;
-    for (const std::string& key: waiting) {
-        const Block* block = find(key);
-        if (const auto state = block ? fieldState(*block) : nullptr) {
-            state->storeAnswered(store(*block->field(), state->getValue(), state->getPicked()).empty());
+    bool any = false;
+    // Each pass which goes on has stored one more, so there is an end
+    bool again = true;
+    for (bool first = true; again; first = false) {
+        again = false;
+        for (const std::string& key: settings) {
+            const Block* block = find(key);
+            const auto state = block ? fieldState(*block) : nullptr;
+            if (!state || !state->isUnstored() || state->isHeldBack() || (first && key == except)) {
+                continue;
+            }
+            if (store(*block->field(), *state, state->getPicked())) {
+                again = any = true;
+                if (valueSet) {
+                    valueSet(key);
+                }
+            }
         }
     }
     storing = false;
+    return any;
 }
 
 void BlockContents::userChanged(const std::string& key, const json::Value& value, const form::PickedFile* picked) {
@@ -203,17 +261,51 @@ void BlockContents::userChanged(const std::string& key, const json::Value& value
     const auto self = shared_from_this();
     const auto held = content;  // Storing may make the script set another content
     const FieldPart& part = *block->field();
-    state->typed(value, part.change != nullptr, picked);
+    // The control may be of the field as it was before, such as a list which is still open
+    std::optional<json::Value> given = part.spec.field->accept(value);
+    if (!given) {
+        if (const auto repaired = part.spec.field->repair(value)) {
+            given = part.spec.field->accept(*repaired);
+        }
+    }
+    if (!given) {
+        if (changed) {
+            changed();
+        }
+        return;
+    }
+    state->typed(std::move(*given), part.change != nullptr, picked);
     if (picked && part.picked) {
         part.picked(*picked);
     }
     if (part.store) {
-        state->storeAnswered(store(part, value, picked).empty());
+        store(part, *state, picked);
     }
     if (part.change) {
         changeSoon(key, *state, part.spec.field->changeDelayMs());
     }
+    if (storeRefused(key) && changed) {
+        changed();
+    }
+}
+
+void BlockContents::userLeft(const std::string& key) {
+    const Block* block = find(key);
+    const auto state = block ? fieldState(*block) : nullptr;
+    if (!state || !state->isHeldBack()) {
+        return;
+    }
+    const auto self = shared_from_this();
+    const auto held = content;
+    state->release();
+    store(*block->field(), *state, state->getPicked());
     storeRefused(key);
+    if (valueSet) {
+        valueSet(key);
+    }
+    if (changed) {
+        changed();
+    }
 }
 
 void BlockContents::changeSoon(const std::string& key, FieldState& state, unsigned delayMs) {
@@ -225,6 +317,10 @@ void BlockContents::changeSoon(const std::string& key, FieldState& state, unsign
             G_PRIORITY_DEFAULT, delayMs,
             +[](gpointer d) -> gboolean {
                 const auto due = *static_cast<Due*>(d);
+                const Block* block = due.contents->find(due.key);
+                if (const auto state = block ? due.contents->fieldState(*block) : nullptr) {
+                    state->changeDue();
+                }
                 due.contents->tellChange(due.key);
                 return G_SOURCE_REMOVE;
             },
@@ -294,18 +390,20 @@ void BlockContents::activate(const std::string& key) {
 }
 
 void BlockContents::settingChanged(const std::string& name, const json::Value& value) {
-    const Block* block = findField(name);
-    const auto state = block && block->field()->store ? fieldState(*block) : nullptr;
-    if (!state || !state->settingChanged(value)) {
-        return;
-    }
     const auto self = shared_from_this();
-    const std::string key = keyOf(*block);
-    if (valueSet) {
-        valueSet(key);
+    const auto held = content;
+    const Block* block = findField(name);
+    bool taken = false;
+    if (const auto state = block && block->field()->store ? fieldState(*block) : nullptr) {
+        const std::string key = keyOf(*block);
+        taken = state->settingChanged(value, isTypedIn && isTypedIn(key));
+        if (taken && valueSet) {
+            valueSet(key);
+        }
     }
-    storeRefused(key);
-    if (changed) {
+    // Any setting may be what another one waits for, also one which is not shown here
+    const bool stored = storeRefused("");
+    if ((taken || stored) && changed) {
         changed();
     }
 }

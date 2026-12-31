@@ -231,7 +231,8 @@ public:
         formItem = std::make_unique<form::FormItem>(
                 block.part.spec, std::move(row), this->state->getMemory(), [this]() { return this->host.values(); },
                 form::FormItem::Listener{
-                        [this]() { changed(); }, [this]() { entered(); }, {}, [this]() { return runs; }});
+                        [this]() { changed(); }, [this]() { entered(); }, {}, [this]() { return runs; },
+                        [this]() { this->host.userLeft(this->key); }});
         layout.message = formItem->getMessage();
         gtk_widget_add_css_class(layout.message, "blocks-reading");
         // A choice and a switch are as wide as they are
@@ -265,6 +266,13 @@ public:
     void update(const Block& now) override;
     void refresh() override;
     bool isBusy() const override { return formItem->getRow().isBusy(); }
+    void forgetLayout() override {
+        if (layout.alike) {
+            layout.alike->forget();
+        }
+    }
+    std::optional<std::string> takeUnfinished() override { return formItem->getRow().takeUnfinished(); }
+    void resume(const std::string& unfinished) override { formItem->getRow().resume(unfinished); }
     void shareLayout(std::span<BlockWidget* const> run) override;
     std::function<bool()> keepKeyboard(GtkWidget* of) override {
         auto giveBack = formItem->getRow().keepKeyboard(of);
@@ -280,6 +288,7 @@ private:
         form::FieldRow& row = formItem->getRow();
         host.userChanged(key, row.getValue(), row.getPicked());
         host.recheckFields();
+        formItem->showMemory();  // Storing may have something to say
     }
     /// Enter: a key which is only held presses nothing further
     void entered() {
@@ -331,11 +340,14 @@ void FieldWidget::update(const Block& now) {
 void FieldWidget::refresh() {
     // Only what came from elsewhere goes over what is in the control: what the user types stays
     form::FieldRow& row = formItem->getRow();
+    if (seen != state->getRevision()) {
+        formItem->cancelCheck();  // What the user had left there is gone
+    }
     if (seen != state->getRevision() || !form::isSame(row.getValue(), state->getValue())) {
         seen = state->getRevision();
         row.show(state->getValue());
-        formItem->showMemory();
     }
+    formItem->showMemory();
 }
 
 void FieldWidget::shareLayout(std::span<BlockWidget* const> run) {

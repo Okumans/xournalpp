@@ -39,6 +39,13 @@ class EditRefused: public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
+
+/// A check asks about a value and changes nothing: what it changed would be checked again, without an end
+inline void refuseInCheck(lua_State* L, const char* name) {
+    if (Plugin::getPluginFromLua(L)->isChecking()) {
+        throw ScriptError(std::string(name) + " cannot be called from the \"check\" of a field");
+    }
+}
 }  // namespace xoj::plugin
 
 /**

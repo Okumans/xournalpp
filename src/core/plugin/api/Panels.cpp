@@ -210,13 +210,6 @@ static int applib_panelsAdd(lua_State* L) {
     return 1;
 }
 
-/// A check asks about a value and changes nothing: what it changed would be checked again, without an end
-static void refuseInCheck(lua_State* L, const char* name) {
-    if (Plugin::getPluginFromLua(L)->isChecking()) {
-        throw ScriptError(std::string(name) + " cannot be called from the \"check\" of a field");
-    }
-}
-
 /**
  * Gives the panel all its rows. Those it had before are gone. What is on the screen stays where it is, the marked row
  * stays marked, and the keyboard stays on its row, if there is still a row with this `id`.
@@ -238,7 +231,7 @@ static void refuseInCheck(lua_State* L, const char* name) {
  * Example: panel:setRows{ { id = 1, label = "First page", target = xoj.document.page(1) } }
  */
 static int applib_panelSetRows(lua_State* L) {
-    refuseInCheck(L, "Panel:setRows");
+    xoj::plugin::refuseInCheck(L, "Panel:setRows");
     lua_settop(L, 2);
     const auto panel = checkPanel(L);
     const auto count = xoj::plugin::api::lengthOfList(L, 2);
@@ -309,7 +302,7 @@ static int applib_panelSetRows(lua_State* L) {
  * }
  */
 static int applib_panelSetContent(lua_State* L) {
-    refuseInCheck(L, "Panel:setContent");
+    xoj::plugin::refuseInCheck(L, "Panel:setContent");
     lua_settop(L, 2);
     const auto panel = checkPanel(L);
     if (!lua_istable(L, 2)) {
@@ -397,7 +390,7 @@ static int applib_panelValue(lua_State* L) {
  * Example: panel:setValue("formula", "x^2")
  */
 static int applib_panelSetValue(lua_State* L) {
-    refuseInCheck(L, "Panel:setValue");
+    xoj::plugin::refuseInCheck(L, "Panel:setValue");
     lua_settop(L, 3);
     const auto panel = checkPanel(L);
     std::string problem;

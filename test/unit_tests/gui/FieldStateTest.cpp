@@ -89,15 +89,59 @@ TEST(FieldState, whatTheScriptSetsHasNothingOfTheUser) {
     expectNothingOfTheUser(state);
 }
 
-TEST(FieldState, aRefusedSettingDoesNotTakeWhatIsStoredElsewhere) {
+TEST(FieldState, aRefusedSettingGivesWayToWhatIsStoredElsewhere) {
     FieldState state;
     use(state);
-    EXPECT_FALSE(state.settingChanged({int64_t(3)}));
-    EXPECT_TRUE(xoj::form::isSame(state.getValue(), {int64_t(50)}));
-    state.storeAnswered(true);
     EXPECT_TRUE(state.settingChanged({int64_t(3)}));
     EXPECT_TRUE(xoj::form::isSame(state.getValue(), {int64_t(3)}));
     expectNothingOfTheUser(state);
+}
+
+TEST(FieldState, whatTheUserTypesStaysWhenTheSettingChangesElsewhere) {
+    FieldState state;
+    use(state);
+    EXPECT_FALSE(state.settingChanged({int64_t(3)}, true));
+    EXPECT_TRUE(xoj::form::isSame(state.getValue(), {int64_t(50)}));
+    EXPECT_TRUE(state.isHeldBack());
+    state.release();
+    EXPECT_FALSE(state.settingChanged({int64_t(3)})) << "the setting has not changed since";
+    EXPECT_TRUE(xoj::form::isSame(state.getValue(), {int64_t(50)}));
+}
+
+TEST(FieldState, aRefusedSettingStaysWhileTheSettingStaysAsItWas) {
+    FieldState state;
+    const json::Value stored{int64_t(7)};
+    state.contentSet(*numberUpTo(100), &stored);
+    state.typed({int64_t(50)}, false, nullptr);
+    state.storeAnswered(false);
+    EXPECT_FALSE(state.settingChanged(stored));
+    EXPECT_TRUE(xoj::form::isSame(state.getValue(), {int64_t(50)}));
+}
+
+TEST(FieldState, whatTheSettingCannotKeepIsSaid) {
+    FieldState state;
+    use(state);
+    state.getMemory().reset();
+    state.storeAnswered(false, "It is too large to be stored");
+    EXPECT_EQ(state.getMemory().getMessage(), "It is too large to be stored");
+    state.storeAnswered(true);
+    EXPECT_EQ(state.getMemory().getMessage(), "");
+}
+
+TEST(FieldState, theFailuresOfAChangeStartAgainWithNewContentAndANewValue) {
+    FieldState state;
+    state.contentSet(*numberUpTo(100), nullptr);
+    for (int i = 0; i < 3; ++i) {
+        state.typed({int64_t(i)}, true, nullptr);
+        state.takeChange();
+        state.changeAnswered(false);
+    }
+    state.typed({int64_t(9)}, true, nullptr);
+    EXPECT_FALSE(state.takeChange()) << "without new content the user alone does not start it again";
+    state.contentSet(*numberUpTo(100), nullptr);
+    EXPECT_EQ(state.countFailures(), 3) << "content alone does not either: a change may set it";
+    state.typed({int64_t(8)}, true, nullptr);
+    EXPECT_TRUE(state.takeChange());
 }
 
 TEST(FieldState, aChangeIsTakenOnce) {
@@ -126,4 +170,15 @@ TEST(FieldState, aSuccessForgetsTheFailures) {
     state.changeAnswered(false);
     state.changeAnswered(true);
     EXPECT_EQ(state.countFailures(), 0);
+}
+
+TEST(FieldState, r2_aRefusedSettingWhichNewOptionsChangeShowsWhatIsStored) {
+    FieldState state;
+    const json::Value stored{int64_t(1)};
+    state.contentSet(*numberUpTo(100), &stored);
+    state.typed({int64_t(50)}, false, nullptr);
+    state.storeAnswered(false);
+    state.contentSet(*numberUpTo(10), &stored);
+    EXPECT_TRUE(state.isUnstored() || xoj::form::isSame(state.getValue(), stored))
+            << "10 is shown as stored, and 1 is";
 }
