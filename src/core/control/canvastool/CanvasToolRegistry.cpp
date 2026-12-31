@@ -30,9 +30,7 @@ auto CanvasToolRegistry::add(std::unique_ptr<CanvasTool> tool) -> std::optional<
         return std::nullopt;
     }
     const CanvasTool* added = tools.emplace_back(std::move(tool)).get();
-    for (auto* listener: std::vector(listeners)) {
-        listener->toolAdded(*added);
-    }
+    listeners.tell([&](CanvasToolListener& listener) { listener.toolAdded(*added); });
     return xoj::util::Registration(aliveFlag.bind([this, added]() { remove(added); }));
 }
 
@@ -43,9 +41,7 @@ void CanvasToolRegistry::remove(const CanvasTool* tool) {
     }
     const std::unique_ptr<CanvasTool> removed = std::move(*it);
     tools.erase(it);
-    for (auto* listener: std::vector(listeners)) {
-        listener->toolRemoved(*removed);
-    }
+    listeners.tell([&](CanvasToolListener& listener) { listener.toolRemoved(*removed); });
 }
 
 const CanvasTool* CanvasToolRegistry::find(std::string_view id) const {
@@ -70,8 +66,8 @@ const CanvasTool& CanvasToolRegistry::of(ToolType type) const {
 }
 
 auto CanvasToolRegistry::listen(CanvasToolListener& listener) -> xoj::util::Registration {
-    listeners.push_back(&listener);
-    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { std::erase(listeners, l); }));
+    listeners.add(&listener);
+    return xoj::util::Registration(aliveFlag.bind([this, l = &listener]() { listeners.remove(l); }));
 }
 
 }  // namespace xoj::canvastool

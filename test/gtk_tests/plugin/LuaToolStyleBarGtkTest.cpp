@@ -306,8 +306,8 @@ TEST_F(LuaToolStyleBarGtk, aButtonOfThePenUsesTheWidthAndLeavesTheBarOfTheChosen
     sendPen(BUTTON_RELEASE_EVENT, 2);
     EXPECT_EQ(shown(), ofThePen);
     ASSERT_FALSE(plugin.output().empty());
-    // As for every tool: a button has a color of its own, black if it was never set, and by default no size
-    EXPECT_EQ(plugin.output().back(), "000000 2.5");
+    // As for every tool: by default a button has neither a color nor a size of its own, those of the tool are used
+    EXPECT_EQ(plugin.output().back(), "33d17a 2.5");
 }
 
 Lines offered(ButtonRows& rows) {
