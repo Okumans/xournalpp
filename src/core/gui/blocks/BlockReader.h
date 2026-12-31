@@ -20,6 +20,7 @@
 
 #include "Block.h"       // for Block, Blocks, Action
 #include "Containers.h"  // for ListSpec
+#include "Picture.h"     // for Picture
 
 namespace xoj::blocks {
 
@@ -48,6 +49,10 @@ public:
     virtual std::unique_ptr<BlockSource> child(size_t index) = 0;
     /// An option which nobody has taken
     virtual std::optional<std::string> unknownOption() const = 0;
+
+    /// A number, also one which is not finite. A source which has no numbers or pictures leaves these
+    virtual std::optional<double> takeNumber(std::string_view) { return std::nullopt; }
+    virtual std::optional<Picture> takeImage(std::string_view) { return std::nullopt; }
 };
 
 class BlockReader;
@@ -73,6 +78,8 @@ public:
         size_t notShown = 0;
         size_t rows = MAX_ROWS;
         std::unordered_set<std::string> ids;
+        std::unordered_set<std::string> keys;  ///< Of buttons
+        PictureBudget pictures;
     };
 
     /// @param place where it stands, such as "3, 2". Empty for the content

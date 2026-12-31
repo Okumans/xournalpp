@@ -113,6 +113,8 @@ public:
     virtual bool hasEdges() const { return false; }
     /// What a press does, or nullptr
     virtual const Action* action() const { return nullptr; }
+    /// The key which presses it while the keyboard is in the panel, a keyval of ASCII or GDK_KEY_space, or 0
+    virtual guint shortcut() const { return 0; }
 
     virtual std::shared_ptr<BlockState> makeState() const { return nullptr; }
     virtual void updateState(BlockState&) const {}

@@ -19,9 +19,10 @@
 
 #include "api/Common.h"
 #include "api/Forms.h"               // for lengthOfList
-#include "api/Tables.h"              // for toDocumentTarget
+#include "api/Tables.h"              // for toDocumentTarget, toImage
 #include "gui/blocks/BlockReader.h"  // for BlockSource, readContent
 #include "gui/form/Field.h"          // for FormError
+#include "model/Drawing.h"             // for Drawing
 #include "plugin/LuaJson.h"          // for pushJson, JSON_STACK
 #include "plugin/Plugin.h"           // for Plugin, LuaFunction
 #include "util/StringUtils.h"        // for StringUtils
@@ -217,6 +218,34 @@ public:
         const bool value = lua_toboolean(L, -1);
         lua_pop(L, 1);
         return value;
+    }
+
+    std::optional<double> takeNumber(std::string_view name) override {
+        const int type = take(name);
+        if (type == LUA_TNIL) {
+            return std::nullopt;
+        }
+        if (type != LUA_TNUMBER) {
+            throw wrong(name, "a number");
+        }
+        const double value = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+        return value;
+    }
+
+    std::optional<xoj::blocks::Picture> takeImage(std::string_view name) override {
+        if (take(name) == LUA_TNIL) {
+            return std::nullopt;
+        }
+        const auto* image = xoj::plugin::api::toImage(L, -1);
+        if (!image) {
+            throw wrong(name, "a picture, from xoj.image()");
+        }
+        // The pixels stay while the block holds them, also if the script lets the picture go
+        xoj::blocks::Picture picture{
+                xoj::util::raii::CairoSurfaceSPtr(image->unpacked->imageOf(0), xoj::util::ref)};
+        lua_pop(L, 1);
+        return picture;
     }
 
     std::optional<std::string> takeId() override {

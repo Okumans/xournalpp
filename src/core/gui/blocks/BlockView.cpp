@@ -20,6 +20,7 @@
 #include "util/GtkUtil.h"          // for announce
 
 #include "BlockContents.h"  // for BlockContents, keyOf
+#include "ButtonKeys.h"     // for ButtonKeys
 #include "Colors.h"         // for useColors
 #include "Layout.h"         // for PANEL_HANDLE
 
@@ -127,6 +128,24 @@ void BlockView::addKeys() {
             this);
     gtk_widget_add_controller(holder, press);
     xoj::gui::HeldKeys::watch(holder);
+    buttonKeys = std::make_unique<ButtonKeys>(
+            holder,
+            [this](guint key) {
+                std::string found;
+                const std::function<void(const Block&)> search = [&](const Block& block) {
+                    if (found.empty() && block.shortcut() == key) {
+                        found = keyOf(block);
+                    }
+                    for (const auto& child: block.children()) {
+                        search(*child);
+                    }
+                };
+                if (const auto& content = contents->getContent()) {
+                    search(*content);
+                }
+                return found;
+            },
+            [this](const std::string& block) { activate(block); });
 
     GtkEventController* escape = gtk_event_controller_key_new();
     g_signal_connect(
