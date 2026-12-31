@@ -13,7 +13,6 @@
 #include <vector>
 
 #include <cairo.h>
-
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 

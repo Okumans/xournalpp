@@ -39,9 +39,8 @@ public:
         g_signal_connect(bar, "map",
                          G_CALLBACK(+[](GtkWidget*, gpointer self) { static_cast<ProgressWidget*>(self)->move(); }),
                          this);
-        g_signal_connect(bar, "unmap", G_CALLBACK(+[](GtkWidget*, gpointer self) {
-                             static_cast<ProgressWidget*>(self)->stop();
-                         }),
+        g_signal_connect(bar, "unmap",
+                         G_CALLBACK(+[](GtkWidget*, gpointer self) { static_cast<ProgressWidget*>(self)->stop(); }),
                          this);
         g_signal_connect(gtk_widget_get_settings(bar), "notify::gtk-enable-animations",
                          G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {

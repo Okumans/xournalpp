@@ -14,13 +14,13 @@
 #include <cairo.h>
 #include <gtest/gtest.h>
 
+#include "../gui/SidebarGtkFixture.h"  // for PoisonFreedMemory
 #include "model/Drawing.h"
 #include "model/PluginData.h"
 #include "model/Text.h"
 #include "undo/ElementSteps.h"
 #include "util/PathUtil.h"
 
-#include "../gui/SidebarGtkFixture.h"  // for PoisonFreedMemory
 #include "BlocksDriver.h"
 #include "DamagedPng.h"
 #include "ToastTexts.h"
@@ -59,9 +59,7 @@ protected:
         ASSERT_TRUE(gdk_pixbuf_save(p, (folder() / name).string().c_str(), type, &e, nullptr)) << (e ? e->message : "");
         g_object_unref(p);
     }
-    void add(const std::string& script) {
-        addPlugin("calltest", withBlocks(script), "api=2\npermissions=files\n");
-    }
+    void add(const std::string& script) { addPlugin("calltest", withBlocks(script), "api=2\npermissions=files\n"); }
     void open() {
         startWindow();
         openPanel();
@@ -100,7 +98,8 @@ protected:
 // ------------------------------------------------------------------------------------------------- pictures
 
 TEST_F(BlocksRepairs, aSideAboveWhatCairoHoldsIsAnErrorAtOnce) {
-    add("cmd('t', function() local ok, message = pcall(xoj.image, 'wide.png') report(tostring(ok) .. ' ' .. tostring(message)) end)");
+    add("cmd('t', function() local ok, message = pcall(xoj.image, 'wide.png') report(tostring(ok) .. ' ' .. "
+        "tostring(message)) end)");
     pixbuf("wide.png", 40000, 10, "png");
     open();
     run("t");
@@ -112,7 +111,8 @@ TEST_F(BlocksRepairs, aSideAboveWhatCairoHoldsIsAnErrorAtOnce) {
     DrawingItem item;
     item.type = DrawingItem::Type::Image;
     item.box = {0, 0, 1, 1};
-    item.image = std::make_shared<const std::string>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    item.image =
+            std::make_shared<const std::string>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     Drawing::Problem problem;
     EXPECT_FALSE(Drawing::make({item}, problem));
 }
