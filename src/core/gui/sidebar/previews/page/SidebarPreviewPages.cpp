@@ -66,6 +66,7 @@ SidebarPreviewPages::SidebarPreviewPages(Control* control): SidebarPreviewBase(c
             std::make_unique<SidebarReorderDnd>(GTK_SCROLLED_WINDOW(this->scrollableBox.get()), flowBox,
                                                 pageDragPayloadType(), static_cast<SidebarReorderDnd::Client&>(*this));
     this->list->followScroller(GTK_SCROLLED_WINDOW(this->scrollableBox.get()));
+    makeProbes();  // GTK can measure the list before it has pages
 
     // A selection that is not on screen does not count: the page actions follow
     for (size_t i = 0; i < this->mappingSignalIds.size(); ++i) {

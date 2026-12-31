@@ -743,6 +743,9 @@ TEST_F(SidebarManyPagesGtkTest, thePicturesOutOfSightDoNotPileUp) {
     gtk_window_set_default_size(GTK_WINDOW(own), 700, 900);
     {
         SidebarPreviewPages previews(control.get());
+        int least = 0;
+        gtk_widget_measure(previews.getWidget(), GTK_ORIENTATION_HORIZONTAL, -1, &least, nullptr, nullptr, nullptr);
+        EXPECT_GT(least, 0) << "measured without pages";
         gtk_window_set_child(GTK_WINDOW(own), previews.getWidget());
         gtk_window_present(GTK_WINDOW(own));
         previews.enableSidebar();
