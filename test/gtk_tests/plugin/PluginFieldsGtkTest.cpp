@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <clocale>
 #include <map>
 #include <string>
 #include <utility>
@@ -19,6 +20,7 @@
 #include "control/tools/EditSelection.h"
 #include "control/toolstyle/ToolController.h"
 #include "gui/form/Field.h"
+#include "gui/sidebar/BuiltInTabs.h"
 
 #include "BlocksDriver.h"
 #include "ChooserDriver.h"
@@ -344,14 +346,16 @@ set{ { kind = 'number', id = 'from', label = 'To', min = -10, max = 10, default 
 
 TEST_F(PluginFields, valuesAreThereWithoutAWidget) {
     startWith(withBlocks(TYPING));
-    control->getSidebar()->selectTab("page-preview");
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    ASSERT_FALSE(content() && gtk_widget_get_mapped(content()));
     settle();
     run("put");
     run("ask");
     openPanel();
     EXPECT_EQ(typed("text q"), "put");
     type("text q", "!");
-    control->getSidebar()->selectTab("page-preview");
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    ASSERT_FALSE(content() && gtk_widget_get_mapped(content()));
     settle();
     run("again");
     run("ask");
@@ -527,7 +531,8 @@ set{ { kind = 'text', id = 'name', label = 'Name', required = true },
     EXPECT_EQ(output(), (Lines{"stop", "draw x"}));
     // The message stays with a new content, and goes when the panel is built anew
     gtk_editable_set_text(GTK_EDITABLE(textOfField("text name")), "");
-    control->getSidebar()->selectTab("page-preview");
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    ASSERT_FALSE(content() && gtk_widget_get_mapped(content()));
     settle();
     openPanel();
     EXPECT_EQ(messageOf("text name"), "Enter something here");
@@ -871,17 +876,24 @@ TEST_F(PluginFields, aFileWhichTheUserPicksMayBeReadAsAPicture) {
     cairo_surface_t* made = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 3, 2);
     ASSERT_EQ(cairo_surface_write_to_png(made, picture.string().c_str()), CAIRO_STATUS_SUCCESS);
     cairo_surface_destroy(made);
+    // Without the permission for files, so it cannot write the report either: what it found is shown in the panel
     addPlugin("calltest", withBlocks(R"LUA(
-set{ { kind = 'file', id = 'f', label = 'F' } }
-cmd('read', function() report(pcall(xoj.image, p:value('f')) and 'read' or 'refused') end)
-)LUA"), "api=2\n");  // Without the permission for files
+local field = { kind = 'file', id = 'f', label = 'F' }
+set{ field }
+cmd('name', function() p:setValue('f', PICTURE) end)
+cmd('read', function() set{ field, { kind = 'label', id = 'l', text = pcall(xoj.image, p:value('f')) and 'read' or 'refused' } } end)
+)LUA") + "PICTURE = [==[" + picture.string() + "]==]\n",
+              "api=2\npermissions=\n");
     startWindow();
     openPanel();
+    run("name");  // A script which names the file has not picked it
+    run("read");
+    EXPECT_TRUE(text("refused"));
     g_signal_emit_by_name(inField("file f", [](GtkWidget* w) { return GTK_IS_BUTTON(w); }), "clicked");
     answerChooser(picture);
     settle();
     run("read");
-    EXPECT_EQ(output(), Lines{"read"});
+    EXPECT_TRUE(text("read"));
     fs::remove(picture);
 }
 
@@ -890,7 +902,8 @@ TEST_F(PluginFields, aFocusWhichWasAskedLongAgoIsDropped) {
 set{ { kind = 'text', id = 't', label = 'T' }, { kind = 'text', id = 'u', label = 'U' } }
 cmd('go', function() p:focus('u') end)
 )LUA"));
-    control->getSidebar()->selectTab("page-preview");
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    ASSERT_FALSE(content() && gtk_widget_get_mapped(content()));
     settle();
     gtk_widget_grab_focus(xournal->getWidget());
     run("go");
@@ -924,6 +937,65 @@ try{ 'own' }
 )LUA"));
     ASSERT_EQ(output().size(), 1U);
     EXPECT_NE(output().front().find("there is no setting with this name"), std::string::npos) << output().front();
+}
+
+GtkWidget* spinOf(GtkWidget* block);
+
+/// The decimal mark of another language, while this is there
+class DecimalComma {
+public:
+    DecimalComma(): before(setlocale(LC_NUMERIC, nullptr)), there(setlocale(LC_NUMERIC, "de_DE.utf8")) {}
+    ~DecimalComma() { setlocale(LC_NUMERIC, before.c_str()); }
+    const std::string before;
+    const bool there;
+};
+
+TEST_F(PluginFields, aNumberWithADecimalCommaIsTypedAndStaysOverAMove) {
+    startWith(withBlocks(R"LUA(
+local n = { kind = 'number', id = 'n', label = 'N', min = 0, max = 10, step = 0.5, default = 1 }
+set{ n }
+cmd('moved', function() set{ { kind = 'row', id = 'r', n } } end)
+cmd('ask', function() report(tostring(p:value('n'))) end)
+)LUA"));
+    const DecimalComma comma;
+    if (!comma.there) {
+        GTEST_SKIP() << "no locale de_DE here";
+    }
+    GtkWidget* number = spinOf(block("number n"));
+    ASSERT_TRUE(gtk_widget_grab_focus(number));
+    gtk_editable_set_text(GTK_EDITABLE(number), "2,5");
+    run("moved");
+    EXPECT_STREQ(gtk_editable_get_text(GTK_EDITABLE(number)), "2,5");
+    gtk_spin_button_update(GTK_SPIN_BUTTON(number));
+    settle();
+    run("ask");
+    EXPECT_EQ(output(), Lines{"2.5"});
+    EXPECT_STREQ(gtk_editable_get_text(GTK_EDITABLE(number)), "2,5");
+}
+
+TEST_F(PluginFields, aHalfTypedNumberDoesNoHarmWhenThePluginIsSwitchedOffOrTheProgramEnds) {
+    startWith(withBlocks(R"LUA(
+xoj.settings.add{ title = 'T', fields = { { kind = 'number', id = 'w', label = 'W', min = 10, max = 500,
+                                            default = 100 } } }
+set{ 'w', { kind = 'number', id = 'n', label = 'N', min = 10, max = 500, default = 100,
+            change = function(v) report('change ' .. v) end } }
+)LUA"));
+    const auto halfType = [&]() {
+        for (const char* key: {"number w", "number n"}) {
+            GtkWidget* number = spinOf(block(key));
+            ASSERT_TRUE(gtk_widget_grab_focus(number));
+            gtk_editable_set_text(GTK_EDITABLE(number), "4");
+        }
+    };
+    halfType();
+    plugins().setOn("calltest", false);
+    settle();
+    runMainLoop(500);
+    EXPECT_FALSE(content());
+    plugins().setOn("calltest", true);
+    settle();
+    openPanel();
+    halfType();  // And so the test ends: the program does too
 }
 
 GtkWidget* spinOf(GtkWidget* block) {
@@ -987,7 +1059,7 @@ cmd('ask', function() report(#p:value('t') .. ' ' .. #xoj.settings.get('t')) end
             "t", "\"" + std::string(150000, 'x') + "\"");
     openPanel();
     run("show");
-    EXPECT_EQ(typed("text t").size(), 150000U);
+    EXPECT_GT(typed("text t").size(), 65000U) << "as much as an entry holds, which is not all of it";
     EXPECT_FALSE(gtk_editable_get_editable(GTK_EDITABLE(textOfField("text t"))));
     run("ask");
     EXPECT_EQ(output(), Lines{"150000 150000"});
