@@ -308,7 +308,8 @@ TEST_F(PluginMessages, whoReadsTheEndStaysThereWhoScrolledUpStays) {
 fill(60)
 local answer = add{ markdown = true, busy = true, text = 'Start' }
 cmd('grow', function() for i = 1, 12 do answer.text = answer.text .. '\n\nAnd a further paragraph of words.' end show() end)
-cmd('more', function() add{ from = 'user', text = 'Another' } show() end)
+cmd('more', function() add{ text = 'Another' } show() end)
+cmd('ask', function() add{ from = 'user', text = 'And?' } show() end)
 show()
 )LUA"));
     ASSERT_TRUE(waitForAll(61));
@@ -336,6 +337,9 @@ show()
     EXPECT_EQ(inView(seen).origin.y, y);
     EXPECT_EQ(gtk_adjustment_get_value(scroll()), value);
     EXPECT_GT(distanceToEnd(), 0);
+    // A new question of the user brings the view to the end
+    run("ask");
+    EXPECT_EQ(distanceToEnd(), 0);
 }
 
 TEST_F(PluginMessages, theRowInSightStaysWhileOlderOnesCome) {
@@ -699,9 +703,21 @@ TEST_F(PluginMessages, afterALargerTextTheBubblesAndTheRowsOutOfSightFit) {
     dpi = dpi > 0 ? dpi : 96 * 1024;
     GtkWidget* word = find(messages().back(), "Wavelength");
     ASSERT_TRUE(word);
+    const auto tell = [&](const char* when) {
+        int least = 0, natural = 0;
+        gtk_widget_measure(word, GTK_ORIENTATION_HORIZONTAL, -1, &least, &natural, nullptr, nullptr);
+        PangoLayout* l = gtk_label_get_layout(GTK_LABEL(word));
+        int w = 0;
+        pango_layout_get_pixel_size(l, &w, nullptr);
+        std::printf("DBG %s: label %d, least %d natural %d, layout %d wide %d lines, column %d\n", when,
+                    gtk_widget_get_width(word), least, natural, w, pango_layout_get_line_count(l),
+                    gtk_widget_get_width(column()));
+    };
+    tell("before");
     g_object_set(settings, "gtk-xft-dpi", dpi * 3 / 2, nullptr);
     settle();
     runMainLoop(300);
+    tell("after");
     EXPECT_EQ(pango_layout_get_line_count(gtk_label_get_layout(GTK_LABEL(word))), 1);
     EXPECT_EQ(distanceToEnd(), 0);
     const double upper = gtk_adjustment_get_upper(scroll());

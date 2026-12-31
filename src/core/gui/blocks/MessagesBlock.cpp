@@ -168,14 +168,14 @@ private:
         }
         const int at = narrow();
         const int room = std::max(0, width - BUBBLE_FREE[at] - 2 * BUBBLE_X[at]);
-        // As wide as the longest line. Measured once for each text, room and font
-        const guint font = pango_context_get_serial(gtk_widget_get_pango_context(rich.widget()));
-        if (measuredFor != room || measuredWith != font) {
+        // As wide as the longest line. Measured once for each text and room, and anew for another font: then the
+        // width of the text on one line, which GTK keeps, is another one
+        int least = 0, natural = 0;
+        gtk_widget_measure(rich.widget(), GTK_ORIENTATION_HORIZONTAL, -1, &least, &natural, nullptr, nullptr);
+        if (measuredFor != room || measuredNatural != natural) {
             measuredFor = room;
-            measuredWith = font;
+            measuredNatural = natural;
             // A label may want a pixel or two more than its letters
-            int least = 0;
-            gtk_widget_measure(rich.widget(), GTK_ORIENTATION_HORIZONTAL, -1, &least, nullptr, nullptr, nullptr);
             longest = std::max(least, rich.longestLine(room));
             ++bubbleMeasures;
         }
@@ -246,7 +246,7 @@ private:
     RichText rich;
     Item shown;
     int measuredFor = -1;
-    guint measuredWith = 0;
+    int measuredNatural = 0;
     int longest = 0;
 };
 
