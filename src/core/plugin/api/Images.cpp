@@ -99,8 +99,7 @@ std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::st
  *                                switched off or loaded again
  * @return Image
  *
- * Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, message) if not ok then print(message) end end
- * })
+ * Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, why) print(ok, why) end })
  */
 static int applib_image(lua_State* L) {
     lua_settop(L, 2);

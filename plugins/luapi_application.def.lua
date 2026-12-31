@@ -1758,7 +1758,7 @@ function xoj.events.on(event, run) end
 ---                                switched off or loaded again
 --- @return Image
 --- 
---- Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, message) if not ok then print(message) end end })
+--- Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, why) print(ok, why) end })
 function xoj.image(name, opts?) end
 
 --- Adds a panel: a tab of the sidebar. What it shows is given with panel:setContent(), or for a
