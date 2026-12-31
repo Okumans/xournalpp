@@ -120,8 +120,10 @@ XournalView::XournalView(GtkScrolledWindow* parent, Control* control, ScrollHand
             [this](SettingsGroup changed) { onSettingsChanged(changed); });
 
     this->editsSubscription = control->getEvents().subscribe([this](const xoj::events::ChangeSet& changes) {
-        for (const PageRef& page: changes.editedPages) {
-            if (XojPageView* view = getViewFor(page)) {
+        // Not getViewFor() for each of them: opening a document counts as an edit of all its pages
+        for (const auto& view: this->viewPages) {
+            if (view->hasSearchResults() && std::find(changes.editedPages.begin(), changes.editedPages.end(),
+                                                      view->getPage()) != changes.editedPages.end()) {
                 view->refreshSearchResults();
             }
         }
