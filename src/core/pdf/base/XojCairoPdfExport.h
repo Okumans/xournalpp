@@ -50,11 +50,12 @@ private:
     /// Draws one PDF page of p: the given layers (hidden or not), or the visible ones. The caller holds the lock.
     void drawPdfPage(ConstPageRef p, const LayerRangeVector* layers, bool exportPdfBackground);
 
-    bool startPdf(const fs::path& file, bool exportOutline);
+    /// Call collectExportedPages before: the outline leads to the pages of the export
+    bool startPdf(const fs::path& file);
 #if CAIRO_VERSION >= CAIRO_VERSION_ENCODE(1, 16, 0)
     /**
      * Populate the outline of the generated PDF using the outline of the
-     * background PDF.
+     * background PDF. Needs exportedPages.
      *
      * This requires features available only in cairo 1.16 or newer.
      */

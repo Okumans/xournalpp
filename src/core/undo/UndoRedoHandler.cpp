@@ -239,39 +239,24 @@ auto UndoRedoHandler::redoDescription() -> std::string {
 }
 
 void UndoRedoHandler::fireUpdateUndoRedoButtons(const std::vector<PageRef>& pages) {
-    for (auto&& undoRedoListener: this->listener) {
-        undoRedoListener->undoRedoChanged();
-    }
+    this->listeners.tell([](UndoRedoListener& l) { l.undoRedoChanged(); });
 
     for (PageRef page: pages) {
         if (!page) {
             continue;
         }
 
-        for (auto&& undoRedoListener: this->listener) {
-            undoRedoListener->undoRedoPageChanged(page);
-        }
+        this->listeners.tell([&page](UndoRedoListener& l) { l.undoRedoPageChanged(page); });
     }
 }
 
-void UndoRedoHandler::addUndoRedoListener(UndoRedoListener* listener) { this->listener.emplace_back(listener); }
+void UndoRedoHandler::addUndoRedoListener(UndoRedoListener* listener) { this->listeners.add(listener); }
 
 auto UndoRedoHandler::addPostActionListener(PostActionHook hook) -> xoj::util::Registration {
-    auto owned = std::make_shared<PostActionHook>(std::move(hook));
-    this->postActionHooks->push_back(owned);
-    return xoj::util::Registration([weak = std::weak_ptr(this->postActionHooks), raw = owned.get()]() {
-        if (auto hooks = weak.lock()) {
-            std::erase_if(*hooks, [raw](const auto& h) { return h.get() == raw; });
-        }
-    });
+    return this->postActionHooks.add(std::move(hook));
 }
 
-void UndoRedoHandler::runPostActionHooks(const std::vector<PageRef>& pages) {
-    // A copy: a hook may add or remove one
-    for (const auto& hook: std::vector(*this->postActionHooks)) {
-        (*hook)(pages);
-    }
-}
+void UndoRedoHandler::runPostActionHooks(const std::vector<PageRef>& pages) { this->postActionHooks.tell(pages); }
 
 auto UndoRedoHandler::currentUndoActionId() const -> uint64_t {
     if (stack.head == stack.start) {

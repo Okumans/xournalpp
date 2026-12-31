@@ -223,13 +223,9 @@ auto ZoomControl::getScrollPositionAfterZoom() const -> xoj::util::Point<double>
            xoj::util::Point<double>(centeringPadding.x, centeringPadding.y);
 }
 
-void ZoomControl::addZoomListener(ZoomListener* l) { this->listener.emplace_back(l); }
+void ZoomControl::addZoomListener(ZoomListener* l) { this->listeners.add(l); }
 
-void ZoomControl::removeZoomListener(ZoomListener* l) {
-    if (auto it = std::find(this->listener.begin(), this->listener.end(), l); it != this->listener.end()) {
-        this->listener.erase(it);
-    }
-}
+void ZoomControl::removeZoomListener(ZoomListener* l) { this->listeners.remove(l); }
 
 void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalView* v, Control* c) {
     this->control = c;
@@ -342,15 +338,11 @@ void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalV
 }
 
 void ZoomControl::fireZoomChanged() {
-    for (ZoomListener* z: this->listener) {
-        z->zoomChanged();
-    }
+    this->listeners.tell([](ZoomListener& z) { z.zoomChanged(); });
 }
 
 void ZoomControl::fireZoomRangeValueChanged() {
-    for (ZoomListener* z: this->listener) {
-        z->zoomRangeValuesChanged();
-    }
+    this->listeners.tell([](ZoomListener& z) { z.zoomRangeValuesChanged(); });
 }
 
 auto ZoomControl::getZoom() const -> double { return this->zoom; }

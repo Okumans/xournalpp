@@ -416,14 +416,9 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 
 #ifdef ENABLE_AUDIO
     if (!(disableAudio || this->settings->isAudioDisabled())) {
-        try {
-            this->audioController = std::make_unique<AudioController>(*this->settings, *this);
-        } catch (const std::exception& e) {
-            XojMsgBox::showErrorToUser(
-                    GTK_WINDOW(win->getWindow()),
-                    FS(_F("Initialization of audio devices failed. You can disable audio support in Settings->Audio") %
-                       e.what()));
-        }
+        this->audioController = std::make_unique<AudioController>(
+                *this->settings, *this, [this](const std::string& error) { removeAudio(error); },
+                this->audioSystemInitializer);
     }
 #endif
 
@@ -498,6 +493,19 @@ void Control::runWhenWindowIsShown(std::function<void()> fn) {
         waitingForWindow.push_back(std::move(fn));
     }
 }
+
+#ifdef ENABLE_AUDIO
+void Control::removeAudio(const std::string& error) {
+    g_warning("Audio does not work: %s", error.c_str());
+    this->audioController.reset();
+    if (this->win) {
+        this->win->removeAudioControls();
+    }
+    XojMsgBox::showErrorToUser(
+            getGtkWindow(),
+            _("Initialization of audio devices failed. You can disable audio support in Settings->Audio"));
+}
+#endif
 
 void Control::windowShown() {
     isWindowShown = true;

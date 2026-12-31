@@ -93,6 +93,16 @@ void ToolMenuHandler::populate(const GladeSearchpath* gladeSearchPath) {
 
 ToolMenuHandler::~ToolMenuHandler() = default;
 
+void ToolMenuHandler::removeAudioItems() {
+    // The other audio buttons are skipped by load() when there is no audio; this one has an entry which plays
+    for (auto& item: toolItems) {
+        if (item->getId() == "SELECT") {
+            item = std::make_unique<ToolSelectCombocontrol>("SELECT", this->iconNameHelper,
+                                                            *this->control->getActionDatabase(), true);
+        }
+    }
+}
+
 void ToolMenuHandler::freeDynamicToolbarItems() { this->toolbarColorItems.clear(); }
 
 void ToolMenuHandler::unloadToolbar(GtkWidget* toolbar) {

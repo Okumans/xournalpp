@@ -488,22 +488,14 @@ void PluginController::scriptReturned(Plugin& plugin) {
 }
 
 xoj::util::Registration PluginController::listen(std::function<void(const std::string&)> changed) {
-    auto owned = std::make_shared<std::function<void(const std::string&)>>(std::move(changed));
-    listeners.push_back(owned.get());
-    return xoj::util::Registration(aliveFlag.bind([this, owned]() { std::erase(listeners, owned.get()); }));
+    return listeners.add(std::move(changed));
 }
 
 xoj::util::Registration PluginController::listenToLeavingFields(std::function<void(const PluginFieldGroup&)> leaving) {
-    auto owned = std::make_shared<std::function<void(const PluginFieldGroup&)>>(std::move(leaving));
-    leavingListeners.push_back(owned.get());
-    return xoj::util::Registration(aliveFlag.bind([this, owned]() { std::erase(leavingListeners, owned.get()); }));
+    return leavingListeners.add(std::move(leaving));
 }
 
-void PluginController::fieldsLeave(Plugin&, const PluginFieldGroup& group) {
-    for (auto* listener: leavingListeners) {
-        (*listener)(group);
-    }
-}
+void PluginController::fieldsLeave(Plugin&, const PluginFieldGroup& group) { leavingListeners.tell(group); }
 
 void PluginController::fieldsChanged(Plugin& plugin) {
     if (const Slot* slot = slotOf(plugin)) {
@@ -512,11 +504,7 @@ void PluginController::fieldsChanged(Plugin& plugin) {
     control->getStyleBarController()->notifyChanged();
 }
 
-void PluginController::notify(const std::string& id) {
-    for (auto* listener: listeners) {
-        (*listener)(id);
-    }
-}
+void PluginController::notify(const std::string& id) { listeners.tell(id); }
 
 #else
 PluginController::PluginController(Control* control): control(control) {}

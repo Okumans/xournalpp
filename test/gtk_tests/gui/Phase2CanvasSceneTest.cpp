@@ -260,8 +260,15 @@ TEST_F(Phase2CanvasSceneTest, RecolorMainViewUsesGpuColorMatrixWithoutDisablingC
     const int sx = static_cast<int>(std::round(gtk_adjustment_get_value(scroll->getHorizontal())));
     const int sy = static_cast<int>(std::round(gtk_adjustment_get_value(scroll->getVertical())));
     const auto pos = pv->getPixelPosition();
-    const int px = pos.x - sx + pv->getDisplayWidth() / 2;
-    const int py = pos.y - sy + pv->getDisplayHeight() / 2;
+    // The middle of the part of the page which the window shows: the whole page need not fit
+    const int left = std::max<int>(0, pos.x - sx);
+    const int right = std::min<int>(preImg.width, pos.x - sx + pv->getDisplayWidth());
+    const int top = std::max<int>(0, pos.y - sy);
+    const int bottom = std::min<int>(preImg.height, pos.y - sy + pv->getDisplayHeight());
+    ASSERT_LT(left, right);
+    ASSERT_LT(top, bottom);
+    const int px = (left + right) / 2;
+    const int py = (top + bottom) / 2;
     const ColorU8 prePage = preImg.rgb(px, py);
     const ColorU8 preBg = preImg.rgb(1, 1);
 

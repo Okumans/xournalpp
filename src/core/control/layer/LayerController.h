@@ -12,7 +12,6 @@
 #pragma once
 
 #include <cstddef>  // for size_t
-#include <list>     // for list
 #include <memory>   // for weak_ptr
 #include <string>   // for string
 
@@ -21,6 +20,7 @@
 #include "model/Layer.h"               // for Layer, Layer::Index
 #include "model/PageListener.h"        // for PageListener
 #include "model/PageRef.h"             // for PageRef
+#include "util/ListenerList.h"         // for ListenerList
 
 class LayerCtrlListener;
 class Control;
@@ -38,6 +38,7 @@ public:
 
     // Listener handling
 public:
+    /// Listeners may come and go while they are told something, see ListenerList
     void addListener(LayerCtrlListener* listener);
     void removeListener(LayerCtrlListener* listener);
     void fireRebuildLayerMenu();
@@ -135,7 +136,7 @@ private:
     Control* control;
     ShownPage shown;
 
-    std::list<LayerCtrlListener*> listener;
+    xoj::util::ListenerList<LayerCtrlListener> listeners;
 
     size_t selectedPage;
 
