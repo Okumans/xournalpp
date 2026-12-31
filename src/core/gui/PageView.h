@@ -155,6 +155,9 @@ public:
     std::optional<ShapeId> getBindTargetAtPress() const { return bindTargetAtPress; }
 
     bool searchTextOnPage(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect);
+
+    /// A search looked at this page
+    bool hasSearchResults() const { return this->search != nullptr; }
     /// The page was turned, resized or got another background or contents
     void forgetSearchResults();
     /// After the page changed: the boxes of a search move where the words are now

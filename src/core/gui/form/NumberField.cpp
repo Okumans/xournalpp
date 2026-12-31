@@ -66,6 +66,53 @@ private:
     int digits;
 };
 
+class NumberCompact final: public FieldRow {
+public:
+    explicit NumberCompact(const Range& range):
+            FieldRow(gtk_spin_button_new_with_range(range.lowest(), range.highest(), range.step)),
+            digits(range.digits) {
+        gtk_spin_button_set_digits(spin(), static_cast<guint>(digits));
+        gtk_spin_button_set_numeric(spin(), true);
+        // Narrow: the panel can be 180 px, and the name stands beside it. As wide as the longest bound, within limits
+        size_t longest = 0;
+        for (const double bound: {range.lowest(), range.highest()}) {
+            longest = std::max(longest, static_cast<size_t>(std::snprintf(nullptr, 0, "%.*f", digits, bound)));
+        }
+        const int chars = static_cast<int>(std::clamp<size_t>(longest, 2, 6));
+        gtk_editable_set_width_chars(GTK_EDITABLE(getWidget()), chars);
+        gtk_editable_set_max_width_chars(GTK_EDITABLE(getWidget()), chars);
+        changesWith(getWidget(), "notify::value");
+        useTextOf(getWidget());
+    }
+    bool standsBeside() const override { return true; }
+    void commit() override { gtk_spin_button_update(spin()); }
+    std::optional<std::string> takeUnfinished() override {
+        const std::string typed = gtk_editable_get_text(GTK_EDITABLE(getWidget()));
+        gtk_spin_button_set_value(spin(), gtk_spin_button_get_value(spin()));  // The text of the value
+        return typed == gtk_editable_get_text(GTK_EDITABLE(getWidget())) ? std::nullopt : std::optional(typed);
+    }
+    void resume(const std::string& unfinished) override {
+        gtk_editable_set_text(GTK_EDITABLE(getWidget()), unfinished.c_str());
+    }
+    /// A number which is not finished is no value: it stays as text, and is not taken over because its block moves
+    std::function<bool()> keepKeyboard(GtkWidget* of) override {
+        auto giveBack = keepCursor(of);
+        const std::string typed = gtk_editable_get_text(GTK_EDITABLE(getWidget()));
+        gtk_spin_button_set_value(spin(), gtk_spin_button_get_value(spin()));  // The text of the value
+        return [this, typed, giveBack = std::move(giveBack)]() {
+            gtk_editable_set_text(GTK_EDITABLE(getWidget()), typed.c_str());
+            return giveBack();
+        };
+    }
+
+private:
+    GtkSpinButton* spin() const { return GTK_SPIN_BUTTON(getWidget()); }
+    void display(const json::Value& value) override { gtk_spin_button_set_value(spin(), toNumber(value).value_or(0)); }
+    json::Value read() const override { return numberValue(roundTo(gtk_spin_button_get_value(spin()), digits)); }
+
+    int digits;
+};
+
 /// "-", the number and "+". It is typed in the popover, which has a slider too if there are two bounds
 class NumberInBar final: public BarControl {
 public:
@@ -183,6 +230,8 @@ public:
         return range.max ? text + " of at most " + print(*range.max) : text;
     }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<NumberRow>(*this, range); }
+    std::unique_ptr<FieldRow> makeCompact() const override { return std::make_unique<NumberCompact>(range); }
+    bool hasEnter() const override { return true; }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<NumberInBar>(host, *this, range);
     }

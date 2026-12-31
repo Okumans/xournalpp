@@ -5,6 +5,7 @@
 #include <mutex>   // for lock_guard
 #include <optional>  // for optional
 #include <string>  // for string
+#include <utility>  // for exchange
 
 #include "control/jobs/Scheduler.h"  // for JOB_PRIORITY_URGENT, JOB_PRIORIT...
 #include "gui/PageView.h"            // for XojPageView
@@ -20,13 +21,14 @@ XournalScheduler::XournalScheduler() { this->name = "XournalScheduler"; }
 XournalScheduler::~XournalScheduler() = default;
 
 void XournalScheduler::removeSidebar(SidebarPreviewBaseEntry* preview) {
-    // Wait for running jobs to finish: Currently running jobs may still be
-    //  using `preview`, and, as such, it is not completely removed.
-    bool waitForTaskCompletion = true;
-    removeSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH, waitForTaskCompletion);
+    // A running job has all it needs for itself: scrolling through the sidebar must not wait for a page to be drawn
+    removeSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH, false);
 }
 
-void XournalScheduler::removePage(XojPageView* view) { removeSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT); }
+void XournalScheduler::removePage(XojPageView* view) {
+    // A running job uses the view
+    removeSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT, true);
+}
 
 void XournalScheduler::removeAllJobs() {
     std::lock_guard lock{this->jobQueueMutex};
@@ -61,39 +63,42 @@ void XournalScheduler::removeAllJobs() {
 }
 
 void XournalScheduler::finishTask() {
-    // One after the other: the render worker waits for its mutex with the queue locked, which a background job may need
-    { std::lock_guard renderLock{this->renderLane.jobRunningMutex}; }
-    { std::lock_guard bgLock{this->backgroundLane.jobRunningMutex}; }
+    std::unique_lock lock{this->jobQueueMutex};
+    for (Lane* lane: {&this->renderLane, &this->backgroundLane}) {
+        if (lane->hasJob) {
+            lane->jobCond.wait(lock, [lane, before = lane->jobsDone] { return lane->jobsDone != before; });
+        }
+    }
 }
 
 void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask) {
     Lane& lane = type == JOB_TYPE_RENDER ? this->renderLane : this->backgroundLane;
-    bool running = false;
-    {
-        std::lock_guard lock{this->jobQueueMutex};
-        std::deque<Job*>& queue = *this->jobQueue[priority];
+    std::unique_lock lock{this->jobQueueMutex};
+    std::deque<Job*>& queue = *this->jobQueue[priority];
 
-        auto it = queue.begin();
+    auto it = queue.begin();
 
-        while (it != queue.end()) {
-            Job* job = *it;
+    while (it != queue.end()) {
+        Job* job = *it;
 
-            if (job->getType() == type && job->getSource() == source) {
-                it = queue.erase(it);
+        if (job->getType() == type && job->getSource() == source) {
+            it = queue.erase(it);
 
-                job->deleteJob();
-                job->unref();
-                job = nullptr;
-            } else {
-                ++it;
-            }
+            job->deleteJob();
+            job->unref();
+            job = nullptr;
+        } else {
+            ++it;
         }
-        running = lane.runningSource == source;
     }
 
     // Only a job of this source may be using it: any other one is not waited for
-    if (awaitFinishTask && running) {
-        std::lock_guard lock{lane.jobRunningMutex};
+    if (source == nullptr || lane.source != source) {
+        return;
+    }
+    lane.source = nullptr;  // If the job goes or is outside of the lane, it hears there that the source is gone
+    if (awaitFinishTask) {
+        lane.jobCond.wait(lock, [&lane, before = lane.jobsDone] { return lane.isOutside || lane.jobsDone != before; });
     }
 }
 
@@ -153,11 +158,23 @@ void XournalScheduler::cancelStalePreloadPages(std::uint64_t preloadGeneration) 
 }
 
 void XournalScheduler::addRepaintSidebar(SidebarPreviewBaseEntry* preview) {
-    if (existsSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH)) {
+    Job* job = new PreviewJob(preview);
+    Job* outdated = nullptr;
+    {
+        // One which waits already would draw the entry as it was: with its old size, for an old version of the page
+        std::lock_guard lock{this->jobQueueMutex};
+        for (Job*& queued: *this->jobQueue[JOB_PRIORITY_HIGH]) {
+            if (queued->getType() == JOB_TYPE_PREVIEW && queued->getSource() == preview) {
+                outdated = std::exchange(queued, job);
+                break;
+            }
+        }
+    }
+    if (outdated) {
+        outdated->deleteJob();
+        outdated->unref();
         return;
     }
-
-    auto* job = new PreviewJob(preview);
     addJob(job, JOB_PRIORITY_HIGH);
     job->unref();
 }

@@ -11,9 +11,11 @@
 #include <algorithm>  // for find_if
 #include <utility>    // for move
 
-#include "gui/form/Field.h"          // for FormError
+#include "gui/form/Field.h"          // for FormError, Field
 #include "util/PlaceholderString.h"  // for PlaceholderString
 #include "util/i18n.h"               // for _F, FS
+
+#include "Kinds.h"  // for makeFieldBlock
 
 namespace xoj::blocks {
 namespace {
@@ -39,11 +41,34 @@ bool isOwnId(const std::string& id) {
                                       [](char c) { return g_ascii_isalnum(c) || c == '-' || c == '_' || c == '.'; });
 }
 
+/// A text in place of a block: the setting of this name
+std::shared_ptr<const Block> readSetting(BlockSource& source, BlockReader::Totals& totals, const std::string& name,
+                                         std::string& where) {
+    where += " (\"" + BlockReader::shortened(name) + "\")";
+    auto part = source.takeSetting(name);
+    if (!part) {
+        BlockReader::fail("there is no setting with this name: add it with xoj.settings.add");
+    }
+    if (!totals.ids.insert(name).second) {
+        BlockReader::fail("there is another block with this id");
+    }
+    ++totals.blocks;
+    const std::string kind = part->spec.field->getKindName();
+    std::shared_ptr<Block> block = makeFieldBlock(std::move(*part), true);
+    block->kind = kind;
+    block->id = name;
+    block->hasOwnId = true;
+    return block;
+}
+
 /// @param place such as "3, 2"
 std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals& totals, const std::string& parentId,
                                        size_t index, const std::string& place, int depth, bool inRow) {
     std::string where = "block " + place;
     try {
+        if (const auto name = source.settingName()) {
+            return readSetting(source, totals, *name, where);
+        }
         const auto kindName = source.takeString("kind");
         if (!kindName) {
             BlockReader::fail("needs a \"kind\": use " + BlockReader::listOf(kindNames()));
@@ -69,7 +94,7 @@ std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals&
             }
         }
         ++totals.blocks;
-        BlockReader reader(source, totals, id, place, depth, inRow, given.has_value());
+        BlockReader reader(source, totals, id, place, depth, inRow, given.has_value(), *kindName);
         std::shared_ptr<Block> block = kind->read(reader);
         if (const auto unknown = source.unknownOption()) {
             BlockReader::fail("a " + *kindName + " has no option \"" + BlockReader::shortened(*unknown) + "\"");

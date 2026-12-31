@@ -23,7 +23,9 @@
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "control/settings/Settings.h"
 #include "enums/Action.enum.h"
+#include "model/Drawing.h"
 #include "model/Font.h"
+#include "plugin/DocumentValues.h"  // for readValue, readText, readNumber
 #include "plugin/Plugin.h"
 #include "util/ShippedFonts.h"      // for fontMap
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr (font validation)
@@ -323,6 +325,57 @@ static int applib_setFont(lua_State* L) {
 
     return 0;
 }
+
+/// Says which argument of the function is wrong
+template <class Read>
+static auto namedArgument(const char* name, Read read) {
+    try {
+        return read();
+    } catch (const xoj::plugin::ScriptError& e) {
+        throw xoj::plugin::ScriptError(std::string(name) + ": " + e.what());
+    }
+}
+
+/**
+ * The size which words take in an item of a drawing (kind "text"), without its anchor: in points in the preview of a
+ * tool. A text there is never hinted, so this size holds at every zoom.
+ *
+ * @param text string
+ * @param font {name:string, size:number}|nil as of a text item; nil, or a part left out: that of a new text element
+ * @param width number|nil where the lines break
+ * @return number width
+ * @return number height
+ *
+ * Example:
+ * local width, height = xoj.textSize("Total: 12", { name = "Sans", size = 10 })
+ */
+static int applib_textSize(lua_State* L) {
+    lua_settop(L, 3);
+    if (!lua_isnil(L, 2) && !lua_istable(L, 2)) {
+        throw xoj::plugin::ScriptError("font: must be a font such as { name = \"Sans\", size = 12 }");
+    }
+    const XojFont& usual = Plugin::getPluginFromLua(L)->getControl()->getSettings()->getFont();
+    const XojFont font = xoj::plugin::api::textFontAt(L, 2, usual);
+    // After the font, whose mistakes are errors of Lua
+    const std::string text = namedArgument("text", [&] { return xoj::plugin::readText(L, 1); });
+    double width = 0;
+    if (!lua_isnil(L, 3)) {
+        width = namedArgument("width", [&] { return xoj::plugin::readNumber(L, 3); });
+        if (width <= 0) {
+            throw xoj::plugin::ScriptError("width: the width has to be above 0 and at most 100000");
+        }
+    }
+    std::string problem;
+    const auto size = Drawing::textSize(text, font, width, problem);
+    if (!size) {
+        throw xoj::plugin::ScriptError(problem);
+    }
+    lua_pushnumber(L, size->x);
+    lua_pushnumber(L, size->y);
+    return 2;
+}
+
+const xoj::plugin::api::ApiReg xoj::plugin::api::textFunctions[] = {{"textSize", applib_textSize}, {nullptr, nullptr}};
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::fontsFunctions[] = {
         {"getFonts", applib_getFonts},

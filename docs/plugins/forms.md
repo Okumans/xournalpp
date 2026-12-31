@@ -22,7 +22,7 @@ A field is a table. The order of the list is the order on the screen.
 | `kind` | Own options | Value in Lua | `default` if left out |
 |---|---|---|---|
 | `"switch"` | | `true` or `false` | `false` |
-| `"text"` | `required`: not empty | text, one line | `""` |
+| `"text"` | `required`: not empty. `lines` (2 to 10), only in a [panel](panels.md) | text of at most 65000 letters; one line, of at most 65534 bytes, without `lines` | `""` |
 | `"number"` | `min`, `max`, `step` (1) | number. An integer if `step` is one | an error |
 | `"choice"` | `choices`: `{ "cm", "inch" }` or `{ { id = "cm", label = "Centimetres" }, ... }` | the id | the first one |
 | `"color"` | | `0xRRGGBB` | an error |
@@ -63,10 +63,20 @@ xoj.settings.add{
 
 local picture
 
+local function fallBack()
+  xoj.toast("The picture of the stamp cannot be read")
+  picture = xoj.image("stamp.png")
+end
+
+-- Some faults of a file show at once, damaged pixels only when the picture is unpacked
 local function loadPicture()
-  local ok, result = pcall(xoj.image, xoj.settings.get("stampPicture"))
-  if not ok then xoj.toast("The picture of the stamp cannot be read") end
-  picture = ok and result or xoj.image("stamp.png")
+  local ok, result
+  ok, result = pcall(xoj.image, xoj.settings.get("stampPicture"), {
+    onReady = function(readable)
+      if not readable and picture == result then fallBack() end  -- Unless another one was chosen meanwhile
+    end,
+  })
+  if ok then picture = result else fallBack() end
 end
 
 loadPicture()
@@ -192,7 +202,8 @@ xoj.tools.add{
   `xoj.settings.set` with the same path gives no right
 - chosen in a dialog: until the plugin is unloaded. If it is needed longer, make it a setting
 
-The file can be gone or broken when it is read: call `xoj.image` with `pcall`, as the stamp above does.
+The file can be gone or broken when it is read: call `xoj.image` with `pcall`, as the stamp above does. Damaged pixels
+are no error there, because the picture is unpacked later: give `onReady` to be told, as the stamp does too.
 
 ## Questions
 
@@ -275,6 +286,7 @@ xoj.commands.add{
 }
 ```
 
-`check` is called often and has to be quick. It can read the document and the settings, but not change the document or open anything. In a dialog OK
+`check` is called often and has to be quick. It can read the document and the settings, but not change the document, store
+a setting or open anything. A `check` which fails with an error accepts the value. In a dialog OK
 goes to the first refused field. In the preferences, a value which is refused is not stored when they are closed, and the
 user is told so. In the style bar the old value stays; the reason is shown below what was typed, or on a toast.

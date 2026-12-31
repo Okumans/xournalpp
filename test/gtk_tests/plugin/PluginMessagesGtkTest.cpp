@@ -447,6 +447,9 @@ struct Host final: public xoj::blocks::BlockHost {
     void activate(const std::string&) override {}
     void leave() override {}
     void lostKeyboard() override {}
+    void userChanged(const std::string&, const xoj::json::Value&, const xoj::form::PickedFile*) override {}
+    void recheckFields() override {}
+    xoj::json::Object values() const override { return {}; }
     int getPanelWidth() const override { return 240; }
     void notePanelWidth(int) override {}
 };

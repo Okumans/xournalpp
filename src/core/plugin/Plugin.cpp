@@ -450,7 +450,7 @@ std::string Plugin::addPanel(xoj::plugin::PanelDefinition definition) {
     command.label = FS(_F("Show {1}") % definition.label);
     command.icon = definition.icon;
     command.accelerator = definition.accelerator;
-    command.run = [this, panelId]() { showPanel(panelId, true); };
+    command.run = [this, panelId]() { showPanel(panelId, Keyboard::TAKE); };
 
     const auto panel = std::make_shared<xoj::plugin::ScriptPanel>(*this, std::move(definition));
     auto tab = control->getSidebarTabs().add(panel->makeTab(currentPlace()));
@@ -475,11 +475,12 @@ std::shared_ptr<xoj::plugin::ScriptPanel> Plugin::findPanel(const std::string& i
     return it == panels.end() ? nullptr : it->second.panel;
 }
 
-void Plugin::showPanel(const std::string& id, bool withKeyboard) {
+void Plugin::showPanel(const std::string& id, Keyboard keyboard) {
     if (Sidebar* sidebar = control->getSidebar(); sidebar && panels.contains(id)) {
+        const bool wasThere = sidebar->isShowing(id);
         control->setShowSidebar(true);
         sidebar->selectTab(id);
-        if (withKeyboard) {
+        if (keyboard == Keyboard::TAKE || !wasThere) {
             sidebar->focusTab();
         }
     }
@@ -842,11 +843,13 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
         limit.emplace(clock, *how.limit);
     }
     const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
+    const bool wasChecking = std::exchange(checking, checking || how.kind == PluginCall::CHECK);
     const bool forTool = how.kind == PluginCall::GESTURE;
     toolCalls += forTool;
     const bool ok = runProtected(2, true, notWhileBlocked && !how.readOnly, how.error);
     toolCalls -= forTool;
     readOnly = wasReadOnly;
+    checking = wasChecking;
     return ok;
 }
 
@@ -975,48 +978,81 @@ void Plugin::fireTimer(int id) {
     }
 }
 
-int Plugin::startProcess(const BackgroundProcess::Request& request, std::shared_ptr<const LuaFunction> onDone,
+int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin::ScriptProcess::Functions functions,
                          std::string& error) {
     if (closing || stoppedBackgroundWork) {
         return 0;
     }
     const int id = ++lastProcess;
-    auto running = BackgroundProcess::start(
-            request,
-            [this, id](BackgroundProcess::Result result) {
-                // The process is destroyed before this object: `this` is there
-                if (const auto it = processes.find(id); it != processes.end()) {
-                    it->second.result = std::move(result);
-                    deliverProcess(id);
-                }
-            },
-            error);
-    if (!running) {
+    // The processes are destroyed before this object: `this` is there for them
+    xoj::plugin::ScriptProcess::Host host;
+    host.isFree = [this]() { return isFreeForCallbacks(); };
+    host.deliverLater = [this, id](xoj::util::GSourceURef& source) {
+        retryWhenFree(source, [this, id]() {
+            if (const auto it = processes.find(id); it != processes.end()) {
+                it->second->resumeDelivery();
+            }
+        });
+    };
+    host.call = [this](const LuaFunction& run, const Piece& piece, bool isLine, bool report) {
+        if (!lua || !valid || closing) {
+            return true;
+        }
+        run.push(lua.get());
+        lua_pushlstring(lua.get(), piece.text.data(), piece.text.size());
+        if (isLine) {
+            lua_pushboolean(lua.get(), piece.cut);
+        }
+        return runCallback(isLine ? 2 : 1, report);
+    };
+    host.tell = [this](const LuaFunction& run, const BackgroundProcess::Result& result) {
+        if (lua && valid && !closing) {
+            run.push(lua.get());
+            xoj::plugin::api::pushProcessResult(lua.get(), result);
+            runCallback(1, true);
+        }
+    };
+    host.over = [this, id]() { processes.erase(id); };
+    auto process = xoj::plugin::ScriptProcess::start(request, std::move(functions), std::move(host), error);
+    if (!process) {
         return 0;
     }
-    Process& process = processes[id];
-    process.onDone = std::move(onDone);
-    process.running = std::move(running);
+    processes.emplace(id, std::move(process));
     return id;
 }
 
-void Plugin::deliverProcess(int id) {
-    const auto it = processes.find(id);
-    if (!lua || !valid || closing || it == processes.end()) {
+void Plugin::tellPicture(std::shared_ptr<const LuaFunction> run, bool readable) {
+    if (closing || stoppedBackgroundWork) {
         return;
     }
-    if (it->second.onDone && !isFreeForCallbacks()) {
-        retryWhenFree(it->second.retry, [this, id]() { deliverProcess(id); });
+    const int id = ++lastPictureAnswer;
+    PictureAnswer& answer = pictureAnswers[id];
+    answer.run = std::move(run);
+    answer.readable = readable;
+    // Never at once: the script may still be in xoj.image
+    callAfter(answer.source, 0, [this, id]() { deliverPicture(id); });
+}
+
+void Plugin::deliverPicture(int id) {
+    const auto it = pictureAnswers.find(id);
+    if (!lua || !valid || closing || it == pictureAnswers.end()) {
         return;
     }
-    const auto onDone = it->second.onDone;
-    const auto result = std::move(*it->second.result);
-    processes.erase(it);  // It is over: the function may start the next one
-    if (onDone) {
-        onDone->push(lua.get());
-        xoj::plugin::api::pushProcessResult(lua.get(), result);
-        runCallback(1, true);
+    if (!isFreeForCallbacks()) {
+        retryWhenFree(it->second.source, [this, id]() { deliverPicture(id); });
+        return;
     }
+    const auto run = std::move(it->second.run);
+    const bool readable = it->second.readable;
+    pictureAnswers.erase(it);  // The function may read the next one
+    run->push(lua.get());
+    lua_pushboolean(lua.get(), readable);
+    if (readable) {
+        lua_pushnil(lua.get());
+    } else {
+        lua_pushliteral(lua.get(), "the picture cannot be read");
+    }
+    runCallback(2, true);
 }
 
 std::string Plugin::addFields(PluginFieldGroup& group) {
@@ -1178,15 +1214,14 @@ void Plugin::showToast(std::string text) {
             return;
         }
         if (toast && !g_object_get_data(G_OBJECT(toast.get()), "xoj-dismissed")) {
-            xoj::gui::setLongToastText(toast.get(), GTK_WIDGET(win->getToastOverlay()), text);
+            toast.setText(text);
             return;
         }
-        AdwToast* made = xoj::gui::showLongToast(win->getToastOverlay(), text, TOAST_SECONDS);
-        if (!made) {
+        toast = xoj::gui::showLongToast(win->getToastOverlay(), text, TOAST_SECONDS);
+        if (!toast) {
             return;
         }
-        toast.reset(made, xoj::util::ref);
-        g_signal_connect(made, "dismissed", G_CALLBACK(+[](AdwToast* self, gpointer) {
+        g_signal_connect(toast.get(), "dismissed", G_CALLBACK(+[](AdwToast* self, gpointer) {
                              g_object_set_data(G_OBJECT(self), "xoj-dismissed", GINT_TO_POINTER(1));
                          }),
                          nullptr);
@@ -1197,6 +1232,7 @@ void Plugin::stopBackgroundWork() {
     stoppedBackgroundWork = true;
     timers.clear();
     processes.clear();
+    pictureAnswers.clear();
 }
 
 bool Plugin::runProtected(int nargs, bool report, bool userAsked, std::string* error) {

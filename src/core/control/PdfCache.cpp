@@ -25,8 +25,8 @@ public:
 
     size_t pdfPageNo;
     bool whole;
-    /// The PDF page itself is not kept: asking it, and releasing it, waits for the PDF library. That must not happen
-    /// with the mutex of the cache, for which the UI thread waits
+    /// The PDF page itself is not kept: asking it waits for the PDF library. That must not happen with the mutex of the
+    /// cache, for which the UI thread waits
     Range pageRange;
     xoj::view::Mask buffer;
 };
@@ -93,14 +93,18 @@ void PdfCache::updateSettings(Settings* settings) {
     }
 }
 
-void PdfCache::setDocument(const XojPdfDocument& doc) {
-    // Copied, and the old one released, without the mutex: both wait for the PDF library
-    auto document = std::make_shared<const XojPdfDocument>(doc);
+bool PdfCache::setDocument(const XojPdfDocument& doc) {
+    std::shared_ptr<const XojPdfDocument> document;  // The old one is let go of when the mutex is free
     std::lock_guard lock(this->cacheMutex);
+    if (*this->pdfDocument == doc) {
+        return false;
+    }
+    document = std::make_shared<const XojPdfDocument>(doc);
     this->data.clear();
     this->pageIndex.clear();
     this->currentBytes = 0;
     this->pdfDocument.swap(document);
+    return true;
 }
 
 void PdfCache::evictAllExcept(const std::unordered_set<size_t>& retainedPdfPages) {
@@ -171,8 +175,8 @@ auto PdfCache::cacheLocked(const EntryKey& key, const Range& pageRange, xoj::vie
 }
 
 static xoj::view::PdfPart partOf(const xoj::view::PdfPartRequest& request,
-                                 const std::shared_ptr<const PdfCacheEntry>& entry) {
-    return {request, std::shared_ptr<const xoj::view::Mask>(entry, &entry->buffer)};
+                                 const std::shared_ptr<const PdfCacheEntry>& entry, const XojPdfDocument& pdf) {
+    return {request, std::shared_ptr<const xoj::view::Mask>(entry, &entry->buffer), pdf};
 }
 
 bool PdfCache::isWholeLocked(const xoj::view::PdfPartRequest& r) const {
@@ -203,7 +207,7 @@ auto PdfCache::findPart(const xoj::view::PdfPartRequest& request) -> xoj::view::
                                     cachedZoom == desiredRenderZoom &&
                                             xoj::view::coversArea(shown, request.clip.intersect(entry->pageRange));
         if (usable) {
-            return partOf(request, entry);
+            return partOf(request, entry, *this->pdfDocument);
         }
     }
     return {};
@@ -227,7 +231,7 @@ auto PdfCache::getPart(const xoj::view::PdfPartRequest& request) -> xoj::view::P
     const XojPdfPageSPtr popplerPage = document->getPage(request.pdfPageNo);
     if (!popplerPage) {
         g_warning("PdfCache::getPart Could not get the pdf page %zu from the document", request.pdfPageNo);
-        return {request, nullptr};
+        return {request, nullptr, *document};
     }
 
     // renderZoom already includes the target device scale. Inheriting it
@@ -235,7 +239,7 @@ auto PdfCache::getPart(const xoj::view::PdfPartRequest& request) -> xoj::view::P
     const Range pdfPageRange(0, 0, popplerPage->getWidth(), popplerPage->getHeight());
     const Range rendered = whole ? pdfPageRange : request.clip.intersect(pdfPageRange);
     if (!rendered.isValid()) {
-        return {request, std::make_shared<const xoj::view::Mask>()};  // The clip leaves nothing of the page
+        return {request, std::make_shared<const xoj::view::Mask>(), *document};  // The clip leaves nothing of the page
     }
     xoj::view::Mask buffer(1, rendered, renderZoom, CAIRO_CONTENT_COLOR_ALPHA);
     popplerPage->render(buffer.get());
@@ -243,7 +247,7 @@ auto PdfCache::getPart(const xoj::view::PdfPartRequest& request) -> xoj::view::P
     std::lock_guard lock(this->cacheMutex);
     // Not kept if the document was replaced meanwhile: it would be shown as the page of the new one
     if (this->maxSize > 0 && document == this->pdfDocument) {
-        return partOf(request, cacheLocked({request.pdfPageNo, whole}, pdfPageRange, std::move(buffer)));
+        return partOf(request, cacheLocked({request.pdfPageNo, whole}, pdfPageRange, std::move(buffer)), *document);
     }
-    return {request, std::make_shared<const xoj::view::Mask>(std::move(buffer))};
+    return {request, std::make_shared<const xoj::view::Mask>(std::move(buffer)), *document};
 }

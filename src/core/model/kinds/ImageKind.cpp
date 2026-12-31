@@ -1,4 +1,5 @@
-#include "util/i18n.h"  // for _
+#include "model/Image.h"  // for Image
+#include "util/i18n.h"    // for _
 
 #include "BuiltInKinds.h"
 #include "ElementKind.h"
@@ -22,6 +23,14 @@ public:
         return {};
     }
     std::span<const Property> properties() const override { return {}; }
+    std::optional<xoj::shape::BindTargetGeometry> bindTarget(const Element& e) const override {
+        const auto& img = static_cast<const Image&>(e);
+        // hasNaturalSize() first: hover and fill never decode the picture for this
+        if (!img.hasNaturalSize() || img.getId() == 0) {
+            return std::nullopt;
+        }
+        return xoj::shape::rectBindTarget(img.getId(), img.getTransformation(), {{0, 0}, img.getNaturalSize()}, 0.0);
+    }
 };
 
 }  // namespace

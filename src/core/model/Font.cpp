@@ -1,6 +1,5 @@
 #include "Font.h"
 
-#include <cmath>    // for abs
 #include <regex>    // for match_results, rege...
 #include <sstream>  // for basic_ostream, oper...
 #include <utility>  // for move
@@ -24,7 +23,6 @@ auto XojFont::getSize() const -> double { return size; }
 
 void XojFont::setSize(double size) { this->size = size; }
 
-auto XojFont::canLayOut(double length) -> bool { return std::abs(length) <= 1e6; }  // False for "nan"
 
 XojFont::XojFont(const char* description) {
     // See https://stackoverflow.com/questions/44949784/c-regex-which-group-matched for

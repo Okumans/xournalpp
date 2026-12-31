@@ -11,6 +11,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "../CanvasPicture.h"
@@ -18,18 +19,37 @@
 #include "../TextEditorTestPeer.h"
 #include "../control/ToolFixture.h"
 #include "control/PageBackgroundChangeController.h"
+#include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
+#include "control/jobs/Job.h"
+#include "control/jobs/SaveJob.h"
+#include "control/pages/PageController.h"
 #include "control/settings/RecolorParameters.h"
 #include "gui/sidebar/BuiltInTabs.h"
 #include "gui/sidebar/Sidebar.h"
+#include "gui/widgets/PageTransformPreview.h"
 #include "model/PageType.h"
 #include "undo/UndoRedoHandler.h"
 
 #include "PdfLibraryHold.h"
+#include "SidebarGtkFixture.h"
 #include "WaitFor.h"
 
 namespace {
 using xoj::test::waitFor;
+
+/// Runs when no preview is left to be rendered
+class LastJob final: public Job {
+public:
+    explicit LastJob(std::promise<void>& reached): reached(reached) {}
+    JobType getType() override { return JOB_TYPE_BLOCKING; }
+
+protected:
+    void run() override { this->reached.set_value(); }
+
+private:
+    std::promise<void>& reached;
+};
 
 /// Who renders the page of the PDF meanwhile
 enum class Renders { CANVAS, PREVIEW };
@@ -68,6 +88,37 @@ protected:
                     return PageViewTestPeer::isIdle(view) && PageViewTestPeer::bufferZoom(view) == xournal->getZoom();
                 },
                 10));
+    }
+
+    /// The first page in the sidebar, after all previews which were asked for
+    Picture miniature() {
+        xoj::test::runMainLoop(100);  // The preview follows
+        std::promise<void> reached;
+        auto* last = new LastJob(reached);
+        control->getScheduler()->addJob(last, JOB_PRIORITY_NONE);
+        last->unref();
+        EXPECT_EQ(reached.get_future().wait_for(std::chrono::seconds(10)), std::future_status::ready);
+        pump();
+        using xoj::sidebar_test::findWidget;
+        GtkWidget* cards = findWidget(GTK_WIDGET(control->getGtkWindow()), [](GtkWidget* w) {
+            return g_strcmp0(gtk_widget_get_name(w), "pagesFlowBox") == 0;
+        });
+        GtkWidget* area =
+                cards ? findWidget(cards,
+                                   [](GtkWidget* w) { return GTK_IS_DRAWING_AREA(w) && gtk_widget_get_mapped(w); }) :
+                        nullptr;
+        if (!area) {
+            ADD_FAILURE() << "no miniature of the page";
+            return {};
+        }
+        return canvasPicture(area);
+    }
+    /// The sidebar shows the page as it is now
+    void expectRightMiniature() {
+        const Picture shown = miniature();
+        EXPECT_GT(std::set(shown.pixels.begin(), shown.pixels.end()).size(), 1U) << "nothing is seen";
+        control->firePageChanged(0);
+        EXPECT_EQ(differingPixels(shown, miniature(), 17), 0U);
     }
 
     /// A job is at the PDF, and stays there until the library is let go
@@ -109,6 +160,9 @@ protected:
         view->rerenderPage();
         settle();
         EXPECT_EQ(differingPixels(shown, canvasPicture(canvas()), 17), 0U);
+        if (GetParam() == Renders::PREVIEW) {
+            expectRightMiniature();
+        }
     }
 
     void gesture(double x1, double y1, double x2, double y2) {
@@ -191,6 +245,88 @@ TEST_P(EditDuringPdfRenderGtkTest, strokesNeedNoOtherRenderOfThePdf) {
     xoj::test::runMainLoop(100);  // The preview follows
     control->getScheduler()->finishTask();
     EXPECT_TRUE(again.isHeld()) << "a stroke has let the PDF be rendered anew";
+}
+
+/// The picture for the saved file shows the first page
+TEST_P(EditDuringPdfRenderGtkTest, finishAStrokeWhileThePictureOfAFileIsRendered) {
+    choose(TOOL_PEN);
+    std::future<void> saving;
+    editDuringRender([&] {
+        saving = std::async(std::launch::async, [this] { SaveJob::updatePreview(control.get()); });
+        g_usleep(100000);
+        gesture(60, 300, 250, 340);
+        EXPECT_EQ(elementCount(), 2U);
+        EXPECT_EQ(saving.wait_for(std::chrono::seconds(0)), std::future_status::timeout) << "tests nothing";
+    });
+    saving.get();
+    EXPECT_NE(control->getDocument()->getPreview().get(), nullptr);
+}
+
+TEST_P(EditDuringPdfRenderGtkTest, deleteThePage) {
+    control->getPageBackgroundChangeController()->insertNewPage(1);
+    control->getScrollHandler()->scrollToPage(0);
+    pump();
+    settle();
+    editDuringRender([this] {
+        control->getPageController().deletePages({0});
+        ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
+        view = xournal->getViewFor(0);
+        page = view->getPage();
+    });
+    control->getUndoRedoHandler()->undo();
+    ASSERT_EQ(control->getDocument()->getPageCount(), 2U);
+    view = xournal->getViewFor(0);
+    page = view->getPage();
+    control->getScrollHandler()->scrollToPage(0);
+    settle();
+}
+
+TEST_P(EditDuringPdfRenderGtkTest, openAnotherDocument) {
+    editDuringRender([this] {
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(pdfPath, false, -1, [](bool) {});
+        view = xournal->getViewFor(0);
+        page = view->getPage();
+        EXPECT_EQ(elementCount(), 0U);
+    });
+}
+
+TEST_P(EditDuringPdfRenderGtkTest, replaceAllPreviewsAndViews) {
+    editDuringRender([this] {
+        control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+        view = xournal->getViewFor(0);
+    });
+}
+
+TEST_P(EditDuringPdfRenderGtkTest, closeAPreviewOfThePageSize) {
+    auto* area = GTK_DRAWING_AREA(g_object_ref_sink(gtk_drawing_area_new()));
+    editDuringRender([&] {
+        {
+            xoj::popup::PageTransformPreview preview(area, control->getDocument(), control->getSettings());
+            preview.show(0, {});
+            g_usleep(100000);
+            EXPECT_TRUE(preview.isRendering());
+        }
+    });
+    g_object_unref(area);
+}
+
+/// The window is gone at once. The render cannot be stopped, and is waited for without it
+TEST_P(EditDuringPdfRenderGtkTest, quit) {
+    control->getUndoRedoHandler()->clearContents();  // Nothing to ask about
+    startRender();
+    struct {
+        xoj::test::PdfLibraryHold* library;
+        bool hiddenInTime;
+    } seen{library.get(), false};
+    g_signal_connect(control->getGtkWindow(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
+                         auto* s = static_cast<decltype(seen)*>(d);
+                         s->hiddenInTime = s->library->isHeld();
+                     }),
+                     &seen);
+    control->quit();
+    EXPECT_TRUE(seen.hiddenInTime);
+    g_signal_handlers_disconnect_by_data(control->getGtkWindow(), &seen);
+    running.wait();
 }
 
 INSTANTIATE_TEST_SUITE_P(, EditDuringPdfRenderGtkTest, ::testing::Values(Renders::CANVAS, Renders::PREVIEW),

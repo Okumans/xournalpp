@@ -63,6 +63,14 @@ inline GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget
     return nullptr;
 }
 
+inline GtkWidget* findChild(GtkWidget* parent, const std::function<bool(GtkWidget*)>& matches) {
+    GtkWidget* c = gtk_widget_get_first_child(parent);
+    while (c && !matches(c)) {
+        c = gtk_widget_get_next_sibling(c);
+    }
+    return c;
+}
+
 /// Whether the sidebar has slid out. libadwaita 1.5 leaves it mapped, next to the window; newer versions unmap it.
 inline bool isSidebarOut(MainWindow& window) {
     GtkWidget* sidebar = window.get("sidebar");
@@ -203,9 +211,19 @@ protected:
 
     // Pages
     GtkWidget* flowBox() const { return shown("pagesFlowBox"); }
+    /// The card with the number of this page. Only a card in or near the visible part of the list needs to exist.
     GtkWidget* card(int page) const {
-        return GTK_WIDGET(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(flowBox()), page));
+        const std::string number = std::to_string(page + 1);
+        return findChild(flowBox(), [&](GtkWidget* c) { return numberOn(c) == number; });
     }
+    /// The number below the miniature of a card
+    static std::string numberOn(GtkWidget* card) {
+        GtkWidget* label =
+                findWidget(card, [](GtkWidget* w) { return gtk_widget_has_css_class(w, "page-number-label"); });
+        return label && gtk_widget_get_child_visible(card) ? gtk_label_get_text(GTK_LABEL(label)) : "";
+    }
+    /// What carries the style classes of a card: "is-current", "is-selected"
+    static GtkWidget* cardBox(GtkWidget* card) { return gtk_widget_get_first_child(card); }
     /// Shows the Pages tab with `count` pages, the first one being the current page
     void makePages(size_t count) {
         showTab(PAGES_TAB);

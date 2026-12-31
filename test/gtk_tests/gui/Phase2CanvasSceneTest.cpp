@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../PageViewTestPeer.h"
 #include "../TextEditorTestPeer.h"
 #include "control/Control.h"
 #include "control/PageBackgroundChangeController.h"
@@ -34,6 +35,7 @@
 #include "util/Color.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "WaitFor.h"
 #include "filesystem.h"
 
 namespace {
@@ -164,14 +166,23 @@ TEST_F(Phase2CanvasSceneTest, SteadyScrollProducesZeroRasterPixelsAndZeroTileUpd
     pump(200);
 
     auto* xv = window->getXournal();
-    for (size_t i = 0; i < 2; ++i) {
-        if (auto* pv = xv->getViewFor(i)) {
-            pv->rerenderPage();
-        }
-    }
-    pump(400);
+    auto* layout = xv->getLayout();
+    ASSERT_TRUE(xoj::test::waitFor([&] {
+        (void)renderCanvas();
+        return PageViewTestPeer::isIdle(xv->getViewFor(0)) && PageViewTestPeer::isIdle(xv->getViewFor(1)) &&
+               xv->getViewFor(0)->hasBuffer() && xv->getViewFor(1)->hasBuffer();
+    }));
 
-    // First snapshot populates per-page GPU texture tiles.
+    // The first snapshots make the texture tiles of the pages. A row of them which comes into sight for the first time
+    // is new, whoever paints it: have all which are seen below
+    constexpr double STEPS[] = {24.0, 48.0, 96.0};
+    double down = 0;
+    for (double dy: STEPS) {
+        layout->scrollRelative(0.0, dy);
+        (void)renderCanvas();
+        down += dy;
+    }
+    layout->scrollRelative(0.0, -down);
     (void)renderCanvas();
     const auto initialStats = gtk_xournal_get_last_snapshot_stats(canvas());
     EXPECT_GT(initialStats.pages, 0U);
@@ -185,10 +196,8 @@ TEST_F(Phase2CanvasSceneTest, SteadyScrollProducesZeroRasterPixelsAndZeroTileUpd
     EXPECT_EQ(idleStats.overlayTilesCached, 0U);
 
     // Steady scrolling must reuse cached page GPU textures with 0 CPU raster pixels.
-    auto* layout = xv->getLayout();
-    for (double dy: {24.0, 48.0, 96.0}) {
+    for (double dy: STEPS) {
         layout->scrollRelative(0.0, dy);
-        pump(20);
         (void)renderCanvas();
         const auto scrollStats = gtk_xournal_get_last_snapshot_stats(canvas());
         EXPECT_GT(scrollStats.staticPageTileNodes, 0U);
@@ -251,8 +260,15 @@ TEST_F(Phase2CanvasSceneTest, RecolorMainViewUsesGpuColorMatrixWithoutDisablingC
     const int sx = static_cast<int>(std::round(gtk_adjustment_get_value(scroll->getHorizontal())));
     const int sy = static_cast<int>(std::round(gtk_adjustment_get_value(scroll->getVertical())));
     const auto pos = pv->getPixelPosition();
-    const int px = pos.x - sx + pv->getDisplayWidth() / 2;
-    const int py = pos.y - sy + pv->getDisplayHeight() / 2;
+    // The middle of the part of the page which the window shows: the whole page need not fit
+    const int left = std::max<int>(0, pos.x - sx);
+    const int right = std::min<int>(preImg.width, pos.x - sx + pv->getDisplayWidth());
+    const int top = std::max<int>(0, pos.y - sy);
+    const int bottom = std::min<int>(preImg.height, pos.y - sy + pv->getDisplayHeight());
+    ASSERT_LT(left, right);
+    ASSERT_LT(top, bottom);
+    const int px = (left + right) / 2;
+    const int py = (top + bottom) / 2;
     const ColorU8 prePage = preImg.rgb(px, py);
     const ColorU8 preBg = preImg.rgb(1, 1);
 

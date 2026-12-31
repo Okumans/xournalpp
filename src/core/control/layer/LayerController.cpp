@@ -57,14 +57,12 @@ void LayerController::pageSelected(size_t page) {
 }
 
 LayerController::~LayerController() {
-    for (LayerCtrlListener* l: this->listener) {
-        l->handler = nullptr;
-    }
+    this->listeners.tell([](LayerCtrlListener& l) { l.handler = nullptr; });
 }
 
-void LayerController::addListener(LayerCtrlListener* listener) { this->listener.push_back(listener); }
+void LayerController::addListener(LayerCtrlListener* listener) { this->listeners.add(listener); }
 
-void LayerController::removeListener(LayerCtrlListener* listener) { this->listener.remove(listener); }
+void LayerController::removeListener(LayerCtrlListener* listener) { this->listeners.remove(listener); }
 
 void LayerController::updateActions() {
     auto layer = getCurrentLayerId();
@@ -92,9 +90,7 @@ void LayerController::updateActions() {
 }
 
 void LayerController::fireRebuildLayerMenu() {
-    for (LayerCtrlListener* l: this->listener) {
-        l->rebuildLayerMenu();
-    }
+    this->listeners.tell([](LayerCtrlListener& l) { l.rebuildLayerMenu(); });
     updateActions();
 }
 
@@ -102,9 +98,7 @@ void LayerController::fireLayerVisibilityChanged(const PageRef& page) {
     // No undo step tells that the page looks different
     control->getEvents().noteEdited(page);
 
-    for (LayerCtrlListener* l: this->listener) {
-        l->layerVisibilityChanged();
-    }
+    this->listeners.tell([](LayerCtrlListener& l) { l.layerVisibilityChanged(); });
 
     if (page) {
         page->fireLayersLookChanged();
@@ -112,9 +106,7 @@ void LayerController::fireLayerVisibilityChanged(const PageRef& page) {
 }
 
 void LayerController::fireSelectedLayerChanged() {
-    for (LayerCtrlListener* l: this->listener) {
-        l->updateSelectedLayer();
-    }
+    this->listeners.tell([](LayerCtrlListener& l) { l.updateSelectedLayer(); });
     updateActions();
 }
 

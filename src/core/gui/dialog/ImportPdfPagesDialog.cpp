@@ -54,10 +54,13 @@ ImportPdfPagesDialog::ImportPdfPagesDialog(GladeSearchpath* gladeSearchPath, fs:
         if (!pdf->load(path, "", nullptr)) {
             return nullptr;
         }
-        return [pdf](size_t n, cairo_t* cr) {
-            if (const auto page = pdf->getPage(n)) {
-                page->render(cr);
-            }
+        return [pdf](size_t n, cairo_t* cr, xoj::util::LeavableThread::Owner& owner) {
+            // If the grid is gone, its state ends the thread
+            (void)owner.workWithout([&] {
+                if (const auto page = pdf->getPage(n)) {
+                    page->render(cr);
+                }
+            });
         };
     };
     this->grid = std::make_unique<PageThumbnailGrid>(GTK_FLOW_BOX(builder.get("flowBox")), sizes, MAX_THUMBNAIL,

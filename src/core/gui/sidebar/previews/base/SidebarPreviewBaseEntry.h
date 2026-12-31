@@ -11,18 +11,20 @@
 
 #pragma once
 
-#include <mutex>     // for mutex
+#include <memory>    // for shared_ptr
 #include <optional>  // for optional
 
 #include <cairo.h>    // for cairo_t, cairo_surface_t
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "gui/widgets/FlowLayout.h"  // for FlowLayout
 #include "model/Layer.h"    // for Layer
 #include "model/PageRef.h"  // for PageRef
 #include "util/Recolor.h"
-#include "util/raii/CairoWrappers.h"
 #include "util/raii/GObjectSPtr.h"
+
+#include "SidebarPreviewPicture.h"  // for SidebarPreviewPicture
 
 class SidebarPreviewBase;
 
@@ -46,12 +48,7 @@ typedef enum {
 
 class SidebarPreviewBaseEntry {
 public:
-    /// The picture of a miniature, independent of the entry that shows it
-    struct Miniature {
-        xoj::util::CairoSurfaceSPtr surface;
-        std::optional<Recolor> recolor;  ///< What the surface has been recoloured with
-        int dpiScale = 1;
-    };
+    using Miniature = SidebarPreviewPicture::Miniature;
 
     SidebarPreviewBaseEntry(SidebarPreviewBase* sidebar, const PageRef& page);
     virtual ~SidebarPreviewBaseEntry();
@@ -64,15 +61,18 @@ public:
 
     virtual void setSelected(bool selected);
 
+    /// What is to be shown has changed
     virtual void repaint();
     void repaintIfDirty();
-    bool isDirty() const { return this->needsRepaint; }
     virtual void updateSize();
     GtkDrawingArea* getDrawingArea() const { return GTK_DRAWING_AREA(this->button.get()); }
     PageRef getPage() const { return this->page; }
-    Miniature getMiniature();
+    Miniature getMiniature() const { return this->picture->get(); }
     /// Shows a picture of the same content until the own one is rendered. Ignored if it does not fit this entry.
     void restoreMiniature(Miniature previous);
+    const std::shared_ptr<SidebarPreviewPicture>& getPicture() const { return this->picture; }
+    /// Goes on with the picture of an earlier entry of the same content. Ignored if it does not fit this entry.
+    void takePicture(const std::shared_ptr<SidebarPreviewPicture>& earlier);
     /// A widget that shows the miniature as it is now. It outlives this entry.
     GtkWidget* createThumbnailCopy(double scale);
 
@@ -88,11 +88,17 @@ private:
 
     /// What miniatures are to be recoloured with, if at all
     std::optional<Recolor> targetRecolor() const;
+    /// Whether the miniature has the size of this entry, and nothing is wrong with its colours
+    bool fits(const Miniature& miniature) const;
+    /// Has the picture drawn, now or when the sidebar is shown
+    void orderPicture();
     /// Paints a miniature of this logical size, recolouring it if the surface is not recoloured yet
     static void paintMiniature(cairo_t* cr, const Miniature& miniature, const std::optional<Recolor>& recolor,
                                int width, int height);
 
 protected:
+    /// The size of the picture of a page with this zoom
+    static xoj::widgets::FlowLayout::Size imageSize(const XojPage& page, double zoom);
     /// Fills the miniature with the empty page, to be shown until it is rendered
     virtual void drawLoadingPage();
     virtual void paint(cairo_t* cr);
@@ -117,12 +123,9 @@ protected:
      */
     PageRef page;
 
-    /// Mutex protecting the miniature
-    std::mutex drawingMutex{};
-
-    /// Buffer because of performance reasons
-    Miniature miniature;
-    bool needsRepaint = false;
+    /// Never null
+    std::shared_ptr<SidebarPreviewPicture> picture = std::make_shared<SidebarPreviewPicture>();
+    bool needsRepaint = false;  ///< The picture is to be drawn, but no job has been told
     gulong scaleNotifyId = 0;
 
     /// The main widget, containing the miniature

@@ -33,10 +33,13 @@
 #include "control/xojfile/SaveHandler.h"     // for SaveHandler
 #include "gui/GladeSearchpath.h"             // for GladeSearchpath
 #include "gui/MainWindow.h"                  // for MainWindow
+#include "gui/StartGtk.h"                    // for initGtkWithoutDesktopTheme
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
+#include "pdf/popplerapi/PopplerRelease.h"   // for finishReleases
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/GtkUtil.h"                    // for keepClosedChoosersUntilReported
+#include "util/LeavableThread.h"             // for LeavableThread
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
 #include "util/StringUtils.h"                // for markup_escape, char_cast
@@ -122,6 +125,12 @@ auto migrateSettings() -> MigrateResult {
 }
 
 namespace {
+/// std::exit() after XournalMain::waitForThreads()
+[[noreturn]] void exitProgram(int code) {
+    XournalMain::waitForThreads();
+    std::exit(code);
+}
+
 void throwIfMissingPdfFileName(const LoadHandler& loader) {
     if (!loader.getMissingPdfFilename().empty()) {
         throw std::runtime_error{
@@ -141,7 +150,7 @@ auto loadDocumentOrExit(const fs::path& filename, ExportBackgroundType exportBac
         return doc;
     } catch (const std::exception& e) {
         std::cerr << FS(_F("Error loading document: {1}") % e.what()) << std::endl;
-        std::exit(-2);  // Return error code for loading failure
+        exitProgram(-2);  // Return error code for loading failure
     }
 }
 }  // namespace
@@ -175,7 +184,7 @@ auto exportImg(fs::path infile, fs::path outfile, const char* range, const char*
                                 exportBackground);
     } catch (const std::exception& e) {
         std::cerr << FS(_F("Error exporting image: {1}") % e.what()) << std::endl;
-        std::exit(-3);  // Return error code for export failure
+        exitProgram(-3);  // Return error code for export failure
     }
     return 0;
 }
@@ -196,14 +205,14 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
     const bool res = newDoc->readPdf(infile, /*initPages=*/true, true);
     if (!res) {
         std::cerr << FS(_F("Error reading PDF: {1}") % newDoc->getLastErrorMsg()) << std::endl;
-        std::exit(-2);
+        exitProgram(-2);
     }
     const fs::path out = fs::absolute(outfile);
     saver.prepareSave(newDoc.get(), out);
 
     if (const auto error = saver.saveAndReplace(Util::siblingFile(out, "", ".tmp"), {}); !error.empty()) {
         std::cerr << FS(_F("Error saving document: {1}") % error) << std::endl;
-        std::exit(-3);
+        exitProgram(-3);
     }
     return 0;
 }
@@ -234,7 +243,7 @@ auto exportPdf(fs::path infile, fs::path outfile, const char* range, const char*
                                 progressiveMode, backend);
     } catch (const std::exception& e) {
         std::cerr << FS(_F("Error exporting PDF: {1}") % e.what()) << std::endl;
-        std::exit(-3);  // Return error code for export failure
+        exitProgram(-3);  // Return error code for export failure
     }
     return 0;
 }
@@ -596,6 +605,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
                 },
                 "saveDocument");
     }
+    xoj::gui::initGtkWithoutDesktopTheme();  // Before startup, which would read the theme with it
     return -1;
 }
 
@@ -635,7 +645,15 @@ void XournalMain::initLocalisation() {
     }
 }
 
+void XournalMain::waitForThreads() {
+    xoj::util::LeavableThread::joinLeft();
+    xoj::popplerapi::finishReleases();  // Those of the threads too
+}
+
 auto XournalMain::run(int argc, char** argv) -> int {
+    const struct AtTheEnd {
+        ~AtTheEnd() { waitForThreads(); }
+    } atTheEnd;  // The first one: after everything below is gone
 
     XournalMainPrivate app_data;
     GtkApplication* app = GTK_APPLICATION(adw_application_new("com.github.xournalpp.xournalpp", APP_FLAGS));

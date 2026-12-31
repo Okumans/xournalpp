@@ -205,6 +205,7 @@ public:
     void pageChanged(size_t page) override;
     void pageInserted(size_t number, const PageRef& page) override;
     void pageDeleted(size_t page) override;
+    void pageListChanged() override;
     void pageMoved(size_t oldPos, size_t newPos) override;
     void documentChanged(DocumentChangeType type) override;
 
@@ -302,6 +303,8 @@ private:
 
     size_t currentPage = 0;
     size_t lastSelectedPage = npos;
+    /// The page to show once pages have left and everyone knows the new numbers
+    std::optional<size_t> pageAfterDeletion;
 
     /// Render jobs take a share: it is replaced while they draw from it
     std::shared_ptr<PdfCache> cache;

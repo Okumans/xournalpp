@@ -23,9 +23,12 @@ public:
 
     /// Enter and the space bar
     static bool isPress(guint key);
+    /// The keys of this window are heard before those who were added to it until now
+    static void listenFirst(GtkWidget* widget);
     /// From now on the keys are heard in the window of this widget, also if it gets into one later
     static void watch(GtkWidget* widget);
-    /// While a key is being handled: whether it was down already. @param widget in the window, and watched
+    /// While a key is being handled: whether it was down already. Of Enter, the space bar and what types a letter or a
+    /// sign. @param widget in the window, and watched
     static bool isRepeat(GtkWidget* widget, guint key);
 };
 

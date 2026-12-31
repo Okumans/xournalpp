@@ -5,6 +5,8 @@
 #include <utility>  // for move
 
 #include "control/Control.h"           // for Control
+#include "control/events/AppEvents.h"  // for AppEvents
+#include "control/events/ChangeSet.h"  // for ChangeSet
 #include "gui/MainWindow.h"            // for MainWindow
 #include "gui/XournalView.h"           // for XournalView
 #include "gui/blocks/BlockContents.h"  // for BlockContents
@@ -20,6 +22,20 @@ namespace xoj::plugin {
 ScriptPanel::ScriptPanel(Plugin& plugin, PanelDefinition definition):
         plugin(plugin), def(std::move(definition)), contents(std::make_shared<blocks::BlockContents>()) {
     setRows({}, {}, nullptr, 0);
+    // A setting which is shown has its new value at once, also one which the Preferences have stored
+    settings = plugin.getControl()->getEvents().subscribe(
+            events::Event::SETTINGS, {[this](const events::ChangeSet& set) {
+                                          const auto found = set.settings.find(this->plugin.getId());
+                                          if (found == set.settings.end()) {
+                                              return;
+                                          }
+                                          for (const std::string& name: found->second.names) {
+                                              if (const auto* field = this->plugin.findField(name)) {
+                                                  contents->settingChanged(name, this->plugin.getFieldValue(*field));
+                                              }
+                                          }
+                                      },
+                                      {}});
 }
 
 void ScriptPanel::setContent(std::shared_ptr<const blocks::Block> content) { contents->set(std::move(content)); }

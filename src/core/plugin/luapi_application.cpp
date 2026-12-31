@@ -187,6 +187,7 @@ int luaopen_xoj(lua_State* L) {
 
     xoj::plugin::api::openImages(L);
     addFunctions(L, "xoj.", xoj::plugin::api::imageFunctions);
+    addFunctions(L, "xoj.", xoj::plugin::api::textFunctions);
 
     lua_newtable(L);
     addFunctions(L, "xoj.tools.", xoj::plugin::api::toolsFunctions);

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>  // for any_of, find_if
+#include <atomic>     // for atomic
 #include <cstddef>    // for size_t
 #include <deque>      // for deque
 #include <functional>
@@ -31,9 +32,9 @@
 #include <string_view>  // for string_view
 #include <utility>      // for move
 
-#include <adwaita.h>  // for AdwToast
 #include <gtk/gtk.h>  // for GtkWindow
 
+#include "gui/Toast.h"              // for Toast
 #include "gui/form/Form.h"          // for FormField
 #include "util/Json.h"              // for Object
 #include "util/Registration.h"      // for Registration
@@ -41,10 +42,10 @@
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
-#include "BackgroundProcess.h"  // for BackgroundProcess
 #include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
-#include "filesystem.h"  // for path
+#include "ScriptProcess.h"  // for ScriptProcess
+#include "filesystem.h"     // for path
 
 extern "C" {
 #include <lua.h>  // for lua_State, lua_close
@@ -166,6 +167,11 @@ public:
     [[nodiscard]] auto bind(Fn fn) const {
         return this->aliveFlag.bind(std::move(fn));
     }
+
+    /// The pixels of the pictures which the plugin holds, see xoj.image
+    const std::shared_ptr<std::atomic<size_t>>& getPictureAllowance() const { return pictureAllowance; }
+    /// Calls `run` with whether the picture can be read, from the main loop, once
+    void tellPicture(std::shared_ptr<const LuaFunction> run, bool readable);
 
     /// Adds a text which a toolbar layout can place. Nothing if the id is taken
     void registerPlaceholder(const std::string& id, const std::string& description);
@@ -297,8 +303,9 @@ public:
     void removePanel(const std::string& id);
     /// nullptr if there is none
     std::shared_ptr<xoj::plugin::ScriptPanel> findPanel(const std::string& id) const;
-    /// @param withKeyboard whether its list gets the keyboard
-    void showPanel(const std::string& id, bool withKeyboard);
+    /// Whether showing a panel moves the keyboard into it: always, or only if it was not on screen
+    enum class Keyboard { TAKE, IF_NEW };
+    void showPanel(const std::string& id, Keyboard keyboard);
 
     static constexpr size_t MAX_FIELD_GROUPS = 16;
     /// Gives the group its number. @return why it cannot be added, or an empty text
@@ -340,14 +347,19 @@ public:
 
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
-     * @param onDone may be empty
      * @return the number of the process, for cancelProcess(). 0, with the reason in `error`, if it cannot be started,
      * or without one while the plugin is closing
      */
-    int startProcess(const BackgroundProcess::Request& request, std::shared_ptr<const LuaFunction> onDone,
+    int startProcess(const BackgroundProcess::Request& request, xoj::plugin::ScriptProcess::Functions functions,
                      std::string& error);
     /// Kills it. Does nothing for a process which is not there
     void cancelProcess(int process) { processes.erase(process); }
+    /// Asks it to end; its onDone is called. Does nothing for a process which is not there
+    void stopProcess(int process) {
+        if (const auto it = processes.find(process); it != processes.end()) {
+            it->second->stop();
+        }
+    }
 
     /// Shows a short message of this plugin
     void showToast(std::string text);
@@ -400,6 +412,8 @@ public:
 
     /// Whether the running function may only read and draw
     bool isReadOnly() const { return readOnly; }
+    /// Whether a field is being checked: then nothing may change the panel, which would ask the check again
+    bool isChecking() const { return checking; }
 
     /// Shows the message as an error of the plugin, also one which has been shown before
     void reportAgain(const std::string& message);
@@ -435,7 +449,7 @@ private:
     /// Runs `fn` from the main loop when that may be so again. `source` is what is waited with, if with any
     void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
     void fireTimer(int timer);
-    void deliverProcess(int process);
+    void deliverPicture(int answer);
     /// runProtected() with the time which a callback has
     bool runCallback(int nargs, bool report);
     /**
@@ -485,18 +499,20 @@ private:
     };
     std::map<int, Timer> timers;  ///< By their number
     int lastTimer = 0;
-    struct Process {
-        std::shared_ptr<const LuaFunction> onDone;
-        std::unique_ptr<BackgroundProcess> running;       ///< Kills the program when destroyed
-        std::optional<BackgroundProcess::Result> result;  ///< Which waits to be told
-        xoj::util::GSourceURef retry;
-    };
-    std::map<int, Process> processes;  ///< By their number
+    std::map<int, std::unique_ptr<xoj::plugin::ScriptProcess>> processes;  ///< By their number
     int lastProcess = 0;
+    struct PictureAnswer {
+        std::shared_ptr<const LuaFunction> run;
+        bool readable = false;
+        xoj::util::GSourceURef source;  ///< Of the call
+    };
+    std::map<int, PictureAnswer> pictureAnswers;  ///< Which wait to be told
+    int lastPictureAnswer = 0;
+    std::shared_ptr<std::atomic<size_t>> pictureAllowance = std::make_shared<std::atomic<size_t>>(0);
     std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
     int lastFieldGroup = 0;
     std::vector<xoj::form::PickedFile> pickedInDialogs;
-    xoj::util::GObjectSPtr<AdwToast> toast;  ///< The last one of this plugin
+    xoj::gui::Toast toast;  ///< The last one of this plugin
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;
     size_t rank = 0;
@@ -506,6 +522,7 @@ private:
     bool closing = false;  ///< Nothing can be added any more
     bool stoppedBackgroundWork = false;
     bool readOnly = false;  ///< See isReadOnly()
+    bool checking = false;  ///< See isChecking()
     int toolCalls = 0;      ///< Functions of tools which run: their tools stay until they have returned
     struct ScriptToolEntry {
         std::shared_ptr<xoj::plugin::ToolScript> script;

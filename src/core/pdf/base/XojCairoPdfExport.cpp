@@ -46,7 +46,7 @@ void XojCairoPdfExport::setExportBackground(ExportBackgroundType exportBackgroun
     this->exportBackground = exportBackground;
 }
 
-auto XojCairoPdfExport::startPdf(const fs::path& file, bool exportOutline) -> bool {
+auto XojCairoPdfExport::startPdf(const fs::path& file) -> bool {
     this->surface = cairo_pdf_surface_create(char_cast(file.u8string().c_str()), 0, 0);
     this->cr = cairo_create(surface);
 
@@ -55,9 +55,7 @@ auto XojCairoPdfExport::startPdf(const fs::path& file, bool exportOutline) -> bo
     cairo_pdf_surface_set_metadata(surface, CAIRO_PDF_METADATA_TITLE,
                                    char_cast(doc->getFilepath().filename().u8string().c_str()));
     cairo_pdf_surface_set_metadata(surface, CAIRO_PDF_METADATA_CREATOR, PROJECT_STRING);
-    if (exportOutline) {
-        this->populatePdfOutline();
-    }
+    this->populatePdfOutline();
 #endif
     configureCairoFontOptions();
 
@@ -79,27 +77,30 @@ void XojCairoPdfExport::populatePdfOutline() {
         return;
     }
 
-    int idCounter = CAIRO_PDF_OUTLINE_ROOT;
+    // The same outline as that of QPdfExport: a bookmark of a page which is not exported goes, its children take its
+    // place. A heading without a target stays one.
     auto addEntries = [&](auto& self, const std::vector<TocEntry>& entries, int parentId) -> void {
         for (const auto& entry: entries) {
-            const int currentId = ++idCounter;
             const auto& dest = entry.dest;
-            const auto pdfBgPage = dest.getPdfPage();  // Link destination in original background PDF
-            const auto pageDest = pdfBgPage == npos ? npos : doc->findPdfPage(pdfBgPage);  // Destination in document
-            if (pageDest != npos) {
-                auto linkAttrBuf = serdes_stream<std::ostringstream>();
-                linkAttrBuf << "page=" << pageDest + 1;
-                if (dest.shouldChangeLeft() && dest.shouldChangeTop()) {
-                    linkAttrBuf << " pos=[" << dest.getLeft() << " " << dest.getTop() << "]";
+            auto link = serdes_stream<std::ostringstream>();
+            if (const auto uri = dest.getURI()) {
+                link << xoj::pdf::uriAttribute(xoj::pdf::toUri(*uri));
+            } else if (dest.getPdfPage() != npos) {
+                const auto number = exportedPages->numberOfPdfPage(dest.getPdfPage());
+                if (!number) {
+                    self(self, entry.children, parentId);
+                    continue;
                 }
-                const auto linkAttr = linkAttrBuf.str();
-                const auto outlineFlags = dest.getExpand() ? CAIRO_PDF_OUTLINE_FLAG_OPEN : 0;
-                cairo_pdf_surface_add_outline(this->surface, parentId, dest.getName().data(), linkAttr.data(),
-                                              static_cast<cairo_pdf_outline_flags_t>(outlineFlags));
+                link << "page=" << *number + 1;
+                if (dest.shouldChangeLeft() && dest.shouldChangeTop()) {
+                    link << " pos=[" << dest.getLeft() << " " << dest.getTop() << "]";
+                }
             }
-            if (!entry.children.empty()) {
-                self(self, entry.children, currentId);
-            }
+            const auto outlineFlags = dest.getExpand() ? CAIRO_PDF_OUTLINE_FLAG_OPEN : 0;
+            const int id =
+                    cairo_pdf_surface_add_outline(this->surface, parentId, entry.title.c_str(), link.str().c_str(),
+                                                  static_cast<cairo_pdf_outline_flags_t>(outlineFlags));
+            self(self, entry.children, id);
         }
     };
 
@@ -146,7 +147,8 @@ void XojCairoPdfExport::drawPdfPage(ConstPageRef p, const LayerRangeVector* laye
     cairo_save(this->cr);
 
     // For a better pdf quality, we use a dedicated pdf rendering
-    if (exportPdfBackground && p->getBackgroundType().isPdfPage() && (exportBackground != EXPORT_BACKGROUND_NONE)) {
+    if (exportPdfBackground && p->getBackgroundType().isPdfPage() && p->isLayerVisible(0) &&
+        exportBackground != EXPORT_BACKGROUND_NONE) {
         auto pgNo = p->getPdfPageNr();
         XojPdfPageSPtr popplerPage = doc->getPdfPage(pgNo);
         if (popplerPage) {
@@ -156,8 +158,7 @@ void XojCairoPdfExport::drawPdfPage(ConstPageRef p, const LayerRangeVector* laye
         }
     }
 
-    xoj::view::BackgroundFlags flags;
-    flags.showPDF = xoj::view::HIDE_PDF_BACKGROUND;  // Already exported (if any)
+    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_WITHOUT_PDF;
     flags.showImage = exportBackground == EXPORT_BACKGROUND_NONE ? xoj::view::HIDE_IMAGE_BACKGROUND :
                                                                    xoj::view::SHOW_IMAGE_BACKGROUND;
     flags.showRuling = exportBackground <= EXPORT_BACKGROUND_UNRULED ? xoj::view::HIDE_RULING_BACKGROUND :
@@ -254,18 +255,14 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, const PageRangeVector& ra
         return false;
     }
 
-    // Only export the outline if we are exporting the entire document. otherwise, links may point to page numbers
-    // greater than the total number of pages, leading to corrupt pdf files
-    bool outline = range.size() == 1 && range.front().first == 0 && range.front().last >= pageCount - 1;
+    const size_t count = collectExportedPages(range, pageCount, progressiveMode);
 
-    if (!startPdf(file, outline)) {
+    if (!startPdf(file)) {
         this->lastError = _("Failed to initialize PDF Cairo surface");
         this->lastError += "\nCairo error: ";
         this->lastError += cairo_status_to_string(cairo_surface_status(this->surface));
         return false;
     }
-
-    const size_t count = collectExportedPages(range, pageCount, progressiveMode);
 
     if (this->progressListener) {
         this->progressListener->setMaximumState(count);
@@ -299,19 +296,20 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> 
         return false;
     }
 
-    if (!startPdf(file, /* exportOutline */ true)) {
+    const size_t count = getPageCount();
+    collectExportedPages({{0, count - 1}}, count, progressiveMode);
+
+    if (!startPdf(file)) {
         this->lastError = _("Failed to initialize PDF Cairo surface");
         this->lastError += "\nCairo error: ";
         this->lastError += cairo_status_to_string(cairo_surface_status(this->surface));
         return false;
     }
 
-    const size_t count = getPageCount();
     if (this->progressListener) {
         this->progressListener->setMaximumState(count);
     }
 
-    collectExportedPages({{0, count - 1}}, count, progressiveMode);
     for (size_t i = 0; i < count; i++) {
         if (progressiveMode) {
             exportPageLayers(i);

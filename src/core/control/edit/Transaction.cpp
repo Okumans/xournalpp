@@ -12,6 +12,7 @@
 #include "model/ElementInsertionPosition.h"       // for InsertionOrder
 #include "model/XojPage.h"                        // for XojPage
 #include "util/Assert.h"                          // for xoj_assert
+#include "util/Length.h"                          // for isUsableLength
 #include "util/serializing/BinObjectEncoding.h"   // for BinObjectEncoding
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 
@@ -528,9 +529,10 @@ bool Transaction::setBackground(PageId id, PageBackground background) {
 
 bool Transaction::setPageSize(PageId id, xoj::PageSize size) {
     StagedPage* page = findPage(id);
-    if (!allows(document()) || !allows(!page                             ? Refusal::GONE :
-                                       size.width > 0 && size.height > 0 ? Refusal::NONE :
-                                                                           Refusal::NOT_POSSIBLE)) {
+    if (!allows(document()) || !allows(!page ? Refusal::GONE :
+                                       xoj::util::isUsableLength(size.width) && xoj::util::isUsableLength(size.height) ?
+                                               Refusal::NONE :
+                                               Refusal::NOT_POSSIBLE)) {
         return false;
     }
     page->size = size;

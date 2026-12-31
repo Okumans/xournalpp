@@ -50,10 +50,6 @@ public:
     double getSize() const;
     void setSize(double size);
 
-    /// Whether text can be laid out with this size or line width. Pango counts in 1/1024 of a point, as int: a damaged
-    /// number ("nan", "inf", 1e9) does not fit
-    static bool canLayOut(double length);
-
     /**
      * @return The Pango-style string that represents this
      * font.

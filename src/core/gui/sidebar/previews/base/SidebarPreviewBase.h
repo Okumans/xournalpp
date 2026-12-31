@@ -11,9 +11,10 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <memory>   // for shared_ptr, unique_ptr
-#include <vector>   // for vector
+#include <cstddef>     // for size_t
+#include <functional>  // for function
+#include <memory>      // for shared_ptr
+#include <optional>    // for optional
 
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
@@ -92,6 +93,15 @@ protected:
     bool tryScrollToPreview();
     void requestScrollToPreview();
 
+    virtual size_t getEntryCount() const = 0;
+    /// Calls the function for the entries there are. An item of the list can be without one while it is out of sight.
+    virtual void forEachEntry(const std::function<void(SidebarPreviewBaseEntry&)>& visit) = 0;
+    /// Where an item is in the content of the scrolled window. Nothing if the list has not been laid out yet.
+    virtual std::optional<graphene_rect_t> getEntryBounds(size_t index) = 0;
+    /// Whether these bounds stay. If not, layout() is to be called when they do: it goes on to the selected entry
+    virtual bool areEntryBoundsFinal() const { return true; }
+    GtkWidget* getScrolledContent() const;
+
     /// The width of the sidebar has changed
     void newWidth(double width);
 
@@ -148,11 +158,6 @@ protected:
      * -1 means no valid selection
      */
     size_t selectedEntry = npos;
-
-    /**
-     * The previews
-     */
-    std::vector<std::unique_ptr<SidebarPreviewBaseEntry>> previews;
 
     /**
      * The sidebar is enabled

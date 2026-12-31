@@ -36,12 +36,17 @@ SidebarPreviewBaseEntry::SidebarPreviewBaseEntry(SidebarPreviewBase* sidebar, co
                 }
                 const int newScale = std::max(1, gtk_widget_get_scale_factor(GTK_WIDGET(obj)));
                 if (newScale != entry->DPIscaling) {
-                    // The picture of the old scale stays until the new one is rendered
                     entry->DPIscaling = newScale;
-                    entry->repaint();
+                    // A picture of the old scale stays until the new one is rendered. A new widget has the scale 1
+                    // until it is in a window: its picture may have been taken over and be right already
+                    const Miniature shown = entry->getMiniature();
+                    if (shown.dpiScale != newScale || !entry->picture->isUpToDate(shown)) {
+                        entry->repaint();
+                    }
                 }
             }),
             this);
+    this->picture->setWidget(this->button.get());
 }
 
 SidebarPreviewBaseEntry::~SidebarPreviewBaseEntry() {
@@ -49,6 +54,7 @@ SidebarPreviewBaseEntry::~SidebarPreviewBaseEntry() {
         g_signal_handler_disconnect(this->button.get(), this->scaleNotifyId);
         this->scaleNotifyId = 0;
     }
+    this->picture->setWidget(nullptr);
     this->sidebar->getControl()->getScheduler()->removeSidebar(this);
 }
 
@@ -67,6 +73,11 @@ void SidebarPreviewBaseEntry::setSelected(bool selected) {
 }
 
 void SidebarPreviewBaseEntry::repaint() {
+    this->picture->contentChanged();
+    orderPicture();
+}
+
+void SidebarPreviewBaseEntry::orderPicture() {
     if (!this->sidebar->isDisplayed()) {
         this->needsRepaint = true;
         return;
@@ -77,7 +88,7 @@ void SidebarPreviewBaseEntry::repaint() {
 
 void SidebarPreviewBaseEntry::repaintIfDirty() {
     if (this->needsRepaint) {
-        this->repaint();
+        orderPicture();
     }
 }
 
@@ -88,20 +99,29 @@ std::optional<Recolor> SidebarPreviewBaseEntry::targetRecolor() const {
     return params.recolorizeSidebarMiniatures ? std::make_optional(params.recolor) : std::nullopt;
 }
 
-auto SidebarPreviewBaseEntry::getMiniature() -> Miniature {
-    std::lock_guard lock(this->drawingMutex);
-    return this->miniature;
+bool SidebarPreviewBaseEntry::fits(const Miniature& miniature) const {
+    return (!miniature.recolor || miniature.recolor == targetRecolor()) &&
+           cairo_image_surface_get_width(miniature.surface.get()) == this->imageWidth * miniature.dpiScale &&
+           cairo_image_surface_get_height(miniature.surface.get()) == this->imageHeight * miniature.dpiScale;
 }
 
 void SidebarPreviewBaseEntry::restoreMiniature(Miniature previous) {
-    if (!previous.surface || (previous.recolor && previous.recolor != targetRecolor()) ||
-        cairo_image_surface_get_width(previous.surface.get()) != this->imageWidth * previous.dpiScale ||
-        cairo_image_surface_get_height(previous.surface.get()) != this->imageHeight * previous.dpiScale) {
+    if (previous.surface && fits(previous)) {
+        this->picture->setPlaceholder(std::move(previous));
+        this->needsRepaint = true;
+    }
+}
+
+void SidebarPreviewBaseEntry::takePicture(const std::shared_ptr<SidebarPreviewPicture>& earlier) {
+    const Miniature shown = earlier->get();
+    if (shown.surface && !fits(shown)) {
         return;
     }
-    std::lock_guard lock(this->drawingMutex);
-    this->miniature = std::move(previous);
-    this->needsRepaint = true;
+    this->picture->setWidget(nullptr);
+    this->picture = earlier;
+    this->picture->setWidget(this->button.get());
+    // An old one, or none yet: a job may still be about to finish it, or was taken from the queue
+    this->needsRepaint = !this->picture->isUpToDate(shown);
 }
 
 void SidebarPreviewBaseEntry::paintMiniature(cairo_t* cr, const Miniature& miniature,
@@ -159,8 +179,7 @@ void SidebarPreviewBaseEntry::drawLoadingPage() {
             getRenderType() == RENDER_TYPE_PAGE_PREVIEW ? xoj::view::USE_DOCUMENT_VISIBILITY : xoj::view::FORCE_VISIBLE;
     xoj::view::BackgroundView::drawPaper(cr.get(), this->page, visibility);
 
-    std::lock_guard lock(this->drawingMutex);
-    this->miniature = {std::move(surface), std::nullopt, scale};
+    this->picture->setPlaceholder({std::move(surface), std::nullopt, scale, 0});
     this->needsRepaint = true;
 }
 
@@ -177,17 +196,25 @@ void SidebarPreviewBaseEntry::paint(cairo_t* cr) {
     const auto recolor = targetRecolor();
     paintMiniature(cr, shown, recolor, this->imageWidth, this->imageHeight);
 
-    if (this->needsRepaint || shown.dpiScale != this->DPIscaling || shown.recolor != recolor) {
-        this->repaint();
+    if (this->picture->isUpToDate(shown)) {
+        this->needsRepaint = false;  // The job of an earlier entry has finished it
     }
+    if (this->needsRepaint || shown.dpiScale != this->DPIscaling || shown.recolor != recolor) {
+        orderPicture();
+    }
+}
+
+auto SidebarPreviewBaseEntry::imageSize(const XojPage& page, double zoom) -> xoj::widgets::FlowLayout::Size {
+    return {std::max(1, std::min(floor_cast<int>(page.getWidth() * zoom), MAX_MINIATURE_SIZE)),
+            std::max(1, std::min(floor_cast<int>(page.getHeight() * zoom), MAX_MINIATURE_SIZE))};
 }
 
 void SidebarPreviewBaseEntry::updateSize() {
     this->DPIscaling = std::max(1, gtk_widget_get_scale_factor(this->button.get()));
 
-    const double zoom = getPreviewZoom();
-    this->imageWidth = std::max(1, std::min(floor_cast<int>(page->getWidth() * zoom), MAX_MINIATURE_SIZE));
-    this->imageHeight = std::max(1, std::min(floor_cast<int>(page->getHeight() * zoom), MAX_MINIATURE_SIZE));
+    const auto size = imageSize(*this->page, getPreviewZoom());
+    this->imageWidth = size.width;
+    this->imageHeight = size.height;
     gtk_widget_set_size_request(this->button.get(), imageWidth, imageHeight);
 }
 

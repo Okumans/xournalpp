@@ -22,9 +22,7 @@ inline void drawWithPdf(DocumentView& view, PdfCache& cache, const ConstPageRef&
     if (const auto request = xoj::view::PdfPartRequest::of(*page, cr)) {
         pdf = cache.getPart(*request);
     }
-    view.setPdfPart(&pdf);
-    view.drawPage(page, cr, false);
-    view.setPdfPart(nullptr);
+    view.drawPage(page, cr, false, xoj::view::backgroundWithPdf(pdf));
 }
 
 /// Of a page of the PDF as large as this, what the context shows of it

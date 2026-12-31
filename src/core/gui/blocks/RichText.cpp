@@ -128,7 +128,12 @@ GtkWidget* newReadingLabel(bool heading) {
     gtk_label_set_wrap_mode(l, PANGO_WRAP_WORD_CHAR);
     gtk_label_set_selectable(l, true);
     gtk_widget_add_css_class(label, "blocks-reading");
-    // It takes the keyboard only while the user marks text in it, so that Tab goes past it
+    // It takes the keyboard only while the user marks text in it, so that Tab goes past it. can-focus follows: asked to
+    // move the keyboard on, a selectable GtkLabel says that it has done so also when it may not take it
+    g_signal_connect(label, "notify::focusable", G_CALLBACK(+[](GtkWidget* w, GParamSpec*, gpointer) {
+                         gtk_widget_set_can_focus(w, gtk_widget_get_focusable(w));
+                     }),
+                     nullptr);
     gtk_widget_set_focusable(label, false);
     GtkGesture* press = gtk_gesture_click_new();
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(press), GTK_PHASE_CAPTURE);

@@ -10,14 +10,17 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <cstring>  // for strlen
-#include <memory>   // for make_shared
-#include <string>   // for string
-#include <utility>  // for move
+#include <algorithm>    // for find
+#include <array>        // for array
+#include <cstring>      // for strlen
+#include <memory>       // for make_shared
+#include <string>       // for string
+#include <string_view>  // for string_view
+#include <utility>      // for move
 
-#include "plugin/BackgroundProcess.h"  // for BackgroundProcess
-#include "plugin/Plugin.h"             // for Plugin
-#include "util/PathUtil.h"             // for fromGFilename
+#include "plugin/Plugin.h"                     // for Plugin
+#include "plugin/process/BackgroundProcess.h"  // for BackgroundProcess
+#include "util/PathUtil.h"                     // for fromGFilename
 
 #include "Common.h"
 #include "Tables.h"
@@ -61,6 +64,35 @@ int checkArgv(lua_State* L) {
     return argv;
 }
 
+constexpr std::array OPTIONS = {"argv", "cwd", "input", "onDone", "onLine", "onOutput", "onErrorLine"};
+
+/// A Lua error for an option of the table at index 1 which does not exist: a typing mistake would never be found
+void checkOptionNames(lua_State* L) {
+    lua_pushnil(L);
+    while (lua_next(L, 1)) {
+        lua_pop(L, 1);
+        if (lua_type(L, -1) != LUA_TSTRING) {
+            luaL_error(L, "The options of xoj.process.run have names");
+        }
+        const std::string_view name = lua_tostring(L, -1);
+        if (std::find(OPTIONS.begin(), OPTIONS.end(), name) == OPTIONS.end()) {
+            luaL_error(L, "\"%s\" is not an option of xoj.process.run", name.data());
+        }
+    }
+}
+
+/// Where the function of this option is on the stack, 0 if there is none. A Lua error if it is something else
+int functionOption(lua_State* L, const char* key) {
+    const int type = lua_getfield(L, 1, key);
+    if (type == LUA_TNIL) {
+        return 0;
+    }
+    if (type != LUA_TFUNCTION) {
+        luaL_error(L, "\"%s\" must be a function", key);
+    }
+    return lua_gettop(L);
+}
+
 }  // namespace
 
 void xoj::plugin::api::pushProcessResult(lua_State* L, const BackgroundProcess::Result& result) {
@@ -73,8 +105,13 @@ void xoj::plugin::api::pushProcessResult(lua_State* L, const BackgroundProcess::
         lua_pushinteger(L, *result.signal);
         lua_setfield(L, -2, "signal");
     }
-    setText(L, "stdout", result.out);
-    setText(L, "stderr", result.err);
+    if (result.out) {
+        setText(L, "stdout", *result.out);
+    }
+    if (result.err) {
+        setText(L, "stderr", *result.err);
+    }
+    setBoolean(L, "stopped", result.stopped);
     setBoolean(L, "stdoutTruncated", result.outTruncated);
     setBoolean(L, "stderrTruncated", result.errTruncated);
 }
@@ -85,24 +122,44 @@ void xoj::plugin::api::pushProcessResult(lua_State* L, const BackgroundProcess::
  * it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
  * not get far. A plugin can run 8 programs at once.
  *
- * @param opts {argv:string[], input:string, cwd:string, onDone:function}
- *   only `argv` is needed
+ * @param opts {argv:string[], input:string, cwd:string, onDone:function, onLine:function, onOutput:function,
+ *   onErrorLine:function}
+ *   only `argv` is needed. An option which does not exist is an error
  *  - argv: the program and its arguments
  *  - input: written to the program's input, which is closed then. Without it the input is empty. A program which does
  *    not read it is no problem
  *  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
- *  - onDone: called once when the program has ended, with {code:integer|nil, signal:integer|nil, stdout:string,
- *    stderr:string, stdoutTruncated:boolean, stderrTruncated:boolean}: `code` is the exit code, `signal` what
- *    ended it otherwise. The first 4 MiB of each output are kept, the rest is thrown away and the flag is set. The
- *    bytes are as the program wrote them, not checked to be UTF-8. If the program ends but something it started
- *    keeps its output open, this is called one second later. A call has 200 ms.
+ *  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
+ *    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB,
+ *    without a character of UTF-8 which would be cut in two, and cut = true; the rest up to its end is thrown away
+ *  - onOutput: function(text), called with the output in pieces of at most 64 KiB as it arrives, also without line
+ *    ends. No piece ends inside of a character of UTF-8, and all pieces together are the output, byte for byte. Not
+ *    together with onLine
+ *  - onErrorLine: as onLine, for the error output
+ *  - onDone: called once when the program has ended, after all output, with {code:integer|nil, signal:integer|nil,
+ *    stdout:string|nil, stderr:string|nil, stdoutTruncated:boolean, stderrTruncated:boolean, stopped:boolean}:
+ *    `code` is the exit code, `signal` what ended it otherwise. `stopped` is true if process:stop() was called before
+ *    onDone came (or the program was stopped for its failures): output may then be missing. `stdout` is nil if onLine
+ *    or onOutput got it, `stderr` if onErrorLine got it. What is not listened to is collected: the first 4 MiB of each,
+ *    the rest is thrown away and the flag is set. The bytes are as the program wrote them, not checked to be UTF-8
+ *
+ * onDone comes when the program has ended and everything which holds its output, such as what it started, has closed
+ * it. What still holds it after the program has ended is waited for one second, counted only while the output is read:
+ * if it writes faster than the script reads, onDone may never come by itself. process:stop() ends this at any time.
  * @return Process
+ *
+ * The functions are called one after the other, in turns, so that the window goes on. While they are behind, the
+ * program waits at its next write: nothing is lost, and nothing grows. Each call has 200 ms. After three failures in
+ * a row the program is stopped, as with process:stop().
+ *
+ * Most programs keep their output back in blocks while nobody sits at a terminal. If nothing arrives, tell the program
+ * to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program.
  *
  * A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error.
  *
  * Example:
- * local process = xoj.process.run{ argv = { "git", "status", "--short" }, cwd = "/home/me/notes",
- *                                  onDone = function(result) print(result.code, result.stdout) end }
+ * local process = xoj.process.run{ argv = { "ping", "-c", "3", "example.org" },
+ *                                  onLine = function(line) xoj.toast(line) end }
  */
 static int applib_processRun(lua_State* L) {
     lua_settop(L, 1);
@@ -110,16 +167,19 @@ static int applib_processRun(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
 
     // A Lua error skips destructors: everything is checked before there are objects
+    checkOptionNames(L);
     const int argv = checkArgv(L);
     size_t inputLength = 0;
     const char* input = textOption(L, "input", &inputLength);
     size_t folderLength = 0;
     const char* folder = textOption(L, "cwd", &folderLength);
-    const int onDoneType = lua_getfield(L, 1, "onDone");
-    if (onDoneType != LUA_TNIL && onDoneType != LUA_TFUNCTION) {
-        return luaL_error(L, "\"onDone\" must be a function");
+    const int onDone = functionOption(L, "onDone");
+    const int onLine = functionOption(L, "onLine");
+    const int onOutput = functionOption(L, "onOutput");
+    const int onErrorLine = functionOption(L, "onErrorLine");
+    if (onLine && onOutput) {
+        return luaL_error(L, "\"onLine\" and \"onOutput\" cannot both be given");
     }
-    const int onDone = lua_gettop(L);
     if (plugin->isAtProcessLimit()) {
         return luaL_error(L, "Too many programs run at once: at most %d", static_cast<int>(Plugin::MAX_PROCESSES));
     }
@@ -143,13 +203,16 @@ static int applib_processRun(lua_State* L) {
         if (folder) {
             request.folder /= Util::fromGFilename(folder);  // An absolute one replaces it
         }
-        std::shared_ptr<const LuaFunction> done;
-        if (onDoneType == LUA_TFUNCTION) {
-            lua_pushvalue(L, onDone);
-            done = std::make_shared<LuaFunction>(*plugin, L);  // takes it off the stack
-        }
+        auto held = [&](int index) -> std::shared_ptr<const LuaFunction> {
+            if (!index) {
+                return nullptr;
+            }
+            lua_pushvalue(L, index);
+            return std::make_shared<LuaFunction>(*plugin, L);  // takes it off the stack
+        };
+        xoj::plugin::ScriptProcess::Functions functions{held(onDone), held(onLine), held(onOutput), held(onErrorLine)};
         std::string error;
-        id = plugin->startProcess(request, std::move(done), error);
+        id = plugin->startProcess(request, std::move(functions), error);
         if (!error.empty()) {
             failed = true;
             lua_pushfstring(L, "Could not start \"%s\": %s", request.argv.front().c_str(), error.c_str());
@@ -163,6 +226,32 @@ static int applib_processRun(lua_State* L) {
     return 1;
 }
 
+/// The number of the process, whose table is the first argument
+static int checkProcess(lua_State* L, const char* method) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "id");
+    int isInteger = 0;
+    const lua_Integer id = lua_tointegerx(L, -1, &isInteger);
+    if (!isInteger) {
+        return luaL_error(L, "This is not a process: call it with a colon, as in process:%s()", method);
+    }
+    return static_cast<int>(id);
+}
+
+/**
+ * Asks the program and everything it started to end, and kills after 2 seconds what is left (Windows has no way to
+ * ask: only the input is closed). What they still write is thrown away, and no more lines are handed on. `onDone` is
+ * called, with `stopped = true`, once nothing of them is left and nothing holds the output; also for a program which
+ * has ended by then. Calling it again, or after onDone, does nothing.
+ *
+ * Example: process:stop()
+ */
+static int applib_processStop(lua_State* L) {
+    const int id = checkProcess(L, "stop");
+    Plugin::getPluginFromLua(L)->stopProcess(id);
+    return 0;
+}
+
 /**
  * Kills the program and everything it started. `onDone` is not called after this. Calling it again, or after the
  * program has ended, does nothing.
@@ -170,14 +259,8 @@ static int applib_processRun(lua_State* L) {
  * Example: process:cancel()
  */
 static int applib_processCancel(lua_State* L) {
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_getfield(L, 1, "id");
-    int isInteger = 0;
-    const lua_Integer id = lua_tointegerx(L, -1, &isInteger);
-    if (!isInteger) {
-        return luaL_error(L, "This is not a process: call it with a colon, as in process:cancel()");
-    }
-    Plugin::getPluginFromLua(L)->cancelProcess(static_cast<int>(id));
+    const int id = checkProcess(L, "cancel");
+    Plugin::getPluginFromLua(L)->cancelProcess(id);
     return 0;
 }
 
@@ -185,7 +268,7 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::processFunctions[] = {
         {"run", applib_processRun, xoj::plugin::Permission::PROCESSES, xoj::plugin::api::NOT_DRAWING},
         {nullptr, nullptr}};
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::processMethods[] = {{"cancel", applib_processCancel},
-                                                                     {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::processMethods[] = {
+        {"cancel", applib_processCancel}, {"stop", applib_processStop}, {nullptr, nullptr}};
 
 #endif
