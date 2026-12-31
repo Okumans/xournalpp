@@ -1193,6 +1193,7 @@ ElementPtr readPicture(lua_State* L, int index) {
     if (!picture) {
         throw ScriptError("a new image needs \"image\", from xoj.image()");
     }
+    needPixels(L, *picture);
     img->setImage(picture->bytes);
     const double width = picture->width;
     const double height = picture->height;

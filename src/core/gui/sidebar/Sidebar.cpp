@@ -127,6 +127,14 @@ void Sidebar::focusTab() {
     }
 }
 
+bool Sidebar::isShowing(std::string_view id) const {
+    if (id != this->openTab) {
+        return false;
+    }
+    return std::any_of(this->tabs.begin(), this->tabs.end(),
+                       [&](const Tab& t) { return t.id == id && gtk_widget_get_mapped(t.page->getWidget()); });
+}
+
 void Sidebar::showTab(const Tab* shown) {
     this->openTab = shown ? shown->id : "";
     this->tabRow->setOpen(this->openTab);

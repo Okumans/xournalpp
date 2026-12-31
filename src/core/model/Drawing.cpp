@@ -154,8 +154,9 @@ struct ImageCache {
 };
 
 ImageCache& imageCache() {
-    static ImageCache cache;
-    return cache;
+    // Never destroyed: a picture may still be unpacked beside the main thread while the program ends
+    static auto* const cache = new ImageCache;
+    return *cache;
 }
 
 constexpr auto TOO_MANY_PIXELS = "the pictures of a drawing have more than 16 megapixels together";
@@ -183,7 +184,9 @@ std::string unpack(const std::shared_ptr<const std::string>& bytes, size_t room,
         return TOO_MANY_PIXELS;
     }
     auto decoded = xoj::media::decodeEncodedImage(bytes, probe, Drawing::MAX_IMAGE_PIXELS);
-    if (decoded.error || !decoded.firstFrame) {
+    // A side above what cairo can hold gives a surface which only says so
+    if (decoded.error || !decoded.firstFrame ||
+        cairo_surface_status(decoded.firstFrame.get()) != CAIRO_STATUS_SUCCESS) {
         return "the picture cannot be read";
     }
     cairo_surface_flush(decoded.firstFrame.get());

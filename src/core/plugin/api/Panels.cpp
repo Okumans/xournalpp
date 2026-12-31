@@ -281,6 +281,12 @@ static int applib_panelSetRows(lua_State* L) {
  *  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
  *  - space: free room. One above and one below bring a block to the middle
  *  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
+ *  - picture: image from xoj.image() and label (both needed; the label is what a screen reader says). Never larger than
+ *    it is, as wide as the panel at most, at most 400 pixels high. 50 megapixels for all of a panel, beyond that the
+ *    label is shown
+ *  - progress: label (needed) above a bar. value from 0 to 1; without it the bar moves
+ *  - a button also takes key: a letter, a digit or "space", once in a panel. It presses the button while the keyboard
+ *    is in the panel and not in a field, and is named in the tooltip
  *
  * A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
  * system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;
@@ -431,6 +437,7 @@ static int applib_panelFocus(lua_State* L) {
 
 /**
  * Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
+ * The keyboard goes into the panel if it was not on screen before.
  *
  * Example: panel:show()
  */
@@ -440,7 +447,7 @@ static int applib_panelShow(lua_State* L) {
     if (!plugin->getControl()->getWindow() || !xoj::plugin::PluginCallScope::isUserCallActive(plugin->getControl())) {
         throw ScriptError("Panel:show: a panel is opened after an action of the user only");
     }
-    plugin->showPanel(panel->definition().id, false);
+    plugin->showPanel(panel->definition().id, Plugin::Keyboard::IF_NEW);
     return 0;
 }
 
