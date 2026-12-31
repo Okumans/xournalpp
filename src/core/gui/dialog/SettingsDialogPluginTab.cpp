@@ -81,7 +81,7 @@ SettingsDialogPluginTab::SettingsDialogPluginTab(Control& control, AdwPreference
         const auto tell = [this](const std::string& refusal) {
             auto* room = GTK_WIDGET(this->window);
             adw_preferences_window_add_toast(this->window,
-                                             xoj::gui::newLongToast(room, refusal, xoj::gui::REFUSAL_SECONDS));
+                                             xoj::gui::newLongToast(room, refusal, xoj::gui::REFUSAL_SECONDS).get());
         };
         for (Entry& entry: entries) {
             if (entry.group.lock().get() == &group) {
