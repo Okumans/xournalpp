@@ -5,6 +5,7 @@
 
 #include <adwaita.h>
 
+#include "gui/widgets/DialogButtons.h"  // for keepWhileAsking
 #include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
@@ -47,7 +48,9 @@ private:
         GtkColorDialog* dialog = gtk_color_dialog_new();
         gtk_color_dialog_set_title(dialog, field.getLabel().c_str());
         gtk_color_dialog_set_with_alpha(dialog, false);
-        return gtk_color_dialog_button_new(dialog);
+        GtkWidget* button = gtk_color_dialog_button_new(dialog);
+        xoj::gui::keepWhileAsking(GTK_COLOR_DIALOG_BUTTON(button));
+        return button;
     }
 
     void display(const json::Value& value) override {

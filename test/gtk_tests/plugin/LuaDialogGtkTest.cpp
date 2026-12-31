@@ -466,6 +466,30 @@ TEST_F(LuaDialogTest, anOpenFileChooserGoesWithItsPlugin) {
     EXPECT_EQ(p.output(), Strings{});
 }
 
+/// GTK reads its button when it answers, so it has to be there until then, also if the dialog and the plugin are not
+TEST_F(LuaDialogTest, aFormDialogWhichGoesWhileItsColorOrFontWindowIsOpenDoesNoHarm) {
+    const auto windows = []() { return g_list_model_get_n_items(gtk_window_get_toplevels()); };
+    for (const char* kind: {"color", "font"}) {
+        SCOPED_TRACE(kind);
+        const std::string value = std::string(kind) == "color" ? "0x102030" : "{ name = 'Sans', size = 12 }";
+        TestPlugin& p = ask("xoj.dialog{ title = 'T', fields = { { kind = '" + std::string(kind) +
+                            "', id = 'a', label = 'A', default = " + value + " } }, run = function() end }");
+        const bool color = std::string(kind) == "color";
+        GtkWidget* button = DialogDriver().inRow("A", [color](GtkWidget* w) {
+            return color ? GTK_IS_COLOR_DIALOG_BUTTON(w) : GTK_IS_FONT_DIALOG_BUTTON(w);
+        });
+        ASSERT_TRUE(button);
+        gpointer alive = button;
+        g_object_add_weak_pointer(G_OBJECT(button), &alive);
+        const guint before = windows();
+        g_signal_emit_by_name(gtk_widget_get_first_child(button), "clicked");
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return windows() == before + 1; }));
+        EXPECT_TRUE(p.unload());
+        EXPECT_TRUE(xoj::test::waitFor([&]() { return !openFormDialog() && !alive; }))
+                << "the answer has come, and the button is freed";
+    }
+}
+
 TEST_F(LuaDialogTest, aChosenFileIsTheValue) {
     ask(R"LUA(
         xoj.dialog{ title = "T", fields = {

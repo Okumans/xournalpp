@@ -1666,6 +1666,24 @@ TEST_F(PluginFields, r2_whatIsTypedInASettingStaysUntilTheUserLeaves) {
     EXPECT_EQ(messageOf("number to"), "");
 }
 
+/// GTK reads its button when it answers: see xoj::gui::keepWhileAsking
+TEST_F(PluginFields, aPanelWhichGoesWhileItsColorOrFontWindowIsOpenDoesNoHarm) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'color', id = 'c', label = 'C', default = 0x102030 },
+     { kind = 'font', id = 'f', label = 'F', default = { name = 'Sans', size = 12 } } }
+)LUA"));
+    const xoj::sidebar_test::PoisonFreedMemory poisoned;
+    GtkWidget* color = inField("color c", [](GtkWidget* w) { return GTK_IS_COLOR_DIALOG_BUTTON(w); });
+    GtkWidget* font = inField("font f", [](GtkWidget* w) { return GTK_IS_FONT_DIALOG_BUTTON(w); });
+    g_signal_emit_by_name(gtk_widget_get_first_child(color), "clicked");
+    g_signal_emit_by_name(gtk_widget_get_first_child(font), "clicked");
+    settle();
+    plugins().setOn("calltest", false);
+    settle();
+    runMainLoop(500);
+    EXPECT_FALSE(content());
+}
+
 // Expected to hold
 
 TEST_F(PluginFields, r2ok_theNewestContentIsShownAfterADialogAndASwitchOffWhileItIsOpenDoesNoHarm) {

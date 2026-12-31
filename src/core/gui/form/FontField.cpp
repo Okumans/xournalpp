@@ -11,6 +11,7 @@
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 #include "util/raii/GObjectSPtr.h"     // for GObjectSPtr
 
+#include "gui/widgets/DialogButtons.h"  // for keepWhileAsking
 #include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
@@ -105,7 +106,9 @@ private:
     static GtkWidget* newButton(const Field& field) {
         GtkFontDialog* dialog = gtk_font_dialog_new();
         gtk_font_dialog_set_title(dialog, field.getLabel().c_str());
-        return gtk_font_dialog_button_new(dialog);
+        GtkWidget* button = gtk_font_dialog_button_new(dialog);
+        xoj::gui::keepWhileAsking(GTK_FONT_DIALOG_BUTTON(button));
+        return button;
     }
     void display(const json::Value& value) override { xoj::fonts::setFont(button, describeFont(value).get()); }
     json::Value read() const override {
