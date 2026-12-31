@@ -55,6 +55,8 @@ extern const ApiReg dialogsFunctions[];
 extern const ApiReg elementsFunctions[];
 extern const ApiReg filesFunctions[];
 extern const ApiReg fontsFunctions[];
+/// The function xoj.textSize
+extern const ApiReg textFunctions[];
 extern const ApiReg pagesFunctions[];
 extern const ApiReg uiFunctions[];
 extern const ApiReg viewFunctions[];

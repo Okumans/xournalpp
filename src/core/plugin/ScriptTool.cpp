@@ -172,7 +172,7 @@ bool ToolScript::draw(const std::shared_ptr<const LuaFunction>& run, int gesture
         }
         return 2;
     };
-    how.result = [&](lua_State* L) { preview = readPreview(L, lua_gettop(L)); };
+    how.result = [&](lua_State* L) { preview = readPreview(L, lua_gettop(L), ItemRules{}); };
     how.limit = TOOL_LIMIT;
     how.readOnly = true;
     how.error = &error;
