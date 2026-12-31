@@ -7,6 +7,9 @@
  *   print TEXT, eprint TEXT   TEXT to the output, to the error output
  *   hex HEX                   these bytes to the output
  *   zeros N, ezeros N         N zero bytes
+ *   lines N                   the lines 1 to N
+ *   endless                   the line x, again and again, until it is ended or nobody reads
+ *   ignore-term               goes on when it is asked to end with TERM
  *   args ...                  every argument which follows, each followed by |
  *   cwd                       the working folder
  *   echo                      copies the input to the output, to its end
@@ -98,6 +101,25 @@ int main(int argc, char** argv) {
                 put(std::string(std::min<size_t>(buffer.size(), static_cast<size_t>(left)), '\0'),
                     command == "zeros" ? stdout : stderr);
             }
+        } else if (command == "lines") {
+            std::string lines;
+            for (long n = 1, last = std::atol(next()); n <= last; ++n) {
+                lines += std::to_string(n) + "\n";
+                if (lines.size() >= buffer.size() || n == last) {
+                    put(lines);
+                    lines.clear();
+                }
+            }
+        } else if (command == "endless") {
+            std::string lines;
+            while (lines.size() < buffer.size()) {
+                lines += "x\n";
+            }
+            while (std::fwrite(lines.data(), 1, lines.size(), stdout) == lines.size() && std::fflush(stdout) == 0) {}
+        } else if (command == "ignore-term") {
+#ifndef _WIN32
+            std::signal(SIGTERM, SIG_IGN);
+#endif
         } else if (command == "args") {
             while (i < argc) {
                 put(std::string(next()) + "|");
