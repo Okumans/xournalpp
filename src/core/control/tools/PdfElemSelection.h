@@ -24,7 +24,6 @@
 #include "util/raii/CairoWrappers.h"  // for CairoRegionSPtr
 
 class Range;
-class Control;
 
 namespace xoj::view {
 class PdfElementSelectionView;
@@ -33,7 +32,8 @@ class PdfElementSelectionView;
 /// Represents elements selected from a PDF page, such as text.
 class PdfElemSelection: public OverlayBase {
 public:
-    PdfElemSelection(double x, double y, Control* control);
+    /// @param pdf the PDF page shown by the page which was pressed, never null
+    PdfElemSelection(double x, double y, XojPdfPageSPtr pdf, size_t pdfPageNr);
     PdfElemSelection& operator=(const PdfElemSelection&) = delete;
     PdfElemSelection(const PdfElemSelection&) = delete;
     PdfElemSelection& operator=(PdfElemSelection&&) = default;

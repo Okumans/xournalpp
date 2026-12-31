@@ -18,6 +18,7 @@
 
 #include "pdf/popplerapi/PopplerGlibDocument.h"
 #include "pdf/popplerapi/PopplerGlibPage.h"
+#include "pdf/popplerapi/PopplerRelease.h"
 #include "util/raii/CairoWrappers.h"
 
 TEST(PopplerGlibPageTest, detectsGlyphsButNotPageMargins) {
@@ -34,12 +35,13 @@ TEST(PopplerGlibPageTest, detectsGlyphsButNotPageMargins) {
     ASSERT_NE(page, nullptr);
 
     {
-        PopplerGlibPage pdfPage(page, document, std::make_shared<std::mutex>());
+        const auto mutex = std::make_shared<std::mutex>();
+        PopplerGlibPage pdfPage(xoj::popplerapi::adoptObject(page, mutex), document, mutex);
         EXPECT_TRUE(pdfPage.hasTextAt(60.0, 65.0));
         EXPECT_FALSE(pdfPage.hasTextAt(10.0, 10.0));
     }
 
-    g_object_unref(page);
+    xoj::popplerapi::finishReleases();
     g_object_unref(document);
     if (error) {
         g_error_free(error);
@@ -57,7 +59,7 @@ TEST(PopplerGlibPageTest, cachedLayoutSurvivesCopiesAndAssignmentDoesNotReuseAno
     auto* page = poppler_document_get_page(document, 0);
     {
         auto mutex = std::make_shared<std::mutex>();
-        PopplerGlibPage original(page, document, mutex);
+        PopplerGlibPage original(xoj::popplerapi::adoptObject(page, mutex), document, mutex);
         ASSERT_TRUE(original.hasTextAt(60, 65));
         PopplerGlibPage copied(original);
         EXPECT_TRUE(copied.hasTextAt(60, 65));
@@ -68,7 +70,7 @@ TEST(PopplerGlibPageTest, cachedLayoutSurvivesCopiesAndAssignmentDoesNotReuseAno
         copied = original;
         EXPECT_TRUE(copied.hasTextAt(60, 65));
     }
-    g_object_unref(page);
+    xoj::popplerapi::finishReleases();
     g_object_unref(document);
     g_clear_error(&error);
 }

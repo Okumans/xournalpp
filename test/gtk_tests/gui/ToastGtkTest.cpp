@@ -74,12 +74,22 @@ TEST_F(ToastTest, aFollowedLinkOffersTheWayBack) {
     EXPECT_EQ(shown(), (Texts{"Page 2", "Back"}));
 }
 
+/// A short toast is one line, and takes another text in the same way
+TEST_F(ToastTest, aShortToastTakesAnotherText) {
+    const xoj::gui::Toast toast = xoj::gui::showToast(window->getToastOverlay(), "Saved <once>", 0);
+    ASSERT_TRUE(toast);
+    EXPECT_EQ(shown(), Texts{"Saved <once>"});
+    toast.setText("Saved <twice>");
+    EXPECT_EQ(shown(), Texts{"Saved <twice>"});
+    EXPECT_EQ(adw_toast_get_custom_title(toast.get()), nullptr);
+}
+
 /// The toast is not wider than its lines need, and they are centered: no empty space before the button which closes it
 TEST_F(ToastTest, aLongMessageFillsItsToast) {
     AdwToastOverlay* overlay = window->getToastOverlay();
-    AdwToast* toast =
+    const xoj::gui::Toast toast =
             xoj::gui::showLongToast(overlay, "The pages were copied to the folder of this week, all of them.", 0);
-    GtkWidget* label = adw_toast_get_custom_title(toast);
+    GtkWidget* label = adw_toast_get_custom_title(toast.get());
     const auto boundsIn = [](GtkWidget* of, GtkWidget* parent) {
         graphene_rect_t bounds{};
         EXPECT_TRUE(gtk_widget_compute_bounds(of, parent, &bounds));
@@ -96,7 +106,7 @@ TEST_F(ToastTest, aLongMessageFillsItsToast) {
                             "Export finished: 12 pages were written to the folder for this week, 2 pages without any "
                             "ink were left out, and the old copy was kept beside the new one until you remove it.",
                             "Saved."}) {
-        xoj::gui::setLongToastText(toast, GTK_WIDGET(overlay), text);
+        toast.setText(text);
         xoj::test::runMainLoop(100);
         const graphene_rect_t inside = boundsIn(label, bubble);
         const double after = gtk_widget_get_width(bubble) - inside.origin.x - inside.size.width;

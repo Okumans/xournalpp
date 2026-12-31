@@ -30,6 +30,7 @@
 #include "model/FormatDefinitions.h"                // for FormatUnits, XOJ_...
 #include "util/Color.h"
 #include "util/LanguageOverride.h"     // for overrideLanguage
+#include "util/Length.h"               // for isUsableLength
 #include "util/PathUtil.h"             // for getConfigFile, replaceFile
 #include "util/ShippedFonts.h"         // for DEFAULT_FAMILY
 #include "util/StringUtils.h"          // for StringUtils
@@ -496,7 +497,7 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
 
         if (const auto size = getXmlProp(cur, "size")) {
             double dSize = DEFAULT_FONT_SIZE;
-            if (sscanf(size.c_str(), "%lf", &dSize) == 1) {
+            if (sscanf(size.c_str(), "%lf", &dSize) == 1 && xoj::util::isUsableLength(dSize)) {
                 this->font.setSize(dSize);
             }
         }

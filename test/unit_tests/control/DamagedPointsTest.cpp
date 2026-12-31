@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include "control/settings/PageTemplateSettings.h"
 #include "control/xojfile/ElementFormat.h"
 #include "control/xojfile/LoadHandler.h"
 #include "model/Document.h"
@@ -201,6 +202,8 @@ struct Kept {
     size_t elements = 0;
     size_t errors = 0;
     bool keepsItsFile = false;
+    double fontSize = 0;  ///< of a text or a link
+    double wrap = Text::NO_WRAP;
 };
 Kept keptOf(const std::string& element) {
     const fs::path file = fs::path(g_get_tmp_dir()) / ("xoj-damaged-" + std::to_string(getpid()) + ".xopp");
@@ -216,7 +219,48 @@ Kept keptOf(const std::string& element) {
     result.errors = errors.size();
     if (doc) {
         result.keepsItsFile = !doc->getFilepath().empty();
-        result.elements = doc->getPage(0)->getLayersView()[0]->getElementsView().size();
+        const auto elements = doc->getPage(0)->getLayersView()[0]->getElementsView();
+        result.elements = elements.size();
+        if (result.elements == 1) {
+            if (const auto* t = dynamic_cast<const Text*>(*elements.begin())) {
+                result.fontSize = t->getFontSize();
+                result.wrap = t->getWrap();
+            } else if (const auto* l = dynamic_cast<const Link*>(*elements.begin())) {
+                result.fontSize = l->getFont().getSize();
+            }
+        }
+    }
+    return result;
+}
+
+struct LoadedPage {
+    double width = 0;
+    double height = 0;
+    bool hasName = false;
+    size_t elements = 0;
+    size_t errors = 0;
+    bool keepsItsFile = false;
+};
+/// A file of one page with one text, `background` among the attributes of its background
+LoadedPage loadPage(const std::string& width, const std::string& height, const std::string& background) {
+    const fs::path file = fs::path(g_get_tmp_dir()) / ("xoj-damaged-page-" + std::to_string(getpid()) + ".xopp");
+    std::ofstream(file) << R"(<?xml version="1.0" standalone="no"?><xournal creator="xournalpp 1.3.0" fileversion="4">)"
+                        << "<page width=\"" << width << "\" height=\"" << height << "\"><background " << background
+                        << R"(type="solid" color="#ffffffff" style="plain"/><layer>)"
+                        << R"(<text font="Sans" size="12" x="10" y="20" color="#000000ff">words</text>)"
+                        << "</layer></page></xournal>";
+    std::vector<std::string> errors;
+    const auto doc = LoadHandler(&errors).loadDocument(file);
+    fs::remove(file);
+    LoadedPage result;
+    result.errors = errors.size();
+    if (doc) {
+        const auto page = doc->getPage(0);
+        result.width = page->getWidth();
+        result.height = page->getHeight();
+        result.hasName = page->backgroundHasName();
+        result.elements = page->getLayersView()[0]->getElementsView().size();
+        result.keepsItsFile = !doc->getFilepath().empty();
     }
     return result;
 }
@@ -245,13 +289,13 @@ TEST(DamagedPoints, aFileLosesAnElementWithADamagedPlaceOrSize) {
     const std::string matrix = R"(matrix="{1} {0} {0} {1} {10} {20}")";
     const std::string frame = R"(left="{10}" top="{20}" right="{30}" bottom="{40}")";
     const std::vector<std::string> elements{
-            "<text font=\"Sans\" size=\"{12}\" wrap=\"{100}\" color=\"#000000ff\" " + matrix + ">a</text>",
+            "<text font=\"Sans\" size=\"12\" wrap=\"100\" color=\"#000000ff\" " + matrix + ">a</text>",
             R"(<text font="Sans" size="12" color="#000000ff" x="{10}" y="{20}">a</text>)",
             "<image " + matrix + ">" + PICTURE + "</image>",
             "<image " + frame + ">" + PICTURE + "</image>",
             "<teximage text=\"x\" " + matrix + ">" + PICTURE + "</teximage>",
             "<teximage text=\"x\" " + frame + ">" + PICTURE + "</teximage>",
-            "<link font=\"Sans\" size=\"{12}\" color=\"#000000ff\" " + matrix + ">a</link>",
+            "<link font=\"Sans\" size=\"12\" color=\"#000000ff\" " + matrix + ">a</link>",
             R"(<stroke tool="pen" color="#000000ff" width="{2}">10 10 20 20</stroke>)",
             R"(<shape kind="ellipse" color="#000000ff" width="{1}" x="10" y="10" w="5" h="5" angle="0"/>)",
             R"(<shape kind="line" color="#000000ff" width="{1}"><points>10 10 20 20</points></shape>)"};
@@ -274,19 +318,63 @@ TEST(DamagedPoints, aFileLosesAnElementWithADamagedPlaceOrSize) {
     }
 }
 
-/// They have a place on a page, but Pango counts in 1/1024 of a point, as int
-TEST(DamagedPoints, aFileLosesATextWhichCannotBeLaidOut) {
+/// What Pango cannot hold ("nan", 1e11), and what no text has (zero, a negative number): the words stay
+TEST(DamagedPoints, aFileKeepsATextAndALinkWithADamagedSizeOrWrapWidth) {
     const std::string start = R"(<text font="Sans" x="10" y="20" color="#000000ff" )";
-    for (const std::string bad: {"5e9", "1e11", "-1e11"}) {
+    for (const std::string bad: {"nan", "inf", "5e9", "-1e11", "-10", "0"}) {
         SCOPED_TRACE(bad);
-        for (const std::string& sizes: {"size=\"12\" wrap=\"" + bad + "\"", "size=\"" + bad + "\""}) {
-            const auto kept = keptOf(start + sizes + ">a</text>");
-            EXPECT_EQ(kept.elements, 0U) << sizes;
-            EXPECT_FALSE(kept.keepsItsFile) << sizes;
+        for (const std::string& element:
+             {start + "size=\"" + bad + "\">words</text>", start + "size=\"12\" wrap=\"" + bad + "\">words</text>",
+              "<link font=\"Sans\" size=\"" + bad + R"(" color="#000000ff" url="a" x="10" y="20">words</link>)"}) {
+            SCOPED_TRACE(element);
+            const Kept kept = keptOf(element);
+            EXPECT_EQ(kept.elements, 1U);
+            EXPECT_GE(kept.errors, 1U);
+            EXPECT_FALSE(kept.keepsItsFile);
+            EXPECT_EQ(kept.fontSize, 12);
+            EXPECT_EQ(kept.wrap, Text::NO_WRAP);
         }
         // The word stays, without its style
         const auto styled = keptOf(start + "size=\"12\" styles=\"0-1:U2Fucw==:" + bad + "\">ab</text>");
         EXPECT_EQ(styled.elements, 1U);
+    }
+    // What is written for a text which is not wrapped is no damage
+    const Kept unwrapped = keptOf(start + "size=\"12\" wrap=\"-1\">words</text>");
+    EXPECT_EQ(unwrapped.errors, 0U);
+    EXPECT_EQ(unwrapped.wrap, Text::NO_WRAP);
+}
+
+TEST(DamagedPoints, aFileKeepsAPageWithADamagedSize) {
+    for (const std::string bad: {"nan", "inf", "0", "-100", "1e100"}) {
+        SCOPED_TRACE(bad);
+        for (const bool width: {true, false}) {
+            const std::string w = width ? bad : "300", h = width ? "400" : bad;
+            const LoadedPage loaded = loadPage(w, h, "");
+            EXPECT_EQ(loaded.width, width ? 595.275591 : 300);
+            EXPECT_EQ(loaded.height, width ? 400 : 841.889764);
+            EXPECT_EQ(loaded.elements, 1U);
+            EXPECT_GE(loaded.errors, 1U);
+            EXPECT_FALSE(loaded.keepsItsFile);
+        }
+    }
+}
+
+TEST(DamagedPoints, anEmptyNameOfABackgroundIsNoName) {
+    const LoadedPage loaded = loadPage("300", "400", R"(name="" )");
+    EXPECT_EQ(loaded.width, 300);
+    EXPECT_FALSE(loaded.hasName);
+    EXPECT_EQ(loaded.elements, 1U);
+    EXPECT_EQ(loaded.errors, 0U);
+}
+
+TEST(DamagedPoints, aPageTemplateWithAnUnusableSizeKeepsTheDefault) {
+    const PageTemplateSettings defaults;
+    for (const std::string bad: {"nan", "inf", "0", "-100", "1e100"}) {
+        SCOPED_TRACE(bad);
+        PageTemplateSettings model;
+        ASSERT_TRUE(model.parse("xoj/template\nsize=" + bad + "x400\n"));
+        EXPECT_EQ(model.getPageWidth(), defaults.getPageWidth());
+        EXPECT_EQ(model.getPageHeight(), defaults.getPageHeight());
     }
 }
 

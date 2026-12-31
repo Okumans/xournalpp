@@ -154,7 +154,7 @@ struct Canvas {
         cairo_translate(cr.get(), -origin, -origin);
     }
     void draw(const Drawing& d) {
-        xoj::view::drawDrawing(d, xoj::view::Context::createDefault(cr.get(), dpi));
+        xoj::view::drawDrawing(d, xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY, dpi));
         EXPECT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
     }
     int width() const { return cairo_image_surface_get_width(surface.get()); }
@@ -472,7 +472,7 @@ TEST(Drawing, severalThreadsPaintOneDrawing) {
         threads.emplace_back([&, t] {
             for (int i = 0; i < 100; ++i) {
                 Canvas c(100, 2);
-                xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(c.cr.get()));
+                xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(c.cr.get(), CAIRO_OPERATOR_MULTIPLY));
                 differences[t] += c.pixels() != reference;
             }
         });
@@ -501,7 +501,7 @@ TEST(Drawing, staysTextAndLinesInAPdf) {
                                                     &pdf, 200, 200),
                                             xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
-        xoj::view::drawDrawing(*gone, xoj::view::Context::createDefault(cr.get()));
+        xoj::view::drawDrawing(*gone, xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY));
         ASSERT_EQ(cairo_status(cr.get()), CAIRO_STATUS_SUCCESS);
         gone.reset();  // before the file is written, which holds the picture
         cairo_show_page(cr.get());
@@ -661,7 +661,7 @@ TEST(DrawingSpeed, DISABLED_replacingTwoHundredItems) {
         const auto built = std::chrono::steady_clock::now();
         cairo_set_operator(c.cr.get(), CAIRO_OPERATOR_CLEAR);
         cairo_paint(c.cr.get());
-        xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(c.cr.get()));
+        xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(c.cr.get(), CAIRO_OPERATOR_MULTIPLY));
         cairo_surface_flush(c.surface.get());
         making += ms(start, built);
         painting += ms(built, std::chrono::steady_clock::now());
@@ -675,7 +675,7 @@ TEST(DrawingSpeed, DISABLED_replacingTwoHundredItems) {
         const auto d = made(std::move(list));
         const auto built = std::chrono::steady_clock::now();
         Canvas page(842, 2);
-        xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(page.cr.get()));
+        xoj::view::drawDrawing(*d, xoj::view::Context::createDefault(page.cr.get(), CAIRO_OPERATOR_MULTIPLY));
         cairo_surface_flush(page.surface.get());
         std::printf("%s: make %.1f ms, paint %.1f ms\n", what, ms(start, built),
                     ms(built, std::chrono::steady_clock::now()));
