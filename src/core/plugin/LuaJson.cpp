@@ -11,7 +11,7 @@
 #include <vector>     // for vector
 
 extern "C" {
-#include <lauxlib.h>  // for luaL_typename
+#include <lauxlib.h>  // for luaL_typename, luaL_newmetatable
 }
 
 namespace xoj::plugin {
@@ -19,13 +19,31 @@ namespace json = xoj::json;
 
 namespace {
 
+constexpr const char* LIST_METATABLE = "xoj.JsonList";
+/// Its address is xoj.json.NULL
+const char NULL_MARK = 0;
+
+void pushNull(lua_State* L) { lua_pushlightuserdata(L, const_cast<char*>(&NULL_MARK)); }
+
+/// Whether the table at `index` has the mark. Runs no code of the script
+bool isMarkedList(lua_State* L, int index) {
+    if (!lua_getmetatable(L, index)) {
+        return false;
+    }
+    luaL_getmetatable(L, LIST_METATABLE);
+    const bool marked = lua_rawequal(L, -1, -2);
+    lua_pop(L, 2);
+    return marked;
+}
+
 /**
  * Turns a value of a script into JSON. Raises no Lua error and runs no code of the script: tables are read without
  * their metatables. Stops at the first thing which cannot be stored.
  */
 class Converter {
 public:
-    Converter(lua_State* L, size_t maxBytes): L(L), maxBytes(maxBytes), budget(maxBytes) {}
+    Converter(lua_State* L, size_t maxBytes, JsonMarks marks):
+            L(L), marks(marks == JsonMarks::YES), maxBytes(maxBytes), budget(maxBytes) {}
 
     bool convert(int index, json::Value& out, size_t depth = 0) {
         switch (lua_type(L, index)) {
@@ -38,7 +56,7 @@ public:
                 } else if (const double d = lua_tonumber(L, index); std::isfinite(d)) {
                     out.data = d;
                 } else {
-                    return fail("NaN and infinity cannot be stored");
+                    return fail(std::string("NaN and infinity cannot be ") + verb());
                 }
                 return spend(1);
             case LUA_TSTRING: {
@@ -51,14 +69,22 @@ public:
             }
             case LUA_TTABLE:
                 return table(index, out, depth + 1);
+            case LUA_TLIGHTUSERDATA:
+                if (marks && lua_touserdata(L, index) == &NULL_MARK) {
+                    out.data = nullptr;
+                    return spend(1);
+                }
+                [[fallthrough]];
             default:
-                return fail(std::string("a ") + luaL_typename(L, index) + " cannot be stored");
+                return fail(std::string("a ") + luaL_typename(L, index) + " cannot be " + verb());
         }
     }
 
     std::string problem;
 
 private:
+    const char* verb() const { return marks ? "written as JSON" : "stored"; }
+
     bool fail(std::string what) {
         problem = std::move(what);
         return false;
@@ -120,10 +146,14 @@ private:
         }
         path.pop_back();
 
+        const bool marked = marks && isMarkedList(L, index);
+        if (marked && !named.empty()) {
+            return fail("a list of xoj.json.list() has a text as a key");
+        }
         if (!numbered.empty() && !named.empty()) {
             return fail("a table has both numbers and texts as keys");
         }
-        if (!numbered.empty()) {
+        if (marked || !numbered.empty()) {
             json::Array array(numbered.size());
             for (auto& [key, value]: numbered) {
                 // The keys differ: they are 1 to n exactly if all are between these
@@ -142,6 +172,7 @@ private:
     }
 
     lua_State* L;
+    bool marks;
     std::vector<const void*> path;  ///< The tables which are being read
     size_t maxBytes;
     size_t budget;
@@ -149,9 +180,27 @@ private:
 
 }  // namespace
 
-std::optional<json::Value> toJsonValue(lua_State* L, int index, size_t maxBytes, std::string& problem) {
+void openJsonMarks(lua_State* L) {
+    luaL_newmetatable(L, LIST_METATABLE);
+    lua_pop(L, 1);
+    pushNull(L);
+}
+
+bool markJsonList(lua_State* L, int index) {
+    index = lua_absindex(L, index);
+    if (lua_getmetatable(L, index)) {
+        lua_pop(L, 1);
+        return isMarkedList(L, index);
+    }
+    luaL_getmetatable(L, LIST_METATABLE);
+    lua_setmetatable(L, index);
+    return true;
+}
+
+std::optional<json::Value> toJsonValue(lua_State* L, int index, size_t maxBytes, std::string& problem,
+                                       JsonMarks marks) {
     json::Value value;
-    Converter converter(L, maxBytes);
+    Converter converter(L, maxBytes, marks);
     if (!converter.convert(index, value)) {
         problem = std::move(converter.problem);
         return std::nullopt;
@@ -159,8 +208,8 @@ std::optional<json::Value> toJsonValue(lua_State* L, int index, size_t maxBytes,
     return value;
 }
 
-std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std::string& problem) {
-    const auto value = toJsonValue(L, index, maxBytes, problem);
+std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std::string& problem, JsonMarks marks) {
+    const auto value = toJsonValue(L, index, maxBytes, problem, marks);
     if (!value) {
         return std::nullopt;
     }
@@ -171,7 +220,7 @@ std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std:
     return text;
 }
 
-void pushJson(lua_State* L, const json::Value& value) {
+void pushJson(lua_State* L, const json::Value& value, JsonMarks marks) {
     if (const auto* b = std::get_if<bool>(&value.data)) {
         lua_pushboolean(L, *b);
     } else if (const auto* i = std::get_if<int64_t>(&value.data)) {
@@ -184,16 +233,25 @@ void pushJson(lua_State* L, const json::Value& value) {
         lua_newtable(L);
         lua_Integer n = 0;
         for (const json::Value& element: *array) {
-            pushJson(L, element);
+            pushJson(L, element, marks);
             lua_rawseti(L, -2, ++n);
+        }
+        if (marks == JsonMarks::YES) {
+            luaL_setmetatable(L, LIST_METATABLE);
         }
     } else if (const auto* object = std::get_if<json::Object>(&value.data)) {
         lua_newtable(L);
         for (const json::Member& member: *object) {
             lua_pushlstring(L, member.name.data(), member.name.size());
-            pushJson(L, member.value);
+            if (std::holds_alternative<std::nullptr_t>(member.value.data)) {
+                lua_pushnil(L);  // The key is not there, with marks too
+            } else {
+                pushJson(L, member.value, marks);
+            }
             lua_rawset(L, -3);
         }
+    } else if (marks == JsonMarks::YES) {
+        pushNull(L);
     } else {
         lua_pushnil(L);
     }

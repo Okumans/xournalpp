@@ -37,7 +37,7 @@ bool uniqueNames(const Object& object) {
 
 class Parser {
 public:
-    explicit Parser(std::string_view text): text(text) {}
+    Parser(std::string_view text, size_t maxValues): text(text), valuesLeft(maxValues) {}
 
     bool parseDocument(Value& out) {
         if (!isUtf8(text)) {
@@ -56,7 +56,7 @@ public:
 private:
     bool fail(const char* what) {
         if (error.empty()) {
-            error = std::string(what) + " at byte " + std::to_string(pos);
+            error = std::string(what) + " at byte " + std::to_string(pos + 1);
         }
         return false;
     }
@@ -84,6 +84,10 @@ private:
     }
 
     bool parseValue(Value& out, size_t depth) {
+        if (valuesLeft == 0) {
+            return fail("there are too many values");
+        }
+        --valuesLeft;
         switch (peek()) {
             case '{':
                 return parseObject(out, depth + 1);
@@ -305,6 +309,7 @@ private:
 
     std::string_view text;
     size_t pos = 0;
+    size_t valuesLeft;
 };
 
 void writeString(std::string& out, std::string_view s) {
@@ -413,8 +418,8 @@ bool writeValue(std::string& out, const Value& value, size_t depth) {
 
 }  // namespace
 
-std::optional<Value> parse(std::string_view text, std::string* error) {
-    Parser parser(text);
+std::optional<Value> parse(std::string_view text, std::string* error, size_t maxValues) {
+    Parser parser(text, maxValues);
     Value value;
     if (!parser.parseDocument(value)) {
         if (error) {

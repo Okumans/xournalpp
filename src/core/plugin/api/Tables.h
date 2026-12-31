@@ -85,6 +85,8 @@ extern const ApiReg timerFunctions[];
 /// What can be called on a timer, and the name of its metatable
 extern const ApiReg timerMethods[];
 constexpr const char* TIMER_METATABLE = "xoj.Timer";
+/// The module xoj.json
+extern const ApiReg jsonFunctions[];
 /// The module xoj.process
 extern const ApiReg processFunctions[];
 /// What can be called on a process, and the name of its metatable

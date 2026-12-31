@@ -20,6 +20,8 @@ namespace xoj::json {
 
 /// How deep arrays and objects may be nested: `[[1]]` has depth 2
 inline constexpr size_t MAX_DEPTH = 32;
+/// For parse(): as many values as a text of any size may hold
+inline constexpr size_t NO_LIMIT = static_cast<size_t>(-1);
 
 struct Value;
 struct Member;
@@ -47,9 +49,10 @@ bool isUtf8(std::string_view text);
  * Reads one value, which may have white space around it and nothing else. Refused: anything which the standard does not
  * allow, invalid UTF-8 (also a surrogate which has no partner), two members of the same name, a number which is too
  * large for a double, and more than MAX_DEPTH levels.
- * @param error if given, gets what was wrong and where
+ * @param error if given, gets what was wrong and where: the bytes are counted from 1
+ * @param maxValues more values than this are refused: for text of others, whose values would take many times its size
  */
-std::optional<Value> parse(std::string_view text, std::string* error = nullptr);
+std::optional<Value> parse(std::string_view text, std::string* error = nullptr, size_t maxValues = NO_LIMIT);
 
 /**
  * Writes the value without white space. Members come in their order. All control characters and the two characters
