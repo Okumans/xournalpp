@@ -537,8 +537,8 @@ TEST_F(SidebarManyPagesGtkTest, theCurrentPageIsInSightWhenAWideListGetsMorePage
     setWidth(500);
     openALongDocumentAtPage41();
 }
-/// In a sidebar as wide as it is by default, where the columns stay as they are. Unlike the test above, this one does not
-/// show that the list waits for its layout before it scrolls
+/// In a sidebar as wide as it is by default, where the columns stay as they are. Unlike the test above, this one does
+/// not show that the list waits for its layout before it scrolls
 TEST_F(SidebarManyPagesGtkTest, aLongDocumentAfterOneOfOnePageOpensWithItsCurrentPageInSight) {
     openALongDocumentAtPage41();
 }
