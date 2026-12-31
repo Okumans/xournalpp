@@ -287,6 +287,27 @@ TEST_F(PluginBackgroundTest, inputWhichIsNotReadDoesNoHarm) {
     EXPECT_EQ(countOf(out, "closed 0 ok"), 1U);
 }
 
+TEST_F(PluginBackgroundTest, aProgramWhichDoesNotReadItsInputDoesNotStopTheWindow) {
+    NEEDS_SH();
+    // 1 MiB is far more than a pipe holds. If writing it waited, the timer could not tick before the program ends
+    auto& p = load(R"LUA(
+        local process = xoj.process.run{ argv = {'sh', '-c', 'exec sleep 5'}, input = string.rep('x', 1024 * 1024),
+                                         onDone = function() report('ended') end }
+        local ticks = 0
+        xoj.timer(50, function(timer)
+            ticks = ticks + 1
+            if ticks == 3 then report('ticking') process:cancel() timer:remove() end
+        end))LUA");
+    ASSERT_TRUE(reports(p, 1));
+    EXPECT_EQ(p.output(), Strings{"ticking"});
+}
+
+TEST_F(PluginBackgroundTest, inputArrivesWholeAtAProgramWhichReadsItLate) {
+    NEEDS_SH();
+    EXPECT_EQ(sh("sleep 0.3; wc -c | tr -d ' \\n'", "r.stdout", "input = string.rep('x', 1024 * 1024), "),
+              Strings{"1048576"});
+}
+
 TEST_F(PluginBackgroundTest, aProgramWhichClosesItsOutputIsWaitedFor) {
     NEEDS_SH();
     EXPECT_EQ(sh("exec >&- 2>&-; sleep 0.3; exit 7", "r.code"), Strings{"7"});
