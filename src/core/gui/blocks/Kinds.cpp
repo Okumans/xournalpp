@@ -15,8 +15,8 @@
 namespace xoj::blocks {
 
 std::span<const BlockKind> blockKinds() {
-    static const BlockKind KINDS[] = {LABEL_BLOCK, BUTTON_BLOCK, ROW_BLOCK, COLUMN_BLOCK, SPACE_BLOCK, LIST_BLOCK,
-                                      MESSAGES_BLOCK};
+    static const BlockKind KINDS[] = {LABEL_BLOCK, BUTTON_BLOCK, ROW_BLOCK,     COLUMN_BLOCK,
+                                      SPACE_BLOCK, LIST_BLOCK,   MESSAGES_BLOCK};
     return KINDS;
 }
 

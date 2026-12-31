@@ -42,12 +42,23 @@ std::string clean(std::string_view given) {
 void escape(std::string& out, std::string_view text) {
     for (const char c: text) {
         switch (c) {
-            case '&': out += "&amp;"; break;
-            case '<': out += "&lt;"; break;
-            case '>': out += "&gt;"; break;
-            case '"': out += "&quot;"; break;
-            case '\'': out += "&apos;"; break;
-            default: out += c;
+            case '&':
+                out += "&amp;";
+                break;
+            case '<':
+                out += "&lt;";
+                break;
+            case '>':
+                out += "&gt;";
+                break;
+            case '"':
+                out += "&quot;";
+                break;
+            case '\'':
+                out += "&apos;";
+                break;
+            default:
+                out += c;
         }
     }
 }
@@ -89,14 +100,20 @@ public:
         for (const Token& t: tokens) {
             switch (t.type) {
                 case Token::Type::TEXT:
-                case Token::Type::MARK_AS_WRITTEN: escape(out, t.text); break;
+                case Token::Type::MARK_AS_WRITTEN:
+                    escape(out, t.text);
+                    break;
                 case Token::Type::CODE:
                     out += CODE_SPAN;
                     escape(out, t.text);
                     out += "</span>";
                     break;
-                case Token::Type::MARK_OPEN: out += isBold(t.mark) ? "<b>" : "<i>"; break;
-                case Token::Type::MARK_CLOSE: out += isBold(t.mark) ? "</b>" : "</i>"; break;
+                case Token::Type::MARK_OPEN:
+                    out += isBold(t.mark) ? "<b>" : "<i>";
+                    break;
+                case Token::Type::MARK_CLOSE:
+                    out += isBold(t.mark) ? "</b>" : "</i>";
+                    break;
             }
         }
         return out;
@@ -116,8 +133,8 @@ private:
         // From the end: the last run seen of each length
         std::vector<std::pair<size_t, size_t>> last;  // length, index in runs
         for (size_t n = runs.size(); n-- > 0;) {
-            const auto found = std::find_if(last.begin(), last.end(),
-                                            [&](const auto& l) { return l.first == runs[n].length; });
+            const auto found =
+                    std::find_if(last.begin(), last.end(), [&](const auto& l) { return l.first == runs[n].length; });
             if (found != last.end()) {
                 runs[n].next = found->second;
                 found->second = n;
@@ -216,8 +233,8 @@ private:
             const bool insideWord = isAsciiAlnum(before) && isAsciiAlnum(after);
             const bool opens = canOpen && !(c == '_' && isAsciiAlnum(before)) && !(!isBold(m) && insideWord);
             const bool closes = canClose && !(c == '_' && isAsciiAlnum(after));
-            const auto found = std::find_if(openers.rbegin(), openers.rend(),
-                                            [&](size_t t) { return tokens[t].mark == m; });
+            const auto found =
+                    std::find_if(openers.rbegin(), openers.rend(), [&](size_t t) { return tokens[t].mark == m; });
             if (closes && found != openers.rend()) {
                 // What was opened inside of it and not closed stays as written
                 for (auto inner = found.base(); inner != openers.end(); ++inner) {

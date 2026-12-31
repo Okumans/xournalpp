@@ -75,7 +75,8 @@ TEST(Markdown, codeBlocks) {
 }
 
 TEST(Markdown, tablesKeepTheirLines) {
-    EXPECT_EQ(lines(read("| a | b |\n|---|---|\n| 1 | 2 |\nx")), (Lines{"table: | a | b |\n|---|---|\n| 1 | 2 |", "text: x"}));
+    EXPECT_EQ(lines(read("| a | b |\n|---|---|\n| 1 | 2 |\nx")),
+              (Lines{"table: | a | b |\n|---|---|\n| 1 | 2 |", "text: x"}));
 }
 
 TEST(Markdown, inlineMarks) {
@@ -169,11 +170,11 @@ TEST(Markdown, aGrowingTextDoesNotFlicker) {
 }
 
 TEST(Markdown, randomAndHostileTexts) {
-    static const char* const PIECES[] = {"a",   "B",    "1",      " ",    "  ",    "\n",   "\n\n", "*",     "**",
-                                         "***", "_",    "__",     "`",    "```",   "~~~",  "#",    "- ",    "1. ",
-                                         "|",   "[",    "]",      "(",    ")",     "](",   "!",    "\\",    "<",
-                                         ">",   "&",    "\"",     "'",    "<b>",   "&#1;", "\t",   "\r",    "\x01",
-                                         "é",   "ไทย",  "\u202E", "\xff", "\xc3",  "{",    "http://x", ".", "</span>"};
+    static const char* const PIECES[] = {"a",   "B",   "1",      " ",    "  ",   "\n",   "\n\n",     "*",  "**",
+                                         "***", "_",   "__",     "`",    "```",  "~~~",  "#",        "- ", "1. ",
+                                         "|",   "[",   "]",      "(",    ")",    "](",   "!",        "\\", "<",
+                                         ">",   "&",   "\"",     "'",    "<b>",  "&#1;", "\t",       "\r", "\x01",
+                                         "é",   "ไทย", "\u202E", "\xff", "\xc3", "{",    "http://x", ".",  "</span>"};
     // XOPP_MARKDOWN_RUNS for a long run by hand
     const char* wanted = std::getenv("XOPP_MARKDOWN_RUNS");
     const int runs = wanted ? std::atoi(wanted) : 2000;

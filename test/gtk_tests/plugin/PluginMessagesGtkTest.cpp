@@ -97,7 +97,8 @@ show()
     const float width = static_cast<float>(gtk_widget_get_width(all[0]));
     const auto question = inView(find(all[0], "Why?"));
     EXPECT_GT(question.origin.x, width / 2) << "a short bubble stands at the end";
-    EXPECT_NEAR(question.origin.x + question.size.width, width - 12, 1) << "the padding of the bubble, in a narrow panel";
+    EXPECT_NEAR(question.origin.x + question.size.width, width - 12, 1)
+            << "the padding of the bubble, in a narrow panel";
     const auto answer = inView(find(all[1], "Because"));
     EXPECT_LE(answer.origin.x, 1);
     EXPECT_NEAR(answer.size.width, width, 1);
@@ -411,7 +412,9 @@ public:
     }
     std::optional<std::string> takeText(std::string_view, size_t, bool) override { return std::nullopt; }
     std::optional<bool> takeBool(std::string_view) override { return std::nullopt; }
-    std::optional<std::string> takeId() override { return isContent ? std::nullopt : std::optional<std::string>("log"); }
+    std::optional<std::string> takeId() override {
+        return isContent ? std::nullopt : std::optional<std::string>("log");
+    }
     std::shared_ptr<const xoj::blocks::Action> takeAction(std::string_view) override { return nullptr; }
     std::optional<std::string> takeIcon(std::string_view) override { return std::nullopt; }
     void takeRows(xoj::blocks::ListSpec&, size_t) override {}

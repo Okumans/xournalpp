@@ -22,9 +22,9 @@
 
 #include "gui/form/Field.h"         // for FormError
 #include "util/Markdown.h"          // for read, plain
+#include "util/i18n.h"              // for _
 #include "util/raii/GObjectSPtr.h"  // for WidgetSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
-#include "util/i18n.h"              // for _
 
 #include "BlockReader.h"   // for BlockReader
 #include "Kinds.h"         // for MESSAGES_BLOCK
@@ -89,15 +89,14 @@ public:
         }
         gtk_box_append(GTK_BOX(widget), rich.widget());
         gtk_widget_set_layout_manager(
-                widget,
-                gtk_custom_layout_new(
-                        +[](GtkWidget*) { return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; },
-                        +[](GtkWidget* w, GtkOrientation orientation, int forSize, int* least, int* natural,
-                            int* leastBaseline, int* naturalBaseline) {
-                            of(w)->measure(orientation, forSize, least, natural);
-                            *leastBaseline = *naturalBaseline = -1;
-                        },
-                        +[](GtkWidget* w, int width, int height, int) { of(w)->allocate(width, height); }));
+                widget, gtk_custom_layout_new(
+                                +[](GtkWidget*) { return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; },
+                                +[](GtkWidget* w, GtkOrientation orientation, int forSize, int* least, int* natural,
+                                    int* leastBaseline, int* naturalBaseline) {
+                                    of(w)->measure(orientation, forSize, least, natural);
+                                    *leastBaseline = *naturalBaseline = -1;
+                                },
+                                +[](GtkWidget* w, int width, int height, int) { of(w)->allocate(width, height); }));
         apply(item);
     }
     ~Message() { g_object_set_data(G_OBJECT(root.get()), "xoj-message", nullptr); }
@@ -413,7 +412,8 @@ void MessagesWidget::arrange() {
         }
         rows.push_back({note(label, emptyText), 0});
     }
-    const bool allMade = std::all_of(entries.begin(), entries.end(), [](const Entry& e) { return e.message != nullptr; });
+    const bool allMade =
+            std::all_of(entries.begin(), entries.end(), [](const Entry& e) { return e.message != nullptr; });
     if (older && allMade) {
         GtkWidget* label = olderLabel.get();
         if (!label) {
@@ -495,32 +495,30 @@ void MessagesWidget::addMenu() {
     gtk_widget_add_controller(column, GTK_EVENT_CONTROLLER(press));
 
     GtkEventController* keys = gtk_event_controller_key_new();
-    g_signal_connect(keys, "key-pressed",
-                     G_CALLBACK(+[](GtkEventControllerKey*, guint key, guint, GdkModifierType state,
-                                    gpointer d) -> gboolean {
-                         auto* self = static_cast<MessagesWidget*>(d);
-                         if (key != GDK_KEY_Menu && !(key == GDK_KEY_F10 && (state & GDK_SHIFT_MASK))) {
-                             return false;
-                         }
-                         GtkWidget* row = lastRowInSight(self->column);
-                         Message* message = row ? Message::of(row) : nullptr;
-                         graphene_rect_t bounds;
-                         if (!message || !gtk_widget_compute_bounds(row, self->column, &bounds)) {
-                             return false;
-                         }
-                         self->openMenu(*message, bounds.origin.x + bounds.size.width / 2,
-                                        std::max(0.0F, bounds.origin.y));
-                         return true;
-                     }),
-                     this);
+    g_signal_connect(
+            keys, "key-pressed",
+            G_CALLBACK(+[](GtkEventControllerKey*, guint key, guint, GdkModifierType state, gpointer d) -> gboolean {
+                auto* self = static_cast<MessagesWidget*>(d);
+                if (key != GDK_KEY_Menu && !(key == GDK_KEY_F10 && (state & GDK_SHIFT_MASK))) {
+                    return false;
+                }
+                GtkWidget* row = lastRowInSight(self->column);
+                Message* message = row ? Message::of(row) : nullptr;
+                graphene_rect_t bounds;
+                if (!message || !gtk_widget_compute_bounds(row, self->column, &bounds)) {
+                    return false;
+                }
+                self->openMenu(*message, bounds.origin.x + bounds.size.width / 2, std::max(0.0F, bounds.origin.y));
+                return true;
+            }),
+            this);
     gtk_widget_add_controller(column, keys);
 
     GSimpleActionGroup* actions = g_simple_action_group_new();
     GSimpleAction* action = g_simple_action_new("copy", nullptr);
-    g_signal_connect(action, "activate", G_CALLBACK(+[](GSimpleAction*, GVariant*, gpointer d) {
-                         static_cast<MessagesWidget*>(d)->copy();
-                     }),
-                     this);
+    g_signal_connect(
+            action, "activate",
+            G_CALLBACK(+[](GSimpleAction*, GVariant*, gpointer d) { static_cast<MessagesWidget*>(d)->copy(); }), this);
     g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
     g_object_unref(action);
     gtk_widget_insert_action_group(column, "message", G_ACTION_GROUP(actions));

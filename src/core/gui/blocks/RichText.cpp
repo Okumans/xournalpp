@@ -113,9 +113,7 @@ void setMarkup(GtkLabel* label, const std::string& markup) {
     }
 }
 
-bool sameShape(const Part& a, const Part& b) {
-    return a.kind == b.kind && a.mark == b.mark && a.level == b.level;
-}
+bool sameShape(const Part& a, const Part& b) { return a.kind == b.kind && a.mark == b.mark && a.level == b.level; }
 
 }  // namespace
 
@@ -232,11 +230,11 @@ void RichText::space() {
     for (size_t i = 0; i < shown.size(); ++i) {
         const auto kind = shown[i].part.kind;
         const auto above = i ? shown[i - 1].part.kind : kind;
-        const int gap = i == 0                        ? 0 :
-                        kind == Part::Kind::HEADING   ? HEADING_ABOVE :
-                        above == Part::Kind::HEADING  ? HEADING_BELOW :
-                        kind == Part::Kind::ITEM      ? ITEM_GAP :
-                                                        PARAGRAPH_GAP;
+        const int gap = i == 0                       ? 0 :
+                        kind == Part::Kind::HEADING  ? HEADING_ABOVE :
+                        above == Part::Kind::HEADING ? HEADING_BELOW :
+                        kind == Part::Kind::ITEM     ? ITEM_GAP :
+                                                       PARAGRAPH_GAP;
         gtk_widget_set_margin_top(shown[i].widget, gap);
     }
 }

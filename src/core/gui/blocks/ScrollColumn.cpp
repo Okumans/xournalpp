@@ -202,19 +202,28 @@ void setProperty(GObject* object, guint property, const GValue* value, GParamSpe
             setAdjustment(column, column.v, static_cast<GtkAdjustment*>(g_value_get_object(value)));
             break;
         case PROP_HSCROLL_POLICY:
-        case PROP_VSCROLL_POLICY: break;
-        default: G_OBJECT_WARN_INVALID_PROPERTY_ID(object, property, spec);
+        case PROP_VSCROLL_POLICY:
+            break;
+        default:
+            G_OBJECT_WARN_INVALID_PROPERTY_ID(object, property, spec);
     }
 }
 
 void getProperty(GObject* object, guint property, GValue* value, GParamSpec* spec) {
     auto& column = dataOf(GTK_WIDGET(object));
     switch (property) {
-        case PROP_HADJUSTMENT: g_value_set_object(value, column.h); break;
-        case PROP_VADJUSTMENT: g_value_set_object(value, column.v); break;
+        case PROP_HADJUSTMENT:
+            g_value_set_object(value, column.h);
+            break;
+        case PROP_VADJUSTMENT:
+            g_value_set_object(value, column.v);
+            break;
         case PROP_HSCROLL_POLICY:
-        case PROP_VSCROLL_POLICY: g_value_set_enum(value, GTK_SCROLL_MINIMUM); break;
-        default: G_OBJECT_WARN_INVALID_PROPERTY_ID(object, property, spec);
+        case PROP_VSCROLL_POLICY:
+            g_value_set_enum(value, GTK_SCROLL_MINIMUM);
+            break;
+        default:
+            G_OBJECT_WARN_INVALID_PROPERTY_ID(object, property, spec);
     }
 }
 
@@ -262,11 +271,20 @@ gboolean keyPressed(GtkEventControllerKey*, guint key, guint, GdkModifierType st
     GtkAdjustment* v = dataOf(GTK_WIDGET(widget)).v;
     double step = 0;
     switch (key) {
-        case GDK_KEY_Up: step = -xoj::blocks::KEY_STEP; break;
-        case GDK_KEY_Down: step = xoj::blocks::KEY_STEP; break;
-        case GDK_KEY_Page_Up: step = -gtk_adjustment_get_page_increment(v); break;
-        case GDK_KEY_Page_Down: step = gtk_adjustment_get_page_increment(v); break;
-        default: return false;
+        case GDK_KEY_Up:
+            step = -xoj::blocks::KEY_STEP;
+            break;
+        case GDK_KEY_Down:
+            step = xoj::blocks::KEY_STEP;
+            break;
+        case GDK_KEY_Page_Up:
+            step = -gtk_adjustment_get_page_increment(v);
+            break;
+        case GDK_KEY_Page_Down:
+            step = gtk_adjustment_get_page_increment(v);
+            break;
+        default:
+            return false;
     }
     gtk_adjustment_set_value(v, gtk_adjustment_get_value(v) + step);
     return true;
