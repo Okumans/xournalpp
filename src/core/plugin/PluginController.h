@@ -17,6 +17,7 @@
 #include <string>      // for string
 #include <vector>      // for vector
 
+#include "util/CallbackList.h"    // for CallbackList
 #include "util/Registration.h"    // for Registration
 #include "util/raii/AliveFlag.h"  // for AliveFlag
 
@@ -131,8 +132,8 @@ private:
 
     std::vector<Slot> slots;                       ///< Sorted by name and path, never changed after the start
     std::vector<std::unique_ptr<Plugin>> retired;  ///< Switched off, but their windows are still there
-    std::vector<std::function<void(const std::string&)>*> listeners;
-    std::vector<std::function<void(const PluginFieldGroup&)>*> leavingListeners;
+    xoj::util::CallbackList<const std::string&> listeners;
+    xoj::util::CallbackList<const PluginFieldGroup&> leavingListeners;
     std::unique_ptr<xoj::plugin::PluginChoices> choices;
     xoj::util::Registration settingsChanged;  ///< The style bar shows some of them
 #endif

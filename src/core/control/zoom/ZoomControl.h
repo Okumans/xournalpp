@@ -19,6 +19,7 @@
 
 #include "gui/inputdevices/ScrollStepAccumulator.h"  // for ScrollStepAccumulator
 #include "model/DocumentListener.h"                  // for DocumentListener
+#include "util/ListenerList.h"                       // for ListenerList
 #include "util/Point.h"                              // for Point
 #include "util/Rectangle.h"                          // for Rectangle
 #include "util/raii/AliveFlag.h"                     // for AliveFlag, AliveToken
@@ -212,7 +213,8 @@ private:
 
     XournalView* view = nullptr;
     Control* control = nullptr;
-    std::vector<ZoomListener*> listener;
+    /// Listeners may come and go while they are told something, see ListenerList
+    xoj::util::ListenerList<ZoomListener> listeners;
 
     /**
      * current Zoom value
