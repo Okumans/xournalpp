@@ -45,9 +45,15 @@ public:
     bool isRunning() const { return this->thread.joinable(); }
     /**
      * Returns when the thread has ended, or does work without the owner. What the thread waits for has to be told to
-     * end before. The end of the program waits for the threads which were left.
+     * end before. The program has to call joinLeft() before it ends.
      */
     void leave();
+
+    /**
+     * Waits for all threads which were left. For the end of the program, but before exit() or the return from main():
+     * on Windows, a thread which makes its first static object during exit() waits for the end of exit().
+     */
+    static void joinLeft();
 
 private:
     std::shared_ptr<State> state;

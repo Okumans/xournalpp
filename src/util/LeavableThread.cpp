@@ -14,12 +14,22 @@ struct LeavableThread::State {
 };
 
 namespace {
-/// Those which were left while they worked. Joined when the program ends
+/// Those which were left while they worked
 class LeftThreads {
 public:
-    ~LeftThreads() {
-        for (auto& thread: this->threads) {
-            thread.join();
+    void join() {
+        for (;;) {
+            std::vector<std::thread> left;
+            {
+                std::lock_guard lock(this->mutex);
+                left.swap(this->threads);
+            }
+            if (left.empty()) {
+                return;
+            }
+            for (auto& thread: left) {
+                thread.join();
+            }
         }
     }
     void add(std::thread thread) {
@@ -31,6 +41,12 @@ private:
     std::mutex mutex;
     std::vector<std::thread> threads;
 };
+
+/// Never destroyed: see joinLeft()
+LeftThreads& leftThreads() {
+    static LeftThreads& instance = *new LeftThreads;
+    return instance;
+}
 }  // namespace
 
 bool LeavableThread::Owner::workWithout(const std::function<void()>& work) {
@@ -69,7 +85,8 @@ void LeavableThread::leave() {
     if (ended) {
         this->thread.join();
     } else {
-        static LeftThreads leftThreads;
-        leftThreads.add(std::move(this->thread));
+        leftThreads().add(std::move(this->thread));
     }
 }
+
+void LeavableThread::joinLeft() { leftThreads().join(); }

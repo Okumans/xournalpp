@@ -19,12 +19,14 @@
 #include <glib-object.h>
 #include <gtest/gtest.h>
 
+#include "control/XournalMain.h"
 #include "pdf/base/XojPdfDocument.h"
 #include "pdf/base/XojPdfPage.h"
 #include "pdf/popplerapi/PopplerRelease.h"
 #include "util/LeavableThread.h"
 #include "util/raii/CairoWrappers.h"
 
+#include "DeathTestLocale.h"
 #include "PdfLibraryHold.h"
 
 namespace {
@@ -105,9 +107,10 @@ TEST(PopplerRelease, theLastReleaseHasTheMutexAndIsInAnotherThread) {
     EXPECT_NE(seen.thread, std::this_thread::get_id());
 }
 
-/// Which works on while everything static is destroyed, and is joined after the thread which releases
+/// Its first release comes when the program is about to end
 TEST(PopplerRelease, aThreadWhichWasLeftMayLetGoOfAPdfUntilTheEndOfTheProgram) {
     testing::GTEST_FLAG(death_test_style) = "threadsafe";
+    const xoj::test::DeathTestLocale locale;
     EXPECT_EXIT(
             {
                 xoj::util::LeavableThread thread;
@@ -115,6 +118,7 @@ TEST(PopplerRelease, aThreadWhichWasLeftMayLetGoOfAPdfUntilTheEndOfTheProgram) {
                 thread.start([&outside](xoj::util::LeavableThread::Owner& owner) {
                     (void)owner.workWithout([&outside] {
                         outside.set_value();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
                         const auto mutex = std::make_shared<std::mutex>();
                         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
                         while (std::chrono::steady_clock::now() < end) {
@@ -124,6 +128,7 @@ TEST(PopplerRelease, aThreadWhichWasLeftMayLetGoOfAPdfUntilTheEndOfTheProgram) {
                 });
                 outside.get_future().wait();
                 thread.leave();
+                XournalMain::waitForThreads();
                 std::exit(0);
             },
             testing::ExitedWithCode(0), "");
