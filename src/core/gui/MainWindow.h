@@ -161,10 +161,8 @@ public:
     void revealCanvas();
 
 private:
-#ifdef ENABLE_AUDIO
-    /// Looking for the sound devices takes long, so it waits until the window is on the screen
-    void lookForAudioDevicesAfterFirstFrame();
-#endif
+    /// Once, when the window is first painted
+    void onFirstFrame();
     void initXournalWidget();
     void initHeaderBar();
     /// Keep pages and zoom-to-fit clear of the floating color card.
@@ -238,6 +236,7 @@ private:
     GdkSurface* monitoredSurface = nullptr;
     gulong enterMonitorHandlerId = 0;
     guint revealCanvasTimeoutId = 0;
+    bool firstFramePainted = false;
 
     /// Queued UI-thread work checks this token; it expires with the window, so late callbacks become no-ops.
     xoj::util::AliveFlag aliveFlag;

@@ -458,7 +458,14 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     }
     g_signal_connect(get("floatingPalette"), "notify::visible", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
                          auto* win = static_cast<MainWindow*>(self);
-                         win->execInUiThreadSafe([win]() { win->updateCanvasInset(); });
+                         if (!win->firstFramePainted) {
+                             // At once: the breakpoint of a narrow window hides it in the first layout
+                             win->updateCanvasInset();
+                         } else {
+                             // Later: a reload of the toolbars hides and shows it, and the canvas must not move for
+                             // that
+                             win->execInUiThreadSafe([win]() { win->updateCanvasInset(); });
+                         }
                      }),
                      this);
     g_signal_connect(get("tbLeft1"), "notify::visible", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
@@ -583,6 +590,8 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
     this->toolbar->setItemsChangedCallback([this]() { scheduleToolbarReload(); });
 
     setToolbarVisible(control->getSettings()->isToolbarVisible());
+    // Now and not only when idle: else the first frame fits the page as if the palette took no room, and it jumps after
+    updateCanvasInset();
 
     this->settingsSubscription =
             control->getSettings()->onChange(SettingsGroup::ScrollWindow | SettingsGroup::Theme | SettingsGroup::Dpi |
@@ -676,6 +685,9 @@ MainWindow::~MainWindow() {
         this->anchoredMainMenu = nullptr;
     }
     control->detachWindow();
+    if (GdkFrameClock* clock = this->window ? gtk_widget_get_frame_clock(this->window) : nullptr) {
+        g_signal_handlers_disconnect_by_data(clock, this);
+    }
     disconnectSurfaceMonitor();
     // AdwStyleManager outlives a window; its callbacks must not retain a dead window.
     g_signal_handlers_disconnect_by_data(adw_style_manager_get_default(), this);
@@ -1257,27 +1269,25 @@ auto MainWindow::getToastOverlay() const -> AdwToastOverlay* { return toastOverl
 void MainWindow::show(GtkWindow* /*parent*/) {
     gtk_window_present(GTK_WINDOW(this->window));
     control->windowShown();
-#ifdef ENABLE_AUDIO
-    lookForAudioDevicesAfterFirstFrame();
-#endif
+    if (GdkFrameClock* clock = gtk_widget_get_frame_clock(this->window)) {
+        g_signal_connect(clock, "after-paint", G_CALLBACK(+[](GdkFrameClock* clock, gpointer self) {
+                             g_signal_handlers_disconnect_matched(clock, G_SIGNAL_MATCH_DATA, 0, 0, nullptr, nullptr,
+                                                                  self);
+                             static_cast<MainWindow*>(self)->onFirstFrame();
+                         }),
+                         this);
+    }
 }
 
+void MainWindow::onFirstFrame() {
+    this->firstFramePainted = true;
 #ifdef ENABLE_AUDIO
-void MainWindow::lookForAudioDevicesAfterFirstFrame() {
-    GdkFrameClock* clock = gtk_widget_get_frame_clock(this->window);
-    if (!clock || !control->getAudioController()) {
-        return;
+    // Not before: looking for the sound devices takes long
+    if (auto* audio = control->getAudioController()) {
+        audio->lookForDevices();
     }
-    // The clock goes away with the window, and the Control outlives the window
-    g_signal_connect(clock, "after-paint", G_CALLBACK(+[](GdkFrameClock* clock, gpointer self) {
-                         g_signal_handlers_disconnect_matched(clock, G_SIGNAL_MATCH_DATA, 0, 0, nullptr, nullptr, self);
-                         if (auto* audio = static_cast<Control*>(self)->getAudioController()) {
-                             audio->lookForDevices();
-                         }
-                     }),
-                     control);
-}
 #endif
+}
 
 void MainWindow::removeAudioControls() {
     menubar->removeAudioItems();
