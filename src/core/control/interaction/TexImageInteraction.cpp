@@ -9,13 +9,6 @@
 
 namespace xoj::interaction {
 
-Hit TexImageInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
-    if (ctx.purpose == HitPurpose::Bind) {
-        return hitTestBindTarget(e, x, y, ctx, /*wholeInterior=*/true);
-    }
-    return ElementInteraction::hitTest(e, x, y, ctx);
-}
-
 std::unique_ptr<xoj::view::LinkLook> TexImageInteraction::linkLook(const Element& e) const {
     using xoj::view::UnderlineLook;
     const auto& formula = static_cast<const TexImage&>(e);

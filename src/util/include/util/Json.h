@@ -37,6 +37,9 @@ struct Member {
     Value value;
 };
 
+/// The value of the member of this name, or nullptr
+const Value* find(const Object& object, std::string_view name);
+
 /// Whether it is valid UTF-8; unlike g_utf8_validate(), a NUL byte is allowed
 bool isUtf8(std::string_view text);
 

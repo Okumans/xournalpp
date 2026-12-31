@@ -81,7 +81,7 @@ SettingsDialogPluginTab::SettingsDialogPluginTab(Control& control, AdwPreference
         const auto tell = [this](const std::string& refusal) {
             auto* room = GTK_WIDGET(this->window);
             adw_preferences_window_add_toast(this->window,
-                                             xoj::gui::newLongToast(room, refusal, xoj::gui::REFUSAL_SECONDS));
+                                             xoj::gui::newLongToast(room, refusal, xoj::gui::REFUSAL_SECONDS).get());
         };
         for (Entry& entry: entries) {
             if (entry.group.lock().get() == &group) {
@@ -100,7 +100,7 @@ SettingsDialogPluginTab::SettingsDialogPluginTab(Control& control, AdwPreference
                                                     const json::Object values = storedValues(
                                                             *this->control.getSettings(), entry.plugin, *group);
                                                     for (const std::string& name: names->second.names) {
-                                                        entry.form->showStored(name, xoj::form::find(values, name));
+                                                        entry.form->showStored(name, xoj::json::find(values, name));
                                                     }
                                                 }
                                             },
