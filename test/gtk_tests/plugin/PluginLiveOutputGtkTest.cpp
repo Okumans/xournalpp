@@ -152,13 +152,14 @@ TEST_F(PluginLiveOutputTest, theWindowGoesOnWhileASlowScriptReadsWithoutEnd) {
 
 TEST_F(PluginLiveOutputTest, aScriptWhichFailsIsStoppedAfterThreeFailuresInARow) {
     auto& p = withTalker(R"LUA(
+        local function broken() error('broken') end  -- one place, so one message
         local n = 0
         xoj.process.run{ argv = {talker, 'lines', '3', 'sleep', '60000'},
-            onLine = function() n = n + 1 report(n) if n ~= 2 then error('broken') end end,
+            onLine = function() n = n + 1 report(n) if n ~= 2 then broken() end end,
             onDone = function(r) report('done', r.stopped, n) end }
         local m = 0
         xoj.process.run{ argv = {talker, 'lines', '100', 'sleep', '60000'},
-            onLine = function() m = m + 1 error('broken') end,
+            onLine = function() m = m + 1 broken() end,
             onDone = function(r) report('second', r.stopped, m) end })LUA");
     ASSERT_TRUE(reports(p, 4, 10));
     runMainLoop(300);
