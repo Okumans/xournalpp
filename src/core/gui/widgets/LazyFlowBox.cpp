@@ -50,8 +50,8 @@ struct LazyFlowBox::Class {
         } else {
             // Without a width: GTK asks for the lowest height then
             self->updateSizes();
-            self->updateLayout(forSize > 0 ? forSize : FlowLayout::naturalWidth(self->sizes, self->spec));
-            *minimum = *natural = self->layout.getHeight();
+            *minimum = *natural =
+                    self->heightForWidth(forSize > 0 ? forSize : FlowLayout::naturalWidth(self->sizes, self->spec));
         }
     }
     static void allocate(GtkWidget* widget, int width, int, int) {
@@ -229,6 +229,8 @@ void LazyFlowBox::move(size_t from, size_t to) {
 void LazyFlowBox::resize() {
     this->sizes.clear();
     this->layoutWidth = 0;
+    this->measuredWidth = 0;
+    this->laidOut = false;
     gtk_widget_queue_resize(this->widget.get());
 }
 
@@ -271,6 +273,7 @@ void LazyFlowBox::updateSizes() {
         this->sizes[i] = this->client.getItemSize(i);
     }
     this->layoutWidth = 0;
+    this->measuredWidth = 0;
 }
 
 void LazyFlowBox::updateLayout(int width) {
@@ -278,6 +281,24 @@ void LazyFlowBox::updateLayout(int width) {
         this->layout = FlowLayout(this->sizes, this->spec, width);
         this->layoutWidth = width;
     }
+}
+
+int LazyFlowBox::heightForWidth(int forWidth) {
+    if (this->measuredWidth != forWidth) {
+        this->measuredHeight = this->layoutWidth == forWidth ?
+                                       this->layout.getHeight() :
+                                       FlowLayout(this->sizes, this->spec, forWidth).getHeight();
+        this->measuredWidth = forWidth;
+    }
+    return this->measuredHeight;
+}
+
+GdkRectangle LazyFlowBox::placeOf(size_t index) const {
+    GdkRectangle place = this->layout.getPlace(index);
+    if (gtk_widget_get_direction(this->widget.get()) == GTK_TEXT_DIR_RTL) {
+        place.x = this->layoutWidth - place.x - place.width;
+    }
+    return place;
 }
 
 std::pair<double, double> LazyFlowBox::getSight(double margin) const {
@@ -304,10 +325,7 @@ bool LazyFlowBox::isInSight() const {
 
 void LazyFlowBox::allocateItem(size_t index) {
     GtkWidget* item = this->items[index];
-    GdkRectangle place = this->layout.getPlace(index);
-    if (gtk_widget_get_direction(this->widget.get()) == GTK_TEXT_DIR_RTL) {
-        place.x = this->layoutWidth - place.x - place.width;
-    }
+    GdkRectangle place = placeOf(index);
     // GTK wants to be asked first. A widget can be a little larger than announced, for a bold number
     int width = 0;
     int height = 0;
@@ -319,7 +337,7 @@ void LazyFlowBox::allocateItem(size_t index) {
 }
 
 void LazyFlowBox::allocate(int newWidth) {
-    const bool otherWidth = std::exchange(this->width, newWidth) != newWidth;
+    const bool changed = std::exchange(this->width, newWidth) != newWidth || !this->laidOut;
     updateSizes();
     updateLayout(newWidth);
 
@@ -348,7 +366,8 @@ void LazyFlowBox::allocate(int newWidth) {
         gtk_widget_size_allocate(probe, &nowhere, -1);
     }
     announcePositions();
-    if (otherWidth) {
+    this->laidOut = true;
+    if (changed) {
         this->client.listLaidOut();
     }
 }
@@ -364,11 +383,20 @@ std::optional<GdkRectangle> LazyFlowBox::getPlace(size_t index) {
     if (const double end = this->layout.getHeight() + below; end > gtk_adjustment_get_upper(this->vadjustment.get())) {
         gtk_adjustment_set_upper(this->vadjustment.get(), end);
     }
-    GdkRectangle place = this->layout.getPlace(index);
-    if (gtk_widget_get_direction(this->widget.get()) == GTK_TEXT_DIR_RTL) {
-        place.x = this->width - place.x - place.width;
+    return placeOf(index);
+}
+
+std::vector<GdkRectangle> LazyFlowBox::getPlaces() {
+    std::vector<GdkRectangle> places;
+    if (this->width > 0) {
+        updateSizes();
+        updateLayout(this->width);
+        places.reserve(this->items.size());
+        for (size_t i = 0; i < this->items.size(); ++i) {
+            places.push_back(placeOf(i));
+        }
     }
-    return place;
+    return places;
 }
 
 // The keyboard

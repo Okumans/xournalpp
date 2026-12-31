@@ -72,6 +72,7 @@ private:
     size_t getEntryCount() const override;
     void forEachEntry(const std::function<void(SidebarPreviewBaseEntry&)>& visit) override;
     std::optional<graphene_rect_t> getEntryBounds(size_t index) override;
+    bool areEntryBoundsFinal() const override;
 
     /// Enough of them for the number of pages
     void makeProbes();

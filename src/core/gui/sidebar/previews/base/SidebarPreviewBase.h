@@ -98,6 +98,8 @@ protected:
     virtual void forEachEntry(const std::function<void(SidebarPreviewBaseEntry&)>& visit) = 0;
     /// Where an item is in the content of the scrolled window. Nothing if the list has not been laid out yet.
     virtual std::optional<graphene_rect_t> getEntryBounds(size_t index) = 0;
+    /// Whether these bounds stay. If not, layout() is to be called when they do: it goes on to the selected entry
+    virtual bool areEntryBoundsFinal() const { return true; }
     GtkWidget* getScrolledContent() const;
 
     /// The width of the sidebar has changed

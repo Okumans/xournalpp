@@ -43,7 +43,7 @@ public:
         virtual GtkWidget* makeItem(size_t index) = 0;
         /// The widget of the item has been taken out of the list
         virtual void dropItem(size_t index) = 0;
-        /// The list has got its first place on screen, or another width
+        /// The list has been laid out after a change of its items or its width: the places hold from now on
         virtual void listLaidOut() = 0;
 
     protected:
@@ -75,17 +75,26 @@ public:
     /// The item of a widget
     std::optional<size_t> indexOf(GtkWidget* item) const;
     /**
-     * The place of an item in the list, also if it has no widget. It holds for the list as it is now, also before GTK
-     * has laid it out again; the scrollbar then already reaches there. Nothing if the list never was on screen.
+     * The place of an item in the list, also if it has no widget. It takes in changes which GTK has not laid out yet,
+     * and the scrollbar then already reaches there, but only for the width the list has: it can get another one with
+     * its items. See isLaidOut(). Nothing if the list never was on screen.
      */
     std::optional<GdkRectangle> getPlace(size_t index);
+    /// Those of all items, empty if the list never was on screen
+    std::vector<GdkRectangle> getPlaces();
+    /// False from a change until the call of listLaidOut()
+    bool isLaidOut() const { return this->laidOut; }
 
     struct Class;  ///< The functions which GTK calls
 
 private:
-    /// Up to date sizes, and the layout for this width
-    void updateLayout(int width);
     void updateSizes();
+    /// Brings the layout on screen up to date, for this width
+    void updateLayout(int width);
+    /// What GTK asks for: it leaves the layout on screen alone
+    int heightForWidth(int width);
+    /// In the layout on screen
+    GdkRectangle placeOf(size_t index) const;
     void allocate(int width);
     GtkWidget* ensureItem(size_t index);
     void allocateItem(size_t index);
@@ -112,6 +121,9 @@ private:
     FlowLayout layout;
     int layoutWidth = 0;  ///< The width the layout is for, 0 if it is out of date
     int width = 0;        ///< The last width given by GTK
+    bool laidOut = false;
+    int measuredWidth = 0;  ///< The width of the last answer to GTK, 0 if it is out of date
+    int measuredHeight = 0;
 };
 
 }  // namespace xoj::widgets

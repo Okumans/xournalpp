@@ -215,7 +215,7 @@ auto SidebarPreviewBase::tryScrollToPreview() -> bool {
             return false;
         }
 
-        this->pendingScrollToSelected = false;
+        this->pendingScrollToSelected = !areEntryBoundsFinal();
         this->scrollRetryUsed = false;
         gtk_adjustment_clamp_page(vadj, bounds->origin.y, bounds->origin.y + bounds->size.height);
     } else {

@@ -172,8 +172,10 @@ std::optional<graphene_rect_t> SidebarPreviewPages::getEntryBounds(size_t index)
                               static_cast<float>(place->width), static_cast<float>(place->height));
 }
 
+bool SidebarPreviewPages::areEntryBoundsFinal() const { return this->list->isLaidOut(); }
+
 void SidebarPreviewPages::listLaidOut() {
-    layout();  // Scrolls, if the list was to be scrolled before it had a place on screen
+    layout();  // Scrolls, if the list was to be scrolled before the places in it were known
 }
 
 void SidebarPreviewPages::makeProbes() {
@@ -682,8 +684,7 @@ std::pair<size_t, SidebarReorderDnd::Line> SidebarPreviewPages::findDropPosition
     std::vector<graphene_rect_t> cards;
     cards.reserve(this->pages.size());
     const auto origin = this->reorder->getBounds(this->list->getWidget()).value_or(graphene_rect_t{}).origin;
-    for (size_t i = 0; i < this->pages.size(); ++i) {
-        const GdkRectangle place = this->list->getPlace(i).value_or(GdkRectangle{});
+    for (const GdkRectangle& place: this->list->getPlaces()) {
         cards.push_back(GRAPHENE_RECT_INIT(origin.x + static_cast<float>(place.x),
                                            origin.y + static_cast<float>(place.y), static_cast<float>(place.width),
                                            static_cast<float>(place.height)));
