@@ -13,8 +13,11 @@
 
 #include <gtest/gtest.h>
 
+#include "control/toolstyle/ToolController.h"
+
 #include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
+#include "WaitFor.h"
 #include "config-test.h"
 
 #ifdef ENABLE_PLUGINS
@@ -67,6 +70,26 @@ TEST_F(PluginDocumentation, everyExampleOfAFormLoads) {
                                      example,
                              "api=2\npermissions=files\n");
         EXPECT_TRUE(p.valid()) << p.loadProblem() << "\n" << example;
+        plugins.clear();
+    }
+}
+
+/// The tool of each example is pressed and dragged: its items are read, and a wrong one would be a message
+TEST_F(PluginDocumentation, everyExampleOfADrawingDraws) {
+    const auto all = examples("drawing.md");
+    ASSERT_EQ(all.size(), 2U);
+    for (const std::string& example: all) {
+        TestPlugin& p = load(example, "api=2\npermissions=\n");
+        ASSERT_TRUE(p.valid()) << p.loadProblem() << "\n" << example;
+        ASSERT_TRUE(control->getToolController().selectTool("test.example")) << example;
+        pump();
+        view->onButtonPressEvent(pos(100, 200));
+        view->onMotionNotifyEvent(pos(220, 130));
+        xoj::test::runMainLoop();  // `move` runs with a frame
+        EXPECT_TRUE(messageDialogs().empty()) << example;
+        view->onButtonReleaseEvent(pos(220, 130));
+        pump();
+        ASSERT_TRUE(control->getToolController().selectTool("xournalpp.pen"));
         plugins.clear();
     }
 }

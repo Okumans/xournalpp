@@ -11,7 +11,7 @@ LUA_TABLES = {"commandsFunctions": "xoj.commands.", "commandMethods": "Command:"
               "pluginFunctions": "xoj.plugin.", "eventsFunctions": "xoj.events.",
               "subscriptionMethods": "Subscription:", "timerFunctions": "xoj.", "timerMethods": "Timer:",
               "processFunctions": "xoj.process.", "processMethods": "Process:", "toastFunctions": "xoj.",
-              "settingsFunctions": "xoj.settings.", "settingsGroupMethods": "SettingsGroup:", "imageFunctions": "xoj.", "formsFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
+              "settingsFunctions": "xoj.settings.", "settingsGroupMethods": "SettingsGroup:", "imageFunctions": "xoj.", "textFunctions": "xoj.", "formsFunctions": "xoj.", "toolsFunctions": "xoj.tools.",
               "toolMethods": "Tool:", "panelsFunctions": "xoj.panels.", "panelMethods": "Panel:", "documentFunctions": "xoj.document.", "pageMethods": "Page:",
               "layerMethods": "Layer:", "elementMethods": "Element:"}
 

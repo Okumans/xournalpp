@@ -28,6 +28,7 @@ extern "C" {
 
 class Control;
 class Drawing;
+class XojFont;
 namespace xoj::events {
 struct ChangeSet;
 enum class Event : size_t;
@@ -55,6 +56,14 @@ extern const ApiReg dialogsFunctions[];
 extern const ApiReg elementsFunctions[];
 extern const ApiReg filesFunctions[];
 extern const ApiReg fontsFunctions[];
+/// The function xoj.textSize
+extern const ApiReg textFunctions[];
+
+/**
+ * The font of a text, from the table at `index`. nil, and a name or size which is left out, are those of `without`: the
+ * font of a new text element. The one reader of it, for the item and for xoj.textSize. May raise a Lua error.
+ */
+XojFont textFontAt(lua_State* L, int index, const XojFont& without);
 extern const ApiReg pagesFunctions[];
 extern const ApiReg uiFunctions[];
 extern const ApiReg viewFunctions[];

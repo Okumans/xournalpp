@@ -358,6 +358,35 @@ xoj.tools.add{id = "stamp", label = "Stamp",
     EXPECT_FALSE(canUndo());
 }
 
+TEST_F(LuaToolsGtk, textSizeAndItsMistakes) {
+    TestPlugin& p = load(R"lua(
+local font = {name = "Sans", size = 10}
+local w, h = xoj.textSize("word word", font)
+local nw, nh = xoj.textSize("word word", font, w / 2 + 2)
+report(w > 2 * h, nw < w, nh > h)
+-- Without a font, or a part of it: that of a new text element, as for a text item
+local usual = app.getFont()
+report(xoj.textSize("a") == xoj.textSize("a", usual),
+       xoj.textSize("a", {size = 30}) == xoj.textSize("a", {name = usual.name, size = 30}))
+for _, args in ipairs{ {5, font}, {"a", false}, {"a", {name = 5, size = {}}}, {"a", {name = "Sans", size = 0/0}},
+                       {"a", {name = "Sans", size = 1e9}}, {"a", font, -1}, {"a", font, 0/0}, {"a", font, 1e9},
+                       {("a"):rep(10001), font}, {"\255", font} } do
+  local ok, message = pcall(xoj.textSize, table.unpack(args, 1, 3))
+  report(ok, (message:gsub("^.-:%d+: ", "")))
+end
+)lua");
+    const Lines lines = p.output();
+    ASSERT_EQ(lines.size(), 12U) << p.loadProblem();
+    EXPECT_EQ(lines[0], "true true true");
+    EXPECT_EQ(lines[1], "true true");
+    for (size_t i = 2; i < lines.size(); ++i) {
+        EXPECT_TRUE(lines[i].starts_with("false ")) << lines[i];
+    }
+    EXPECT_NE(lines[2].find("text: must be a text"), std::string::npos) << lines[2];
+    EXPECT_NE(lines[3].find("font: must be a font such as"), std::string::npos) << lines[3];
+    EXPECT_NE(lines[7].find("width"), std::string::npos) << lines[7];
+}
+
 TEST_F(LuaToolsGtk, everyBadItemIsNamed) {
     TestPlugin& p = load(R"lua(
 items = {
@@ -368,7 +397,7 @@ items = {
   {{{kind = "shape", shape = "rectangle", x = 2e5, y = 0, width = 1, height = 1}}, "item 1 (shape): "},
   {{{kind = "path", points = {{x = 1}}}}, "item 1 (path): point 1 needs x and y"},
   {{{kind = "path", points = {{x = 1, y = 0/0}}}}, "item 1 (path): point 1"},
-  {{{kind = "path", steps = {{"arc", 1, 2}}}}, "item 1 (path): step 1: a step is"},
+  {{{kind = "path", steps = {{"jump", 1, 2}}}}, "item 1 (path): step 1: a step is"},
   {{{kind = "path", steps = {{"line", 1}}}}, "item 1 (path): step 1: \"line\" takes 2 numbers"},
   {{{kind = "path", points = {}, size = 2}}, "item 1 (path): a path has no \"size\""},
   {{{kind = "path", points = {}, opacity = 2}}, "item 1 (path): \"opacity\""},
