@@ -30,6 +30,7 @@
 #include "plugin/LuaJson.h"            // for toJsonValue, pushJson
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/ShownText.h"          // for shownText
+#include "util/Json.h"                 // for find, Object
 
 #include "Common.h"
 #include "Options.h"
@@ -185,7 +186,7 @@ FormField xoj::plugin::api::readField(lua_State* L, int index, const std::string
         std::shared_ptr<const LuaFunction> check;
         FormField made;
         json::Object options = readOptions(L, index, check);
-        if (xoj::form::find(options, "lines")) {
+        if (json::find(options, "lines")) {
             throw ScriptError("a dialog and the preferences have texts of one line: \"lines\" is for a panel");
         }
         made.field = xoj::form::readField(std::move(options));
