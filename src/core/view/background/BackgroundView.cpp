@@ -39,7 +39,7 @@ void BackgroundView::drawPaper(cairo_t* cr, ConstPageRef page, VisibilityTreatme
     }
 }
 
-void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags bgFlags, const PdfPart* pdfPart) {
+void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags bgFlags) {
     const double width = page->getWidth();
     const double height = page->getHeight();
     if (!bgFlags.forceVisible && !page->isLayerVisible(0)) {
@@ -54,11 +54,8 @@ void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags
             return;
         }
     } else if (pt.isPdfPage()) {
-        if (bgFlags.showPDF) {
-            if (!pdfPart) {
-                g_warning("BackgroundView::drawForPage: nobody has rendered the PDF of the page");
-            }
-            (pdfPart ? *pdfPart : PdfPart()).paintTo(cr, width, height);
+        if (const PdfPart* rendered = bgFlags.showPDF.getPart()) {
+            rendered->paintTo(cr, width, height);
             return;
         }
     } else if (bgFlags.showRuling) {

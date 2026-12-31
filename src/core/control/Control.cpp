@@ -395,7 +395,7 @@ auto Control::checkChangedDocument(Control* control) -> bool {
 void Control::saveSettings() {
     this->toolHandler->saveState();
 
-    if (this->win) {
+    if (this->win && gtk_widget_get_visible(GTK_WIDGET(getGtkWindow()))) {  // else it has no size or state any more
         gint width = gtk_widget_get_width(GTK_WIDGET(getGtkWindow()));
         gint height = gtk_widget_get_height(GTK_WIDGET(getGtkWindow()));
 
@@ -1292,6 +1292,13 @@ void Control::quit(bool allowCancel) {
             }
 #endif
             this->events->close();
+            // A page of a PDF which is being rendered cannot be stopped: the user does not have to see that it is
+            // waited for below
+            saveSettings();
+            if (this->win) {
+                gtk_widget_set_visible(GTK_WIDGET(getGtkWindow()), false);
+                gdk_display_flush(gtk_widget_get_display(GTK_WIDGET(getGtkWindow())));
+            }
             this->pluginController->stopBackgroundWork();
             this->scheduler->lock();
             this->scheduler->removeAllJobs();

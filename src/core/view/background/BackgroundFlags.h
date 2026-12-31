@@ -12,8 +12,25 @@
 #pragma once
 
 namespace xoj::view {
+class PdfPart;
 
-enum PDFBackgroundTreatment : bool { SHOW_PDF_BACKGROUND = true, HIDE_PDF_BACKGROUND = false };
+/// Whoever shows the PDF has rendered it before, see xoj::drawWithPdf(): drawing never waits for the PDF library
+class PDFBackgroundTreatment {
+public:
+    static constexpr PDFBackgroundTreatment hide() { return PDFBackgroundTreatment(nullptr); }
+    /// @param rendered is used when the page is drawn, and may be filled until then
+    static constexpr PDFBackgroundTreatment show(const PdfPart& rendered) { return PDFBackgroundTreatment(&rendered); }
+    static PDFBackgroundTreatment show(const PdfPart&& temporary) = delete;
+
+    /// Null if the PDF is hidden
+    constexpr const PdfPart* getPart() const { return part; }
+
+private:
+    constexpr explicit PDFBackgroundTreatment(const PdfPart* part): part(part) {}
+    const PdfPart* part;
+};
+static constexpr PDFBackgroundTreatment HIDE_PDF_BACKGROUND = PDFBackgroundTreatment::hide();
+
 enum ImageBackgroundTreatment : bool { SHOW_IMAGE_BACKGROUND = true, HIDE_IMAGE_BACKGROUND = false };
 enum RulingBackgroundTreatment : bool { SHOW_RULING_BACKGROUND = true, HIDE_RULING_BACKGROUND = false };
 enum BackgroundColorTreatment : bool { FORCE_AT_LEAST_BACKGROUND_COLOR = true, DONT_FORCE_BACKGROUND_COLOR = false };
@@ -27,9 +44,17 @@ struct BackgroundFlags {
     VisibilityTreatment forceVisible = USE_DOCUMENT_VISIBILITY;
 };
 
-static constexpr BackgroundFlags BACKGROUND_SHOW_ALL = {SHOW_PDF_BACKGROUND, SHOW_IMAGE_BACKGROUND,
-                                                        SHOW_RULING_BACKGROUND, DONT_FORCE_BACKGROUND_COLOR,
-                                                        USE_DOCUMENT_VISIBILITY};
+/// Of a page of a PDF nothing is drawn
+static constexpr BackgroundFlags BACKGROUND_WITHOUT_PDF = {HIDE_PDF_BACKGROUND, SHOW_IMAGE_BACKGROUND,
+                                                           SHOW_RULING_BACKGROUND, DONT_FORCE_BACKGROUND_COLOR,
+                                                           USE_DOCUMENT_VISIBILITY};
+
+constexpr BackgroundFlags backgroundWithPdf(const PdfPart& rendered,
+                                            VisibilityTreatment visibility = USE_DOCUMENT_VISIBILITY) {
+    return {PDFBackgroundTreatment::show(rendered), SHOW_IMAGE_BACKGROUND, SHOW_RULING_BACKGROUND,
+            DONT_FORCE_BACKGROUND_COLOR, visibility};
+}
+BackgroundFlags backgroundWithPdf(const PdfPart&& temporary, VisibilityTreatment = USE_DOCUMENT_VISIBILITY) = delete;
 
 static constexpr BackgroundFlags BACKGROUND_FORCE_PAINT_BACKGROUND_COLOR_ONLY = {
         HIDE_PDF_BACKGROUND, HIDE_IMAGE_BACKGROUND, HIDE_RULING_BACKGROUND, FORCE_AT_LEAST_BACKGROUND_COLOR,
