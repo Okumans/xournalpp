@@ -57,8 +57,8 @@ protected:
         std::vector<guint32> pixels(static_cast<size_t>(width * height), 0);
         if (node) {
             const graphene_rect_t all = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(width), static_cast<float>(height));
-            GdkTexture* texture = gsk_renderer_render_texture(
-                    gtk_native_get_renderer(gtk_widget_get_native(w)), node, &all);
+            GdkTexture* texture =
+                    gsk_renderer_render_texture(gtk_native_get_renderer(gtk_widget_get_native(w)), node, &all);
             gdk_texture_download(texture, reinterpret_cast<guchar*>(pixels.data()), static_cast<gsize>(width) * 4);
             g_object_unref(texture);
             gsk_render_node_unref(node);
@@ -273,8 +273,7 @@ cmd('more', function() show(1) end)
 
 TEST_F(PluginMoreBlocks, progressWithoutAValueMoves) {
     startWith(withBlocks("set{ { kind = 'progress', id = 'p', label = 'Working' } }"));
-    GtkWidget* bar =
-            findWidget(block("progress p"), [](GtkWidget* w) { return GTK_IS_PROGRESS_BAR(w); });
+    GtkWidget* bar = findWidget(block("progress p"), [](GtkWidget* w) { return GTK_IS_PROGRESS_BAR(w); });
     ASSERT_TRUE(bar);
     const auto first = pixelsOf(bar);
     EXPECT_TRUE(xoj::test::waitFor([&]() {
@@ -385,9 +384,8 @@ TEST_F(PluginButtonKeys, spaceIsForWhatHasTheKeyboardAndPressesSomething) {
     focus("Row");
     EXPECT_EQ(press(GDK_KEY_space), Lines{"row"});
     // Text which is marked by the user has the keyboard, and presses nothing
-    GtkWidget* front = findWidget(block("label front"), [](GtkWidget* w) {
-        return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w);
-    });
+    GtkWidget* front =
+            findWidget(block("label front"), [](GtkWidget* w) { return GTK_IS_LABEL(w) && gtk_widget_get_mapped(w); });
     ASSERT_TRUE(front);
     gtk_widget_set_focusable(front, true);
     ASSERT_TRUE(gtk_widget_grab_focus(front));

@@ -22,7 +22,7 @@
 #include "api/Tables.h"              // for toDocumentTarget, toImage
 #include "gui/blocks/BlockReader.h"  // for BlockSource, readContent
 #include "gui/form/Field.h"          // for FormError
-#include "model/Drawing.h"             // for Drawing
+#include "model/Drawing.h"           // for Drawing
 #include "plugin/LuaJson.h"          // for pushJson, JSON_STACK
 #include "plugin/Plugin.h"           // for Plugin, LuaFunction
 #include "util/StringUtils.h"        // for StringUtils
@@ -242,8 +242,7 @@ public:
             throw wrong(name, "a picture, from xoj.image()");
         }
         // The pixels stay while the block holds them, also if the script lets the picture go
-        xoj::blocks::Picture picture{
-                xoj::util::raii::CairoSurfaceSPtr(image->unpacked->imageOf(0), xoj::util::ref)};
+        xoj::blocks::Picture picture{xoj::util::raii::CairoSurfaceSPtr(image->unpacked->imageOf(0), xoj::util::ref)};
         lua_pop(L, 1);
         return picture;
     }

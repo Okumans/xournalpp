@@ -1,7 +1,9 @@
 """Blocks of a plugin's panel with real keys and clicks."""
 from __future__ import annotations
 
+import gzip
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -133,4 +135,62 @@ def held_key(t: T) -> None:
     t.check(got == ["folder 1"], "a key held on a row runs no row of the next list", str(got))
     got = press(t, "Return") + press(t, "Return")
     t.check(got == ["folder 2", "folder 3"], "each press runs one", str(got))
+    t.check(t.alive(), "application alive")
+
+
+def cards_doc(t: T) -> Path:
+    texts = ("Capital of Peru :: Lima", "Capital of Chile :: Santiago")
+    lines = "".join(f'<text font="Sans" size="20" x="80" y="{80 + 90 * i}" color="#000000ff">{words}</text>'
+                    for i, words in enumerate(texts))
+    xml = ('<?xml version="1.0"?><xournal creator="xopp-e2e" fileversion="4">'
+           '<page width="800" height="480"><background type="solid" color="#ffffffff" style="plain"/>'
+           f"<layer>{lines}</layer></page></xournal>")
+    path = t.work / "cards.xopp"
+    with gzip.open(path, "wb") as f:
+        f.write(xml.encode())
+    return path
+
+
+@scenario("blocks.flashcards", "plugins")
+def flashcards(t: T) -> None:
+    """The shipped plugin Flashcards: after one click, Space shows the answer and 1 and 2 rate. The same keys choose
+    colors and tools on the page, and must not while the keyboard is in the panel."""
+    t.launch(cards_doc(t), plugins=["Flashcards"],
+             settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
+    t.settle()
+    t.find_page()
+    t.command("Show Flashcards")
+    t.check(t.wait_for(lambda: where(t, PRIMARY) is not None), "the panel is open")
+
+    def stroke(y: float) -> str:
+        """Draws on the page and says which color it got."""
+        t.draw([(500, y), (600, y)])
+        t.settle(timeout=3)
+        t.save()
+        return t.doc().strokes[-1].color
+
+    before = stroke(300)
+
+    def press_key(name: str) -> None:
+        time.sleep(0.5)  # a button which has just appeared takes no click
+        t.key(name)
+        t.settle(timeout=3)
+
+    # The drawing has given the keyboard to the page. One click takes it into the panel, then the keys do it all
+    time.sleep(0.5)
+    at = where(t, PRIMARY)
+    assert at is not None
+    t.click(*at)
+    t.settle(timeout=3)
+    press_key("2")
+    t.snap("second card")
+    for name in ("space", "1"):
+        press_key(name)
+    t.snap("done")
+    t.check(stroke(340) == before, "a rating chooses no color")
+    t.save()
+    saved = gzip.decompress(t.doc_path.read_bytes()).decode()
+    t.check(saved.count("known") == 2, "both ratings are kept in the file", saved)
+    press_key("2")
+    t.check(stroke(380) != before, "on the page the key chooses a color")
     t.check(t.alive(), "application alive")

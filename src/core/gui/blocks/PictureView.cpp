@@ -76,14 +76,14 @@ void makeCopy(GtkWidget* widget, xoj::util::Size<int> pixels) {
         return;
     }
     state.busy = true;
-    auto* job = new Job{state.picture.pixels,
-                        xoj::util::raii::CairoSurfaceSPtr(
-                                cairo_image_surface_create_for_data(
-                                        cairo_image_surface_get_data(source), cairo_image_surface_get_format(source),
-                                        state.picture.width(), state.picture.height(),
-                                        cairo_image_surface_get_stride(source)),
-                                xoj::util::adopt),
-                        pixels};
+    auto* job = new Job{
+            state.picture.pixels,
+            xoj::util::raii::CairoSurfaceSPtr(
+                    cairo_image_surface_create_for_data(cairo_image_surface_get_data(source),
+                                                        cairo_image_surface_get_format(source), state.picture.width(),
+                                                        state.picture.height(), cairo_image_surface_get_stride(source)),
+                    xoj::util::adopt),
+            pixels};
     // The task holds the widget until the copy has arrived
     GTask* task = g_task_new(
             widget, nullptr,
@@ -105,11 +105,13 @@ void makeCopy(GtkWidget* widget, xoj::util::Size<int> pixels) {
             },
             nullptr);
     g_task_set_task_data(task, job, +[](gpointer d) { delete static_cast<Job*>(d); });
-    g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
-        const auto* job = static_cast<const Job*>(data);
-        cairo_surface_t* copy = scaledCopy(job->view.get(), job->pixels).release();
-        g_task_return_pointer(task, copy, +[](gpointer s) { cairo_surface_destroy(static_cast<cairo_surface_t*>(s)); });
-    });
+    g_task_run_in_thread(
+            task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
+                const auto* job = static_cast<const Job*>(data);
+                cairo_surface_t* copy = scaledCopy(job->view.get(), job->pixels).release();
+                g_task_return_pointer(
+                        task, copy, +[](gpointer s) { cairo_surface_destroy(static_cast<cairo_surface_t*>(s)); });
+            });
     g_object_unref(task);
 }
 

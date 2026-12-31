@@ -98,10 +98,12 @@ show()
 | `kind` | Options |
 |---|---|
 | `label` | `text` (needed); `size`, `bold`, `style`: `heading`, `dimmed`, `success`, `warning`, `error`; `font`, `color`, `background`, `padding` |
-| `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled` |
+| `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled`, `key` |
 | `row` | blocks side by side, at most 8, no list; `gap`, `padding`, `align`, `background` |
 | `column` | blocks below each other; `gap`, `padding`, `align`, `grow`, `background` |
 | `space` | free room. One above and one below bring a block to the middle |
+| `picture` | `image` from `xoj.image`, `label` (both needed; the label is what a screen reader says) |
+| `progress` | `label` (needed), `value` from 0 to 1; without it the bar moves: working |
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
 
 An option or a name which does not exist is an error which names the place, such as
@@ -110,6 +112,20 @@ An option or a name which does not exist is an error which names the place, such
 **Sizes** of a label are `xs`, `sm`, `md` (usual), `lg`, `xl`, `2xl` and `3xl`, in percent of the font of the system.
 A long text of `xl` and more takes the next smaller size, also if a word does not fit. Size is only size: add
 `bold = true` for bold.
+
+### Pictures, progress and keys
+
+A **picture** is never larger than it is, never wider than the panel and at most 400 pixels high. Its limits are those of
+`xoj.image` (16 MiB, 16 megapixels; a broken or missing file is an error of `xoj.image`), and the pictures of one panel
+have at most 50 megapixels together: what is beyond that shows its label instead. The same picture, that is the same
+value of `xoj.image`, counts once. A picture is read when `xoj.image` is called: if the file changes, call it again.
+Keep the value, do not read the file for every `setContent`. A plugin reads the pictures of its own folder without a permission.
+
+The **`key`** of a button is a letter, a digit or `"space"`, once in a panel. It presses the button while the keyboard
+is in the panel and not in a field of text, before the app chooses a tool or a color with it. With Ctrl, Alt or Shift it
+is not the key of the button. A held key presses one button only. A button which is not enabled keeps its key, and
+Space stays with what presses itself with it, such as another button or a row of a list. The tooltip of the button names
+the key. The key is found by its place on a keyboard without Latin letters.
 
 ### Font and color
 
@@ -164,6 +180,76 @@ A button without an `id` whose label changes counts as a new one: give an `id` t
 a label which changes all the time, such as "Stop (12 s)", gives a button which can never be pressed.
 A button takes no click in the first moment after it appeared, so that a double click does not press what appears under
 the pointer. A held key runs one button or one row only, whatever comes under the keyboard while it is down.
+
+## Flashcards
+
+This is the plugin `Flashcards`. A text of the document such as `Capital of Peru :: Lima` is a card. How often it was
+known is kept in `data` of the text, and so in the file; each rating is a step of undo. This rating is only an example,
+not a plan for learning. With the keyboard in the panel, Space shows the answer and 1, 2 and 3 rate it.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "cards", label = "Flashcards", icon = "view-paged-symbolic" }
+local cards, at, open = {}, 1, false
+local show
+
+-- A text such as "Capital of Peru :: Lima" is a card. How often it was known is kept with the text, in the file
+local function collect()
+  cards, at, open = {}, 1, false
+  for _, e in ipairs(xoj.document.elements{ kind = "text" }) do
+    local front, back = e.text:match("^%s*(.-)%s*::%s*(.-)%s*$")
+    if front and front ~= "" and back ~= "" then
+      cards[#cards + 1] = { front = front, back = back, target = e, known = e.data and e.data.known or 0,
+                            place = #cards }
+    end
+  end
+  -- Those which were known less often first, else in the order of the document
+  table.sort(cards, function(a, b)
+    if a.known ~= b.known then return a.known < b.known end
+    return a.place < b.place
+  end)
+  show()
+end
+
+local function rate(known)
+  local card = cards[at]
+  -- It fails if the text was deleted meanwhile: then there is nothing to keep the number with
+  pcall(xoj.document.edit, "Rate card", function() card.target.data = { known = known } end)
+  at, open = at + 1, false
+  show()
+end
+
+function show()
+  local card = cards[at]
+  if not card then
+    panel:setContent{
+      { kind = "label", size = "xl", bold = true, text = #cards > 0 and "Done for today" or "No cards yet" },
+      { kind = "label", style = "dimmed", text = "Write a text such as\nCapital of Peru :: Lima" },
+      { kind = "button", id = "again", label = "Start again", style = "primary", run = collect },
+    }
+    return
+  end
+  local content = {
+    { kind = "progress", id = "progress", label = "Card " .. at .. " of " .. #cards, value = (at - 1) / #cards },
+    { kind = "label", id = "front", size = open and "md" or "xl", bold = not open, style = open and "dimmed" or nil,
+      text = card.front },
+  }
+  if open then
+    content[3] = { kind = "label", id = "back", size = "xl", bold = true, text = card.back }
+    content[4] = { kind = "row",
+      { kind = "button", id = "bad", label = "Again", key = "1", run = function() rate(0) end },
+      { kind = "button", id = "good", label = "Good", key = "2", run = function() rate(card.known + 1) end },
+      { kind = "button", id = "easy", label = "Easy", key = "3", run = function() rate(card.known + 3) end } }
+  else
+    content[3] = { kind = "button", id = "open", label = "Show answer", style = "primary", key = "space",
+                   run = function() open = true show() end }
+  end
+  panel:setContent(content)
+end
+
+xoj.events.on("documentReplaced", collect)
+collect()
+```
 
 ## Headings
 

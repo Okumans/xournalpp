@@ -50,8 +50,8 @@ xoj::util::Size<int> pixelsFor(xoj::util::Size<int> picture, xoj::util::Size<int
 }
 
 xoj::util::raii::CairoSurfaceSPtr scaledCopy(cairo_surface_t* source, xoj::util::Size<int> pixels) {
-    xoj::util::raii::CairoSurfaceSPtr copy(
-            cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixels.width, pixels.height), xoj::util::adopt);
+    xoj::util::raii::CairoSurfaceSPtr copy(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixels.width, pixels.height),
+                                           xoj::util::adopt);
     cairo_t* cr = cairo_create(copy.get());
     cairo_scale(cr, static_cast<double>(pixels.width) / cairo_image_surface_get_width(source),
                 static_cast<double>(pixels.height) / cairo_image_surface_get_height(source));
