@@ -129,6 +129,7 @@ TEST_F(ProcessCrashTest, everySignalWhichAsksToEndTheApplicationEndsThePrograms)
         fs::remove(folder / "child", ec);
         EXPECT_EXIT(
                 {
+                    std::signal(sig, SIG_DFL);  // A job in the background of a shell gets QUIT ignored
                     installCrashHandlers();
                     auto running = startWithChild();
                     std::raise(sig);
