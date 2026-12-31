@@ -905,7 +905,9 @@ button.blocks-button.destructive-action:focus-visible {
 .blocks-code textview { font-family: monospace; font-size: 90%; background: none; }
 .blocks-code textview text { background: none; }
 /* The focus ring of the chat lies around its texts, in room which the scrolled window takes from its surroundings */
-.blocks-messages { margin: -4px; padding: 4px; }
+/* At its end it reaches the edge of the panel already: see FOCUS_ROOM in gui/blocks/ScrollColumn.cpp */
+.blocks-messages { margin: -4px 0 -4px -4px; padding: 4px; }
+.blocks-messages:dir(rtl) { margin: -4px -4px -4px 0; }
 .blocks-messages messages:focus-visible { outline: 2px solid alpha(@accent_color, 0.65); outline-offset: 1px; }
 .blocks-messages undershoot, .blocks-messages overshoot { background: none; box-shadow: none; }
 .blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging),

@@ -19,6 +19,8 @@ namespace {
 
 /// Of one step of the arrow keys
 constexpr int KEY_STEP = 48;
+/// The padding of the scrolled window, in which the focus ring lies: see ui/xournalpp.css
+constexpr int FOCUS_ROOM = 4;
 
 struct Item {
     GtkWidget* widget = nullptr;
@@ -102,7 +104,7 @@ struct Column {
     }
 
     void allocate(int width_, int height) {
-        const int newWidth = std::max(0, width_ - endRoomOf(gtk_widget_get_parent(self)));
+        const int newWidth = std::max(0, width_ - std::max(0, endRoomOf(gtk_widget_get_parent(self)) - FOCUS_ROOM));
         if (newWidth != width && stale) {
             stale();
         }

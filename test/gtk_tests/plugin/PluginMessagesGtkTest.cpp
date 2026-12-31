@@ -115,6 +115,13 @@ show()
     EXPECT_NEAR(gap(2), 32, 1);
     EXPECT_NEAR(gap(3), 6, 1);
     EXPECT_EQ(distanceToEnd(), 0);
+    // The focus ring is drawn around the column, inside of the padding of the scrolled window: nothing of that may
+    // stick out of the panel, where it would be cut off
+    GtkWidget* scroller = gtk_widget_get_parent(column());
+    graphene_rect_t bounds;
+    ASSERT_TRUE(gtk_widget_compute_bounds(scroller, gtk_widget_get_parent(scroller), &bounds));
+    EXPECT_LE(bounds.origin.x + bounds.size.width, gtk_widget_get_width(gtk_widget_get_parent(scroller)));
+    EXPECT_NEAR(inView(column()).size.width - width, 1, 1) << "the texts keep the room at the end";
 }
 
 TEST_F(PluginMessages, anEmptyChatSaysSo) {
