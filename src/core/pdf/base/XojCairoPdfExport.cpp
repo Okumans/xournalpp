@@ -146,7 +146,8 @@ void XojCairoPdfExport::drawPdfPage(ConstPageRef p, const LayerRangeVector* laye
     cairo_save(this->cr);
 
     // For a better pdf quality, we use a dedicated pdf rendering
-    if (exportPdfBackground && p->getBackgroundType().isPdfPage() && (exportBackground != EXPORT_BACKGROUND_NONE)) {
+    if (exportPdfBackground && p->getBackgroundType().isPdfPage() && p->isLayerVisible(0) &&
+        exportBackground != EXPORT_BACKGROUND_NONE) {
         auto pgNo = p->getPdfPageNr();
         XojPdfPageSPtr popplerPage = doc->getPdfPage(pgNo);
         if (popplerPage) {
@@ -156,7 +157,7 @@ void XojCairoPdfExport::drawPdfPage(ConstPageRef p, const LayerRangeVector* laye
         }
     }
 
-    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_WITHOUT_PDF;  // Already exported (if any)
+    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_WITHOUT_PDF;
     flags.showImage = exportBackground == EXPORT_BACKGROUND_NONE ? xoj::view::HIDE_IMAGE_BACKGROUND :
                                                                    xoj::view::SHOW_IMAGE_BACKGROUND;
     flags.showRuling = exportBackground <= EXPORT_BACKGROUND_UNRULED ? xoj::view::HIDE_RULING_BACKGROUND :

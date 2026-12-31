@@ -131,6 +131,15 @@ static void addLinks(QPDF& pdf, QPDFObjectHandle page, const std::vector<QPDFObj
     page.replaceKey("/Annots", annotations);
 }
 
+/// Takes everything off a page of the PDF which is seen or clicked. Its size and its place stay, so that links and
+/// bookmarks still lead to it.
+static void blank(QPDFObjectHandle page) {
+    page.replaceKey("/Resources", QPDFObjectHandle::newDictionary());
+    for (const char* key: {"/Contents", "/Annots", "/Thumb", "/Group", "/AA", "/B", "/PieceInfo"}) {
+        page.removeKey(key);
+    }
+}
+
 bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstream& overlaystream,
                                 const std::vector<OutputPageInfo>& outputPageInfos) {
     try {
@@ -166,6 +175,9 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         for (size_t n = 0, overlayPagesConsumed = 0; n < outputPageInfos.size(); n++) {
             const bool hasOverlay = outputPageInfos[n].hasOverlay;
             const size_t bgIndex = outputPageInfos[n].pdfBackgroundPageNumber;
+            if (outputPageInfos[n].hiddenBackground && bgIndex != npos) {
+                blank(background.getAllPages()[n]);
+            }
             if (hasOverlay) {
                 if (bgIndex != npos) {
                     auto page = QPDFPageObjectHelper(background.getAllPages()[n]);
