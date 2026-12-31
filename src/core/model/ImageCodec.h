@@ -91,7 +91,7 @@ struct PictureHeader {
     bool sureSize = true;
 };
 /**
- * Goes through the structure of the file, not through its pixels.
+ * Goes through the structure of the file, not through its pixels: a PNG to its end, a JPEG to where its pixels begin.
  * @return nothing if a part is missing or ends too soon, and for another format
  */
 std::optional<PictureHeader> inspectPicture(std::string_view bytes);

@@ -16,7 +16,8 @@
 namespace xoj::blocks {
 namespace {
 
-constexpr auto MODIFIERS = GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_META_MASK | GDK_SHIFT_MASK;
+/// Shift apart: on some layouts it types the digits
+constexpr auto MODIFIERS = GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_META_MASK;
 
 /// The shortcut which this key can be: a letter, a digit or the space bar, also of the number pad
 guint shortcutOf(guint key) {
@@ -25,6 +26,22 @@ guint shortcutOf(guint key) {
         return GDK_KEY_space;
     }
     return letter < 128 && g_ascii_isalnum(static_cast<char>(letter)) ? g_ascii_tolower(static_cast<char>(letter)) : 0;
+}
+
+bool isDigit(guint shortcut) { return shortcut < 128 && g_ascii_isdigit(static_cast<char>(shortcut)); }
+
+/// What the key at this place is called on a Latin layout, for a key which typed no shortcut
+guint shortcutByPlace(GtkWidget* area, guint key, guint keycode) {
+    const gunichar typed = gdk_keyval_to_unicode(key);
+    if (!typed || keycode == 0) {
+        return 0;
+    }
+    const guint placed = shortcutOf(xoj::keys::latinKeyval(gtk_widget_get_display(area), keycode, 0, key));
+    // A sign or a letter of a Latin layout stands for itself: by the place only the number row, as the French & where
+    // Shift types 1. Thai, Cyrillic and the like are no layouts to type a shortcut on
+    const GUnicodeScript script = g_unichar_get_script(typed);
+    const bool latin = script == G_UNICODE_SCRIPT_LATIN || script == G_UNICODE_SCRIPT_COMMON;
+    return !latin || isDigit(placed) ? placed : 0;
 }
 
 /// Whether Space presses the widget itself
@@ -88,9 +105,12 @@ bool ButtonKeys::keyPressed(guint key, guint keycode, GdkModifierType state) {
         return false;
     }
     guint wanted = shortcutOf(key);
-    if (!wanted && keycode != 0) {
-        // A layout without Latin letters and digits: by the place of the key, as the keys of the tools
-        wanted = shortcutOf(xoj::keys::latinKeyval(gtk_widget_get_display(area), keycode, 0, key));
+    const bool shift = state & GDK_SHIFT_MASK;
+    if (!wanted && !shift) {
+        wanted = shortcutByPlace(area, key, keycode);
+    }
+    if (shift && !isDigit(wanted)) {
+        return false;
     }
     if (!wanted || (wanted == GDK_KEY_space && takesSpace(focus))) {
         return false;

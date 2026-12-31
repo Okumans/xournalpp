@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>  // for any_of, find_if
+#include <atomic>     // for atomic
 #include <cstddef>    // for size_t
 #include <deque>      // for deque
 #include <functional>
@@ -166,6 +167,11 @@ public:
     [[nodiscard]] auto bind(Fn fn) const {
         return this->aliveFlag.bind(std::move(fn));
     }
+
+    /// The pixels of the pictures which the plugin holds, see xoj.image
+    const std::shared_ptr<std::atomic<size_t>>& getPictureAllowance() const { return pictureAllowance; }
+    /// Calls `run` with whether the picture can be read, from the main loop, once
+    void tellPicture(std::shared_ptr<const LuaFunction> run, bool readable);
 
     /// Adds a text which a toolbar layout can place. Nothing if the id is taken
     void registerPlaceholder(const std::string& id, const std::string& description);
@@ -437,6 +443,7 @@ private:
     void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
     void fireTimer(int timer);
     void deliverProcess(int process);
+    void deliverPicture(int answer);
     /// runProtected() with the time which a callback has
     bool runCallback(int nargs, bool report);
     /**
@@ -494,6 +501,14 @@ private:
     };
     std::map<int, Process> processes;  ///< By their number
     int lastProcess = 0;
+    struct PictureAnswer {
+        std::shared_ptr<const LuaFunction> run;
+        bool readable = false;
+        xoj::util::GSourceURef source;  ///< Of the call
+    };
+    std::map<int, PictureAnswer> pictureAnswers;  ///< Which wait to be told
+    int lastPictureAnswer = 0;
+    std::shared_ptr<std::atomic<size_t>> pictureAllowance = std::make_shared<std::atomic<size_t>>(0);
     std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
     int lastFieldGroup = 0;
     std::vector<xoj::form::PickedFile> pickedInDialogs;

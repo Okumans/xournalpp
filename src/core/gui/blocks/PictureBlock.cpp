@@ -91,7 +91,7 @@ void PictureWidget::update(const Block& now) {
     arrange();
     // Once for each picture, however often the content is set while it is being unpacked
     if (another && picture && !picture.pixels()) {
-        picture.source->whenDone([this, live = std::weak_ptr<bool>(alive)]() {
+        picture.source->whenDone([this, live = std::weak_ptr<bool>(alive)](bool) {
             if (!live.expired()) {
                 arrange();
                 gtk_widget_queue_resize(view);

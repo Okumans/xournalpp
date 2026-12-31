@@ -40,11 +40,20 @@ public:
                          G_CALLBACK(+[](GtkWidget*, gpointer self) { static_cast<ProgressWidget*>(self)->move(); }),
                          this);
         g_signal_connect(bar, "unmap", G_CALLBACK(+[](GtkWidget*, gpointer self) {
-                             static_cast<ProgressWidget*>(self)->pulse.cancel();
+                             static_cast<ProgressWidget*>(self)->stop();
+                         }),
+                         this);
+        g_signal_connect(gtk_widget_get_settings(bar), "notify::gtk-enable-animations",
+                         G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                             static_cast<ProgressWidget*>(self)->stop();
+                             static_cast<ProgressWidget*>(self)->move();
                          }),
                          this);
     }
-    ~ProgressWidget() override { g_signal_handlers_disconnect_by_data(bar, this); }
+    ~ProgressWidget() override {
+        g_signal_handlers_disconnect_by_data(gtk_widget_get_settings(bar), this);
+        g_signal_handlers_disconnect_by_data(bar, this);
+    }
     GtkWidget* widget() const override { return box.get(); }
     void update(const Block& now) override;
     void setAlign(Align align) override {
@@ -53,15 +62,33 @@ public:
 
 private:
     void move() {
-        if (unknown && !pulse && gtk_widget_get_mapped(bar)) {
+        gboolean animations = true;
+        g_object_get(gtk_widget_get_settings(bar), "gtk-enable-animations", &animations, nullptr);
+        if (unknown && !pulse && animations && gtk_widget_get_mapped(bar)) {
+            g_object_set_data(G_OBJECT(bar), "xoj-moving", bar);  // For tests: a bar does not say that it moves
             pulse = g_timeout_add(
                     PULSE_MS,
                     +[](gpointer self) -> gboolean {
-                        gtk_progress_bar_pulse(GTK_PROGRESS_BAR(static_cast<ProgressWidget*>(self)->bar));
+                        GtkWidget* bar = static_cast<ProgressWidget*>(self)->bar;
+                        if (!isOutOfSight(bar)) {
+                            gtk_progress_bar_pulse(GTK_PROGRESS_BAR(bar));
+                        }
                         return G_SOURCE_CONTINUE;
                     },
                     this);
         }
+    }
+    void stop() {
+        pulse.cancel();
+        g_object_set_data(G_OBJECT(bar), "xoj-moving", nullptr);
+    }
+    /// A window which is minimized or covered may stay mapped
+    static bool isOutOfSight(GtkWidget* widget) {
+        GtkNative* native = gtk_widget_get_native(widget);
+        GdkSurface* surface = native ? gtk_native_get_surface(native) : nullptr;
+        return surface && GDK_IS_TOPLEVEL(surface) &&
+               (gdk_toplevel_get_state(GDK_TOPLEVEL(surface)) &
+                (GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED));
     }
 
     xoj::util::WidgetSPtr box;
@@ -95,7 +122,7 @@ void ProgressWidget::update(const Block& now) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(bar), GTK_ACCESSIBLE_PROPERTY_LABEL, progress.label.c_str(), -1);
     unknown = !progress.value;
     if (progress.value) {
-        pulse.cancel();
+        stop();
         gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(bar), *progress.value);
     } else {
         move();

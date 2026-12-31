@@ -8,12 +8,11 @@
 
 #pragma once
 
-#include <condition_variable>  // for condition_variable
+#include <atomic>              // for atomic
+#include <cstddef>             // for size_t
 #include <functional>          // for function
 #include <memory>              // for shared_ptr
-#include <mutex>               // for mutex
 #include <string>              // for string
-#include <vector>              // for vector
 
 #include <cairo.h>  // for cairo_surface_t
 
@@ -21,14 +20,24 @@
 
 class Drawing;
 
+/// How many pixels are held unpacked for one owner, such as a plugin
+using PictureAllowance = std::atomic<size_t>;
+
+/**
+ * Who holds this wants the picture. The thread which unpacks it holds only what it works on: with nobody else left,
+ * nothing is unpacked, and nothing is kept.
+ */
 class PictureDecoding final {
 public:
     /**
      * Begins at once.
      * @param bytes of a PNG or JPEG file
      * @param size what its header says
+     * @param allowance counts the pixels of the picture as long as this object lives
      */
-    static std::shared_ptr<PictureDecoding> start(std::shared_ptr<const std::string> bytes, xoj::util::Size<int> size);
+    static std::shared_ptr<PictureDecoding> start(std::shared_ptr<const std::string> bytes, xoj::util::Size<int> size,
+                                                  std::shared_ptr<PictureAllowance> allowance);
+    ~PictureDecoding();
 
     /// In pixels: of the unpacked picture, or what the header says as long as there is none
     xoj::util::Size<int> size() const;
@@ -36,22 +45,20 @@ public:
     cairo_surface_t* pixels() const;
     /// Whether it turned out that it cannot be read
     bool isBroken() const;
-    /// Holds the thread until it is done. @return as pixels()
+    /// Holds the thread until it is done. A picture which nobody has begun is unpacked by this one: it does not wait
+    /// for those before it. @return as pixels()
     cairo_surface_t* wait() const;
     /// On the main thread, when it is done: at once if it is
-    void whenDone(std::function<void()> then);
+    void whenDone(std::function<void(bool readable)> then);
+    /// It is unpacked also if nobody holds this object then: somebody has to be told how it went
+    void unpackInAnyCase();
 
 private:
-    PictureDecoding(std::shared_ptr<const std::string> bytes, xoj::util::Size<int> size);
-    void decode();  ///< On a thread of its own
-    void tell();    ///< On the main thread
+    struct State;
+    PictureDecoding(std::shared_ptr<State> state, xoj::util::Size<int> size,
+                    std::shared_ptr<PictureAllowance> allowance);
 
-    const std::shared_ptr<const std::string> bytes;
+    const std::shared_ptr<State> state;  ///< Also held by the thread
     const xoj::util::Size<int> headerSize;
-
-    mutable std::mutex mutex;
-    mutable std::condition_variable finished;
-    bool done = false;
-    std::shared_ptr<const Drawing> unpacked;  ///< Keeps the picture unpacked, also for drawings of the same bytes
-    std::vector<std::function<void()>> waiting;
+    const std::shared_ptr<PictureAllowance> allowance;
 };

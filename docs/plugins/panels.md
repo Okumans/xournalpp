@@ -107,7 +107,7 @@ show()
 | `column` | blocks below each other; `gap`, `padding`, `align`, `grow`, `background` |
 | `space` | free room. One above and one below bring a block to the middle |
 | `picture` | `image` from `xoj.image`, `label` (both needed; the label is what a screen reader says) |
-| `progress` | `label` (needed), `value` from 0 to 1; without it the bar moves: working |
+| `progress` | `label` (needed), `value` from 0 to 1; without it the bar moves: working. It stands still if animations are switched off or the window is out of sight |
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
 
 An option or a name which does not exist is an error which names the place, such as
@@ -131,19 +131,31 @@ the file for every `setContent`.
 | An error of `xoj.image` at once | Shows only when the picture is unpacked |
 |---|---|
 | no such file, or it may not be read | damaged pixel data |
-| more than 16 MiB or 16 megapixels | |
+| more than 16 MiB or 16 megapixels, or a side of more than 32767 pixels | |
 | not a PNG or JPEG file | |
-| the file ends too soon or lacks a part | |
+| a PNG which ends too soon or lacks a part; a JPEG which ends before its pixels begin | |
+| the plugin would hold more than 100 megapixels | |
+
+Only a PNG is checked to its end. A JPEG which is cut off within its pixels is shown as far as it goes, as other
+programs show it.
+
+To be told when the picture is unpacked, give a function as `onReady`, as in
+`xoj.image(file, { onReady = function(ok, message) ... end })`. It is called once, from the main loop and never from inside `xoj.image`: with `true`, or with `false` and what is
+wrong. It is not called if `xoj.image` itself failed, or after the plugin was switched off or loaded again.
+
+The pictures which a plugin holds have at most 100 megapixels together: a picture counts as long as the script or a
+panel still has it. Keep only those which are needed.
 
 A picture which turns out to be damaged shows a small sign and its label in the panel. In a preview of a tool and in
 `layer:insert` it is an error ("the picture cannot be read"), and nothing goes onto the page: both wait for the picture,
 so one which was read just before holds the window there until it is unpacked.
 
 The **`key`** of a button is a letter, a digit or `"space"`, once in a panel. It presses the button while the keyboard
-is in the panel and not in a field of text, before the app chooses a tool or a color with it. With Ctrl, Alt or Shift it
-is not the key of the button. A held key presses one button only. A button which is not enabled keeps its key, and
+is in the panel and not in a field of text, before the app chooses a tool or a color with it. With Ctrl or Alt it is not
+the key of the button, and with Shift only if what is typed is a digit, as on a French keyboard. A held key presses one button only. A button which is not enabled keeps its key, and
 Space stays with what presses itself with it, such as another button or a row of a list. The tooltip of the button names
-the key. The key is found by its place on a keyboard without Latin letters.
+the key. The key is found by its place on a keyboard without Latin letters. A sign or a letter of a Latin keyboard is found
+by its place only if that is a digit of the number row: the French `&` may be 1, and `,` is never `m`.
 
 ### Font and color
 
@@ -211,13 +223,21 @@ local panel = xoj.panels.add{ id = "cards", label = "Flashcards", icon = "view-p
 local cards, at, open = {}, 1, false
 local show
 
+-- How often the card of this text was known. It comes from the file, which may hold anything
+local function knownOf(text)
+  local ok, data = pcall(function() return text.data end)
+  local known = ok and type(data) == "table" and tonumber(data.known) or 0
+  if not (known >= 0 and known < 1000000) then return 0 end
+  return math.floor(known)
+end
+
 -- A text such as "Capital of Peru :: Lima" is a card. How often it was known is kept with the text, in the file
 local function collect()
   cards, at, open = {}, 1, false
   for _, e in ipairs(xoj.document.elements{ kind = "text" }) do
     local front, back = e.text:match("^%s*(.-)%s*::%s*(.-)%s*$")
     if front and front ~= "" and back ~= "" then
-      cards[#cards + 1] = { front = front, back = back, target = e, known = e.data and e.data.known or 0,
+      cards[#cards + 1] = { front = front, back = back, target = e, known = knownOf(e),
                             place = #cards }
     end
   end
@@ -229,10 +249,16 @@ local function collect()
   show()
 end
 
-local function rate(known)
+-- `gain` is added to what the text has now, which an undo may have changed. Nothing: the card was not known
+local function rate(gain)
   local card = cards[at]
-  -- It fails if the text was deleted meanwhile: then there is nothing to keep the number with
-  pcall(xoj.document.edit, "Rate card", function() card.target.data = { known = known } end)
+  -- A text which was deleted meanwhile has nothing to keep the number with
+  if card.target:exists() then
+    local ok, message = pcall(xoj.document.edit, "Rate card", function()
+      card.target.data = { known = gain and knownOf(card.target) + gain or 0 }
+    end)
+    if not ok then xoj.toast("The rating could not be kept: " .. tostring(message)) end
+  end
   at, open = at + 1, false
   show()
 end
@@ -255,9 +281,9 @@ function show()
   if open then
     content[3] = { kind = "label", id = "back", size = "xl", bold = true, text = card.back }
     content[4] = { kind = "row",
-      { kind = "button", id = "bad", label = "Again", key = "1", run = function() rate(0) end },
-      { kind = "button", id = "good", label = "Good", key = "2", run = function() rate(card.known + 1) end },
-      { kind = "button", id = "easy", label = "Easy", key = "3", run = function() rate(card.known + 3) end } }
+      { kind = "button", id = "bad", label = "Again", key = "1", run = function() rate() end },
+      { kind = "button", id = "good", label = "Good", key = "2", run = function() rate(1) end },
+      { kind = "button", id = "easy", label = "Easy", key = "3", run = function() rate(3) end } }
   else
     content[3] = { kind = "button", id = "open", label = "Show answer", style = "primary", key = "space",
                    run = function() open = true show() end }

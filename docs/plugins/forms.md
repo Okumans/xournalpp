@@ -63,10 +63,20 @@ xoj.settings.add{
 
 local picture
 
+local function fallBack()
+  xoj.toast("The picture of the stamp cannot be read")
+  picture = xoj.image("stamp.png")
+end
+
+-- Some faults of a file show at once, damaged pixels only when the picture is unpacked
 local function loadPicture()
-  local ok, result = pcall(xoj.image, xoj.settings.get("stampPicture"))
-  if not ok then xoj.toast("The picture of the stamp cannot be read") end
-  picture = ok and result or xoj.image("stamp.png")
+  local ok, result
+  ok, result = pcall(xoj.image, xoj.settings.get("stampPicture"), {
+    onReady = function(readable)
+      if not readable and picture == result then fallBack() end  -- Unless another one was chosen meanwhile
+    end,
+  })
+  if ok then picture = result else fallBack() end
 end
 
 loadPicture()
@@ -192,7 +202,8 @@ xoj.tools.add{
   `xoj.settings.set` with the same path gives no right
 - chosen in a dialog: until the plugin is unloaded. If it is needed longer, make it a setting
 
-The file can be gone or broken when it is read: call `xoj.image` with `pcall`, as the stamp above does.
+The file can be gone or broken when it is read: call `xoj.image` with `pcall`, as the stamp above does. Damaged pixels
+are no error there, because the picture is unpacked later: give `onReady` to be told, as the stamp does too.
 
 ## Questions
 

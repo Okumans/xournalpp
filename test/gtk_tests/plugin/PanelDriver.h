@@ -219,13 +219,14 @@ protected:
      * window to the widget, and back up to the sidebar.
      * @return whether someone has used it up
      */
-    bool keyDown(guint keyval, GdkModifierType state = GdkModifierType(0)) const {
+    /// @param code the place of the key on the keyboard, 0 if a test does not care
+    bool keyDown(guint keyval, GdkModifierType state = GdkModifierType(0), guint code = 0) const {
         gboolean handled = false;
         const auto way = wayToKeyboard();
         for (auto w = way.begin(); w != way.end() && !handled; ++w) {
             for (const auto& c: keyControllers(w->get(), GTK_PHASE_CAPTURE)) {
                 if (!handled) {
-                    g_signal_emit_by_name(c.get(), "key-pressed", keyval, 0U, state, &handled);
+                    g_signal_emit_by_name(c.get(), "key-pressed", keyval, code, state, &handled);
                 }
             }
         }
@@ -236,7 +237,7 @@ protected:
             }
             for (const auto& c: keyControllers(w->get(), GTK_PHASE_BUBBLE)) {
                 if (!handled) {
-                    g_signal_emit_by_name(c.get(), "key-pressed", keyval, 0U, state, &handled);
+                    g_signal_emit_by_name(c.get(), "key-pressed", keyval, code, state, &handled);
                 }
             }
         }
@@ -247,18 +248,18 @@ protected:
         settle();
         return handled;
     }
-    void keyUp(guint keyval) const {
+    void keyUp(guint keyval, guint code = 0) const {
         for (const auto& w: wayToKeyboard()) {
             for (const auto& c: keyControllers(w.get(), GTK_PHASE_CAPTURE)) {
-                g_signal_emit_by_name(c.get(), "key-released", keyval, 0U, GdkModifierType(0));
+                g_signal_emit_by_name(c.get(), "key-released", keyval, code, GdkModifierType(0));
             }
         }
         settle();
     }
     /// Down and up. @return whether someone has used it up
-    bool key(guint keyval, GdkModifierType state = GdkModifierType(0)) const {
-        const bool handled = keyDown(keyval, state);
-        keyUp(keyval);
+    bool key(guint keyval, GdkModifierType state = GdkModifierType(0), guint code = 0) const {
+        const bool handled = keyDown(keyval, state, code);
+        keyUp(keyval, code);
         return handled;
     }
 

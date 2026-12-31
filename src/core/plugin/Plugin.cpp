@@ -1020,6 +1020,40 @@ void Plugin::deliverProcess(int id) {
     }
 }
 
+void Plugin::tellPicture(std::shared_ptr<const LuaFunction> run, bool readable) {
+    if (closing || stoppedBackgroundWork) {
+        return;
+    }
+    const int id = ++lastPictureAnswer;
+    PictureAnswer& answer = pictureAnswers[id];
+    answer.run = std::move(run);
+    answer.readable = readable;
+    // Never at once: the script may still be in xoj.image
+    callAfter(answer.source, 0, [this, id]() { deliverPicture(id); });
+}
+
+void Plugin::deliverPicture(int id) {
+    const auto it = pictureAnswers.find(id);
+    if (!lua || !valid || closing || it == pictureAnswers.end()) {
+        return;
+    }
+    if (!isFreeForCallbacks()) {
+        retryWhenFree(it->second.source, [this, id]() { deliverPicture(id); });
+        return;
+    }
+    const auto run = std::move(it->second.run);
+    const bool readable = it->second.readable;
+    pictureAnswers.erase(it);  // The function may read the next one
+    run->push(lua.get());
+    lua_pushboolean(lua.get(), readable);
+    if (readable) {
+        lua_pushnil(lua.get());
+    } else {
+        lua_pushliteral(lua.get(), "the picture cannot be read");
+    }
+    runCallback(2, true);
+}
+
 std::string Plugin::addFields(PluginFieldGroup& group) {
     if (closing) {
         return "the plugin is being unloaded";
@@ -1198,6 +1232,7 @@ void Plugin::stopBackgroundWork() {
     stoppedBackgroundWork = true;
     timers.clear();
     processes.clear();
+    pictureAnswers.clear();
 }
 
 bool Plugin::runProtected(int nargs, bool report, bool userAsked, std::string* error) {

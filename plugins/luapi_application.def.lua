@@ -1744,15 +1744,22 @@ function xoj.events.on(event, run) end
 --- script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
 --- 
 --- Reading the file does not wait for the picture to be unpacked, which takes long for a large one. An error at once:
---- there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels, it is not a PNG or JPEG
---- picture, or it ends too soon or lacks a part. Damaged pixels show only when the picture is unpacked: then a panel
---- shows the label in its place, and a preview or layer:insert() is an error.
+--- there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels or a side of more than 32767
+--- pixels, it is not a PNG or JPEG picture, it is a PNG which ends too soon or lacks a part, or a JPEG which ends before
+--- its pixels begin. A JPEG which is cut off within its pixels is shown as far as it goes. Damaged pixels show only when
+--- the picture is unpacked: then `onReady` is told, a panel shows the label in its place, and a preview or
+--- layer:insert() is an error.
+--- 
+--- The pictures which a plugin holds have at most 100 megapixels together: those which the script or a panel still has.
 --- 
 --- @param name string the file, such as "stamp.png"
+--- @param opts? {onReady:fun(ok:boolean, message:string|nil)} onReady: called once, from the main loop, when the picture
+---                                is unpacked: with true, or with false and what is wrong. Not after the plugin was
+---                                switched off or loaded again
 --- @return Image
 --- 
---- Example: local stamp = xoj.image("stamp.png")
-function xoj.image(name) end
+--- Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, message) if not ok then print(message) end end })
+function xoj.image(name, opts?) end
 
 --- Adds a panel: a tab of the sidebar. What it shows is given with panel:setContent(), or for a
 --- list alone with panel:setRows(), as often as something changes. A plugin has at most 4 panels.
