@@ -162,9 +162,7 @@ void SidebarPreviewBase::sidebarShownChanged() {
 }
 
 void SidebarPreviewBase::lookChanged() {
-    for (auto& preview: this->previews) {
-        preview->repaint();  // Now, or when the sidebar is shown
-    }
+    forEachEntry([](SidebarPreviewBaseEntry& entry) { entry.repaint(); });  // Now, or when the sidebar is shown
 }
 
 void SidebarPreviewBase::catchUp() {
@@ -172,9 +170,7 @@ void SidebarPreviewBase::catchUp() {
         this->scrollRetryUsed = false;
         this->scrollIdle = g_idle_add(xoj::util::wrap_for_once_v<scrollToPreviewCallback>, this);
     }
-    for (auto& preview: this->previews) {
-        preview->repaintIfDirty();
-    }
+    forEachEntry([](SidebarPreviewBaseEntry& entry) { entry.repaintIfDirty(); });
 }
 
 void SidebarPreviewBase::requestScrollToPreview() {
@@ -202,25 +198,15 @@ auto SidebarPreviewBase::tryScrollToPreview() -> bool {
     }
 
     if (!this->isDisplayed()) {
-        this->pendingScrollToSelected = this->selectedEntry != npos && this->selectedEntry < this->previews.size();
+        this->pendingScrollToSelected = this->selectedEntry != npos && this->selectedEntry < getEntryCount();
         this->scrollRetryUsed = false;
         return false;
     }
 
-    if (this->selectedEntry != npos && this->selectedEntry < this->previews.size()) {
-        auto& p = this->previews[this->selectedEntry];
-
-        // scroll to preview
+    if (this->selectedEntry != npos && this->selectedEntry < getEntryCount()) {
         GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(this->scrollableBox.get()));
-        GtkWidget* widget = p->getWidget();
-        if (!gtk_widget_get_mapped(widget)) {
-            this->pendingScrollToSelected = true;
-            return false;
-        }
-
-        GtkWidget* scrollChild = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(this->scrollableBox.get()));
-        graphene_rect_t bounds;
-        if (!scrollChild || !gtk_widget_compute_bounds(widget, scrollChild, &bounds)) {
+        const auto bounds = getEntryBounds(this->selectedEntry);
+        if (!bounds) {
             this->pendingScrollToSelected = true;
             if (!this->scrollRetryUsed) {
                 this->scrollRetryUsed = true;
@@ -231,12 +217,17 @@ auto SidebarPreviewBase::tryScrollToPreview() -> bool {
 
         this->pendingScrollToSelected = false;
         this->scrollRetryUsed = false;
-        gtk_adjustment_clamp_page(vadj, bounds.origin.y, bounds.origin.y + bounds.size.height);
+        gtk_adjustment_clamp_page(vadj, bounds->origin.y, bounds->origin.y + bounds->size.height);
     } else {
         this->pendingScrollToSelected = false;
         this->scrollRetryUsed = false;
     }
     return false;
+}
+
+GtkWidget* SidebarPreviewBase::getScrolledContent() const {
+    GtkWidget* child = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(this->scrollableBox.get()));
+    return GTK_IS_VIEWPORT(child) ? gtk_viewport_get_child(GTK_VIEWPORT(child)) : child;
 }
 
 void SidebarPreviewBase::pageDeleted(size_t page) {}

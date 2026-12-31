@@ -104,7 +104,8 @@ protected:
             return g_strcmp0(gtk_widget_get_name(w), "pagesFlowBox") == 0;
         });
         GtkWidget* area =
-                cards ? findWidget(cards, [](GtkWidget* w) { return GTK_IS_DRAWING_AREA(w) && gtk_widget_get_mapped(w); }) :
+                cards ? findWidget(cards,
+                                   [](GtkWidget* w) { return GTK_IS_DRAWING_AREA(w) && gtk_widget_get_mapped(w); }) :
                         nullptr;
         if (!area) {
             ADD_FAILURE() << "no miniature of the page";

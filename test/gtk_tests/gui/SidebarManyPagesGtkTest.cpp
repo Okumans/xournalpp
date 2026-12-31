@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../CanvasPicture.h"
 #include "control/Control.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
@@ -28,7 +29,6 @@
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
-#include "../CanvasPicture.h"
 #include "SidebarGtkFixture.h"
 
 namespace {
@@ -168,6 +168,31 @@ TEST_F(SidebarManyPagesGtkTest, everyPageIsFoundByScrolling) {
     expectRightCards();
 }
 
+TEST_F(SidebarManyPagesGtkTest, aCurrentPageFarAwayComesIntoSightAndIsMarked) {
+    makeDistinctPages(80);
+    for (const size_t page: {60U, 5U, 79U, 0U, 41U}) {
+        SCOPED_TRACE(page);
+        goTo(page);
+        EXPECT_TRUE(isWhollyInSight(page));
+        expectRightCards();
+    }
+}
+
+/// The list is as wide as the sidebar lets it: the page at hand is found again after the columns have changed
+TEST_F(SidebarManyPagesGtkTest, cardsFillTheVisiblePartAtEveryWidth) {
+    makeDistinctPages(80);
+    goTo(40);
+    for (const int width: {180, 500, 270}) {
+        SCOPED_TRACE(width);
+        setWidth(width);
+        expectRightCards();
+        goTo(41);
+        goTo(40);
+        EXPECT_TRUE(isWhollyInSight(40));
+        expectRightCards();
+    }
+}
+
 TEST_F(SidebarManyPagesGtkTest, aSelectionReachesOverPagesOutOfSight) {
     makeDistinctPages(80);
     ctrlSpace(1);
@@ -186,6 +211,28 @@ TEST_F(SidebarManyPagesGtkTest, aSelectionReachesOverPagesOutOfSight) {
     pressKey(flowBox(), GDK_KEY_Escape);
     EXPECT_TRUE(sidebar()->getSelectedPages().empty());
     scrollListTo(gtk_adjustment_get_upper(position()));
+    expectRightCards();
+}
+
+/// That the list scrolls along takes an active window: see pages.many_previews_keyboard of the end-to-end tests
+TEST_F(SidebarManyPagesGtkTest, theArrowKeysGoOnFromTheFocusedPageWhereverTheListIs) {
+    makeDistinctPages(80);
+    GtkWidget* window = GTK_WIDGET(control->getGtkWindow());
+    const auto focused = [&] {
+        GtkWidget* focus = gtk_root_get_focus(GTK_ROOT(window));
+        return focus ? numberOn(focus) : std::string();
+    };
+    ASSERT_TRUE(gtk_widget_grab_focus(card(2)));
+    for (int i = 0; i < 30; ++i) {
+        gtk_widget_child_focus(window, GTK_DIR_RIGHT);
+        ASSERT_EQ(focused(), std::to_string(4 + i));
+        runMainLoop(10);
+    }
+    scrollListTo(0);
+    ASSERT_EQ(focused(), "33") << "scrolling does not take the focus away";
+    gtk_widget_child_focus(window, GTK_DIR_LEFT);
+    EXPECT_EQ(focused(), "32");
+    runMainLoop(30);
     expectRightCards();
 }
 
@@ -320,8 +367,8 @@ TEST_F(SidebarManyPagesGtkTest, theListFollowsAnyChangesOfThePages) {
                 break;
             }
             default:
-                gtk_adjustment_set_value(position(),
-                                         gtk_adjustment_get_upper(position()) * static_cast<double>(random() % 100) / 100);
+                gtk_adjustment_set_value(
+                        position(), gtk_adjustment_get_upper(position()) * static_cast<double>(random() % 100) / 100);
         }
         if (random() % 3 == 0) {
             runMainLoop(60);
@@ -329,6 +376,31 @@ TEST_F(SidebarManyPagesGtkTest, theListFollowsAnyChangesOfThePages) {
             ASSERT_FALSE(HasFailure());
         }
     }
+}
+
+/// Much changes while nobody sees the list
+TEST_F(SidebarManyPagesGtkTest, changesBehindAHiddenListAreThereWhenItIsShown) {
+    makeDistinctPages(60);
+    goTo(50);
+    const auto change = [&] {
+        control->getPageController().deletePages({2, 3, 51});
+        control->getPageController().movePages({10}, 55);
+        control->getPageBackgroundChangeController()->insertNewPage(0, false);
+        goTo(30);
+    };
+    showTab(LAYERS_TAB);
+    change();
+    showTab(PAGES_TAB);
+    EXPECT_TRUE(waitFor([&] { return isWhollyInSight(30); }));
+    expectRightCards();
+
+    control->setShowSidebar(false);
+    ASSERT_TRUE(waitFor([this] { return isSidebarOut(*window); }));
+    change();
+    control->setShowSidebar(true);
+    ASSERT_TRUE(waitFor([this] { return !isSidebarOut(*window); }));
+    EXPECT_TRUE(waitFor([&] { return isWhollyInSight(control->getCurrentPageNo()); }));
+    expectRightCards();
 }
 
 TEST_F(SidebarManyPagesGtkTest, aShorterDocumentTakesThePlaceOfALongOne) {
@@ -342,6 +414,41 @@ TEST_F(SidebarManyPagesGtkTest, aShorterDocumentTakesThePlaceOfALongOne) {
     makeDistinctPages(80);
     expectRightCards();
     EXPECT_EQ(inSight().front(), 0U);
+}
+
+/// The cost of the list does not grow with the document
+TEST_F(SidebarManyPagesGtkTest, onlyThePagesNearTheVisiblePartHaveCards) {
+    makeDistinctPages(800);
+    const auto countCards = [&] {
+        size_t count = 0;
+        for (GtkWidget* c = gtk_widget_get_first_child(flowBox()); c; c = gtk_widget_get_next_sibling(c)) {
+            count += numberOn(c).empty() ? 0 : 1;
+        }
+        return count;
+    };
+    for (const double part: {0.0, 0.3, 1.0, 0.5}) {
+        scrollListTo(part * gtk_adjustment_get_upper(position()));
+        EXPECT_LE(countCards(), 5 * inSight().size() + 5);
+        expectRightCards();
+    }
+}
+
+/// Scrolling back shows a page at once and not an empty card until it is drawn once more
+TEST_F(SidebarManyPagesGtkTest, aCardWhichComesBackHasItsPicture) {
+    makeDistinctPages(80);
+    edit([&](const DocumentWrite& write) {
+        control->getDocument()->getPage(1)->setBackgroundColor(write, Color(0xff2040c0U));
+    });
+    control->firePageChanged(1);
+    ASSERT_TRUE(waitFor([&] { return colorOf(1) == 0x2040c0; })) << std::hex << colorOf(1);
+    scrollListTo(gtk_adjustment_get_upper(position()));
+    ASSERT_EQ(card(1), nullptr);
+
+    control->getScheduler()->stop();  // Nothing is drawn from now on
+    scrollListTo(0);
+    ASSERT_NE(card(1), nullptr);
+    EXPECT_EQ(colorOf(1), 0x2040c0U);
+    control->getScheduler()->start();
 }
 
 /// Cards go away with their pictures ordered, being drawn or on the way back

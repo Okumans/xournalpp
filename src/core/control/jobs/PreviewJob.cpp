@@ -29,13 +29,10 @@
 PreviewJob::PreviewJob(SidebarPreviewBaseEntry* sidebar): sidebarPreview(sidebar) {
     if (sidebar) {
         this->params = {
-                std::max(1, sidebar->imageWidth),
-                std::max(1, sidebar->imageHeight),
-                std::max(1, sidebar->DPIscaling),
-                sidebar->getPreviewZoom(),
-                sidebar->targetRecolor(),
-                sidebar->getRenderType(),
-                sidebar->getLayer(),
+                std::max(1, sidebar->imageWidth), std::max(1, sidebar->imageHeight),
+                std::max(1, sidebar->DPIscaling), sidebar->getPreviewZoom(),
+                sidebar->targetRecolor(),         sidebar->lastRequest,
+                sidebar->getRenderType(),         sidebar->getLayer(),
                 sidebar->sidebar->getCache(),
         };
     }
@@ -66,8 +63,8 @@ void PreviewJob::finishPaint() {
     SidebarPreviewBaseEntry::Miniature previous;
     {
         auto lock = std::lock_guard(this->sidebarPreview->drawingMutex);
-        previous = std::exchange(this->sidebarPreview->miniature,
-                                 {std::move(this->buffer), this->params.recolor, this->params.dpiScale});
+        previous = std::exchange(this->sidebarPreview->miniature, {std::move(this->buffer), this->params.recolor,
+                                                                   this->params.dpiScale, this->params.request});
     }
     // GTK may still hold a render node that was painted from the old picture
     Util::releaseInUiThread(std::move(previous.surface));

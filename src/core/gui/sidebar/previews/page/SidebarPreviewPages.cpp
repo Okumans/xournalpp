@@ -10,6 +10,7 @@
 #include "control/ScrollHandler.h"
 #include "control/pages/PageController.h"
 #include "model/Document.h"
+#include "model/XojPage.h"
 #include "util/PlaceholderString.h"
 #include "util/Util.h"
 #include "util/i18n.h"
@@ -35,26 +36,29 @@ GType pageDragPayloadType() {
 
 constexpr double DRAG_ICON_SCALE = 0.6;
 constexpr size_t MAX_COLUMNS = 7;
+/// Large enough for its miniature to be wider than any page number
+constexpr double PROBE_PAGE_SIZE = 600;
+/// For the pictures of pages which are out of sight: some hundred of them, at twice the scale a quarter of that
+constexpr size_t MAX_KEPT_BYTES = 32 << 20;
 }  // namespace
 
 SidebarPreviewPages::SidebarPreviewPages(Control* control): SidebarPreviewBase(control, MENUS, TOOLBAR_ID) {
     gtk_widget_add_css_class(this->mainBox.get(), "pages-sidebar");
 
-    this->flowBox = GTK_FLOW_BOX(gtk_flow_box_new());
-    gtk_widget_set_name(GTK_WIDGET(this->flowBox), "pagesFlowBox");
-    gtk_widget_add_css_class(GTK_WIDGET(this->flowBox), "pages-flowbox");
-    gtk_flow_box_set_selection_mode(this->flowBox, GTK_SELECTION_NONE);
-    gtk_flow_box_set_homogeneous(this->flowBox, FALSE);
-    gtk_flow_box_set_column_spacing(this->flowBox, 6);
-    gtk_flow_box_set_row_spacing(this->flowBox, 8);
-    gtk_widget_set_valign(GTK_WIDGET(this->flowBox), GTK_ALIGN_START);
-    gtk_widget_set_margin_top(GTK_WIDGET(this->flowBox), 8);
-    gtk_widget_set_margin_bottom(GTK_WIDGET(this->flowBox), 10);
-    gtk_widget_set_halign(GTK_WIDGET(this->flowBox), GTK_ALIGN_CENTER);
+    this->list = std::make_unique<xoj::widgets::LazyFlowBox>(static_cast<xoj::widgets::LazyFlowBox::Client&>(*this),
+                                                             xoj::widgets::FlowLayout::Spec{MAX_COLUMNS, 6, 8});
+    GtkWidget* flowBox = this->list->getWidget();
+    gtk_widget_set_name(flowBox, "pagesFlowBox");
+    gtk_widget_add_css_class(flowBox, "pages-flowbox");
+    gtk_widget_set_valign(flowBox, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(flowBox, 8);
+    gtk_widget_set_margin_bottom(flowBox, 10);
+    gtk_widget_set_halign(flowBox, GTK_ALIGN_CENTER);
 
-    this->reorder = std::make_unique<SidebarReorderDnd>(GTK_SCROLLED_WINDOW(this->scrollableBox.get()),
-                                                        GTK_WIDGET(this->flowBox), pageDragPayloadType(),
-                                                        static_cast<SidebarReorderDnd::Client&>(*this));
+    this->reorder =
+            std::make_unique<SidebarReorderDnd>(GTK_SCROLLED_WINDOW(this->scrollableBox.get()), flowBox,
+                                                pageDragPayloadType(), static_cast<SidebarReorderDnd::Client&>(*this));
+    this->list->followScroller(GTK_SCROLLED_WINDOW(this->scrollableBox.get()));
 
     // A selection that is not on screen does not count: the page actions follow
     for (size_t i = 0; i < this->mappingSignalIds.size(); ++i) {
@@ -127,12 +131,161 @@ SidebarPreviewPages::SidebarPreviewPages(Control* control): SidebarPreviewBase(c
                          return FALSE;
                      }),
                      this);
-    gtk_widget_add_controller(GTK_WIDGET(this->flowBox), keys);
+    gtk_widget_add_controller(flowBox, keys);
 }
 
 SidebarPreviewPages::~SidebarPreviewPages() {
     for (gulong id: this->mappingSignalIds) {
         g_signal_handler_disconnect(this->scrollableBox.get(), id);
+    }
+    this->list.reset();  // Before the cards
+}
+
+size_t SidebarPreviewPages::getEntryCount() const { return this->pages.size(); }
+
+void SidebarPreviewPages::forEachEntry(const std::function<void(SidebarPreviewBaseEntry&)>& visit) {
+    for (auto& page: this->pages) {
+        if (page.card) {
+            visit(*page.card);
+        }
+    }
+}
+
+std::optional<graphene_rect_t> SidebarPreviewPages::getEntryBounds(size_t index) {
+    const auto place = this->list->getPlace(index);
+    if (!place) {
+        return std::nullopt;
+    }
+    graphene_point_t origin{};
+    const graphene_point_t zero{};
+    if (!gtk_widget_compute_point(this->list->getWidget(), getScrolledContent(), &zero, &origin)) {
+        return std::nullopt;
+    }
+    return GRAPHENE_RECT_INIT(origin.x + static_cast<float>(place->x), origin.y + static_cast<float>(place->y),
+                              static_cast<float>(place->width), static_cast<float>(place->height));
+}
+
+void SidebarPreviewPages::listLaidOut() {
+    layout();  // Scrolls, if the list was to be scrolled before it had a place on screen
+}
+
+void SidebarPreviewPages::makeProbes() {
+    const auto addProbe = [this](double pageSize, size_t index) {
+        const auto page = std::make_shared<XojPage>(pageSize, pageSize);
+        this->list->addProbe(
+                this->probes.emplace_back(std::make_unique<SidebarPreviewPageEntry>(this, page, index))->getWidget());
+    };
+    if (this->probes.empty()) {
+        addProbe(PROBE_PAGE_SIZE, 0);
+    }
+    while (this->probes.size() < 1 + std::to_string(this->pages.size()).size()) {
+        addProbe(1, std::stoul(std::string(this->probes.size(), '8')) - 1);
+    }
+}
+
+bool SidebarPreviewPages::measureItemFrame() {
+    const auto sizeOf = [](const std::unique_ptr<SidebarPreviewPageEntry>& probe) {
+        GtkRequisition size;
+        gtk_widget_get_preferred_size(probe->getWidget(), &size, nullptr);
+        return size;
+    };
+    const auto& large = this->probes.front();
+    const GtkRequisition size = sizeOf(large);
+    CardFrame now{size.width - large->getWidth(), size.height - large->getHeight(), {}};
+    for (size_t digits = 1; digits < this->probes.size(); ++digits) {
+        now.minimumWidths.push_back(sizeOf(this->probes[digits]).width);
+    }
+    const bool changed = now != this->cardFrame;
+    this->cardFrame = std::move(now);
+    return changed;
+}
+
+xoj::widgets::FlowLayout::Size SidebarPreviewPages::getItemSize(size_t index) const {
+    const auto miniature = SidebarPreviewPageEntry::miniatureSize(*this->pages[index].page, getZoom());
+    const size_t digits = std::to_string(index + 1).size();
+    return {std::max(this->cardFrame.minimumWidths[digits - 1], miniature.width + this->cardFrame.width),
+            miniature.height + this->cardFrame.height};
+}
+
+GtkWidget* SidebarPreviewPages::makeItem(size_t index) {
+    Page& page = this->pages[index];
+    page.card = std::make_unique<SidebarPreviewPageEntry>(this, page.page, index);
+    if (page.kept.surface) {
+        if (page.keptIsOld) {
+            page.card->restoreMiniature(std::move(page.kept));
+        } else {
+            page.card->adoptMiniature(std::move(page.kept));
+        }
+        page.kept = {};
+    }
+    attachCardControllers(page.card.get());
+    syncCard(index);
+    return page.card->getWidget();
+}
+
+void SidebarPreviewPages::dropItem(size_t index) {
+    Page& page = this->pages[index];
+    page.kept = page.card->getMiniature();
+    page.keptIsOld = !page.card->isMiniatureFinished();
+    page.keptSince = ++this->keptCount;
+    if (page.kept.request == 0 && page.keptIsOld) {
+        page.kept = {};  // Only an empty page
+    }
+    page.card.reset();
+    limitKeptMiniatures();
+}
+
+void SidebarPreviewPages::limitKeptMiniatures() {
+    const auto bytes = [](const Page& page) {
+        cairo_surface_t* surface = page.kept.surface.get();
+        return surface ? static_cast<size_t>(cairo_image_surface_get_stride(surface)) *
+                                 static_cast<size_t>(cairo_image_surface_get_height(surface)) :
+                         0;
+    };
+    std::vector<Page*> keeping;
+    size_t total = 0;
+    for (Page& page: this->pages) {
+        if (page.kept.surface) {
+            keeping.push_back(&page);
+            total += bytes(page);
+        }
+    }
+    if (total <= MAX_KEPT_BYTES) {
+        return;
+    }
+    std::sort(keeping.begin(), keeping.end(), [](Page* a, Page* b) { return a->keptSince < b->keptSince; });
+    for (Page* page: keeping) {
+        total -= bytes(*page);
+        page->kept = {};
+        if (total <= MAX_KEPT_BYTES * 3 / 4) {
+            break;
+        }
+    }
+}
+
+void SidebarPreviewPages::lookChanged() {
+    const auto update = [](SidebarPreviewPageEntry& card) { card.updateNumberingStyle(); };
+    for (auto& page: this->pages) {
+        page.keptIsOld = true;
+        if (page.card) {
+            update(*page.card);
+        }
+    }
+    for (const auto& probe: this->probes) {
+        update(*probe);
+    }
+    SidebarPreviewBase::lookChanged();
+}
+
+void SidebarPreviewPages::syncCard(size_t index) {
+    if (auto& card = this->pages[index].card) {
+        if (card->getIndex() != index) {
+            card->setIndex(index);
+        }
+        card->setCurrent(index == this->selectedEntry);
+        card->setMultiSelected(this->multiSelectedIndices.count(index) != 0);
+        card->setDragging(
+                std::binary_search(this->activeDraggedIndices.begin(), this->activeDraggedIndices.end(), index));
     }
 }
 
@@ -146,7 +299,7 @@ void SidebarPreviewPages::onMappingChanged() {
 
 void SidebarPreviewPages::enableSidebar() {
     SidebarPreviewBase::enableSidebar();
-    if (this->previews.empty()) {
+    if (this->pages.empty()) {
         updatePreviews();
     }
     pageSelected(this->selectedEntry);
@@ -170,7 +323,7 @@ void SidebarPreviewPages::setSelection(std::set<size_t> pages) {
 }
 
 void SidebarPreviewPages::attachCardControllers(SidebarPreviewPageEntry* entry) {
-    GtkWidget* flowChild = entry->getFlowChild();
+    GtkWidget* item = entry->getWidget();
 
     // Primary click (Click / Ctrl+Click / Shift+Click)
     GtkGesture* leftClick = gtk_gesture_click_new();
@@ -182,9 +335,10 @@ void SidebarPreviewPages::attachCardControllers(SidebarPreviewPageEntry* entry) 
                          const bool ctrl = (mods & GDK_CONTROL_MASK) != 0;
                          const bool shift = (mods & GDK_SHIFT_MASK) != 0;
                          entry->sidebar->onCardActivated(entry->getIndex(), ctrl, shift);
+                         gtk_widget_grab_focus(entry->getWidget());
                      }),
                      entry);
-    gtk_widget_add_controller(flowChild, GTK_EVENT_CONTROLLER(leftClick));
+    gtk_widget_add_controller(item, GTK_EVENT_CONTROLLER(leftClick));
 
     // Secondary click (preserve multi-selection if right-clicking inside it)
     GtkGesture* rightClick = gtk_gesture_click_new();
@@ -200,7 +354,7 @@ void SidebarPreviewPages::attachCardControllers(SidebarPreviewPageEntry* entry) 
                          self->openPreviewContextMenu(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g)), x, y);
                      }),
                      entry);
-    gtk_widget_add_controller(flowChild, GTK_EVENT_CONTROLLER(rightClick));
+    gtk_widget_add_controller(item, GTK_EVENT_CONTROLLER(rightClick));
 
     // Keyboard activation on focused card
     GtkEventController* cardKeys = gtk_event_controller_key_new();
@@ -223,21 +377,21 @@ void SidebarPreviewPages::attachCardControllers(SidebarPreviewPageEntry* entry) 
                              return TRUE;
                          }
                          if (keyval == GDK_KEY_Menu || (mods == GDK_SHIFT_MASK && keyval == GDK_KEY_F10)) {
-                             self->openPreviewContextMenu(entry->getFlowChild(), 12.0, 12.0);
+                             self->openPreviewContextMenu(entry->getWidget(), 12.0, 12.0);
                              return TRUE;
                          }
                          return FALSE;
                      }),
                      entry);
-    gtk_widget_add_controller(flowChild, cardKeys);
-}
-
-size_t SidebarPreviewPages::indexOf(GtkWidget* card) const {
-    return static_cast<size_t>(gtk_flow_box_child_get_index(GTK_FLOW_BOX_CHILD(card)));
+    gtk_widget_add_controller(item, cardKeys);
 }
 
 GdkContentProvider* SidebarPreviewPages::prepareDrag(GtkWidget* item) {
-    const size_t idx = indexOf(item);
+    const auto index = this->list->indexOf(item);
+    if (!index) {
+        return nullptr;
+    }
+    const size_t idx = *index;
     // A card outside the selection is dragged alone
     if (this->multiSelectedIndices.count(idx) == 0) {
         this->activeDraggedIndices = {idx};
@@ -251,9 +405,7 @@ GdkContentProvider* SidebarPreviewPages::prepareDrag(GtkWidget* item) {
 
 void SidebarPreviewPages::dragStarted(GtkWidget*) {
     for (size_t idx: this->activeDraggedIndices) {
-        if (idx < this->previews.size()) {
-            static_cast<SidebarPreviewPageEntry*>(this->previews[idx].get())->setDragging(true);
-        }
+        syncCard(idx);
     }
 }
 
@@ -261,7 +413,8 @@ GtkWidget* SidebarPreviewPages::createDragIcon(GtkWidget* item) const {
     const size_t count = this->activeDraggedIndices.size();
     GtkWidget* icon = gtk_overlay_new();
     gtk_widget_add_css_class(icon, "page-drag-icon");
-    gtk_overlay_set_child(GTK_OVERLAY(icon), this->previews[indexOf(item)]->createThumbnailCopy(DRAG_ICON_SCALE));
+    gtk_overlay_set_child(GTK_OVERLAY(icon),
+                          this->pages[*this->list->indexOf(item)].card->createThumbnailCopy(DRAG_ICON_SCALE));
     if (count > 1) {
         gtk_widget_add_css_class(icon, "is-stack");
         GtkWidget* badge = gtk_label_new(std::to_string(count).c_str());
@@ -276,11 +429,11 @@ GtkWidget* SidebarPreviewPages::createDragIcon(GtkWidget* item) const {
 }
 
 void SidebarPreviewPages::dragEnded() {
-    // All of them: the dragged ones may have moved
-    for (auto& preview: this->previews) {
-        static_cast<SidebarPreviewPageEntry*>(preview.get())->setDragging(false);
-    }
     this->activeDraggedIndices.clear();
+    // All of them: the dragged ones may have moved
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        syncCard(i);
+    }
 }
 
 std::optional<SidebarReorderDnd::Line> SidebarPreviewPages::getDropLine(const GValue* value, double x, double y) const {
@@ -308,56 +461,59 @@ bool SidebarPreviewPages::drop(const GValue* value, double x, double y) {
 
 void SidebarPreviewPages::updatePreviews() {
     this->reorder->cancelDrag();
-    this->previews.clear();
+    this->list->reset(0);
+    this->pages.clear();
     this->multiSelectedIndices.clear();
     this->anchorIndex.reset();
 
     Document* doc = this->getControl()->getDocument();
     doc->lock_shared();
     size_t len = doc->getPageCount();
+    this->pages.resize(len);
     for (size_t i = 0; i < len; i++) {
-        auto p = std::make_unique<SidebarPreviewPageEntry>(this, doc->getPage(i), i);
-        attachCardControllers(p.get());
-        gtk_flow_box_append(this->flowBox, p->getFlowChild());
-        this->previews.emplace_back(std::move(p));
+        this->pages[i].page = doc->getPage(i);
     }
     doc->unlock_shared();
+    makeProbes();
+    this->list->reset(len);
 
-    limitColumns();
     syncSelectionVisuals();
     layout();
 }
 
-void SidebarPreviewPages::limitColumns() {
-    // GtkFlowBox keeps space for every column that fits, also for those it has no card for
-    const size_t columns = std::clamp<size_t>(this->previews.size(), 1, MAX_COLUMNS);
-    gtk_flow_box_set_max_children_per_line(this->flowBox, static_cast<guint>(columns));
-}
-
 void SidebarPreviewPages::pageSizeChanged(size_t page) {
-    if (page == npos || page >= this->previews.size()) {
+    if (page == npos || page >= this->pages.size()) {
         return;
     }
-    auto& p = this->previews[page];
-    p->updateSize();
-    p->repaint();
+    Page& p = this->pages[page];
+    p.kept = {};
+    if (p.card) {
+        p.card->updateSize();
+        p.card->repaint();
+    }
+    this->list->resize();
     layout();
 }
 
 void SidebarPreviewPages::pageChanged(size_t page) {
-    if (page == npos || page >= this->previews.size()) {
+    if (page == npos || page >= this->pages.size()) {
         return;
     }
-    this->previews[page]->repaint();
+    Page& p = this->pages[page];
+    p.keptIsOld = true;
+    if (p.card) {
+        p.card->repaint();
+    }
 }
 
 void SidebarPreviewPages::pageDeleted(size_t page) {
-    if (page >= previews.size()) {
+    if (page >= this->pages.size()) {
         return;
     }
 
     this->reorder->cancelDrag();
-    previews.erase(previews.begin() + as_signed(page));
+    this->list->remove(page);
+    this->pages.erase(this->pages.begin() + as_signed(page));
 
     renumberPages([page](size_t idx) -> std::optional<size_t> {
         if (idx == page) {
@@ -370,41 +526,29 @@ void SidebarPreviewPages::pageDeleted(size_t page) {
 
 void SidebarPreviewPages::pageInserted(size_t number, const PageRef& page) {
     this->reorder->cancelDrag();
-    auto p = std::make_unique<SidebarPreviewPageEntry>(this, page, number);
-
-    attachCardControllers(p.get());
-    gtk_flow_box_insert(this->flowBox, p->getFlowChild(), static_cast<int>(number));
-    this->previews.insert(this->previews.begin() + as_signed(number), std::move(p));
+    Page inserted;
+    inserted.page = page;
+    this->pages.insert(this->pages.begin() + as_signed(number), std::move(inserted));
+    makeProbes();
+    this->list->insert(number);
 
     renumberPages([number](size_t idx) { return idx >= number ? idx + 1 : idx; });
     layout();
 }
 
 void SidebarPreviewPages::pageMoved(size_t oldPos, size_t newPos) {
-    if (oldPos == newPos || oldPos >= this->previews.size() || newPos >= this->previews.size()) {
+    if (oldPos == newPos || oldPos >= this->pages.size() || newPos >= this->pages.size()) {
         return;
     }
 
     this->reorder->cancelDrag();
-    auto moved = std::move(this->previews[oldPos]);
-    GtkWidget* flowChild = static_cast<SidebarPreviewPageEntry*>(moved.get())->getFlowChild();
-
-    // Move widget in-place while preserving rendered Cairo thumbnail buffer.
-    g_object_ref(flowChild);
-    gtk_flow_box_remove(this->flowBox, flowChild);
-    gtk_flow_box_insert(this->flowBox, flowChild, static_cast<int>(newPos));
-    g_object_unref(flowChild);
-
+    const auto at = [this](size_t i) { return this->pages.begin() + as_signed(i); };
     if (oldPos < newPos) {
-        for (size_t i = oldPos; i < newPos; ++i) {
-            this->previews[i] = std::move(this->previews[i + 1]);
-        }
+        std::rotate(at(oldPos), at(oldPos) + 1, at(newPos) + 1);
     } else {
-        for (size_t i = oldPos; i > newPos; --i) {
-            this->previews[i] = std::move(this->previews[i - 1]);
-        }
+        std::rotate(at(newPos), at(oldPos), at(oldPos) + 1);
     }
-    this->previews[newPos] = std::move(moved);
+    this->list->move(oldPos, newPos);
 
     renumberPages([oldPos, newPos](size_t idx) { return pageNumberAfterMove(idx, oldPos, newPos); });
     layout();
@@ -423,7 +567,6 @@ void SidebarPreviewPages::renumberPages(const std::function<std::optional<size_t
             selection.insert(*moved);
         }
     }
-    updateIndices();
     setSelection(std::move(selection));
 }
 
@@ -440,19 +583,19 @@ void SidebarPreviewPages::pageSelected(size_t page) {
         return;
     }
     syncSelectionVisuals();
-    if (this->selectedEntry != npos && this->selectedEntry < this->previews.size()) {
+    if (this->selectedEntry != npos && this->selectedEntry < this->pages.size()) {
         requestScrollToPreview();
     }
 }
 
 void SidebarPreviewPages::onCardActivated(size_t index, bool ctrlHeld, bool shiftHeld) {
-    if (index >= this->previews.size()) {
+    if (index >= this->pages.size()) {
         return;
     }
 
     std::set<size_t> picked;
     const size_t rangeStart = this->anchorIndex.value_or(this->selectedEntry);
-    if (shiftHeld && rangeStart < this->previews.size()) {
+    if (shiftHeld && rangeStart < this->pages.size()) {
         const size_t a = std::min(rangeStart, index);
         const size_t b = std::max(rangeStart, index);
         if (ctrlHeld) {
@@ -463,7 +606,7 @@ void SidebarPreviewPages::onCardActivated(size_t index, bool ctrlHeld, bool shif
         }
     } else if (ctrlHeld) {
         picked = this->multiSelectedIndices;
-        if (picked.empty() && this->selectedEntry != npos && this->selectedEntry < this->previews.size()) {
+        if (picked.empty() && this->selectedEntry != npos && this->selectedEntry < this->pages.size()) {
             picked.insert(this->selectedEntry);
         }
         if (picked.count(index) == 0) {
@@ -479,11 +622,11 @@ void SidebarPreviewPages::onCardActivated(size_t index, bool ctrlHeld, bool shif
 
     // One page picked alone is gone to: the current page is the selection then
     if (picked.size() == 1) {
-        auto* entry = static_cast<SidebarPreviewPageEntry*>(this->previews[*picked.begin()].get());
+        const PageRef page = this->pages[*picked.begin()].page;
         if (this->control->getCurrentPageNo() != *picked.begin()) {
-            this->control->getScrollHandler()->jumpToPage(entry->getPage());
+            this->control->getScrollHandler()->jumpToPage(page);
         }
-        this->control->firePageSelected(entry->getPage());
+        this->control->firePageSelected(page);
     }
 
     setSelection(std::move(picked));
@@ -497,7 +640,7 @@ void SidebarPreviewPages::clearMultiSelection() {
 
 void SidebarPreviewPages::selectAllPages() {
     std::set<size_t> all;
-    for (size_t i = 0; i < this->previews.size(); ++i) {
+    for (size_t i = 0; i < this->pages.size(); ++i) {
         all.insert(i);
     }
     setSelection(std::move(all));
@@ -506,10 +649,8 @@ void SidebarPreviewPages::selectAllPages() {
 
 void SidebarPreviewPages::syncSelectionVisuals() {
     const bool showMulti = !this->multiSelectedIndices.empty();
-    for (size_t i = 0; i < this->previews.size(); ++i) {
-        auto* entry = static_cast<SidebarPreviewPageEntry*>(this->previews[i].get());
-        entry->setCurrent(i == this->selectedEntry);
-        entry->setMultiSelected(this->multiSelectedIndices.count(i) != 0);
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        syncCard(i);
     }
     if (showMulti) {
         const std::string text = FS(_F("{1} selected") % this->multiSelectedIndices.size());
@@ -518,15 +659,8 @@ void SidebarPreviewPages::syncSelectionVisuals() {
     gtk_revealer_set_reveal_child(GTK_REVEALER(this->selectionRevealer), showMulti);
 }
 
-void SidebarPreviewPages::updateIndices() {
-    for (size_t i = 0; i < this->previews.size(); ++i) {
-        static_cast<SidebarPreviewPageEntry*>(this->previews[i].get())->setIndex(i);
-    }
-    limitColumns();
-}
-
 bool SidebarPreviewPages::isNoOpDrop(const std::vector<size_t>& dragged, size_t insertBefore) const {
-    if (this->previews.size() <= 1 || dragged.empty() || insertBefore > this->previews.size()) {
+    if (this->pages.size() <= 1 || dragged.empty() || insertBefore > this->pages.size()) {
         return true;
     }
     size_t leftCount = 0;
@@ -546,9 +680,13 @@ bool SidebarPreviewPages::isNoOpDrop(const std::vector<size_t>& dragged, size_t 
 
 std::pair<size_t, SidebarReorderDnd::Line> SidebarPreviewPages::findDropPosition(double x, double y) const {
     std::vector<graphene_rect_t> cards;
-    cards.reserve(this->previews.size());
-    for (const auto& preview: this->previews) {
-        cards.push_back(this->reorder->getBounds(preview->getWidget()).value_or(graphene_rect_t{}));
+    cards.reserve(this->pages.size());
+    const auto origin = this->reorder->getBounds(this->list->getWidget()).value_or(graphene_rect_t{}).origin;
+    for (size_t i = 0; i < this->pages.size(); ++i) {
+        const GdkRectangle place = this->list->getPlace(i).value_or(GdkRectangle{});
+        cards.push_back(GRAPHENE_RECT_INIT(origin.x + static_cast<float>(place.x),
+                                           origin.y + static_cast<float>(place.y), static_cast<float>(place.width),
+                                           static_cast<float>(place.height)));
     }
     return SidebarReorderDnd::findGridPosition(cards, x, y);
 }

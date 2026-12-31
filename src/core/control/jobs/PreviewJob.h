@@ -36,6 +36,7 @@ struct PreviewRenderParams {
     int dpiScale = 1;
     double zoom = 0.15;
     std::optional<Recolor> recolor;
+    unsigned request = 0;  ///< See SidebarPreviewBaseEntry::Miniature
     PreviewRenderType type = RENDER_TYPE_PAGE_PREVIEW;
     Layer::Index layer = 0;
     /// Shared: the sidebar replaces its cache while jobs still draw from the old one

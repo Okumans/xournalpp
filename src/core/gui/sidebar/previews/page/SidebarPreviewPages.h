@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -26,11 +27,16 @@
 
 #include "gui/sidebar/previews/base/SidebarPreviewBase.h"
 #include "gui/sidebar/previews/base/SidebarReorderDnd.h"
+#include "gui/widgets/LazyFlowBox.h"
+
+#include "SidebarPreviewPageEntry.h"  // for SidebarPreviewPageEntry
 
 class Control;
-class SidebarPreviewPageEntry;
 
-class SidebarPreviewPages: public SidebarPreviewBase, private SidebarReorderDnd::Client {
+class SidebarPreviewPages:
+        public SidebarPreviewBase,
+        private SidebarReorderDnd::Client,
+        private xoj::widgets::LazyFlowBox::Client {
 public:
     explicit SidebarPreviewPages(Control* control);
     ~SidebarPreviewPages() override;
@@ -38,6 +44,7 @@ public:
 public:
     void enableSidebar() override;
     void updatePreviews() override;
+    void lookChanged() override;
 
     /// Sorted 0-based indices of the pages selected in the sidebar, if it is on screen.
     std::vector<size_t> getSelectedPages() const override;
@@ -57,22 +64,33 @@ public:
     void pageMoved(size_t oldPos, size_t newPos) override;
 
 private:
+    size_t getEntryCount() const override;
+    void forEachEntry(const std::function<void(SidebarPreviewBaseEntry&)>& visit) override;
+    std::optional<graphene_rect_t> getEntryBounds(size_t index) override;
+
+    /// Enough of them for the number of pages
+    void makeProbes();
+    bool measureItemFrame() override;
+    xoj::widgets::FlowLayout::Size getItemSize(size_t index) const override;
+    GtkWidget* makeItem(size_t index) override;
+    void dropItem(size_t index) override;
+    void listLaidOut() override;
+    /// Forgets the pictures which were not needed for the longest time, until the others fit into the memory for them
+    void limitKeptMiniatures();
+    /// Shows a card as its page is: number, current, selected, dragged
+    void syncCard(size_t index);
+
     void attachCardControllers(SidebarPreviewPageEntry* entry);
     /// The only way to change the selection, but for emptying it with the list. It is two pages or more: below that,
     /// the current page is the selection.
     void setSelection(std::set<size_t> pages);
     void syncSelectionVisuals();
-    void updateIndices();
     /// Takes the current page, the selection and the anchor to their new numbers. `renumber` gives the new number of a
     /// page, or nothing if it is gone.
     void renumberPages(const std::function<std::optional<size_t>(size_t)>& renumber);
-    /// No more columns than pages, so that the cards lie in the middle
-    void limitColumns();
     /// The index a drop at (x, y) inserts before, and the line that shows it
     std::pair<size_t, SidebarReorderDnd::Line> findDropPosition(double x, double y) const;
     bool isNoOpDrop(const std::vector<size_t>& dragged, size_t insertBefore) const;
-    /// The index of a card of the flow box
-    size_t indexOf(GtkWidget* card) const;
     /// Enables the page actions according to what is selected and shown
     void onMappingChanged();
 
@@ -84,7 +102,30 @@ private:
     bool drop(const GValue* payload, double x, double y) override;
 
 
-    GtkFlowBox* flowBox = nullptr;
+    struct Page {
+        PageRef page;
+        std::unique_ptr<SidebarPreviewPageEntry> card;  ///< Only in and near the visible part of the list
+        /// The finished picture of the card which was here, for the next one
+        SidebarPreviewBaseEntry::Miniature kept;
+        bool keptIsOld = false;  ///< The page has changed since
+        uint64_t keptSince = 0;
+    };
+    /// The pages of the document in the order the sidebar has been told of
+    std::vector<Page> pages;
+    uint64_t keptCount = 0;
+
+    /// What a card takes beside its miniature. Measured with cards which are never seen
+    struct CardFrame {
+        int width = 0;
+        int height = 0;
+        std::vector<int> minimumWidths;  ///< For numbers with one digit, two digits, ...: the least width of a card
+        bool operator==(const CardFrame&) const = default;
+    };
+    CardFrame cardFrame;
+    /// Cards with a large miniature, and with a tiny one and a number of one digit, two digits, ...
+    std::vector<std::unique_ptr<SidebarPreviewPageEntry>> probes;
+
+    std::unique_ptr<xoj::widgets::LazyFlowBox> list;
     GtkWidget* selectionRevealer = nullptr;
     GtkWidget* selectionLabel = nullptr;
 
