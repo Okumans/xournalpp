@@ -470,6 +470,7 @@ void SidebarPreviewPages::updatePreviews() {
     this->list->reset(0);
     this->pages.clear();
     this->multiSelectedIndices.clear();
+    this->activeDraggedIndices.clear();
     this->anchorIndex.reset();
 
     Document* doc = this->getControl()->getDocument();
@@ -568,13 +569,18 @@ void SidebarPreviewPages::renumberPages(const std::function<std::optional<size_t
     if (this->anchorIndex) {
         this->anchorIndex = renumber(*this->anchorIndex);
     }
-    std::set<size_t> selection;
-    for (size_t idx: this->multiSelectedIndices) {
-        if (auto moved = renumber(idx)) {
-            selection.insert(*moved);
+    const auto renumbered = [&renumber](const auto& indices) {
+        std::set<size_t> result;
+        for (size_t idx: indices) {
+            if (auto moved = renumber(idx)) {
+                result.insert(*moved);
+            }
         }
-    }
-    setSelection(std::move(selection));
+        return result;
+    };
+    const auto dragged = renumbered(this->activeDraggedIndices);
+    this->activeDraggedIndices.assign(dragged.begin(), dragged.end());
+    setSelection(renumbered(this->multiSelectedIndices));
 }
 
 void SidebarPreviewPages::pageSelected(size_t page) {

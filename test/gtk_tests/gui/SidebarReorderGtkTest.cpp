@@ -375,6 +375,54 @@ TEST_F(SidebarReorderGtkTest, pageDragDoesNothingOnceThePagesWereRenumbered) {
     EXPECT_EQ(pages().front(), before[1]);
 }
 
+/// The dragged pages are dimmed. A drag goes on while the pages change
+TEST_F(SidebarReorderGtkTest, theDraggedPagesStayDimmedWhereverTheyGo) {
+    using Cards = std::vector<size_t>;
+    makeVisiblePages(5);
+    const auto insertAtTheFront = [this] {
+        control->getPageBackgroundChangeController()->insertNewPage(0, false);
+        runMainLoop();
+    };
+    {
+        const Drag drag(card(1));
+        ASSERT_TRUE(drag.content);
+        ASSERT_EQ(marked("dnd-dragging"), Cards{1});
+        insertAtTheFront();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{2});
+        control->getPageController().movePages({5}, 0);
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{3});
+        control->getPageController().deletePages({0});
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{2});
+        control->getPageController().deletePages({2});
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{}) << "the dragged page is gone";
+    }
+    ASSERT_EQ(control->getDocument()->getPageCount(), 4U);
+    ctrlSpace(1);
+    ctrlSpace(3);
+    ASSERT_EQ(selected(), (Cards{1, 3}));
+    {
+        const Drag drag(card(1));
+        ASSERT_TRUE(drag.content);
+        ASSERT_EQ(marked("dnd-dragging"), (Cards{1, 3}));
+        control->getPageController().movePages({3}, 0);
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), (Cards{0, 2})) << "the last one went before the other";
+        insertAtTheFront();
+        EXPECT_EQ(marked("dnd-dragging"), (Cards{1, 3}));
+    }
+    EXPECT_EQ(marked("dnd-dragging"), Cards{}) << "after the drag";
+    {
+        const Drag drag(card(1));
+        ASSERT_TRUE(drag.content);
+        control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{}) << "another document";
+    }
+}
+
 /// A layer drag names a layer number of one page
 TEST_F(SidebarReorderGtkTest, layerDragDoesNothingOnceTheLayersChanged) {
     makePages(2);
