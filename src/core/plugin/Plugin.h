@@ -43,6 +43,8 @@
 
 #include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
+#include "ScriptJob.h"     // for ScriptJob
+#include "ScriptMemory.h"  // for ScriptMemory
 #include "ScriptProcess.h"  // for ScriptProcess
 #include "filesystem.h"     // for path
 
@@ -116,6 +118,19 @@ struct ScriptCall {
     bool readOnly = false;
     /// If set, gets the message of a failure, which is not shown
     std::string* error = nullptr;
+};
+
+/// A function of the script which works for a long time in slices, see ScriptJob. Nobody waits for it
+struct PluginJob {
+    std::shared_ptr<const LuaFunction> run;
+    /// Pushes the arguments and returns how many
+    std::function<int(lua_State*)> arguments{};
+    /// The open document cannot be changed
+    bool readOnly = true;
+    /// Called once, however it ends, also when the plugin is unloaded or the program is closed. `message`: a sentence
+    /// for the user, if it has failed. Not called if the plugin is destroyed without that: only what it holds is let go
+    std::function<void(xoj::plugin::ScriptJob::End, const std::string& message)> done{};
+    xoj::plugin::ScriptJob::Limits limits{};
 };
 
 /// What a script can ask for itself. It is done once the call has returned
@@ -354,9 +369,19 @@ public:
         }
     }
 
+    /**
+     * Starts a job. One at a time. Whoever starts it blocks the application for as long as other functions of the
+     * script must not run between its slices.
+     * @return false if one is there, or the plugin is not running
+     */
+    bool startJob(PluginJob job);
+    /// Does nothing if there is none. If a slice runs, it ends the job
+    void cancelJob();
+    bool hasJob() const { return job != nullptr; }
+
     /// Shows a short message of this plugin
     void showToast(std::string text);
-    /// Ends the timers and programs; none can be started after this
+    /// Ends the timers, programs and the job; none can be started after this
     void stopBackgroundWork();
 
     /// The image if `name` is a file in the folder of the plugin, else an empty string
@@ -419,6 +444,14 @@ public:
     std::weak_ptr<lua_State> getWeakLuaState() const { return lua; }
 
 private:
+    /// What is set for as long as the script runs
+    class Running;
+    /// Runs a slice of the job when the application has nothing else to do
+    void scheduleJob();
+    void stepJob();
+    /// The sentence for a script which ran for too long
+    std::string describeTimeLimit() const;
+
     /// Gives the tool to the application. @return why it cannot be, or nullptr
     const char* registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script);
 
@@ -465,7 +498,10 @@ private:
     std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
     std::unique_ptr<xoj::plugin::ScriptDocument> document;
     ScriptClock clock;               ///< Before `lua`, which uses it until it is closed
+    xoj::plugin::ScriptMemory memory;  ///< Also before `lua`
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
+    std::unique_ptr<xoj::plugin::ScriptJob> job;
+    xoj::util::GSourceURef jobSource;  ///< Of its next slice
     struct PostponedCall {
         PluginCallback callback;
         PluginArgument argument;

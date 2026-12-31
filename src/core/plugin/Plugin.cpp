@@ -46,6 +46,7 @@ extern "C" {
 #include "PluginDocumentWindow.h"  // for PluginDocumentWindow
 #include "PluginSettings.h"        // for PluginSettings
 #include "ScriptDocument.h"        // for ScriptDocument
+#include "ScriptError.h"           // for errorMessage
 #include "ScriptPanel.h"           // for ScriptPanel
 #include "ScriptTool.h"            // for ToolScript, makeScriptTool
 #include "luapi_application.h"     // for luaopen_app
@@ -102,27 +103,6 @@ int callGlobal(lua_State* L) {
     return 0;
 }
 
-/// As tostring() does: also for values with a __tostring metamethod
-int toStringOfArgument(lua_State* L) {
-    luaL_tolstring(L, 1, nullptr);
-    return 1;
-}
-
-/**
- * The text of the error value on top of the stack. A script may raise any value, for example a table, for which
- * lua_tostring() returns NULL.
- */
-std::string errorMessage(lua_State* L) {
-    lua_pushcfunction(L, toStringOfArgument);
-    lua_pushvalue(L, -2);
-    // Protected: a __tostring metamethod may raise an error itself
-    const bool converted = lua_pcall(L, 1, 1, 0) == LUA_OK;
-    const char* text = converted ? lua_tostring(L, -1) : nullptr;
-    std::string message = text ? text : "(the error value cannot be shown)";
-    lua_pop(L, 1);
-    return message;
-}
-
 /// Resolves plugin.ini's mainfile within `folder`; returns std::nullopt if empty or escaping the folder.
 std::optional<fs::path> resolveMainfile(const fs::path& folder, const std::string& mainfile, bool restrictSymlinks) {
     if (mainfile.empty()) {
@@ -165,6 +145,8 @@ void LuaFunction::push(lua_State* L) const { lua_rawgeti(L, LUA_REGISTRYINDEX, r
 Plugin::~Plugin() {
     // Only happens at the end of the program, when no script can run
     xoj_assert(!clock.isRunning());
+    // One which is still there goes without a word: who would be told is going as well
+    job.reset();
     withdraw();
     closeLua();
 }
@@ -177,6 +159,7 @@ void Plugin::withdraw() {
 }
 
 void Plugin::removeAdditions() {
+    cancelJob();  // First: its last steps may use the rest
     // They hold functions of the script
     fieldGroups.clear();
     pickedInDialogs.clear();
@@ -212,6 +195,8 @@ bool Plugin::unload() {
     if (clock.isRunning() || closing) {
         return false;
     }
+    // Before onUnload(), which must not meet it
+    cancelJob();
     if (host) {
         for (const auto& group: std::vector(fieldGroups)) {
             host->fieldsLeave(*this, *group);
@@ -686,6 +671,7 @@ void Plugin::loadScript() {
     }
     // Create Lua state variable
     lua.reset(luaL_newstate(), lua_close);
+    memory.install(lua.get());
     clock.install(lua.get());
 
     // Register Plugin object before opening libraries: openRestrictedLibraries() uses it
@@ -706,7 +692,7 @@ void Plugin::loadScript() {
     const char* mode = hasPermission(xoj::plugin::Permission::EVERYTHING) ? nullptr : "t";
     int status = luaL_loadfilex(lua.get(), Util::toGFilename(luafile).c_str(), mode);
     if (status != LUA_OK) {
-        const std::string errMsg = errorMessage(lua.get());
+        const std::string errMsg = xoj::plugin::errorMessage(lua.get());
         lua_pop(lua.get(), 1);
 
         // Error out if file can't be read
@@ -1195,35 +1181,121 @@ void Plugin::showToast(std::string text) {
 
 void Plugin::stopBackgroundWork() {
     stoppedBackgroundWork = true;
+    cancelJob();
     timers.clear();
     processes.clear();
 }
 
+class Plugin::Running {
+public:
+    Running(Plugin& plugin, bool userAsked):
+            plugin(plugin),
+            origin(plugin.control->getEvents(), plugin.id),
+            callScope(plugin.control, plugin, userAsked) {
+        plugin.clock.enter();
+    }
+    ~Running() {
+        plugin.clock.leave();
+        if (!plugin.clock.isRunning() && plugin.host) {
+            plugin.host->scriptReturned(plugin);
+        }
+    }
+    Running(const Running&) = delete;
+    Running& operator=(const Running&) = delete;
+
+private:
+    Plugin& plugin;
+    const xoj::events::AppEvents::Origin origin;  ///< What the script changes is its own
+    const xoj::plugin::PluginCallScope callScope;
+};
+
+bool Plugin::startJob(PluginJob request) {
+    if (!lua || !valid || closing || stoppedBackgroundWork || job) {
+        return false;
+    }
+    xoj::plugin::ScriptJob::Host jobHost;
+    jobHost.schedule = [this]() { scheduleJob(); };
+    jobHost.run = [this, readOnly = request.readOnly](const std::function<void()>& slice) {
+        const Running running(*this, false);
+        const bool before = std::exchange(this->readOnly, readOnly);
+        slice();
+        this->readOnly = before;
+    };
+    jobHost.over = [this, done = std::move(request.done)](xoj::plugin::ScriptJob::End end, const std::string& error) {
+        using End = xoj::plugin::ScriptJob::End;
+        const std::string message = end == End::TOO_LONG        ? describeTimeLimit() :
+                                    end == End::TOO_MUCH_MEMORY ? _("The plugin needs more than 1 GiB of memory") :
+                                                                  error;
+        jobSource.cancel();
+        job.reset();  // This function is held by its caller. A new one may be started now
+        if (done) {
+            done(end, message);
+        }
+    };
+    const auto push = [run = std::move(request.run), arguments = std::move(request.arguments)](lua_State* L) {
+        run->push(L);
+        return arguments ? arguments(L) : 0;
+    };
+    job = std::make_unique<xoj::plugin::ScriptJob>(lua.get(), clock, memory, request.limits, push, std::move(jobHost));
+    return true;
+}
+
+void Plugin::cancelJob() {
+    if (job) {
+        job->cancel();
+    }
+}
+
+void Plugin::scheduleJob() {
+    if (!jobSource) {
+        // After input and drawing, which come first with any other priority
+        jobSource = g_idle_add_full(
+                G_PRIORITY_DEFAULT_IDLE,
+                +[](gpointer self) -> gboolean {
+                    static_cast<Plugin*>(self)->jobSource.consume();
+                    static_cast<Plugin*>(self)->stepJob();
+                    return G_SOURCE_REMOVE;
+                },
+                this, nullptr);
+    }
+}
+
+void Plugin::stepJob() {
+    if (clock.isRunning()) {
+        // A function of the script waits in a main loop of its own
+        callAfter(jobSource, BUSY_POLL_MS, [this]() { stepJob(); });
+    } else if (job) {
+        job->step();
+    }
+}
+
+std::string Plugin::describeTimeLimit() const {
+    if (clock.getLimit() < std::chrono::seconds(1)) {
+        return FS(_F("The script was stopped: it ran for more than {1} ms") %
+                  static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(clock.getLimit()).count()));
+    }
+    return FS(_F("The script was stopped: it ran for more than {1} seconds") %
+              static_cast<int>(std::chrono::ceil<std::chrono::seconds>(clock.getLimit()).count()));
+}
+
 bool Plugin::runProtected(int nargs, bool report, bool userAsked, std::string* error) {
     lua_State* L = lua.get();
-    // What the script changes is its own
-    const xoj::events::AppEvents::Origin origin(control->getEvents(), id);
-    const xoj::plugin::PluginCallScope callScope(control, *this, userAsked);
-    clock.enter();
-    const bool ok = lua_pcall(L, nargs, 0, 0) == LUA_OK;
-    const bool stopped = clock.isExpired();
-    // A script which was stopped must not run again for the text of its error
+    bool ok = false;
+    bool stopped = false;
     std::string message;
-    if (stopped && clock.getLimit() < std::chrono::seconds(1)) {
-        message = FS(_F("The script was stopped: it ran for more than {1} ms") %
-                     static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(clock.getLimit()).count()));
-    } else if (stopped) {
-        message = FS(_F("The script was stopped: it ran for more than {1} seconds") %
-                     static_cast<int>(std::chrono::ceil<std::chrono::seconds>(clock.getLimit()).count()));
-    } else if (!ok) {
-        message = errorMessage(L);
-    }
-    if (!ok) {
-        lua_pop(L, 1);
-    }
-    clock.leave();
-    if (!clock.isRunning() && host) {
-        host->scriptReturned(*this);
+    {
+        const Running running(*this, userAsked);
+        ok = lua_pcall(L, nargs, 0, 0) == LUA_OK;
+        stopped = clock.isExpired();
+        if (stopped) {
+            // Such a script must not run again for the text of its error
+            message = describeTimeLimit();
+        } else if (!ok) {
+            message = xoj::plugin::errorMessage(L);
+        }
+        if (!ok) {
+            lua_pop(L, 1);
+        }
     }
 
     if (ok && !stopped) {
