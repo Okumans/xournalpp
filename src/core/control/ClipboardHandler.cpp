@@ -15,6 +15,7 @@
 #include <glib-object.h>  // for g_object_unref, g_signal_connect
 
 #include "control/tools/EditSelection.h"          // for EditSelection
+#include "model/XojPage.h"  // for XojPage
 #include "model/Element.h"                        // for Element, ELEMENT_IMAGE
 #include "model/Image.h"                          // for Image
 #include "model/ImageCodec.h"                     // for probeEncodedImage, supportedClipboardImageMimes
@@ -563,7 +564,8 @@ auto ClipboardHandler::copy() -> bool {
     cairo_translate(cr, -extent.minX, -extent.minY);
 
     xoj::view::ElementContainerView view(this->selection);
-    view.draw(xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY));
+    // As the page shows it: a highlighter lightens a dark one
+    view.draw(xoj::view::Context::createDefault(cr, selection->getSourcePage()->getHighlighterOperator()));
     cairo_destroy(cr);
 
     /////////////////////////////////////////////////////////////////
