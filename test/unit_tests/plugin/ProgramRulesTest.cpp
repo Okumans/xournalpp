@@ -33,14 +33,17 @@ PermissionSet with(const char* programs, const char* permissions = "processes") 
 }
 
 /// What was allowed, as the settings keep it
-PermissionSet kept(const PermissionSet& set) { return PermissionSet::fromStored(set.serialize(), set.serializePrograms()); }
+PermissionSet kept(const PermissionSet& set) {
+    return PermissionSet::fromStored(set.serialize(), set.serializePrograms());
+}
 
 TEST(ProgramRulesTest, namesAreOnlyNames) {
     for (const char* name: {"claude", "pdftoppm", "python3.11", "g++", "x_y-z.cmd"}) {
         EXPECT_TRUE(isProgramName(name)) << name;
     }
     for (const char* name: {"", "/bin/sh", "./helper", "..\\x", "C:x", "sh -c", "a;b", ".hidden", "-v", "claud\xc3\xa9",
-                            "a\xe2\x80\xae" "b"}) {
+                            "a\xe2\x80\xae"
+                            "b"}) {
         EXPECT_FALSE(isProgramName(name)) << name;
     }
     const PermissionSet set = with(" claude , /bin/sh,, claude ,sh -c");

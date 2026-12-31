@@ -15,7 +15,7 @@
 
 #ifdef ENABLE_PLUGINS
 #include <functional>  // for function
-#include <map>     // for map
+#include <map>         // for map
 #include <memory>  // for unique_ptr
 #include <string>  // for string
 #include <vector>  // for vector

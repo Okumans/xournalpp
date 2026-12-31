@@ -58,9 +58,9 @@ protected:
     fs::path folderOf(const std::string& name) const { return Util::getConfigSubfolder("plugins") / name; }
 
     void writeIni(const std::string& name, const std::string& lines, bool defaultEnabled) {
-        std::ofstream(folderOf(name) / "plugin.ini") << "[default]\nenabled=" << (defaultEnabled ? "true" : "false")
-                                                     << "\n\n[plugin]\nmainfile=main.lua\n"
-                                                     << lines << "\n";
+        std::ofstream(folderOf(name) / "plugin.ini")
+                << "[default]\nenabled=" << (defaultEnabled ? "true" : "false") << "\n\n[plugin]\nmainfile=main.lua\n"
+                << lines << "\n";
     }
     /// A plugin which the user has not switched on yet
     void addUserPlugin(const std::string& name, const std::string& script, const std::string& lines) {
@@ -90,7 +90,8 @@ protected:
 };
 
 TEST_F(PluginProgramsTest, theQuestionNamesTheProgramsAndNothingRunsBeforeTheAnswer) {
-    addUserPlugin("Chat", "report('ran')\n" + tryToRun("{'talker'}"), "permissions=processes,files\nprograms=talker, pdftoppm");
+    addUserPlugin("Chat", "report('ran')\n" + tryToRun("{'talker'}"),
+                  "permissions=processes,files\nprograms=talker, pdftoppm");
     start();
     auto manager = PluginManagerDriver(control.get());
 

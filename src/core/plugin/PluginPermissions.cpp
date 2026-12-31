@@ -13,12 +13,12 @@
 #include <vector>
 
 #include "control/actions/ActionDatabase.h"
+#include "process/ProgramRules.h"
 #include "util/PathUtil.h"
 #include "util/StringUtils.h"
 #include "util/i18n.h"
 
 #include "Plugin.h"
-#include "process/ProgramRules.h"
 
 extern "C" {
 #include <lauxlib.h>
@@ -653,8 +653,8 @@ std::string PermissionSet::describeUnknownWarning() const {
         warnings.push_back(FS(_F("Unknown permissions in plugin.ini (ignored): {1}") % joined(unknown)));
     }
     if (!badPrograms.empty()) {
-        warnings.push_back(FS(_F("Not program names under programs= in plugin.ini (ignored): {1}") %
-                              joined(badPrograms)));
+        warnings.push_back(
+                FS(_F("Not program names under programs= in plugin.ini (ignored): {1}") % joined(badPrograms)));
     }
     if (programs && !has(Permission::PROCESSES)) {
         warnings.emplace_back(_("programs= in plugin.ini does nothing without permissions=processes."));

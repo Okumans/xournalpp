@@ -62,9 +62,8 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
                      this);
 
     // While the manager is open, so that what runs is what it shows. Ends with the row
-    g_signal_connect(row, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer d) {
-                         static_cast<PluginDialogEntry*>(d)->refresh.cancel();
-                     }),
+    g_signal_connect(row, "destroy",
+                     G_CALLBACK(+[](GtkWidget*, gpointer d) { static_cast<PluginDialogEntry*>(d)->refresh.cancel(); }),
                      this);
     refresh = g_timeout_add(
             500,

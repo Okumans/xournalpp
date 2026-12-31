@@ -1,16 +1,15 @@
 #include "Plugin.h"
 
-#include "process/ProgramRules.h"  // for applyProgramRules
-
 #include <algorithm>  // for all_of, min
 #include <array>      // for array
 #include <chrono>     // for duration
 
 #include <glib.h>  // for g_key_file_free, g_warning, g_free
 
-#include "util/Assert.h"     // for xoj_assert
-#include "util/PathUtil.h"   // for toGFilename
-#include "util/XojMsgBox.h"  // for XojMsgBox
+#include "process/ProgramRules.h"  // for applyProgramRules
+#include "util/Assert.h"           // for xoj_assert
+#include "util/PathUtil.h"         // for toGFilename
+#include "util/XojMsgBox.h"        // for XojMsgBox
 
 #include "config-features.h"  // for ENABLE_PLUGINS
 

@@ -27,12 +27,12 @@ std::optional<std::string> findInPath(const std::string& name) {
             continue;
         }
 #ifdef G_OS_WIN32
-        const auto found = findProgram(
-                std::string(Util::toGFilename(folder / name).c_str()), folder, "", [](const fs::path& file) {
-                    const auto path = Util::toGFilename(file);
-                    return g_file_test(path.c_str(), G_FILE_TEST_EXISTS) &&
-                           !g_file_test(path.c_str(), G_FILE_TEST_IS_DIR);
-                });
+        const auto found = findProgram(std::string(Util::toGFilename(folder / name).c_str()), folder, "",
+                                       [](const fs::path& file) {
+                                           const auto path = Util::toGFilename(file);
+                                           return g_file_test(path.c_str(), G_FILE_TEST_EXISTS) &&
+                                                  !g_file_test(path.c_str(), G_FILE_TEST_IS_DIR);
+                                       });
         if (found) {
             fs::path file = *found;
             return std::string(Util::toGFilename(file.make_preferred()).c_str());
