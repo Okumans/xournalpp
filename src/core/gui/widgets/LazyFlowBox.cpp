@@ -237,8 +237,8 @@ void LazyFlowBox::move(size_t from, size_t to) {
 
 void LazyFlowBox::resize() {
     this->sizes.clear();
-    this->layoutWidth = 0;
-    this->measuredWidth = 0;
+    this->layoutWidth.reset();
+    this->measuredWidth.reset();
     this->laidOut = false;
     gtk_widget_queue_resize(this->widget.get());
 }
@@ -281,8 +281,8 @@ void LazyFlowBox::updateSizes() {
     for (size_t i = 0; i < this->sizes.size(); ++i) {
         this->sizes[i] = this->client.getItemSize(i);
     }
-    this->layoutWidth = 0;
-    this->measuredWidth = 0;
+    this->layoutWidth.reset();
+    this->measuredWidth.reset();
 }
 
 void LazyFlowBox::updateLayout(int width) {
@@ -305,7 +305,7 @@ int LazyFlowBox::heightForWidth(int forWidth) {
 GdkRectangle LazyFlowBox::placeOf(size_t index) const {
     GdkRectangle place = this->layout.getPlace(index);
     if (gtk_widget_get_direction(this->widget.get()) == GTK_TEXT_DIR_RTL) {
-        place.x = this->layoutWidth - place.x - place.width;
+        place.x = this->layoutWidth.value_or(0) - place.x - place.width;
     }
     return place;
 }
@@ -323,7 +323,7 @@ std::pair<double, double> LazyFlowBox::getSight(double margin) const {
 
 /// Whether all items which can be seen have a widget
 bool LazyFlowBox::isInSight() const {
-    if (this->layoutWidth == 0) {
+    if (!this->layoutWidth) {
         return true;  // It is laid out again in any case
     }
     const auto [top, bottom] = getSight(MADE_WITHIN / 2);

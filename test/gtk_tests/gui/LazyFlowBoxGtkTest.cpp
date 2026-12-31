@@ -425,6 +425,23 @@ TEST_F(LazyFlowBoxGtkTest, theKeyboardComesToTheItemOfTheOwner) {
     }
 }
 
+/// A list in the middle has no width at all without items. A document is without pages while another one replaces it
+TEST_F(LazyFlowBoxGtkTest, aListWhichLostItsItemsMakesNone) {
+    gtk_widget_set_halign(list->getWidget(), GTK_ALIGN_CENTER);
+    show(4);
+    ASSERT_EQ(made, 4);
+    list->reset(0);
+    runMainLoop(50);
+    EXPECT_EQ(gtk_widget_get_width(list->getWidget()), 0);
+    EXPECT_EQ(made, 0);
+    int measured = -1;
+    gtk_widget_measure(list->getWidget(), GTK_ORIENTATION_VERTICAL, 0, &measured, nullptr, nullptr, nullptr);
+    EXPECT_EQ(measured, 0);
+    list->reset(2);
+    runMainLoop(50);
+    EXPECT_EQ(made, 2);
+}
+
 /// It is not laid out again and again while nothing changes
 TEST_F(LazyFlowBoxGtkTest, theListComesToRest) {
     show(1000);

@@ -122,10 +122,10 @@ private:
     std::vector<GtkWidget*> probes;
     std::vector<FlowLayout::Size> sizes;
     FlowLayout layout;
-    int layoutWidth = 0;  ///< The width the layout is for, 0 if it is out of date
-    int width = 0;        ///< The last width given by GTK
+    std::optional<int> layoutWidth;  ///< The width the layout is for, none if it is out of date
+    int width = 0;                   ///< The last width given by GTK
     bool laidOut = false;
-    int measuredWidth = 0;  ///< The width of the last answer to GTK, 0 if it is out of date
+    std::optional<int> measuredWidth;  ///< The width of the last answer to GTK, none if it is out of date
     int measuredHeight = 0;
 };
 
