@@ -151,6 +151,15 @@ public:
     }
     std::span<const Property> properties() const override { return PROPERTIES; }
     std::string searchText(const Element& e) const override { return text(e).getText(); }
+    std::optional<std::string> plainText(const Element& e) const override { return text(e).getText(); }
+    std::optional<xoj::shape::BindTargetGeometry> bindTarget(const Element& e) const override {
+        const Text& t = text(e);
+        if (t.getText().empty() || t.getId() == 0) {
+            return std::nullopt;
+        }
+        return xoj::shape::rectBindTarget(t.getId(), t.getTransformation(), t.getEffectiveBounds(),
+                                          xoj::shape::TEXT_BINDING_PAD);
+    }
     std::vector<XojPdfRectangle> findText(const Element& e, const std::string& search) const override {
         return text(e).findText(search);
     }

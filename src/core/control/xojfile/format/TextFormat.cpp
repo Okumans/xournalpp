@@ -39,14 +39,19 @@ public:
 
         const XojFont& f = t.getFont();
         text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
-        if (isHomogeneousScaling(t)) {
-            // Save as file version 4 for backward compatibility
-            text->setAttrib(xoj::xml_attrs::SIZE_STR, t.getTransformation().xx * f.getSize());
+        // The scale is said in the size of the font, as file version 4 has it, for older versions. Not with a wrap
+        // width or styles: those are measured in the unscaled size too, and lines of another size do not come out at
+        // the same places. Such a text gets the matrix
+        const bool homogeneous = isHomogeneousScaling(t);
+        const bool sizeSaysIt = homogeneous && (nearEnough(t.getTransformation().xx, 1.) ||
+                                                (t.getWrap() == Text::NO_WRAP && t.getStyleRuns().empty()));
+        text->setAttrib(xoj::xml_attrs::SIZE_STR, sizeSaysIt ? t.getTransformation().xx * f.getSize() : f.getSize());
+        if (homogeneous) {  // Versions which know no matrix still find its place
             const auto& origin = t.getTransformation().shift;
             text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
             text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
-        } else {
-            text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
+        }
+        if (!sizeSaysIt) {
             text->setAttrib(xoj::xml_attrs::MATRIX_STR, matrixOf(t));
         }
         text->setAttrib(xoj::xml_attrs::COLOR_STR, colorString(t.getColor()).c_str());

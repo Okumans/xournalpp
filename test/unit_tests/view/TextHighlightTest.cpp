@@ -45,7 +45,7 @@ public:
         cairo_set_source_rgb(cr.get(), 1, 1, 1);
         cairo_paint(cr.get());
         cairo_scale(cr.get(), scale, scale);
-        xoj::view::TextView(&text).draw(xoj::view::Context::createDefault(cr.get()));
+        xoj::view::TextView(&text).draw(xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY));
         cairo_surface_flush(surface.get());
     }
     uint32_t raw(int x, int y) const {
@@ -224,7 +224,7 @@ std::string vectorOutput(const Text& text, Create create) {
             },
             &out, WIDTH, HEIGHT);
     cairo_t* cr = cairo_create(surface);
-    xoj::view::TextView(&text).draw(xoj::view::Context::createDefault(cr));
+    xoj::view::TextView(&text).draw(xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY));
     cairo_destroy(cr);
     cairo_surface_finish(surface);
     EXPECT_EQ(cairo_surface_status(surface), CAIRO_STATUS_SUCCESS);

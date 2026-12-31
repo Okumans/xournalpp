@@ -67,7 +67,8 @@ public:
     void setMinimumRenderZoom(double minimumZoom);
 
     void updateSettings(Settings* settings);
-    void setDocument(const XojPdfDocument& doc);
+    /// @return false if it is the one of the cache already, which then keeps what it has
+    bool setDocument(const XojPdfDocument& doc);
 
     /**
      * @brief Remove cached renderings for PDF pages that are not retained.

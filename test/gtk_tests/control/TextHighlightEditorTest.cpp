@@ -239,3 +239,56 @@ TEST_F(TextHighlightEditorTest, TheActionIsThereWhileATextIsEdited) {
     EXPECT_FALSE(state());
     EXPECT_FALSE(g_action_group_get_action_enabled(actions, "text-highlight"));
 }
+
+TEST_F(TextHighlightEditorTest, StylesChosenBeforeTypingAddUp) {
+    const double size = te->getTextElement()->getFontSize();
+    type("a ");
+    te->setBold(true);
+    te->setItalic(true);
+    te->adjustFontSize(1);
+    te->adjustFontSize(1);
+    te->setHighlighted(true);
+    te->setAttribute(Text::UNDERLINE, true);
+    EXPECT_TRUE(te->isCurrentBold());
+    EXPECT_TRUE(te->isCurrentItalic());
+    EXPECT_EQ(te->getFormatState().fontSize, size + 2);
+    type("hi");
+
+    const Text& text = *te->getTextElement();
+    const XojFont font = text.getFontAtByteOffset(2);
+    EXPECT_TRUE(Text::isBold(font)) << font.asString();
+    EXPECT_TRUE(Text::isItalic(font)) << font.asString();
+    EXPECT_EQ(font.getSize(), size + 2);
+    EXPECT_EQ(map(), "..yy");
+    EXPECT_EQ(text.getAttributesAtByteOffset(2), uint32_t(Text::UNDERLINE));
+
+    // Each choice is a step: undo takes back the last one only
+    te->setBold(false);
+    EXPECT_FALSE(te->isCurrentBold());
+    EXPECT_TRUE(te->isCurrentItalic());
+    EXPECT_TRUE(te->undoTextEdit());
+    EXPECT_TRUE(te->isCurrentBold());
+    EXPECT_TRUE(te->isCurrentItalic());
+    EXPECT_EQ(te->getFormatState().fontSize, size + 2);
+}
+
+TEST_F(TextHighlightEditorTest, AStyleTurnedOffInsideStyledWordsStaysOff) {
+    const XojFont regular = te->getTextElement()->getFont();
+    // A plain font tag older than the bold one has the lower priority in the buffer
+    type("r");
+    te->setFont(regular);
+    type(" ");
+    te->setBold(true);
+    type("ab");
+
+    TextEditorTestPeer::placeCursor(te.get(), 3);
+    ASSERT_TRUE(te->isCurrentBold());
+    te->setBold(false);
+    type("x");
+
+    ASSERT_EQ(te->getTextElement()->getText(), "r axb");
+    const XojFont typed = te->getTextElement()->getFontAtByteOffset(3);
+    EXPECT_FALSE(Text::isBold(typed)) << typed.asString();
+    EXPECT_TRUE(Text::isBold(te->getTextElement()->getFontAtByteOffset(2)));
+    EXPECT_TRUE(Text::isBold(te->getTextElement()->getFontAtByteOffset(4)));
+}

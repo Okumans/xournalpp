@@ -42,7 +42,7 @@ Rendered render(const Shape& shape, const xoj::view::HiddenElements* hidden = nu
     Rendered out{
             xoj::util::CairoSurfaceSPtr(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 200, 100), xoj::util::adopt)};
     xoj::util::CairoSPtr cr(cairo_create(out.surface.get()), xoj::util::adopt);
-    auto ctx = xoj::view::Context::createDefault(cr.get());
+    auto ctx = xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY);
     ctx.hidden = hidden;
     xoj::view::ShapeView(&shape).draw(ctx);
     return out;
@@ -98,7 +98,7 @@ TEST(ShapeView, HalfOpacityHalvesCoverage) {
     xoj::util::CairoSPtr cr(cairo_create(out.surface.get()), xoj::util::adopt);
     cairo_set_source_rgb(cr.get(), 1, 1, 1);
     cairo_paint(cr.get());
-    xoj::view::ShapeView(shape.get()).draw(xoj::view::Context::createDefault(cr.get()));
+    xoj::view::ShapeView(shape.get()).draw(xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY));
 
     const auto centre = out.at(100, 50);
     EXPECT_NEAR(centre.r, 128, 3);

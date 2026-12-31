@@ -31,9 +31,9 @@
 #include <string_view>  // for string_view
 #include <utility>      // for move
 
-#include <adwaita.h>  // for AdwToast
 #include <gtk/gtk.h>  // for GtkWindow
 
+#include "gui/Toast.h"              // for Toast
 #include "gui/form/Form.h"          // for FormField
 #include "util/Json.h"              // for Object
 #include "util/Registration.h"      // for Registration
@@ -489,7 +489,7 @@ private:
     std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
     int lastFieldGroup = 0;
     std::vector<xoj::form::PickedFile> pickedInDialogs;
-    xoj::util::GObjectSPtr<AdwToast> toast;  ///< The last one of this plugin
+    xoj::gui::Toast toast;  ///< The last one of this plugin
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;
     size_t rank = 0;

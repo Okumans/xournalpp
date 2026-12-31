@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
-#include <set>  // for multiset
+#include <map>  // for multimap
 #include <string_view>
 #include <utility>  // for move
 #include <vector>
@@ -15,10 +15,10 @@
 #include <glib-object.h>  // for g_object_unref, g_signal_connect
 
 #include "control/tools/EditSelection.h"          // for EditSelection
-#include "model/Element.h"                        // for Element, ELEMENT_TEXT
+#include "model/Element.h"                        // for Element, ELEMENT_IMAGE
 #include "model/Image.h"                          // for Image
 #include "model/ImageCodec.h"                     // for probeEncodedImage, supportedClipboardImageMimes
-#include "model/Text.h"                           // for Text
+#include "model/kinds/ElementKind.h"              // for kindOf
 #include "util/GtkUtil.h"                         // for cairoSurfaceToGdkTexture
 #include "util/Util.h"                            // for DPI_NORMALIZATION_FACTOR
 #include "util/XojMsgBox.h"                       // for XojMsgBox
@@ -516,20 +516,20 @@ auto ClipboardHandler::copy() -> bool {
     // prepare text contents
     /////////////////////////////////////////////////////////////////
 
-    std::multiset<const Text*, decltype(&ElementCompareFunc)> textElements(ElementCompareFunc);
+    std::multimap<const Element*, std::string, decltype(&ElementCompareFunc)> texts(ElementCompareFunc);
 
     for (const Element* e: this->selection->getElementsView()) {
-        if (e->getType() == ELEMENT_TEXT) {
-            textElements.insert(dynamic_cast<const Text*>(e));
+        if (auto plain = xoj::kinds::kindOf(*e).plainText(*e)) {
+            texts.emplace(e, std::move(*plain));
         }
     }
 
     string text{};
-    for (const Text* t: textElements) {
+    for (const auto& [element, plain]: texts) {
         if (!text.empty()) {
             text += "\n";
         }
-        text += t->getText();
+        text += plain;
     }
 
     /////////////////////////////////////////////////////////////////
@@ -563,7 +563,7 @@ auto ClipboardHandler::copy() -> bool {
     cairo_translate(cr, -extent.minX, -extent.minY);
 
     xoj::view::ElementContainerView view(this->selection);
-    view.draw(xoj::view::Context::createDefault(cr));
+    view.draw(xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY));
     cairo_destroy(cr);
 
     /////////////////////////////////////////////////////////////////

@@ -179,7 +179,8 @@ public:
 
     /// Click/press hit at (x, y) in page coordinates.
     /// Each implementation picks its own radius for ctx.purpose; Interior is only ever returned for Activate.
-    /// Default: intersectsArea + distanceTo < CLASSIC_PICK_RADIUS (CLASSIC_ACTIVATE_RADIUS) gives an Outline hit.
+    /// Default: intersectsArea + distanceTo < CLASSIC_PICK_RADIUS (CLASSIC_ACTIVATE_RADIUS) gives an Outline hit;
+    /// to Bind, hitTestBindTarget() with the whole interior.
     virtual Hit hitTest(const Element& e, double x, double y, const HitContext& ctx) const;
 
     /// Double-click with a select tool on an element hit by the caller. Default: does nothing.
@@ -222,8 +223,9 @@ public:
 };
 
 /// Shared HitPurpose::Bind implementation for rectangular bind targets.
-/// When `wholeInterior` is true (Text, TexImage), any point inside the padded outline binds with distance 0.
-/// When false (Image), only points within bindSnapPx of the outline bind (border-band binding like closed shapes).
+/// When `wholeInterior` is true (the default, e.g. Text and TexImage), any point inside the padded outline binds with
+/// distance 0. When false (Image), only points within bindSnapPx of the outline bind (border-band binding like closed
+/// shapes).
 Hit hitTestBindTarget(const Element& e, double x, double y, const HitContext& ctx, bool wholeInterior);
 
 /// The interaction for this element. Never null; the instances live for the whole program.

@@ -430,7 +430,7 @@ void XmlParser::parseBackgroundTag(const XmlParserHelper::AttributeMap& attribut
     using xoj::xml_attrs::BackgroundType;
     const auto optType = XmlParserHelper::getAttrib<BackgroundType>(xoj::xml_attrs::TYPE_STR, attributeMap);
 
-    if (name) {
+    if (name && !name->empty()) {  // An empty name is none
         this->builder.setBgName(std::string{*name});
     }
     if (optType) {

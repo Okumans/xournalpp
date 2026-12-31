@@ -34,6 +34,14 @@ public:
         return {};
     }
     std::span<const Property> properties() const override { return PROPERTIES; }
+    std::optional<xoj::shape::BindTargetGeometry> bindTarget(const Element& e) const override {
+        const auto& tex = static_cast<const TexImage&>(e);
+        if ((!tex.getPdf() && !tex.getImage()) || tex.getId() == 0) {
+            return std::nullopt;
+        }
+        return xoj::shape::rectBindTarget(tex.getId(), tex.getTransformation(), {{0, 0}, tex.getNaturalSize()},
+                                          xoj::shape::TEXT_BINDING_PAD);
+    }
 };
 
 }  // namespace

@@ -1,11 +1,12 @@
 #include "PageTemplateSettings.h"
 
 #include <charconv>     // for from_chars
-#include <cmath>        // for isfinite
 #include <sstream>      // for basic_istream, strings...
 #include <string_view>  // for string_view
 
 #include <glib.h>  // for g_warning
+
+#include "util/Length.h"  // for isUsableLength
 
 
 using std::string;
@@ -95,8 +96,8 @@ auto PageTemplateSettings::parse(const std::string& tpl) -> bool {
                 double h = 0.0;
                 const auto [wPtr, wEc] = std::from_chars(wStr.data(), wStr.data() + wStr.size(), w);
                 const auto [hPtr, hEc] = std::from_chars(hStr.data(), hStr.data() + hStr.size(), h);
-                if (wEc == std::errc{} && wPtr == wStr.data() + wStr.size() && std::isfinite(w) && w > 0.0 &&
-                    hEc == std::errc{} && hPtr == hStr.data() + hStr.size() && std::isfinite(h) && h > 0.0) {
+                if (wEc == std::errc{} && wPtr == wStr.data() + wStr.size() && xoj::util::isUsableLength(w) &&
+                    hEc == std::errc{} && hPtr == hStr.data() + hStr.size() && xoj::util::isUsableLength(h)) {
                     pageWidth = w;
                     pageHeight = h;
                 } else {
