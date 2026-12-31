@@ -108,6 +108,14 @@ void installSignal(int sig, void (*handler)(int)) noexcept {
     ::sigaction(sig, &sa, nullptr);
 }
 
+/// Under nohup, or in the background of a shell, a signal may come to us ignored: it stays so then
+void installUnlessIgnored(int sig, void (*handler)(int)) noexcept {
+    struct sigaction before{};
+    if (::sigaction(sig, nullptr, &before) == 0 && before.sa_handler != SIG_IGN) {
+        installSignal(sig, handler);
+    }
+}
+
 }  // namespace
 #endif
 
@@ -240,7 +248,10 @@ void installCrashHandlers() {
     cacheDiagnostics();
     installSignal(SIGTERM, forceClose);
     installSignal(SIGINT, forceClose);
+    installUnlessIgnored(SIGHUP, forceClose);
+    installUnlessIgnored(SIGQUIT, forceClose);
     installSignal(SIGSEGV, crashHandler);
+    installSignal(SIGBUS, crashHandler);
     installSignal(SIGFPE, crashHandler);
     installSignal(SIGILL, crashHandler);
     installSignal(SIGABRT, crashHandler);

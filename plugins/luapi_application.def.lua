@@ -1495,9 +1495,10 @@ function Panel:show() end
 --- Example: process:cancel()
 function Process:cancel() end
 
---- Asks the program and everything it started to end, and kills them after 2 seconds (Windows has no way to ask: they
---- are ended then). What it still writes is thrown away, and no more lines are handed on. `onDone` is called, with
---- `stopped = true`. Calling it again, or after onDone, does nothing.
+--- Asks the program and everything it started to end, and kills after 2 seconds what is left (Windows has no way to
+--- ask: only the input is closed). What they still write is thrown away, and no more lines are handed on. `onDone` is
+--- called, with `stopped = true`, once nothing of them is left and nothing holds the output; also for a program which
+--- has ended by then. Calling it again, or after onDone, does nothing.
 --- 
 --- Example: process:stop()
 function Process:stop() end
@@ -1828,19 +1829,22 @@ function xoj.plugin.reload() end
 ---    not read it is no problem
 ---  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
 ---  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
----    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB
----    and cut = true; the rest up to its end is thrown away
+---    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB,
+---    without a character of UTF-8 which would be cut in two, and cut = true; the rest up to its end is thrown away
 ---  - onOutput: function(text), called with the output in pieces of at most 64 KiB as it arrives, also without line
 ---    ends. No piece ends inside of a character of UTF-8, and all pieces together are the output, byte for byte. Not
 ---    together with onLine
 ---  - onErrorLine: as onLine, for the error output
 ---  - onDone: called once when the program has ended, after all output, with {code:integer|nil, signal:integer|nil,
 ---    stdout:string|nil, stderr:string|nil, stdoutTruncated:boolean, stderrTruncated:boolean, stopped:boolean}:
----    `code` is the exit code, `signal` what ended it otherwise, `stopped` whether process:stop() ended it. `stdout`
----    is nil if onLine or onOutput got it, `stderr` if onErrorLine got it. What is not listened to is collected: the
----    first 4 MiB of each, the rest is thrown away and the flag is set. The bytes are as the program wrote them, not
----    checked to be UTF-8. If the program ends but something it started keeps its output open, this is called one
----    second later, not counting the time in which the script was still reading
+---    `code` is the exit code, `signal` what ended it otherwise. `stopped` is true if process:stop() was called before
+---    onDone came (or the program was stopped for its failures): output may then be missing. `stdout` is nil if onLine
+---    or onOutput got it, `stderr` if onErrorLine got it. What is not listened to is collected: the first 4 MiB of each,
+---    the rest is thrown away and the flag is set. The bytes are as the program wrote them, not checked to be UTF-8
+--- 
+--- onDone comes when the program has ended and everything which holds its output, such as what it started, has closed
+--- it. What still holds it after the program has ended is waited for one second, counted only while the output is read:
+--- if it writes faster than the script reads, onDone may never come by itself. process:stop() ends this at any time.
 --- @return Process
 --- 
 --- The functions are called one after the other, in turns, so that the window goes on. While they are behind, the

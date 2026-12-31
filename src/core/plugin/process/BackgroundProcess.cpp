@@ -43,10 +43,12 @@ struct BackgroundProcess::State {
 
     static void finish(const std::shared_ptr<State>& self);
     static void finishIfComplete(const std::shared_ptr<State>& self) {
-        if (self->exited && self->streams[0].ended && self->streams[1].ended) {
+        if (self->exited && self->streams[0].ended && self->streams[1].ended && !self->tidiesUp()) {
             finish(self);
         }
     }
+    /// After stop(): what the program started has all of STOP_MS for its end, also when the program itself is gone
+    bool tidiesUp() const { return grace && tree.mayRun(); }
     void closePipes() {
         drain.cancel();
         grace.cancel();
@@ -64,11 +66,7 @@ void BackgroundProcess::State::finish(const std::shared_ptr<State>& self) {
     if (!done) {
         return;
     }
-    if (self->stopped) {
-        self->tree.kill(self->process.get());  // What it started does not stay then
-    } else {
-        self->tree.leaveAlone();
-    }
+    self->tree.leaveAlone();  // After stop() nothing is left of it, or it was killed
     for (Stream& stream: self->streams) {
         stream.sink->end();
     }
@@ -161,6 +159,7 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                     return;
                 }
                 (*state)->exited = true;
+                (*state)->tree.forgetIfEmpty();
                 State::finishIfComplete(*state);
                 if ((*state)->done) {
                     // Something it started still has its output open
@@ -168,6 +167,14 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                             G_PRIORITY_DEFAULT, DRAIN_TICK_MS,
                             +[](gpointer data) -> gboolean {
                                 const auto state = *static_cast<std::shared_ptr<State>*>(data);
+                                state->tree.forgetIfEmpty();
+                                if (state->tidiesUp()) {
+                                    return G_SOURCE_CONTINUE;
+                                }
+                                State::finishIfComplete(state);
+                                if (!state->done) {
+                                    return G_SOURCE_REMOVE;
+                                }
                                 // Time in which reading waits for the script does not count, else the last would be
                                 // lost
                                 for (const State::Stream& stream: state->streams) {

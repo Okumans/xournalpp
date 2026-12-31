@@ -22,6 +22,8 @@
  * The programs run when the application is gone, so three things end them then:
  * on Linux the kernel kills the program (not what it started) when Xournal++ is gone in any way; on Linux and macOS the
  * crash handler kills the whole groups (killAllAfterCrash()); Windows ends a job with the last handle to it.
+ *
+ * On Windows the program is put into the job after it has started: what it starts before that is not part of the tree.
  */
 class ProcessTree final {
 public:
@@ -40,6 +42,13 @@ public:
     void kill(GSubprocess* process);
     /// The program ended by itself: what it left running, a viewer for example, is left alone from now on
     void leaveAlone();
+    /**
+     * Once the program has ended: when nothing is left of its group, the system may give the number to a program of
+     * others, so it is not used any more. To be asked now and then. A job of Windows is no number and needs nothing
+     */
+    void forgetIfEmpty();
+    /// Whether something of it may still run
+    bool mayRun() const;
 
     /// Ends every tree there is. Only what a signal handler may do: it is for the crash of the application
     static void killAllAfterCrash() noexcept;

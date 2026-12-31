@@ -49,7 +49,7 @@ public:
         std::optional<std::string> err;
         bool outTruncated = false;
         bool errTruncated = false;
-        bool stopped = false;  ///< stop() ended it
+        bool stopped = false;  ///< stop() was called before this: output may be missing
     };
 
     using Done = std::function<void(Result)>;
@@ -66,8 +66,9 @@ public:
     BackgroundProcess& operator=(const BackgroundProcess&) = delete;
 
     /**
-     * Asks the program and all it started to end, and kills them after STOP_MS. What it writes from now on is thrown
-     * away. `done` is called as always. Does nothing after the first call, or once `done` was called
+     * Asks the program and all it started to end, and kills after STOP_MS what is left of them. What they write from
+     * now on is thrown away. `done` is called as always, once nothing of them is left and nothing holds the output.
+     * Does nothing after the first call, or once `done` was called
      */
     void stop();
     /// Reads on, where a sink wanted no more and wants more now

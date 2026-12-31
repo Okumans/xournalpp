@@ -313,6 +313,8 @@ Changes of the Okumans/xournalpp fork:
   `onLine`, `onOutput` and `onErrorLine` of `xoj.process.run`, and
   `process:stop()`, which ends the program and still calls `onDone`. An option of
   `xoj.process.run` which does not exist is now an error
+* The programs which plugins run end with Xournal++ also when its terminal is
+  closed, and after a bus error the open document is saved for recovery
 * For plugin authors: `xoj.document` reads and changes the whole document, for
   plugins with `api=2` (it may still change). Pages, layers and elements are
   handles which stay right after undo and redo and say so when the thing is gone:

@@ -82,7 +82,8 @@ void ScriptProcess::resumeDelivery() {
 }
 
 ScriptProcess::Listener* ScriptProcess::listenerWithPiece() {
-    for (Listener* listener: {&out, &err}) {
+    // One after the other: much output must not keep the errors away
+    for (Listener* listener: {errIsNext ? &err : &out, errIsNext ? &out : &err}) {
         if (listener->sink && listener->sink->hasPiece()) {
             return listener;
         }
@@ -98,11 +99,14 @@ void ScriptProcess::deliver() {
     const auto begin = std::chrono::steady_clock::now();
     auto spent = [&]() { return std::chrono::steady_clock::now() - begin; };
     inTurn = true;
+    bool called = false;
     while (spent() < TURN && host.isFree()) {
         Listener* listener = listenerWithPiece();
         if (!listener) {
             break;
         }
+        errIsNext = listener == &out;
+        called = true;
         const Piece piece = *listener->sink->next();
         // Held, and the host's function copied: the script may end the process
         const auto function = listener->run;
@@ -117,12 +121,13 @@ void ScriptProcess::deliver() {
             stop();
         }
     }
+    running->resume();  // Still in the turn: what it brings at once is seen below
     inTurn = false;
-    running->resume();
+    const auto rest = static_cast<unsigned>(std::chrono::ceil<std::chrono::milliseconds>(spent()).count());
 
     if (listenerWithPiece()) {
         if (host.isFree()) {
-            later(static_cast<unsigned>(std::chrono::ceil<std::chrono::milliseconds>(spent()).count()));
+            later(rest);
         } else {
             waitingForFree = true;
             host.deliverLater(turn);
@@ -141,6 +146,8 @@ void ScriptProcess::deliver() {
         if (function) {
             tell(*function, ended);
         }
+    } else if (called) {
+        later(rest);  // The application has its time also when the next piece is not there yet
     }
 }
 

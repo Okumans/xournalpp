@@ -4,7 +4,8 @@
  * A program which a plugin's script runs (xoj.process.run): its functions, and when they are called
  *
  * The output which a function of the script listens to is handed on in turns: after a turn of TURN the application has
- * at least as long for itself as the turn took. What waits meanwhile is bounded, and then the program waits.
+ * at least as long for itself as the turn took, the output and the errors one after the other. What waits meanwhile is
+ * bounded, and then the program waits.
  *
  * @license GNU GPLv2 or later
  */
@@ -89,6 +90,7 @@ private:
     xoj::util::GSourceURef turn;                      ///< Of the next one
     bool waitingForFree = false;
     bool inTurn = false;
+    bool errIsNext = false;
     int failures = 0;  ///< In a row
     /// A function of the script may end this object: it is gone when this has expired
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);

@@ -42,7 +42,9 @@ Cutter::Cut LineCutter::cut(std::string_view waiting, bool ended) {
     if (length > MAX_LINE) {
         dropping = true;
         scanned = 0;
-        return {MAX_LINE, Piece{std::string(waiting.substr(0, MAX_LINE)), true}};
+        // Without the character which the limit would cut in two: it goes with the rest
+        const size_t whole = wholeCharacters(waiting.substr(0, MAX_LINE));
+        return {MAX_LINE, Piece{std::string(waiting.substr(0, whole)), true}};
     }
     if (!found && !ended) {
         return {};

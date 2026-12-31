@@ -8,6 +8,7 @@
 #else
 #include <array>    // for array
 #include <atomic>   // for atomic
+#include <cerrno>   // for errno, ESRCH
 #include <csignal>  // for kill, signal
 
 #include <unistd.h>  // for setsid
@@ -65,6 +66,14 @@ void ProcessTree::leaveAlone() {
     if (job) {
         setLimits(job, 0);
     }
+}
+
+void ProcessTree::forgetIfEmpty() {}
+
+bool ProcessTree::mayRun() const {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
+    return job && QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr) &&
+           info.ActiveProcesses > 0;
 }
 
 void ProcessTree::killAllAfterCrash() noexcept {}
@@ -127,6 +136,15 @@ void ProcessTree::leaveAlone() {
         slot = -1;
     }
 }
+
+void ProcessTree::forgetIfEmpty() {
+    if (group > 0 && ::kill(-group, 0) != 0 && errno == ESRCH) {
+        leaveAlone();
+        group = 0;
+    }
+}
+
+bool ProcessTree::mayRun() const { return group > 0 && ::kill(-group, 0) == 0; }
 
 void ProcessTree::killAllAfterCrash() noexcept {
     for (const auto& entry: groups) {

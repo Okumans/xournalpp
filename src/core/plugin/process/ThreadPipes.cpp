@@ -44,7 +44,9 @@ void endThread(void* thread) {
     if (!thread) {
         return;
     }
-    for (int i = 0; i < 200 && WaitForSingleObject(thread, 1) == WAIT_TIMEOUT; ++i) {
+    // By the clock: a wait of 1 ms may take 16, and this is the main thread
+    for (const auto end = GetTickCount64() + 200;
+         GetTickCount64() < end && WaitForSingleObject(thread, 1) == WAIT_TIMEOUT;) {
         CancelSynchronousIo(thread);
     }
     CloseHandle(thread);
