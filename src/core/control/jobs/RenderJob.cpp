@@ -11,6 +11,7 @@
 #include <glib-object.h>  // for GWeakRef
 #include <gtk/gtk.h>      // for GtkWidget
 
+#include "control/PdfPageDrawing.h"         // for drawWithPdf
 #include "control/interaction/PageLinks.h"  // for linkLooksOf
 #include "control/jobs/Job.h"           // for JOB_TYPE_RENDER, JobType
 #include "gui/MediaAnimationController.h"
@@ -105,14 +106,16 @@ private:
 };
 }  // namespace
 
-auto RenderJob::renderArea(const Range& area, double zoom, int dpiScale, const RenderInputs& inputs) const
+auto RenderJob::renderArea(const Range& area, double zoom, int dpiScale, const RenderInputs& inputs)
         -> xoj::view::Mask {
     xoj::view::Mask mask(dpiScale, area, zoom, CAIRO_CONTENT_COLOR_ALPHA);
-    renderToBuffer(mask.get(), inputs);
+    if (!renderToBuffer(mask.get(), inputs)) {
+        return {};
+    }
     return mask;
 }
 
-auto RenderJob::renderAreaOf(const PartInfo& part, Range area, const RenderInputs& inputs) const -> xoj::view::Mask {
+auto RenderJob::renderAreaOf(const PartInfo& part, Range area, const RenderInputs& inputs) -> xoj::view::Mask {
     area.addPadding(renderPadding(std::min(part.zoom, inputs.linkZoom)));
     area = area.intersect(part.extent);
     if (!area.isValid() || area.getWidth() <= 0 || area.getHeight() <= 0) {
@@ -134,6 +137,9 @@ void RenderJob::renderPart(xoj::gui::RenderedPart& part, const PartInfo& wanted,
                            const RenderInputs& inputs) {
     const ToolDrawingWatch watch(this->view->drawingMutex, this->view->rendering, this->view->drawnWhileRendering);
     xoj::view::Mask render = renderArea(wanted.extent, wanted.zoom, wanted.dpiScale, inputs);
+    if (!render.isInitialized()) {
+        return;
+    }
 
     // Released when nothing is locked. No other thread has a hold on them: see Mask::paintCopyTo()
     xoj::view::Mask before;
@@ -301,19 +307,21 @@ void RenderJob::repaintPageArea(double x1, double y1, double x2, double y2) cons
                            [=](XojPageView& pv, GtkWidget*) { pv.repaintArea(x1, y1, x2, y2); });
 }
 
-void RenderJob::renderToBuffer(cairo_t* cr, const RenderInputs& inputs) const {
+bool RenderJob::renderToBuffer(cairo_t* cr, const RenderInputs& inputs) {
     DocumentView localView;
     localView.setMarkAudioStroke(inputs.look.markAudioStroke);
     // Taken now and not with the job: a queued job stands for later requests too, also those for another PDF
     const std::shared_ptr<PdfCache> pdfCache = this->view->xournal->getCache();
-    localView.setPdfCache(pdfCache.get());
+    localView.setPdfPart(&this->pdf);
     const xoj::view::LinkMarks linkMarks{&xoj::interaction::linkLooksOf, inputs.look.linkColor, inputs.linkZoom};
     localView.setLinkMarks(&linkMarks);
     localView.setHidden(inputs.look.hidden.get());
     localView.setMediaOverrides(inputs.media.overrides.empty() ? nullptr : &inputs.media.overrides);
 
-    std::shared_lock<Document> lock(*this->view->xournal->getDocument());
-    localView.drawPage(this->view->page, cr, false);
+    return xoj::drawWithPdf(
+            *this->view->xournal->getDocument(), pdfCache, this->pdf,
+            [&] { return xoj::view::PdfPartRequest::of(*this->view->page, cr); },
+            [&] { localView.drawPage(this->view->page, cr, false); });
 }
 
 auto RenderJob::getType() -> JobType { return JOB_TYPE_RENDER; }

@@ -19,10 +19,9 @@
 #include <optional>
 #include <unordered_set>
 
-#include <cairo.h>  // for cairo_t, cairo_surface_t
-
 #include "pdf/base/XojPdfDocument.h"  // for XojPdfDocument
 #include "util/Range.h"               // for Range
+#include "view/PdfPart.h"             // for PdfPart, PdfPartRequest
 
 namespace xoj::view {
 class Mask;
@@ -42,16 +41,16 @@ private:
 
 public:
     /**
-     * @brief Render the page with number pdfPageNo of the pdf document to the cairo context
-     * @param cr the cairo context
-     * @param pdfPageNo The page number (in the pdf document)
-     * @param zoom Pixels per page unit, including the target device scale
-     * @param pageWidth/pageHeight Xournal++ page dimensions
-     *
-     * Of a page which is large at this zoom (see xoj::view::WHOLE_PAGE_PIXELS), only the part in the clip of the
-     * context is rendered and kept.
+     * @brief The picture, if it is cached. Never waits for the PDF library. Else a part which fits nothing
      */
-    void render(cairo_t* cr, size_t pdfPageNo, double zoom, double pageWidth, double pageHeight);
+    xoj::view::PdfPart findPart(const xoj::view::PdfPartRequest& request);
+    /**
+     * @brief The picture of a page of the PDF, rendered if it is not cached. That may take long: the caller must not
+     * have the document locked, see xoj::drawWithPdf().
+     *
+     * Of a page which is large at this zoom (see xoj::view::WHOLE_PAGE_PIXELS), only the clip is rendered and kept.
+     */
+    xoj::view::PdfPart getPart(const xoj::view::PdfPartRequest& request);
 
 public:
     /**
@@ -79,11 +78,6 @@ public:
     size_t getEntryCount() const;
     std::optional<double> getCachedZoom(size_t pdfPageNo) const;
 
-    /**
-     * @brief Renders an error background, for when the pdf page cannot be rendered
-     */
-    static void renderMissingPdfPage(cairo_t* cr, double pageWidth, double pageHeight);
-
 private:
     /// A page may be cached as a whole, and besides in part, more finely
     struct EntryKey {
@@ -97,6 +91,8 @@ private:
     void setRefreshThresholdLocked(double percentDifference);
     void setMaxSizeLocked(size_t newSize);
     void setMaxBytesLocked(size_t newMaxBytes);
+    /// Of a large page only the part which is drawn is rendered
+    bool isWholeLocked(const xoj::view::PdfPartRequest& request) const;
     void eraseEntryLocked(std::list<std::shared_ptr<const PdfCacheEntry>>::iterator it);
 
     /**

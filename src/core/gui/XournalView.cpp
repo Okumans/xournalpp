@@ -17,6 +17,7 @@
 #include "control/Control.h"       // for Control
 #include "control/LinkFollower.h"  // for LinkFollower
 #include "control/PdfCache.h"      // for PdfCache
+#include "control/PdfPageDrawing.h"  // for drawWithPdf
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"             // for ToolHandler
 #include "control/actions/ActionDatabase.h"  // for ScrollHandler
@@ -434,12 +435,15 @@ xoj::util::CairoSurfaceSPtr XournalView::renderPixels(const xoj::util::Point<dou
         cairo_translate(cr.get(), -relX, -relY);
         cairo_scale(cr.get(), zoom, zoom);
         DocumentView view;
-        const auto pdfCache = getCache();
-        view.setPdfCache(pdfCache.get());
+        xoj::view::PdfPart pdf;
+        view.setPdfPart(&pdf);
         const auto hidden = page->hiddenElements();  // as the canvas shows it
         view.setHidden(hidden.get());
-        std::shared_lock<Document> lock(*getDocument());
-        view.drawPage(page->getPage(), cr.get(), false);
+        Document& doc = *getDocument();
+        // Always drawn: nobody else changes the page while the UI thread is here
+        (void)xoj::drawWithPdf(
+                doc, getCache(), pdf, [&] { return xoj::view::PdfPartRequest::of(*page->getPage(), cr.get()); },
+                [&] { view.drawPage(page->getPage(), cr.get(), false); });
     } else if (this->mediaAnimationController) {
         cairo_save(cr.get());
         cairo_translate(cr.get(), -relX, -relY);

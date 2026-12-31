@@ -10,6 +10,7 @@
 #include <gtk/gtk.h>      // for Gtk...
 
 #include "control/Control.h"                                      // for Con...
+#include "control/PdfPageDrawing.h"                               // for dra...
 #include "control/jobs/Job.h"                                     // for JOB...
 #include "control/settings/Settings.h"                            // for Set...
 #include "gui/Shadow.h"                                           // for Shadow
@@ -74,17 +75,43 @@ void PreviewJob::finishPaint() {
 }
 
 bool PreviewJob::drawPage() {
-    ConstPageRef page = this->sidebarPreview->page;
-    Document* doc = this->sidebarPreview->sidebar->getControl()->getDocument();
-    DocumentView view;
-    view.setPdfCache(this->params.pdfCache.get());
-    const Layer::Index layer = this->params.layer;
+    Document& doc = *this->sidebarPreview->sidebar->getControl()->getDocument();
+    xoj::view::PdfPart pdf;
+    bool drawn = false;
+    const bool finished = xoj::drawWithPdf(
+            doc, this->params.pdfCache, pdf,
+            [&]() -> std::optional<xoj::view::PdfPartRequest> {
+                auto flags = xoj::view::BACKGROUND_SHOW_ALL;
+                if (this->params.type != RENDER_TYPE_PAGE_PREVIEW) {
+                    if (this->params.type == RENDER_TYPE_PAGE_LAYER && this->params.layer != 0) {
+                        return std::nullopt;
+                    }
+                    flags.forceVisible = xoj::view::FORCE_VISIBLE;
+                }
+                xoj::util::CairoSaveGuard const saveGuard(cr.get());
+                clipToPage();
+                return xoj::view::PdfPartRequest::of(*this->sidebarPreview->page, cr.get(), flags);
+            },
+            [&] { drawn = drawLocked(pdf); });
+    if (!finished || !drawn) {
+        return false;
+    }
 
-    doc->lock_shared();
+    if (this->params.recolor) {
+        xoj::util::CairoSaveGuard const saveGuard(cr.get());
+        this->params.recolor->recolorCurrentCairoRegion(cr.get());
+    }
+    return true;
+}
+
+bool PreviewJob::drawLocked(const xoj::view::PdfPart& pdf) {
+    ConstPageRef page = this->sidebarPreview->page;
+    DocumentView view;
+    view.setPdfPart(&pdf);
+    const Layer::Index layer = this->params.layer;
 
     // The layer can have been deleted since the job was made. Its row is then about to be rebuilt.
     if (layer > page->getLayerCount()) {
-        doc->unlock_shared();
         return false;
     }
     clipToPage();  // The page's size is read under the lock too
@@ -134,12 +161,6 @@ bool PreviewJob::drawPage() {
             break;
     }
 
-    doc->unlock_shared();
-
-    if (this->params.recolor) {
-        xoj::util::CairoSaveGuard const saveGuard(cr.get());
-        this->params.recolor->recolorCurrentCairoRegion(cr.get());
-    }
     return true;
 }
 
