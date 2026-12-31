@@ -101,7 +101,8 @@ public:
 
     Control* getControl();
 
-    void hideAudioMenuItems();
+    /// Audio turned out not to work. The toolbars must not be loaded while this runs
+    void removeAudioItems();
 
     std::string iconName(const char* icon);
 

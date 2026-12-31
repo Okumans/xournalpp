@@ -43,7 +43,9 @@ void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags
     const double width = page->getWidth();
     const double height = page->getHeight();
     if (!bgFlags.forceVisible && !page->isLayerVisible(0)) {
-        TransparentCheckerboardBackgroundView(width, height).draw(cr);
+        if (bgFlags.hidden == HIDDEN_IS_CHECKERBOARD) {
+            TransparentCheckerboardBackgroundView(width, height).draw(cr);
+        }
         return;
     }
 

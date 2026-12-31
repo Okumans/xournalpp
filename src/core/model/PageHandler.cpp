@@ -13,46 +13,38 @@ PageHandler::PageHandler() = default;
 
 PageHandler::~PageHandler() = default;
 
-void PageHandler::addListener(PageListener* l) { this->listeners.push_back(l); }
+void PageHandler::addListener(PageListener* l) { this->listeners.add(l); }
 
 void PageHandler::removeListener(PageListener* l) { this->listeners.remove(l); }
 
 void PageHandler::fireRectChanged(Rectangle<double>& rect) {
-    for (PageListener* pl: this->listeners) { pl->rectChanged(rect); }
+    this->listeners.tell([&](PageListener& pl) { pl.rectChanged(rect); });
 }
 
 void PageHandler::fireRangeChanged(Range& range) {
-    for (PageListener* pl: this->listeners) { pl->rangeChanged(range); }
+    this->listeners.tell([&](PageListener& pl) { pl.rangeChanged(range); });
 }
 
 void PageHandler::fireElementChanged(const Element* elem) {
-    for (PageListener* pl: this->listeners) { pl->elementChanged(elem); }
+    this->listeners.tell([&](PageListener& pl) { pl.elementChanged(elem); });
 }
 
 void PageHandler::fireElementsChanged(const std::vector<const Element*>& elements, Range range) {
-    for (PageListener* pl: this->listeners) {
-        pl->elementsChanged(elements, range);
-    }
+    this->listeners.tell([&](PageListener& pl) { pl.elementsChanged(elements, range); });
 }
 
 void PageHandler::firePageChanged() {
-    for (PageListener* pl: this->listeners) { pl->pageChanged(); }
+    this->listeners.tell([&](PageListener& pl) { pl.pageChanged(); });
 }
 
 void PageHandler::fireLayerListChanged() {
-    for (PageListener* pl: this->listeners) {
-        pl->layerListChanged();
-    }
+    this->listeners.tell([&](PageListener& pl) { pl.layerListChanged(); });
 }
 
 void PageHandler::fireLayerInUseChanged() {
-    for (PageListener* pl: this->listeners) {
-        pl->layerInUseChanged();
-    }
+    this->listeners.tell([&](PageListener& pl) { pl.layerInUseChanged(); });
 }
 
 void PageHandler::fireLayersLookChanged() {
-    for (PageListener* pl: this->listeners) {
-        pl->layersLookChanged();
-    }
+    this->listeners.tell([&](PageListener& pl) { pl.layersLookChanged(); });
 }

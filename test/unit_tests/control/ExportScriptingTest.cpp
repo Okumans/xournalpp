@@ -7,6 +7,7 @@
  */
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -19,6 +20,7 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gtest/gtest.h>
 
+#include "../pdf/PdfFromObjects.h"
 #include "control/Control.h"
 #include "control/ExportHelper.h"
 #include "control/OutputSource.h"
@@ -29,7 +31,9 @@
 #include "model/Point.h"
 #include "model/Stroke.h"
 #include "model/XojPage.h"
+#include "pdf/base/XojPdfPage.h"
 #include "plugin/Plugin.h"
+#include "util/raii/CairoWrappers.h"
 
 #include "DocumentEdit.h"
 #include "filesystem.h"
@@ -353,3 +357,172 @@ TEST(ExportScripting, LuaExportAcceptsPdfSvgAndPngOnly) {
     EXPECT_TRUE(png.transparentAt(5, 5));
 }
 #endif
+
+// A hidden Background layer: the checkerboard which stands for it in the editor is in no export
+
+namespace {
+/// A document over a PDF of one page, filled red, with a link of its own
+void openRedPdf(Document& doc) {
+    ASSERT_TRUE(doc.readPdf(
+            {}, true, true,
+            std::make_unique<std::string>(*xoj::test::pdfFromObjects({
+                    "<< /Type /Catalog /Pages 2 0 R >>",
+                    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 260] /Contents 4 0 R /Annots [5 0 R] >>",
+                    xoj::test::pdfStream("1 0 0 rg 0 0 200 260 re f\n"),
+                    "<< /Type /Annot /Subtype /Link /Rect [10 10 60 30] "
+                    "/A << /S /URI /URI (https://hidden.example.org) >> >>",
+            }))));
+}
+
+void hideBackground(Document& doc, size_t page) {
+    const PageRef p = doc.getPage(page);
+    p->setLayerVisible(xoj::test::writeTo(*p), 0, false);
+}
+
+/// A pixel of a page of a PDF, on white paper
+uint32_t pdfPixel(const fs::path& path, size_t page, int x, int y) {
+    Doc out(0);
+    EXPECT_TRUE(out.doc.readPdf(path, true, false)) << path;
+    const auto pdfPage = out.doc.getPdfPage(page);
+    if (!pdfPage) {
+        ADD_FAILURE() << "no page " << page << " in " << path;
+        return 0;
+    }
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 200, 260), xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+    pdfPage->render(cr.get());
+    cairo_surface_flush(surface.get());
+    uint32_t pixel = 0;
+    std::memcpy(&pixel,
+                cairo_image_surface_get_data(surface.get()) + y * cairo_image_surface_get_stride(surface.get()) + x * 4,
+                sizeof(pixel));
+    return pixel;
+}
+
+size_t linkCount(const fs::path& path, size_t page) {
+    Doc out(0);
+    EXPECT_TRUE(out.doc.readPdf(path, true, false)) << path;
+    return out.doc.getPdfPage(page)->getLinks().size();
+}
+
+constexpr uint32_t WHITE = 0xffffffffU;
+constexpr uint32_t BLACK = 0xff000000U;
+
+const std::vector<PdfExportBackend> BACKENDS = {PdfExportBackend::CAIRO,
+#ifdef ENABLE_QPDF
+                                                PdfExportBackend::QPDF
+#endif
+};
+}  // namespace
+
+TEST(ExportHiddenBackground, anImageWithoutBackgroundIsTransparentThere) {
+    TempDir tmp;
+    Doc d(1);
+    hideBackground(d.doc, 0);
+    image(&d.doc, tmp / "none.png", nullptr, nullptr, 72, -1, -1, EXPORT_BACKGROUND_NONE);
+    const Png png(tmp / "none.png");
+    // Two neighbouring squares of the checkerboard
+    EXPECT_TRUE(png.transparentAt(2, 2));
+    EXPECT_TRUE(png.transparentAt(10, 2));
+
+    image(&d.doc, tmp / "none.svg", nullptr, nullptr, -1, -1, -1, EXPORT_BACKGROUND_NONE);
+    const std::string svg = readFile(tmp / "none.svg");
+    ASSERT_NE(svg.find("<svg"), std::string::npos);
+    // The checkerboard is a repeated picture
+    EXPECT_EQ(svg.find("<pattern"), std::string::npos);
+    EXPECT_EQ(svg.find("<image"), std::string::npos);
+}
+
+TEST(ExportHiddenBackground, anImageWithBackgroundIsWhiteThere) {
+    TempDir tmp;
+    Doc d(1);
+    d.doc.getPage(0)->setBackgroundColor(xoj::test::writeTo(*d.doc.getPage(0)), Color(0x00ff00U));
+    hideBackground(d.doc, 0);
+    for (const auto background: {EXPORT_BACKGROUND_ALL, EXPORT_BACKGROUND_UNRULED}) {
+        image(&d.doc, tmp / "white.png", nullptr, nullptr, 72, -1, -1, background);
+        const Png png(tmp / "white.png");
+        for (int x: {2, 10}) {
+            const guchar* p = gdk_pixbuf_read_pixels(png.pix.get()) + 2 * gdk_pixbuf_get_rowstride(png.pix.get()) +
+                              x * gdk_pixbuf_get_n_channels(png.pix.get());
+            EXPECT_EQ((std::vector<int>{p[0], p[1], p[2], png.alphaAt(x, 2)}), (std::vector<int>{255, 255, 255, 255}))
+                    << x;
+        }
+    }
+}
+
+TEST(ExportHiddenBackground, aPdfShowsNothingOfThePdfPage) {
+    for (const auto backend: BACKENDS) {
+        SCOPED_TRACE(static_cast<int>(backend));
+        TempDir tmp;
+        Doc d(0);
+        openRedPdf(d.doc);
+        hideBackground(d.doc, 0);
+        const auto out = tmp / "out.pdf";
+        // Without and with something drawn on the page
+        for (bool drawn: {false, true}) {
+            if (drawn) {
+                auto* layer = d.doc.getPage(0)->getLayers()[0];
+                addLine(layer, 100);
+            }
+            ExportHelper::exportPdf(OutputSource::headless(d.doc), out, nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                                    backend);
+            EXPECT_EQ(pdfPixel(out, 0, 50, 50), WHITE) << drawn;
+            EXPECT_EQ(pdfPixel(out, 0, 100, 100), drawn ? BLACK : WHITE);
+            EXPECT_EQ(linkCount(out, 0), 0U) << "a link of the hidden PDF page";
+            Doc read(0);
+            ASSERT_TRUE(read.doc.readPdf(out, true, false));
+            EXPECT_EQ(read.doc.getPage(0)->getWidth(), 200);
+            EXPECT_EQ(read.doc.getPage(0)->getHeight(), 260);
+        }
+    }
+}
+
+TEST(ExportHiddenBackground, aPdfPageShownTwiceIsHiddenOnlyWhereItIsHidden) {
+    for (const auto backend: BACKENDS) {
+        SCOPED_TRACE(static_cast<int>(backend));
+        for (size_t hidden: {0U, 1U}) {
+            SCOPED_TRACE(hidden);
+            TempDir tmp;
+            Doc d(0);
+            openRedPdf(d.doc);
+            d.doc.insertPage(xoj::test::writeTo(d.doc), std::make_shared<XojPage>(*d.doc.getPage(0)), 1);
+            hideBackground(d.doc, hidden);
+            const auto out = tmp / "out.pdf";
+            ExportHelper::exportPdf(OutputSource::headless(d.doc), out, nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                                    backend);
+            EXPECT_EQ(pdfPixel(out, hidden, 50, 50), WHITE);
+            EXPECT_EQ(pdfPixel(out, 1 - hidden, 50, 50), 0xffff0000U);
+        }
+    }
+}
+
+TEST(ExportHiddenBackground, layerByLayerAndARangeOfLayersShowNothingThereEither) {
+    TempDir tmp;
+    Doc d(0);
+    openRedPdf(d.doc);
+    const PageRef page = d.doc.getPage(0);
+    addLine(page->getLayers()[0], 100);
+    auto* top = new Layer();
+    addLine(top, 200);
+    addLayerTo(page, top);
+    hideBackground(d.doc, 0);
+    const auto out = tmp / "out.pdf";
+    for (const auto backend: BACKENDS) {
+        pdf(&d.doc, out, nullptr, nullptr, true);
+        ASSERT_EQ(pdfPageCount(out), 2U);
+        EXPECT_EQ(pdfPixel(out, 0, 50, 50), WHITE);
+        EXPECT_EQ(pdfPixel(out, 0, 100, 200), WHITE);
+        EXPECT_EQ(pdfPixel(out, 1, 100, 200), BLACK);
+        ExportHelper::exportPdf(OutputSource::headless(d.doc), out, nullptr, "2", EXPORT_BACKGROUND_ALL, false,
+                                backend);
+        EXPECT_EQ(pdfPixel(out, 0, 50, 50), WHITE);
+        EXPECT_EQ(pdfPixel(out, 0, 100, 100), WHITE);
+        EXPECT_EQ(pdfPixel(out, 0, 100, 200), BLACK);
+    }
+    image(&d.doc, tmp / "range.png", nullptr, "2", 72, -1, -1, EXPORT_BACKGROUND_NONE);
+    const Png png(tmp / "range.png");
+    EXPECT_TRUE(png.transparentAt(50, 50));
+    EXPECT_TRUE(png.transparentAt(100, 100));
+    EXPECT_FALSE(png.transparentAt(100, 200));
+}

@@ -8,6 +8,7 @@
 #include <cstring>  // for strerror
 #include <memory>   // for unique_ptr
 #include <optional>
+#include <set>
 #include <shared_mutex>
 #include <sstream>    // for ostringstream
 #include <stdexcept>  // for runtime_error
@@ -31,8 +32,10 @@
 #include "util/i18n.h"        // for _
 #include "util/safe_casts.h"  // for strict_cast
 
-#include "config.h"      // for PROJECT_STRING
-#include "filesystem.h"  // for path
+#include "QPdfLeftOutPages.h"  // for leaveOutPages
+#include "QPdfNamedTargets.h"  // for NamedTargets
+#include "config.h"            // for PROJECT_STRING
+#include "filesystem.h"        // for path
 
 QPdfExport::QPdfExport(const Document* doc, ProgressListener* progressListener):
         HybridPdfExport(doc, progressListener) {}
@@ -90,6 +93,72 @@ static void reorderBackgrounds(QPDF& background, const std::vector<HybridPdfExpo
     xoj_assert(as_signed(background.getAllPages().size()) ==
                std::count_if(outputPageInfos.begin(), outputPageInfos.end(),
                              [](auto&& a) { return a.pdfBackgroundPageNumber != npos; }));
+}
+
+/// Whether the bookmark leads to one of these pages
+static bool leadsTo(QPDFObjectHandle item, xoj::pdf::NamedTargets& names, const std::set<QPDFObjGen>& pages) {
+    auto target = item.getKey("/Dest");
+    if (auto action = item.getKey("/A"); action.isDictionary() && action.getKey("/S").isNameAndEquals("/GoTo")) {
+        target = action.getKey("/D");
+    }
+    target = names.resolve(target);
+    return target.isArray() && target.getArrayNItems() > 0 && pages.count(target.getArrayItem(0).getObjGen());
+}
+
+/// Makes these the bookmarks below `parent`
+static void setBookmarks(QPDFObjectHandle parent, std::vector<QPDFObjectHandle>& items) {
+    const bool closed = parent.getKey("/Count").isInteger() && parent.getKey("/Count").getIntValue() < 0;
+    for (const char* key: {"/First", "/Last", "/Count"}) {
+        parent.removeKey(key);
+    }
+    if (items.empty()) {
+        return;
+    }
+    long long shown = 0;  // When `parent` is open
+    for (size_t i = 0; i < items.size(); i++) {
+        items[i].replaceKey("/Parent", parent);
+        items[i].removeKey("/Prev");
+        items[i].removeKey("/Next");
+        if (i > 0) {
+            items[i].replaceKey("/Prev", items[i - 1]);
+            items[i - 1].replaceKey("/Next", items[i]);
+        }
+        auto below = items[i].getKey("/Count");
+        shown += 1 + (below.isInteger() ? std::max(below.getIntValue(), 0LL) : 0LL);
+    }
+    parent.replaceKey("/First", items.front());
+    parent.replaceKey("/Last", items.back());
+    parent.replaceKey("/Count", QPDFObjectHandle::newInteger(closed ? -shown : shown));
+}
+
+/// The bookmarks below `parent` without those of the removed pages: the children of such a one take its place
+static std::vector<QPDFObjectHandle> keptBookmarks(QPDFObjectHandle parent, xoj::pdf::NamedTargets& names,
+                                                   const std::set<QPDFObjGen>& removed, std::set<QPDFObjGen>& seen) {
+    std::vector<QPDFObjectHandle> kept;
+    for (auto item = parent.getKey("/First"); item.isDictionary() && seen.insert(item.getObjGen()).second;
+         item = item.getKey("/Next")) {
+        auto below = keptBookmarks(item, names, removed, seen);
+        if (leadsTo(item, names, removed)) {
+            kept.insert(kept.end(), below.begin(), below.end());
+        } else {
+            setBookmarks(item, below);
+            kept.push_back(item);
+        }
+    }
+    return kept;
+}
+
+/// The outline of the background stays as it is, but for the bookmarks of the pages which are not exported: the same
+/// as XojCairoPdfExport::populatePdfOutline makes
+static void removeBookmarks(QPDF& pdf, const std::set<QPDFObjGen>& removed) {
+    auto outlines = pdf.getRoot().getKey("/Outlines");
+    if (removed.empty() || !outlines.isDictionary()) {
+        return;
+    }
+    xoj::pdf::NamedTargets names(pdf);
+    std::set<QPDFObjGen> seen;
+    auto kept = keptBookmarks(outlines, names, removed, seen);
+    setBookmarks(outlines, kept);
 }
 
 /**
@@ -151,7 +220,35 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
             background.processFile(char_cast(pdfFile.u8string().c_str()), pw);  // TODO: UTF8 is ok?
         }
 
+        std::vector<QPDFObjectHandle> originalPages = background.getAllPages();
+
         reorderBackgrounds(background, outputPageInfos);
+
+        // What of the background is left out: before anything is put over its pages
+        std::vector<QPDFObjectHandle> shownPages;
+        std::vector<QPDFObjectHandle> hiddenPages;
+        std::set<QPDFObjGen> removedPages;
+        std::vector<QPDFObjectHandle> removed;
+        for (const auto& info: outputPageInfos) {
+            if (info.pdfBackgroundPageNumber != npos) {
+                auto page = background.getAllPages()[shownPages.size() + hiddenPages.size()];
+                (info.hiddenBackground ? hiddenPages : shownPages).push_back(page);
+            }
+        }
+        {
+            std::set<QPDFObjGen> present;
+            for (auto& page: background.getAllPages()) {
+                present.insert(page.getObjGen());
+            }
+            for (auto& page: originalPages) {
+                if (!present.count(page.getObjGen())) {
+                    removed.push_back(page);
+                    removedPages.insert(page.getObjGen());
+                }
+            }
+        }
+        removeBookmarks(background, removedPages);
+        xoj::pdf::leaveOutPages(background, shownPages, removed, hiddenPages);
 
         // Prepare xobjects representing the pages in the overlay document
         std::vector<QPDFObjectHandle> overlaysAsXObjects;
