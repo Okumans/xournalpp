@@ -132,7 +132,7 @@ TEST(ProcessInputTest, theProgramIsLookedForInThePathOfTheApplication) {
     g_setenv("PATH", (folder + G_SEARCHPATH_SEPARATOR_S + before).c_str(), true);
     BackgroundProcess::Request request;
     request.argv = {"talker", "print", "found"};
-    request.env = {{"PATH", "/nowhere"}};
+    request.env = {{"PATH", before}};  // It is not there. On Windows the program finds its libraries by this PATH
     request.folder = fs::temp_directory_path();
     std::optional<BackgroundProcess::Result> result;
     std::string error;
