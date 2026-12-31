@@ -802,6 +802,33 @@ TEST(PdfOperations, ASecondSaveOfTheSamePagesTakesThePrunedPdfFromTheCache) {
 }
 #endif
 
+TEST(PdfOperations, InsertingPdfPagesIntoANotebookWithoutAPdfMakesOneAndIsOneUndoStep) {
+    TempFileGuard other(fs::temp_directory_path() / "xopp_test_insert_first_other.pdf");
+    TempFileGuard out(fs::temp_directory_path() / "xopp_test_insert_first_out.xopp");
+    writeAsymmetricTestPdf(other.path, 2);  // widths 200, 240
+    ControlFixture f;
+    f.doc()->addPage(xoj::test::writeTo(*f.doc()), std::make_shared<XojPage>(100.0, 50.0));
+    const auto before = f.pages();
+
+    ASSERT_EQ(f.control->getPageController().insertPdfPages(other.path, {1}, 1), "");
+    ASSERT_EQ(f.doc()->getPageCount(), 2U);
+    EXPECT_EQ(f.doc()->getPdfPageCount(), 1U);
+    EXPECT_EQ(pdfWidthsOfPages(*f.doc()), (std::vector<long>{-1, 240}));
+    const auto inserted = f.pages();
+
+    auto* undo = f.control->getUndoRedoHandler();
+    undo->undo();
+    EXPECT_EQ(f.pages(), before);
+    EXPECT_FALSE(undo->canUndo()) << "one gesture is one undo step";
+    EXPECT_EQ(f.doc()->getPdfPageCount(), 0U);
+    undo->redo();
+    EXPECT_EQ(f.pages(), inserted);
+    auto reloaded = saveAndReload(*f.doc(), out.path);
+    ASSERT_TRUE(reloaded);
+    EXPECT_EQ(reloaded->getPageCount(), 2U);
+    EXPECT_EQ(reloaded->getPdfPageCount(), 1U);
+}
+
 TEST(PdfOperations, InsertingPdfPagesIsRefusedWhileTheOwnPdfIsMissing) {
     TempFileGuard other(fs::temp_directory_path() / "xopp_test_insert_missing_other.pdf");
     writeAsymmetricTestPdf(other.path, 2);
