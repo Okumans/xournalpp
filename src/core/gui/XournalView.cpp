@@ -8,15 +8,16 @@
 #include <optional>   // for optional
 #include <shared_mutex>
 #include <unordered_set>
+#include <utility>  // for exchange
 
 #include <gdk/gdk.h>         // for GdkEventKey, GDK_SHIF...
 #include <gdk/gdkkeysyms.h>  // for GDK_KEY_Page_Down
 #include <glib-object.h>     // for g_object_ref_sink
 #include <gtk/gtk.h>
 
-#include "control/Control.h"       // for Control
-#include "control/LinkFollower.h"  // for LinkFollower
-#include "control/PdfCache.h"      // for PdfCache
+#include "control/Control.h"         // for Control
+#include "control/LinkFollower.h"    // for LinkFollower
+#include "control/PdfCache.h"        // for PdfCache
 #include "control/PdfPageDrawing.h"  // for drawWithPdf
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"             // for ToolHandler
@@ -1156,7 +1157,8 @@ void XournalView::retirePageView(XojPageView& view) {
 }
 
 void XournalView::pageDeleted(size_t page) {
-    const size_t currentPageNo = control->getCurrentPageNo();
+    // The selection of a page is held back while pages are announced: with several, ours is the newer number
+    const size_t currentPageNo = this->pageAfterDeletion.value_or(control->getCurrentPageNo());
 
     if (page < viewPages.size()) {
         retirePageView(*viewPages[page]);
@@ -1179,12 +1181,17 @@ void XournalView::pageDeleted(size_t page) {
         layoutPages();
     }
 
-    if (currentPageNo > page) {
-        control->getScrollHandler()->scrollToPage(currentPageNo - 1);
-    } else {
-        control->getScrollHandler()->scrollToPage(currentPageNo);
-    }
+    // Not scrolled to yet: the zoom, which may fit the page's width, follows the selection only after this
+    this->pageAfterDeletion = currentPageNo > page ? currentPageNo - 1 : currentPageNo;
     this->syncMediaAnimations();
+}
+
+void XournalView::pageListChanged() {
+    const auto page = std::exchange(this->pageAfterDeletion, std::nullopt);
+    if (page && !this->viewPages.empty()) {
+        // The page which has the place of the one shown, or the last one if there is none
+        control->getScrollHandler()->scrollToPage(std::min(*page, this->viewPages.size() - 1));
+    }
 }
 
 void XournalView::pageMoved(size_t oldPos, size_t newPos) {
