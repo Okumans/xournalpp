@@ -10,6 +10,7 @@
 #include <gtk/gtk.h>  // for GtkButton, GtkOverlay
 
 #include "model/LinkTarget.h"       // for LinkTargetPtr
+#include "model/PageRef.h"          // for PageRef
 #include "pdf/base/XojPdfPage.h"    // for XojPdfPageSelectionStyle
 #include "util/Color.h"             // for Color
 #include "util/raii/AliveFlag.h"    // for AliveFlag
@@ -58,7 +59,9 @@ public:
     void clearSelection();
 
     /// Create a new selection (without any visual effects)
-    const PdfElemSelection* newSelection(double x, double y);
+    /// Starts a selection of the text of the PDF page which `page` shows. nullptr, and no selection, if it has none
+    /// which can be read
+    const PdfElemSelection* newSelection(double x, double y, const PageRef& page);
 
     /// Returns true iff a PDF element is selected;
     bool hasSelection() const;

@@ -61,8 +61,8 @@ void LinkFollower::offerWayBack(size_t pageBefore, size_t page) {
     if (!win || !win->getToastOverlay() || page == pageBefore) {
         return;
     }
-    AdwToast* toast =
+    const xoj::gui::Toast toast =
             xoj::gui::showToast(win->getToastOverlay(), FS(_F("Page {1}") % static_cast<int64_t>(page + 1)), 4);
-    adw_toast_set_button_label(toast, _("Back"));
-    adw_toast_set_action_name(toast, (std::string("win.") + Action_toString(Action::NAVIGATE_BACK)).c_str());
+    adw_toast_set_button_label(toast.get(), _("Back"));
+    adw_toast_set_action_name(toast.get(), (std::string("win.") + Action_toString(Action::NAVIGATE_BACK)).c_str());
 }

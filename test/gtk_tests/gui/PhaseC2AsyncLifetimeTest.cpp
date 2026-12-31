@@ -389,8 +389,11 @@ TEST_F(PhaseC2AsyncLifetimeTest, ShortcutSheetAndPdfFloatingToolboxTeardownAndNu
         g_signal_emit_by_name(switchBtn, "clicked");
     }
     // Repositioning while visible must not double-toggle.
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
+            fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf")), false, 0, [](bool) {});
+    drainMainContext(20);
     if (auto* pageView = window->getXournal()->getViewFor(0); pageView != nullptr) {
-        toolbox->newSelection(10.0, 10.0);
+        toolbox->newSelection(10.0, 10.0, control->getCurrentPage());
         toolbox->show(20, 20);
         toolbox->show(40, 40);
         toolbox->clearSelection();

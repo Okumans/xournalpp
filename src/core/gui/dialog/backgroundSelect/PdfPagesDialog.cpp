@@ -55,7 +55,10 @@ PdfPagesDialog::PdfPagesDialog(GladeSearchpath* gladeSearchPath, Document* doc, 
             flowBox, sizes, MAX_THUMBNAIL,
             // PDF pages may be rendered from any thread: they share a mutex with their document
             [pages = std::move(pages)]() -> xoj::popup::PageThumbnailGrid::Renderer {
-                return [pages](size_t n, cairo_t* cr) { pages[n]->render(cr); };
+                return [pages](size_t n, cairo_t* cr, xoj::util::LeavableThread::Owner& owner) {
+                    // If the grid is gone, its state ends the thread
+                    (void)owner.workWithout([&] { pages[n]->render(cr); });
+                };
             },
             [] {});
     for (size_t i = 0; i < this->used.size(); i++) {

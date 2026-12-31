@@ -3,8 +3,7 @@
 #include <utility>  // for move
 
 #include "control/settings/Settings.h"  // for Settings, SElement, SAttribute
-#include "gui/form/Field.h"             // for find
-#include "util/Json.h"                  // for parse, write
+#include "util/Json.h"                  // for find, parse, write
 #include "util/StringUtils.h"           // for StringUtils, char_cast
 
 namespace json = xoj::json;
@@ -46,7 +45,7 @@ std::optional<std::string> realOf(const json::Value& note) {
     if (!table) {
         return textOf(note);
     }
-    const auto* bytes = xoj::form::find(*table, "base64");
+    const auto* bytes = json::find(*table, "base64");
     const auto text = bytes ? textOf(*bytes) : std::nullopt;
     if (!text) {
         return std::nullopt;

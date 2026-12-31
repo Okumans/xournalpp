@@ -3,10 +3,13 @@
 namespace xoj::gui {
 
 namespace {
-AdwToast* show(AdwToastOverlay* overlay, AdwToast* toast, unsigned seconds) {
+/// Where a long toast keeps what its lines have to fit into (a GWeakRef: the toast may outlive it)
+constexpr const char* ROOM = "xoj-toast-room";
+
+/// The overlay takes the reference of adw_toast_new()
+void show(AdwToastOverlay* overlay, AdwToast* toast, unsigned seconds) {
     adw_toast_set_timeout(toast, seconds);
     adw_toast_overlay_add_toast(overlay, toast);
-    return toast;
 }
 
 /**
@@ -44,17 +47,32 @@ void fitLines(GtkWidget* label, GtkWidget* overlay) {
 }
 }  // namespace
 
-AdwToast* showToast(AdwToastOverlay* overlay, const std::string& text, unsigned seconds) {
-    if (!overlay) {
-        return nullptr;
+void Toast::setText(const std::string& text) const {
+    GtkWidget* label = adw_toast_get_custom_title(toast.get());
+    if (!label) {
+        adw_toast_set_title(toast.get(), text.c_str());
+        return;
     }
-    AdwToast* toast = adw_toast_new("");
-    adw_toast_set_use_markup(toast, false);
-    adw_toast_set_title(toast, text.c_str());
-    return show(overlay, toast, seconds);
+    gtk_label_set_text(GTK_LABEL(label), text.c_str());
+    auto* room = static_cast<GWeakRef*>(g_object_get_data(G_OBJECT(toast.get()), ROOM));
+    if (auto* widget = static_cast<GtkWidget*>(g_weak_ref_get(room))) {
+        fitLines(label, widget);
+        g_object_unref(widget);
+    }
 }
 
-AdwToast* newLongToast(GtkWidget* room, const std::string& text, unsigned seconds) {
+Toast showToast(AdwToastOverlay* overlay, const std::string& text, unsigned seconds) {
+    if (!overlay) {
+        return {};
+    }
+    Toast toast(adw_toast_new(""));
+    adw_toast_set_use_markup(toast.get(), false);
+    toast.setText(text);
+    show(overlay, toast.get(), seconds);
+    return toast;
+}
+
+Toast newLongToast(GtkWidget* room, const std::string& text, unsigned seconds) {
     // The title of a toast is one line, and cut at its end
     GtkWidget* label = gtk_label_new(text.c_str());
     gtk_label_set_wrap(GTK_LABEL(label), true);
@@ -64,24 +82,24 @@ AdwToast* newLongToast(GtkWidget* room, const std::string& text, unsigned second
     gtk_widget_set_margin_top(label, 8);
     gtk_widget_set_margin_bottom(label, 8);
     fitLines(label, room);
-    AdwToast* toast = adw_toast_new("");
-    adw_toast_set_custom_title(toast, label);
-    adw_toast_set_timeout(toast, seconds);
-    return toast;
+    AdwToast* made = adw_toast_new("");
+    adw_toast_set_custom_title(made, label);
+    adw_toast_set_timeout(made, seconds);
+    auto* kept = g_new0(GWeakRef, 1);
+    g_weak_ref_init(kept, room);
+    g_object_set_data_full(G_OBJECT(made), ROOM, kept, [](gpointer ref) {
+        g_weak_ref_clear(static_cast<GWeakRef*>(ref));
+        g_free(ref);
+    });
+    return Toast(made);
 }
 
-void setLongToastText(AdwToast* toast, GtkWidget* room, const std::string& text) {
-    GtkWidget* label = adw_toast_get_custom_title(toast);
-    gtk_label_set_text(GTK_LABEL(label), text.c_str());
-    fitLines(label, room);
-}
-
-AdwToast* showLongToast(AdwToastOverlay* overlay, const std::string& text, unsigned seconds) {
+Toast showLongToast(AdwToastOverlay* overlay, const std::string& text, unsigned seconds) {
     if (!overlay) {
-        return nullptr;
+        return {};
     }
-    AdwToast* toast = newLongToast(GTK_WIDGET(overlay), text, seconds);
-    adw_toast_overlay_add_toast(overlay, toast);
+    Toast toast = newLongToast(GTK_WIDGET(overlay), text, seconds);
+    adw_toast_overlay_add_toast(overlay, toast.get());
     return toast;
 }
 

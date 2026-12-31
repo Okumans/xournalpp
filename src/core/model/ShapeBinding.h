@@ -17,8 +17,10 @@
 #include <utility>        // for pair
 #include <vector>         // for vector
 
-#include "util/Point.h"  // for Point
-#include "util/Range.h"  // for Range
+#include "util/Matrix.h"     // for Matrix
+#include "util/Point.h"      // for Point
+#include "util/Range.h"      // for Range
+#include "util/Rectangle.h"  // for Rectangle
 
 #include "ShapeGeometry.h"  // for OutlinePath
 #include "ShapeTypes.h"     // for ShapeId
@@ -47,8 +49,14 @@ struct BindTargetGeometry {
     double angle = 0.0;
 };
 
-/// Returns the binding geometry for a closed Shape (opacity > 0), non-empty Text, loaded TexImage, or sized Image.
+/// Returns the binding geometry of an element whose kind has one (ElementKind::bindTarget()): a closed Shape
+/// (opacity > 0), non-empty Text, loaded TexImage or sized Image
 std::optional<BindTargetGeometry> bindTargetGeometry(const Element& e);
+
+/// The geometry of an element which is bound to at a box: `localRect`, `pad` larger on every side, as `m` places it.
+/// Nothing for id 0 or an empty box
+std::optional<BindTargetGeometry> rectBindTarget(ShapeId id, const xoj::util::Matrix& m,
+                                                 const xoj::util::Rectangle<double>& localRect, double pad);
 
 /**
  * Projects `cursorPos` onto the closest point on `target`'s outline and returns normalized coordinates (u, v) in

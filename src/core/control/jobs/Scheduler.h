@@ -18,6 +18,7 @@
 #include <condition_variable>  // for condition_variable
 #include <cstdint>             // for uint64_t
 #include <deque>               // for deque
+#include <functional>          // for function
 #include <mutex>               // for mutex
 #include <string>              // for string
 
@@ -94,7 +95,8 @@ public:
      */
     void unlock();
 
-    /// Waits for the running render job, and holds the next one back. The background jobs carry on.
+    /// Waits for the running render job, unless that is at work outside of the lane, which it cannot come back to then.
+    /// Holds the next one back. The background jobs carry on.
     void lockRenderLane();
     void unlockRenderLane();
 
@@ -131,17 +133,34 @@ private:
 
 protected:
     /**
-     * Lock order: schedulerMutex, jobQueueMutex, jobRunningMutex. Nobody holds a jobRunningMutex while waiting for
-     * another of these, except a running job that adds a job (jobQueueMutex).
+     * Lock order: schedulerMutex, jobQueueMutex. The worker has the schedulerMutex of its lane while it executes a job,
+     * except for the work in runOutside(). What the job of a lane does is protected by the jobQueueMutex alone, so that
+     * whoever asks for it and then waits misses no change: the waits on jobCond give that mutex back.
      */
     struct Lane {
         GThread* thread = nullptr;
         std::mutex schedulerMutex{};
-        std::mutex jobRunningMutex{};
         std::condition_variable queueCond{};
-        /// getSource() of the job taken last. Protected by jobQueueMutex
-        void* runningSource = nullptr;
+
+        /// A job was taken from the queue and is not done, whether it is in the lane or outside. Never in no queue and
+        /// not here either
+        bool hasJob = false;
+        /// The job is in runOutside(), and uses nothing of its source
+        bool isOutside = false;
+        /// getSource() of the job. Null if there is none, and as soon as the source is removed: the job is told so when
+        /// it leaves runOutside(), wherever it was at the removal
+        void* source = nullptr;
+        /// How many jobs are done
+        uint64_t jobsDone = 0;
+        /// The job is done, or has gone outside
+        std::condition_variable jobCond{};
     };
+
+    /// With the jobQueueMutex locked, which has taken the job from the queue
+    void takeLocked(Lane& lane, Job* job);
+    void execute(Lane& lane, Job* job);
+    /// The running job of the lane gives back the mutexes of it for this work. See Job::runOutsideLane()
+    bool runOutside(Lane& lane, const std::function<void()>& work);
 
     Lane renderLane{};
     Lane backgroundLane{};

@@ -22,12 +22,14 @@ static void paintMissingPage(cairo_t* cr, double pageWidth, double pageHeight) {
     std::string strMissing = _("PDF background missing");
 
     cairo_text_extents(cr, strMissing.c_str(), &extents);
+    cairo_new_path(cr);
     cairo_move_to(cr, pageWidth / 2 - extents.width / 2, pageHeight / 2 - extents.height / 2);
     cairo_text_path(cr, strMissing.c_str());
+    cairo_fill(cr);
 }
 
-std::optional<PdfPartRequest> PdfPartRequest::of(const XojPage& page, cairo_t* cr, const BackgroundFlags& flags) {
-    if (!flags.showPDF || !page.getBackgroundType().isPdfPage() || (!flags.forceVisible && !page.isLayerVisible(0))) {
+std::optional<PdfPartRequest> PdfPartRequest::of(const XojPage& page, cairo_t* cr, VisibilityTreatment visibility) {
+    if (!page.getBackgroundType().isPdfPage() || (!visibility && !page.isLayerVisible(0))) {
         return std::nullopt;
     }
     cairo_matrix_t matrix = {0};
@@ -42,14 +44,16 @@ std::optional<PdfPartRequest> PdfPartRequest::of(const XojPage& page, cairo_t* c
     return PdfPartRequest{page.getPdfPageNr(), matrix.xx * scaleX, clip, page.getWidth(), page.getHeight()};
 }
 
-PdfPart::PdfPart(PdfPartRequest request, std::shared_ptr<const Mask> picture):
-        request(std::move(request)), picture(std::move(picture)) {}
+PdfPart::PdfPart(PdfPartRequest request, std::shared_ptr<const Mask> picture, XojPdfDocument pdf):
+        request(std::move(request)), picture(std::move(picture)), pdf(std::move(pdf)) {}
 
 bool PdfPart::fits(const PdfPartRequest& other) const {
     return request && request->pdfPageNo == other.pdfPageNo && request->zoom == other.zoom &&
            request->pageWidth == other.pageWidth && request->pageHeight == other.pageHeight &&
            coversArea(request->clip, other.clip);
 }
+
+bool PdfPart::isOf(const XojPdfDocument& other) const { return this->pdf == other; }
 
 void PdfPart::paintTo(cairo_t* cr, double pageWidth, double pageHeight) const {
     if (!picture) {
