@@ -24,6 +24,7 @@
 #include "util/StringUtils.h"  // for char_cast
 
 #include "PdfPageTransformer.h"  // for PdfPageTransformer
+#include "QPdfLeftOutPages.h"    // for leaveOutPages
 #include "QPdfNamedTargets.h"    // for NamedTargets
 #endif
 
@@ -116,6 +117,13 @@ auto PdfDocumentEditor::appendPagesFromFile(const PdfBytes& base, const fs::path
             resolveLinks(sourcePages[n], names, taken);
         }
 
+        std::vector<QPDFObjectHandle> wanted;
+        std::vector<QPDFObjectHandle> others;
+        for (auto& page: sourcePages) {
+            (taken.count(page.getObjectHandle().getObjGen()) ? wanted : others).push_back(page.getObjectHandle());
+        }
+        xoj::pdf::leaveOutPages(from, wanted, others);
+
         PdfEditResult res;
         for (size_t n: pages) {
             helper.addPage(pageAt(sourcePages, n), false);
@@ -170,13 +178,17 @@ auto PdfDocumentEditor::pruneToPages(const PdfBytes& base, const std::vector<siz
         if (pages.size() == allPages.size()) {
             return base;
         }
+        std::vector<QPDFObjectHandle> kept;
+        std::vector<QPDFObjectHandle> removed;
         for (size_t n = 0; n < allPages.size(); ++n) {
-            if (!std::binary_search(pages.begin(), pages.end(), n)) {
+            if (std::binary_search(pages.begin(), pages.end(), n)) {
+                kept.push_back(allPages[n].getObjectHandle());
+            } else {
+                removed.push_back(allPages[n].getObjectHandle());
                 helper.removePage(allPages[n]);
-                // Bookmarks and links still refer to the page: without this, its content would stay in the file
-                pdf.replaceObject(allPages[n].getObjectHandle().getObjGen(), QPDFObjectHandle::newNull());
             }
         }
+        leaveOutPages(pdf, kept, removed);
         return write(pdf);
     } catch (const std::exception& e) {
         if (errorMessage) {
