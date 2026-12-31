@@ -1265,7 +1265,11 @@ void XojPageView::repaintArea(double x1, double y1, double x2, double y2) const 
                                                   ceil_cast<int>(x2 * zoom), ceil_cast<int>(y2 * zoom));
 }
 
-void XojPageView::flagDirtyRegion(const Range& rg) const { repaintArea(rg.minX, rg.minY, rg.maxX, rg.maxY); }
+void XojPageView::flagDirtyRegion(const Range& rg) const {
+    if (!rg.empty()) {  // It is for what a view shows of a page which is out of sight
+        repaintArea(rg.minX, rg.minY, rg.maxX, rg.maxY);
+    }
+}
 
 void XojPageView::drawAndDeleteToolView(xoj::view::ToolView* v, const Range& rg) {
     if (v->isViewOf(this->inputHandler.get())) {

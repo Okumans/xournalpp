@@ -415,6 +415,21 @@ TEST_F(VerticalSpaceGesture, controlMovesWhatLiesAbove) {
     EXPECT_DOUBLE_EQ(below->getPoint(0).y, 300);
 }
 
+/// The keyboard still reaches the gesture when the page has been scrolled away, or is not laid out yet
+TEST_F(VerticalSpaceGesture, controlTurnsItOnAPageOutOfSight) {
+    Stroke* above = addStroke(100);
+    choose(TOOL_VERTICAL_SPACE);
+    view->onButtonPressEvent(pos(100, 200));
+    view->setIsVisible(false);
+    ASSERT_TRUE(view->getVisiblePart().empty());
+    KeyEvent key{};
+    key.keyval = GDK_KEY_Control_L;
+    EXPECT_TRUE(view->onKeyPressEvent(key));
+    view->onMotionNotifyEvent(pos(100, 180));
+    view->onButtonReleaseEvent(pos(100, 180));
+    EXPECT_DOUBLE_EQ(above->getPoint(0).y, 80);
+}
+
 TEST_F(VerticalSpaceGesture, aCancelledSequenceKeepsTheMove) {
     Stroke* below = addStroke(300);
     choose(TOOL_VERTICAL_SPACE);
