@@ -149,6 +149,27 @@ protected:
         const auto at = boundsIn(content(), window);
         return Picture(window).at(static_cast<int>(at.origin.x) + 2, static_cast<int>(at.origin.y) + 2);
     }
+    /// The line around each refused control, against what is beside it. A switch is red all over
+    void expectOutlines(const std::string& theme) {
+        const Rgb panel = panelColor();
+        const Picture picture(content());
+        size_t checked = 0;
+        std::function<void(GtkWidget*)> visit = [&](GtkWidget* w) {
+            if (gtk_widget_has_css_class(w, "field-refused") && !GTK_IS_SWITCH(w) && gtk_widget_get_mapped(w)) {
+                const auto at = boundsIn(w, content());
+                const int left = static_cast<int>(at.origin.x);
+                const int y = static_cast<int>(at.origin.y + at.size.height / 2);
+                EXPECT_GE(contrast(picture.at(left - 1, y, panel), picture.at(left - 4, y, panel)), 3.0)
+                        << theme << " " << gtk_widget_get_css_name(w) << " at " << left << " " << y;
+                ++checked;
+            }
+            for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+                visit(c);
+            }
+        };
+        visit(content());
+        EXPECT_GT(checked, 40U) << theme;
+    }
     /// The text of each label whose text is made of full blocks, against what is beside it
     void expectReadable(double least, const std::function<bool(const std::string&)>& which = {}) {
         const Rgb panel = panelColor();
@@ -342,6 +363,12 @@ set(all)
         };
         visit(content(), "");
         EXPECT_GT(checked, 100U);
+        expectOutlines(dark ? "dark" : "light");
+        xoj::blocks::showColors(dark, true);
+        runMainLoop(200);
+        expectOutlines("high contrast");
+        xoj::blocks::showColors(dark, false);
+        runMainLoop(200);
     }
 }
 

@@ -142,6 +142,11 @@ void FieldRow::useTextOf(GtkWidget* editable) {
 
 void FieldRow::markRefused(GtkWidget* message) {
     auto* accessible = GTK_ACCESSIBLE(getControl());
+    // The line goes around what is drawn with the corners: of a drop down, and of a button which opens a dialog, that is
+    // the button inside of it
+    GtkWidget* first = gtk_widget_get_first_child(row.get());
+    GtkWidget* drawn = first && GTK_IS_BUTTON(first) && !GTK_IS_BUTTON(row.get()) ? first : row.get();
+    (message ? gtk_widget_add_css_class : gtk_widget_remove_css_class)(drawn, "field-refused");
     if (message) {
         gtk_widget_add_css_class(row.get(), "error");
         gtk_accessible_update_state(accessible, GTK_ACCESSIBLE_STATE_INVALID, GTK_ACCESSIBLE_INVALID_TRUE, -1);

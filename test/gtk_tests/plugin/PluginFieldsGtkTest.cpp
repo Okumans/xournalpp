@@ -609,6 +609,42 @@ TEST_F(PluginFields, aSettingFollowsThePreferences) {
     EXPECT_EQ(typed("text word"), "Final");
 }
 
+/// Each kind, so that a new one cannot be forgotten: what is refused is marked, and nothing of it gets another size
+TEST_F(PluginFields, aRefusedControlOfEveryKindHasTheMarkAndKeepsItsSize) {
+    std::string content;
+    for (const xoj::form::FieldKind& kind: xoj::form::fieldKinds()) {
+        std::string f = SAMPLES.at(std::string(kind.name));
+        f.insert(f.rfind('}'), ", check = function() return 'no' end ");
+        content += f + ",\n";
+    }
+    startWith(withBlocks("set{" + content +
+                         "{ kind = 'button', id = 'all', label = 'Check', needsValid = true, run = print } }"));
+    const auto marked = [&](const std::string& key) {
+        return findWidget(block(key), [](GtkWidget* w) { return gtk_widget_has_css_class(w, "field-refused"); });
+    };
+    const auto control = [&](const std::string& key) {
+        GtkWidget* b = block(key);
+        // The name, then the control
+        return gtk_widget_get_next_sibling(gtk_widget_get_first_child(b));
+    };
+    std::map<std::string, std::pair<int, int>> sizes;
+    for (const xoj::form::FieldKind& kind: xoj::form::fieldKinds()) {
+        const std::string key = std::string(kind.name) + " " + std::string(kind.name);
+        EXPECT_FALSE(marked(key)) << key;
+        sizes[key] = {gtk_widget_get_width(control(key)), gtk_widget_get_height(control(key))};
+    }
+    runMainLoop(600);  // A button which has just appeared takes no click
+    g_signal_emit_by_name(findWidget(block("button all"), [](GtkWidget* w) { return GTK_IS_BUTTON(w); }), "clicked");
+    settle();
+    for (const auto& [key, size]: sizes) {
+        SCOPED_TRACE(key);
+        EXPECT_EQ(messageOf(key), "no");
+        EXPECT_TRUE(marked(key));
+        EXPECT_EQ(gtk_widget_get_width(control(key)), size.first);
+        EXPECT_EQ(gtk_widget_get_height(control(key)), size.second);
+    }
+}
+
 TEST_F(PluginFields, at180PixelsAndWithLargeTextAndRightToLeft) {
     startWith(withBlocks(R"LUA(
 set{ { kind = 'number', id = 'from', label = 'From', default = -10 },
