@@ -192,9 +192,11 @@ TEST(ListenerRoundsTest, undoRedoHandler) {
     for (char c: {'a', 'b', 'c'}) {
         join(c);
     }
-    ears[0]->then = [&] {
+    ears[0]->then = [&, grown = false]() mutable {
         told += 'a';
-        ears[0]->then = [&told] { told += 'a'; };
+        if (std::exchange(grown, true)) {
+            return;
+        }
         for (char c: std::string("defghij")) {
             join(c);
         }
