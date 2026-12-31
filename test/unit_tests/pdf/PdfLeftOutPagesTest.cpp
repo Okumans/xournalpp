@@ -333,11 +333,11 @@ TEST(LeftOutPagesKeep, whatTheOtherPagesUse) {
 
     QPDF out;
     out.processMemoryFile("pruned", pruned->data(), pruned->size());
-    const auto pages = out.getAllPages();
+    auto pages = out.getAllPages();
     ASSERT_EQ(pages.size(), 2U);
     auto annotations = pages[0].getKey("/Annots");
     xoj::pdf::NamedTargets names(out);
-    const auto target = names.resolve(annotations.getArrayItem(0).getKey("/Dest"));
+    auto target = names.resolve(annotations.getArrayItem(0).getKey("/Dest"));
     ASSERT_TRUE(target.isArray());
     EXPECT_EQ(target.getArrayItem(0).getObjGen(), pages[1].getObjGen()) << "the link to page 2";
     EXPECT_EQ(out.getRoot().getKey("/AcroForm").getKey("/Fields").getArrayNItems(), 1);
