@@ -344,6 +344,26 @@ set{ { kind = 'number', id = 'from', label = 'To', min = -10, max = 10, default 
     }
 }
 
+/// One of them has a name which does not fit beside it: then all of a group stand below their names, also the others
+TEST_F(PluginFields, numbersWhichFollowEachOtherStandAlike) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'number', id = 'a', label = 'At', min = 1, max = 40, default = 1 },
+     { kind = 'number', id = 'b', label = 'Extraordinarily', min = 1, max = 40, default = 2 },
+     { kind = 'label', id = 'l', text = 'Another group' },
+     { kind = 'number', id = 'c', label = 'At', min = 1, max = 40, default = 3 } }
+)LUA"));
+    setWidth(180);
+    const auto beside = [&](const std::string& key) {
+        GtkWidget* number = inField(key, [](GtkWidget* w) { return GTK_IS_SPIN_BUTTON(w); });
+        graphene_rect_t at;
+        EXPECT_TRUE(gtk_widget_compute_bounds(number, block(key), &at));
+        return at.origin.x > 0;
+    };
+    EXPECT_FALSE(beside("number b")) << "the long name leaves no room";
+    EXPECT_FALSE(beside("number a")) << "as the one below it";
+    EXPECT_TRUE(beside("number c")) << "it is alone";
+}
+
 TEST_F(PluginFields, valuesAreThereWithoutAWidget) {
     startWith(withBlocks(TYPING));
     control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
