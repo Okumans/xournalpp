@@ -975,7 +975,7 @@ void Plugin::fireTimer(int id) {
     }
 }
 
-int Plugin::startProcess(const BackgroundProcess::Request& request, std::shared_ptr<const LuaFunction> onDone,
+int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin::ScriptProcess::Functions functions,
                          std::string& error) {
     if (closing || stoppedBackgroundWork) {
         return 0;
@@ -987,9 +987,20 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, std::shared_
     host.deliverLater = [this, id](xoj::util::GSourceURef& source) {
         retryWhenFree(source, [this, id]() {
             if (const auto it = processes.find(id); it != processes.end()) {
-                it->second->deliver();
+                it->second->resumeDelivery();
             }
         });
+    };
+    host.call = [this](const LuaFunction& run, const Piece& piece, bool isLine, bool report) {
+        if (!lua || !valid || closing) {
+            return true;
+        }
+        run.push(lua.get());
+        lua_pushlstring(lua.get(), piece.text.data(), piece.text.size());
+        if (isLine) {
+            lua_pushboolean(lua.get(), piece.cut);
+        }
+        return runCallback(isLine ? 2 : 1, report);
     };
     host.tell = [this](const LuaFunction& run, const BackgroundProcess::Result& result) {
         if (lua && valid && !closing) {
@@ -999,7 +1010,7 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, std::shared_
         }
     };
     host.over = [this, id]() { processes.erase(id); };
-    auto process = xoj::plugin::ScriptProcess::start(request, std::move(onDone), std::move(host), error);
+    auto process = xoj::plugin::ScriptProcess::start(request, std::move(functions), std::move(host), error);
     if (!process) {
         return 0;
     }

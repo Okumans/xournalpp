@@ -56,13 +56,14 @@ struct ReadThread::State {
     std::condition_variable changed;
     bool waiting = false;  ///< Bytes are on their way to the other thread
     bool stopped = false;  ///< Set by the other thread, which is the only one to call `take` and `ended`
+    bool paused = false;   ///< Of the other thread only
     std::shared_ptr<void> keep;
     Post post;
-    std::function<void(std::string_view)> take;
+    std::function<bool(std::string_view)> take;
     std::function<void()> ended;
 };
 
-ReadThread::ReadThread(void* handle, std::shared_ptr<void> keep, Post post, std::function<void(std::string_view)> take,
+ReadThread::ReadThread(void* handle, std::shared_ptr<void> keep, Post post, std::function<bool(std::string_view)> take,
                        std::function<void()> ended):
         state(std::make_shared<State>()) {
     state->keep = std::move(keep);
@@ -83,12 +84,15 @@ ReadThread::ReadThread(void* handle, std::shared_ptr<void> keep, Post post, std:
             state->waiting = true;
             lock.unlock();
             state->post([state, bytes = std::string(buffer.data(), size)] {
-                if (!state->stopped) {
-                    state->take(bytes);
+                if (state->stopped) {
+                    return;
                 }
-                const std::lock_guard lock(state->mutex);
-                state->waiting = false;
-                state->changed.notify_all();
+                state->paused = !state->take(bytes);
+                if (!state->paused) {
+                    const std::lock_guard lock(state->mutex);
+                    state->waiting = false;
+                    state->changed.notify_all();
+                }
             });
             lock.lock();
             state->changed.wait(lock, [&] { return !state->waiting || state->stopped; });
@@ -111,6 +115,15 @@ ReadThread::~ReadThread() {
         state->changed.notify_all();
     }
     endThread(thread);
+}
+
+bool ReadThread::isPaused() const { return state->paused; }
+
+void ReadThread::resume() {
+    state->paused = false;
+    const std::lock_guard lock(state->mutex);
+    state->waiting = false;
+    state->changed.notify_all();
 }
 
 struct WriteThread::State {

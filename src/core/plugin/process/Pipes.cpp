@@ -32,6 +32,7 @@ class GioPipeReader final: public PipeReader {
         std::shared_ptr<OutputSink> sink;
         std::function<void()> ended;
         bool stopped = false;
+        bool paused = false;
     };
 
     static void read(const std::shared_ptr<State>& state) {
@@ -48,7 +49,10 @@ class GioPipeReader final: public PipeReader {
                             state->ended();
                         } else {
                             state->sink->take({content, size});
-                            read(state);
+                            state->paused = !state->sink->wantsMore();
+                            if (!state->paused) {
+                                read(state);
+                            }
                         }
                     }
                     if (bytes) {
@@ -71,6 +75,13 @@ public:
         state->stopped = true;
         g_cancellable_cancel(state->cancellable.get());
     }
+    void resume() override {
+        if (state->paused && state->sink->wantsMore()) {
+            state->paused = false;
+            read(state);
+        }
+    }
+    bool isPaused() const override { return state->paused; }
 
 private:
     std::shared_ptr<State> state;
@@ -119,7 +130,12 @@ public:
         g_object_get(pipe, "fd", &fd, nullptr);
         g_unix_set_fd_nonblocking(fd, TRUE, nullptr);
     }
-    ~GioPipeWriter() override { g_cancellable_cancel(state->cancellable.get()); }
+    ~GioPipeWriter() override {
+        g_cancellable_cancel(state->cancellable.get());
+        if (state->waiting.empty()) {  // Else when the write which is cancelled has ended
+            close(*state);
+        }
+    }
 
     void write(std::string bytes) override {
         if (state->broken || state->closing || bytes.empty()) {
@@ -173,10 +189,22 @@ public:
     ThreadPipeReader(GInputStream* pipe, std::shared_ptr<OutputSink> sink, std::function<void()> ended):
             thread(
                     handleOf(pipe), hold(pipe), postToMain,
-                    [sink = std::move(sink)](std::string_view bytes) { sink->take(bytes); }, std::move(ended)) {}
+                    [sink](std::string_view bytes) {
+                        sink->take(bytes);
+                        return sink->wantsMore();
+                    },
+                    std::move(ended)),
+            sink(sink) {}
+    void resume() override {
+        if (thread.isPaused() && sink->wantsMore()) {
+            thread.resume();
+        }
+    }
+    bool isPaused() const override { return thread.isPaused(); }
 
 private:
     xoj::process::ReadThread thread;
+    std::shared_ptr<OutputSink> sink;
 };
 
 class ThreadPipeWriter final: public PipeWriter {

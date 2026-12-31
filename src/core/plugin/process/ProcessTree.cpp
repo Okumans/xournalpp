@@ -52,6 +52,8 @@ void ProcessTree::adopt(GSubprocess* process) {
     }
 }
 
+void ProcessTree::ask() {}
+
 void ProcessTree::kill(GSubprocess* process) {
     if (job) {
         TerminateJobObject(job, 1);
@@ -101,6 +103,12 @@ void ProcessTree::adopt(GSubprocess* process) {
         if (groups[i].compare_exchange_strong(free, group)) {
             slot = static_cast<int>(i);
         }
+    }
+}
+
+void ProcessTree::ask() {
+    if (group > 0) {
+        ::kill(-group, SIGTERM);
     }
 }
 

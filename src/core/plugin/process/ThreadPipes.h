@@ -22,16 +22,21 @@ using Post = std::function<void(std::function<void()>)>;
 
 /**
  * Reads with a ReadFile which waits, and hands the bytes over with `post`. The next are read when these are taken, so
- * nothing piles up. Destroying it ends the thread; `take` and `ended` are not called any more then.
+ * nothing piles up. `take` returns false to pause the reading until resume(). Destroying it ends the thread; `take` and
+ * `ended` are not called any more then.
  */
 class ReadThread {
 public:
     /// `keep` is held as long as the thread uses the handle
-    ReadThread(void* handle, std::shared_ptr<void> keep, Post post, std::function<void(std::string_view)> take,
+    ReadThread(void* handle, std::shared_ptr<void> keep, Post post, std::function<bool(std::string_view)> take,
                std::function<void()> ended);
     ReadThread(const ReadThread&) = delete;
     ReadThread& operator=(const ReadThread&) = delete;
     ~ReadThread();
+
+    /// Both on the thread which made the reader
+    bool isPaused() const;
+    void resume();
 
 private:
     struct State;

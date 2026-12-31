@@ -15,6 +15,7 @@
 #include <string>      // for string
 #include <vector>      // for vector
 
+#include "OutputSink.h"  // for OutputSink
 #include "filesystem.h"  // for path
 
 /**
@@ -24,22 +25,31 @@
  */
 class BackgroundProcess final {
 public:
-    /// How long what a program left behind may go on writing to its output, once the program itself has ended
+    /**
+     * How long what a program left behind may go on writing to its output, once the program itself has ended. Only time
+     * in which it is read counts
+     */
     static constexpr unsigned DRAIN_MS = 1000;
+    /// How long a program which was asked to end with stop() has for it
+    static constexpr unsigned STOP_MS = 2000;
 
     struct Request {
         std::vector<std::string> argv;     ///< The program and its arguments
         std::optional<std::string> input;  ///< Written to its input, which is closed then; without it, it is empty
         fs::path folder;                   ///< The working folder
+        /// Where the output and the errors go. nullptr: they are collected for the result
+        std::shared_ptr<OutputSink> out;
+        std::shared_ptr<OutputSink> err;
     };
 
     struct Result {
         std::optional<int> code;    ///< The exit code, if it ended by itself
         std::optional<int> signal;  ///< The signal which ended it, if one did
-        std::string out;
-        std::string err;
+        std::optional<std::string> out;  ///< Not there if it was given to a sink of the request
+        std::optional<std::string> err;
         bool outTruncated = false;
         bool errTruncated = false;
+        bool stopped = false;  ///< stop() ended it
     };
 
     using Done = std::function<void(Result)>;
@@ -54,6 +64,14 @@ public:
     ~BackgroundProcess();
     BackgroundProcess(const BackgroundProcess&) = delete;
     BackgroundProcess& operator=(const BackgroundProcess&) = delete;
+
+    /**
+     * Asks the program and all it started to end, and kills them after STOP_MS. What it writes from now on is thrown
+     * away. `done` is called as always. Does nothing after the first call, or once `done` was called
+     */
+    void stop();
+    /// Reads on, where a sink wanted no more and wants more now
+    void resume();
 
 private:
     struct State;

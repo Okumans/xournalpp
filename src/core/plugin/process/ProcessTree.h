@@ -34,6 +34,8 @@ public:
     static void prepare(GSubprocessLauncher* launcher);
     /// Right after the start, while the program is surely still the one with this identifier
     void adopt(GSubprocess* process);
+    /// Asks the program and all it started to end: the signal TERM. Windows has nothing like it
+    void ask();
     /// Ends the program and all it started, at once
     void kill(GSubprocess* process);
     /// The program ended by itself: what it left running, a viewer for example, is left alone from now on

@@ -20,6 +20,10 @@
 class PipeReader {
 public:
     virtual ~PipeReader() = default;
+    /// Reads on if it had stopped because the sink wanted no more, and the sink wants more now
+    virtual void resume() = 0;
+    /// Whether it has stopped for that
+    virtual bool isPaused() const = 0;
 
     /// `ended` is called once, when no more bytes come. It may destroy the reader
     static std::unique_ptr<PipeReader> start(GInputStream* pipe, std::shared_ptr<OutputSink> sink,

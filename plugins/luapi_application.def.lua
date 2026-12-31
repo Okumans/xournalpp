@@ -1495,6 +1495,13 @@ function Panel:show() end
 --- Example: process:cancel()
 function Process:cancel() end
 
+--- Asks the program and everything it started to end, and kills them after 2 seconds (Windows has no way to ask: they
+--- are ended then). What it still writes is thrown away, and no more lines are handed on. `onDone` is called, with
+--- `stopped = true`. Calling it again, or after onDone, does nothing.
+--- 
+--- Example: process:stop()
+function Process:stop() end
+
 --- Takes the settings off the page. The stored values stay. Does nothing if that was done before.
 --- 
 --- Example: group:remove()
@@ -1813,24 +1820,41 @@ function xoj.plugin.reload() end
 --- it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
 --- not get far. A plugin can run 8 programs at once.
 --- 
---- @param opts {argv:string[], input:string, cwd:string, onDone:function}
----   only `argv` is needed
+--- @param opts {argv:string[], input:string, cwd:string, onDone:function, onLine:function, onOutput:function,
+---   onErrorLine:function}
+---   only `argv` is needed. An option which does not exist is an error
 ---  - argv: the program and its arguments
 ---  - input: written to the program's input, which is closed then. Without it the input is empty. A program which does
 ---    not read it is no problem
 ---  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
----  - onDone: called once when the program has ended, with {code:integer|nil, signal:integer|nil, stdout:string,
----    stderr:string, stdoutTruncated:boolean, stderrTruncated:boolean}: `code` is the exit code, `signal` what
----    ended it otherwise. The first 4 MiB of each output are kept, the rest is thrown away and the flag is set. The
----    bytes are as the program wrote them, not checked to be UTF-8. If the program ends but something it started
----    keeps its output open, this is called one second later. A call has 200 ms.
+---  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
+---    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB
+---    and cut = true; the rest up to its end is thrown away
+---  - onOutput: function(text), called with the output in pieces of at most 64 KiB as it arrives, also without line
+---    ends. No piece ends inside of a character of UTF-8, and all pieces together are the output, byte for byte. Not
+---    together with onLine
+---  - onErrorLine: as onLine, for the error output
+---  - onDone: called once when the program has ended, after all output, with {code:integer|nil, signal:integer|nil,
+---    stdout:string|nil, stderr:string|nil, stdoutTruncated:boolean, stderrTruncated:boolean, stopped:boolean}:
+---    `code` is the exit code, `signal` what ended it otherwise, `stopped` whether process:stop() ended it. `stdout`
+---    is nil if onLine or onOutput got it, `stderr` if onErrorLine got it. What is not listened to is collected: the
+---    first 4 MiB of each, the rest is thrown away and the flag is set. The bytes are as the program wrote them, not
+---    checked to be UTF-8. If the program ends but something it started keeps its output open, this is called one
+---    second later, not counting the time in which the script was still reading
 --- @return Process
+--- 
+--- The functions are called one after the other, in turns, so that the window goes on. While they are behind, the
+--- program waits at its next write: nothing is lost, and nothing grows. Each call has 200 ms. After three failures in
+--- a row the program is stopped, as with process:stop().
+--- 
+--- Most programs keep their output back in blocks while nobody sits at a terminal. If nothing arrives, tell the program
+--- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program.
 --- 
 --- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error.
 --- 
 --- Example:
---- local process = xoj.process.run{ argv = { "git", "status", "--short" }, cwd = "/home/me/notes",
----                                  onDone = function(result) print(result.code, result.stdout) end }
+--- local process = xoj.process.run{ argv = { "ping", "-c", "3", "example.org" },
+---                                  onLine = function(line) xoj.toast(line) end }
 function xoj.process.run(opts) end
 
 --- Shows settings of this plugin to the user: on the page "Plugins" of the preferences, under a heading for each group.

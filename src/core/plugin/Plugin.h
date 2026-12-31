@@ -340,14 +340,19 @@ public:
 
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
-     * @param onDone may be empty
      * @return the number of the process, for cancelProcess(). 0, with the reason in `error`, if it cannot be started,
      * or without one while the plugin is closing
      */
-    int startProcess(const BackgroundProcess::Request& request, std::shared_ptr<const LuaFunction> onDone,
+    int startProcess(const BackgroundProcess::Request& request, xoj::plugin::ScriptProcess::Functions functions,
                      std::string& error);
     /// Kills it. Does nothing for a process which is not there
     void cancelProcess(int process) { processes.erase(process); }
+    /// Asks it to end; its onDone is called. Does nothing for a process which is not there
+    void stopProcess(int process) {
+        if (const auto it = processes.find(process); it != processes.end()) {
+            it->second->stop();
+        }
+    }
 
     /// Shows a short message of this plugin
     void showToast(std::string text);
