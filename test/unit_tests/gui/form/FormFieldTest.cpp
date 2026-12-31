@@ -61,7 +61,7 @@ const std::vector<Kind> KINDS = {
          {{"\"ä b\"", "\"ä b\""}},
          {"1", "\"a\\nb\""},
          {{"\"a\\nb\"", "\"a b\""}, {"3", "\"\""}},
-         "a text of one line"},
+         "a text of one line of at most 65000 letters"},
         {"number",
          R"("min": 10, "max": 400, "default": 48)",
          "48",
