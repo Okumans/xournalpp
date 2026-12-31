@@ -119,7 +119,7 @@ std::vector<Form::Change> Form::takeChanges() {
     const json::Object values = getValues();
     std::vector<Change> changes;
     for (const auto& item: items) {
-        if (std::exchange(item->memory.touched, false)) {
+        if (item->memory.takeTouched()) {
             const FieldRow& row = item->field->getRow();
             const PickedFile* picked = row.getPicked();
             changes.push_back({*item->field->getSpec().field, row.getValue(), item->field->refusal(values),
@@ -132,7 +132,7 @@ std::vector<Form::Change> Form::takeChanges() {
 void Form::showStored(const std::string& id, const json::Value* stored) {
     for (const auto& item: items) {
         const Field& field = *item->field->getSpec().field;
-        if (field.getId() == id && !item->memory.touched) {
+        if (field.getId() == id && !item->memory.isTouched()) {
             item->field->getRow().show(field.effective(stored));
         }
     }

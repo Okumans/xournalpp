@@ -21,6 +21,7 @@
 #include "gui/form/Field.h"
 
 #include "BlocksDriver.h"
+#include "ChooserDriver.h"
 #include "RealInput.h"
 
 #ifdef ENABLE_PLUGINS
@@ -258,6 +259,9 @@ cmd('lines', function() set{ field{ lines = 4 } } end)
 cmd('linesMoved', function() set{ { kind = 'column', id = 'c', field{ lines = 4 } } } end)
 cmd('gone', function() set{ { kind = 'button', id = 'b', label = 'B', run = print } } end)
 cmd('ask', function() report(p:value('q')) end)
+local need = { kind = 'text', id = 'r', label = 'R', required = true, default = 'x' }
+cmd('requiredField', function() set{ need } end)
+cmd('requiredMoved', function() set{ { kind = 'row', id = 'w', need } } end)
 cmd('put', function() p:setValue('q', 'put') end)
 )LUA";
 
@@ -469,8 +473,7 @@ TEST_F(PluginFields, aChangeWhichFailsIsShownOnceAndStopsAfterThree) {
     run("other");
     gtk_switch_set_active(GTK_SWITCH(on), !gtk_switch_get_active(GTK_SWITCH(on)));
     settle();
-    EXPECT_EQ(output().size(), 4U);
-    EXPECT_EQ(output().back().substr(0, 4), "new ");
+    EXPECT_EQ(output().size(), 3U) << "another function, but the same field";
 }
 
 TEST_F(PluginFields, aChangeMaySetTheContentAgainOrTakeThePanelAway) {
@@ -842,6 +845,402 @@ end } }
     ASSERT_TRUE(gtk_widget_child_focus(block("switch s"), GTK_DIR_TAB_FORWARD));
     input.hold(' ', 1500);
     EXPECT_EQ(output(), Lines{"change"});
+}
+
+TEST_F(PluginFields, setValueCancelsAChangeWhichWaits) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 't', label = 'T', change = function(v) report('change ' .. v) end } }
+cmd('put', function() p:setValue('t', 'put') end)
+)LUA"));
+    type("text t", "a");
+    run("put");
+    runMainLoop(600);
+    EXPECT_EQ(output(), Lines{});
+}
+
+TEST_F(PluginFields, aRefusedSettingStaysWhenItIsStoredElsewhere) {
+    startWith(withBlocks(SETTINGS_SCRIPT));
+    gtk_editable_set_text(GTK_EDITABLE(textOfField("text word")), "");
+    pump();
+    run("script");
+    EXPECT_EQ(typed("text word"), "");
+}
+
+TEST_F(PluginFields, aFileWhichTheUserPicksMayBeReadAsAPicture) {
+    const fs::path picture = fs::temp_directory_path() / "xoj-b2-picked.png";
+    cairo_surface_t* made = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 3, 2);
+    ASSERT_EQ(cairo_surface_write_to_png(made, picture.string().c_str()), CAIRO_STATUS_SUCCESS);
+    cairo_surface_destroy(made);
+    addPlugin("calltest", withBlocks(R"LUA(
+set{ { kind = 'file', id = 'f', label = 'F' } }
+cmd('read', function() report(pcall(xoj.image, p:value('f')) and 'read' or 'refused') end)
+)LUA"), "api=2\n");  // Without the permission for files
+    startWindow();
+    openPanel();
+    g_signal_emit_by_name(inField("file f", [](GtkWidget* w) { return GTK_IS_BUTTON(w); }), "clicked");
+    answerChooser(picture);
+    settle();
+    run("read");
+    EXPECT_EQ(output(), Lines{"read"});
+    fs::remove(picture);
+}
+
+TEST_F(PluginFields, aFocusWhichWasAskedLongAgoIsDropped) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 't', label = 'T' }, { kind = 'text', id = 'u', label = 'U' } }
+cmd('go', function() p:focus('u') end)
+)LUA"));
+    control->getSidebar()->selectTab("page-preview");
+    settle();
+    gtk_widget_grab_focus(xournal->getWidget());
+    run("go");
+    runMainLoop(1200);
+    openPanel();
+    settle();
+    EXPECT_NE(focusedKey(), "text u");
+    // Asked and looked at at once, it gets the keyboard
+    run("go");
+    EXPECT_EQ(focusedKey(), "text u");
+}
+
+TEST_F(PluginFields, aFieldWhichOnlyMovesIsNotAskedAsOneWhichWasLeft) {
+    startWith(withBlocks(TYPING));
+    run("requiredField");
+    GtkWidget* w = textOfField("text r");
+    gtk_widget_grab_focus(w);
+    gtk_editable_set_text(GTK_EDITABLE(w), "");
+    pump();
+    run("requiredMoved");
+    runMainLoop(500);
+    EXPECT_EQ(focusedKey(), "text r");
+    EXPECT_EQ(messageOf("text r"), "");
+}
+
+TEST_F(PluginFields, anOptionOfAToolWhichThePreferencesDoNotShowIsNoField) {
+    startWith(withBlocks(R"LUA(
+xoj.tools.add{ id = 't', label = 'T', press = function() end,
+               options = { { kind = 'text', id = 'own', label = 'Own' } } }
+try{ 'own' }
+)LUA"));
+    ASSERT_EQ(output().size(), 1U);
+    EXPECT_NE(output().front().find("there is no setting with this name"), std::string::npos) << output().front();
+}
+
+GtkWidget* spinOf(GtkWidget* block) {
+    GtkWidget* found = nullptr;
+    const std::function<void(GtkWidget*)> visit = [&](GtkWidget* w) {
+        found = !found && GTK_IS_SPIN_BUTTON(w) ? w : found;
+        for (GtkWidget* c = gtk_widget_get_first_child(w); c && !found; c = gtk_widget_get_next_sibling(c)) {
+            visit(c);
+        }
+    };
+    visit(block);
+    return found;
+}
+
+TEST_F(PluginFields, setValueTakesBackATextWithATab) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 't', label = 'T', lines = 3 } }
+cmd('back', function() local ok, m = pcall(p.setValue, p, 't', p:value('t')) report(ok and 'ok' or m) end)
+)LUA"));
+    type("text t", "if x then\n\treturn");
+    run("back");
+    EXPECT_EQ(output(), Lines{"ok"});
+}
+
+TEST_F(PluginFields, theLongestTextIsShownWholeAndALongerOneIsAnError) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 't', label = 'T', lines = 3 }, { kind = 'text', id = 'one', label = 'One' } }
+cmd('put', function() p:setValue('t', ('x'):rep(65000)) p:setValue('one', ('x'):rep(65000)) end)
+cmd('more', function()
+    for _, id in ipairs{ 't', 'one' } do
+        local ok, message = pcall(p.setValue, p, id, ('x'):rep(65001))
+        report(not ok and message:find('"' .. id .. '"', 1, true) and 'refused ' .. id or tostring(message))
+    end
+    local ok = pcall(set, { { kind = 'text', id = 'd', label = 'D', default = ('x'):rep(65001) } })
+    report(ok and 'taken' or 'refused default')
+end)
+cmd('ask', function() report(#p:value('t') .. ' ' .. #p:value('one')) end)
+)LUA"));
+    run("put");
+    run("ask");
+    EXPECT_EQ(typed("text t").size(), 65000U);
+    EXPECT_EQ(typed("text one").size(), 65000U);
+    type("text t", "y");  // It is full
+    type("text one", "y");
+    run("ask");
+    run("more");
+    EXPECT_EQ(output(), (Lines{"65000 65000", "65000 65000", "refused t", "refused one", "refused default"}));
+}
+
+/// A setting may have been stored before there was a limit, or by hand: it is never cut and stored back
+TEST_F(PluginFields, aStoredSettingWhichIsTooLongIsNeverCut) {
+    addPlugin("calltest", withBlocks(R"LUA(
+xoj.settings.add{ title = 'T', fields = { { kind = 'text', id = 't', label = 'T' } } }
+set{ { kind = 'label', id = 'l', text = 'x' } }
+cmd('show', function() set{ 't' } end)
+cmd('ask', function() report(#p:value('t') .. ' ' .. #xoj.settings.get('t')) end)
+)LUA"), "api=2\npermissions=files\n");
+    startWindow();
+    // As by hand: the program itself stores no more than 64 KiB
+    control->getSettings()->getCustomElement("pluginSettings").child("calltest").setString(
+            "t", "\"" + std::string(150000, 'x') + "\"");
+    openPanel();
+    run("show");
+    EXPECT_EQ(typed("text t").size(), 150000U);
+    EXPECT_FALSE(gtk_editable_get_editable(GTK_EDITABLE(textOfField("text t"))));
+    run("ask");
+    EXPECT_EQ(output(), Lines{"150000 150000"});
+}
+
+TEST_F(PluginFields, ofATooLongPasteAsMuchAsFitsIsInserted) {
+    startWith(withBlocks("set{ { kind = 'text', id = 't', label = 'T', lines = 3, default = 'mine' } }"));
+    GtkWidget* view = textOfField("text t");
+    gtk_widget_grab_focus(view);
+    GtkTextBuffer* buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+    GtkTextIter from, to;
+    gtk_text_buffer_get_bounds(buffer, &from, &to);
+    gtk_text_buffer_select_range(buffer, &from, &to);
+    GdkClipboard* clipboard = gtk_widget_get_clipboard(view);
+    gdk_clipboard_set_text(clipboard, std::string(65001, 'x').c_str());
+    gtk_text_buffer_paste_clipboard(buffer, clipboard, nullptr, true);
+    runMainLoop(300);
+    EXPECT_EQ(typed("text t"), std::string(65000, 'x'));
+}
+
+TEST_F(PluginFields, aRefusedSettingIsStoredWhenAnotherValueMakesItValid) {
+    startWith(withBlocks(R"LUA(
+xoj.settings.add{ title = 'Range', fields = {
+    { kind = 'number', id = 'from', label = 'From', max = 100, default = 5 },
+    { kind = 'number', id = 'to', label = 'To', max = 100, default = 10,
+      check = function(v, all) if v < all.from then return 'too small' end end } } }
+set{ 'from', 'to' }
+cmd('ask', function() report(p:value('to') .. ' ' .. xoj.settings.get('to')) end)
+)LUA"));
+    GtkWidget* to = spinOf(block("number to"));
+    gtk_widget_grab_focus(to);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(to), 3);
+    gtk_widget_grab_focus(spinOf(block("number from")));
+    ASSERT_TRUE(waitFor([&]() { return messageOf("number to") == "too small"; }, 2));
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(spinOf(block("number from"))), 1);
+    settle();
+    ASSERT_EQ(messageOf("number to"), "") << "it says that all is well";
+    run("ask");
+    EXPECT_EQ(output(), Lines{"3 3"});
+}
+
+TEST_F(PluginFields, restoreTheDefaultTakesThatOfTheNewContent) {
+    startWith(withBlocks(R"LUA(
+local function show(default) set{ { kind = 'file', id = 'f', label = 'F', default = default } } end
+show('/tmp/a.png')
+cmd('other', function() show('/tmp/b.png') p:setValue('f', '/tmp/c.png') end)
+cmd('ask', function() report(tostring(p:value('f'))) end)
+)LUA"));
+    run("other");
+    GtkWidget* reset = inField("file f", [](GtkWidget* w) {
+        return GTK_IS_BUTTON(w) && gtk_button_get_icon_name(GTK_BUTTON(w));
+    });
+    g_signal_emit_by_name(reset, "clicked");
+    settle();
+    run("ask");
+    EXPECT_EQ(output(), Lines{"/tmp/b.png"});
+}
+
+TEST_F(PluginFields, aScreenReaderHearsTheColorAndTheFile) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'color', id = 'c', label = 'C', default = 0x102030 },
+     { kind = 'file', id = 'f', label = 'F', default = '/tmp/a.png' } }
+)LUA"));
+    GtkWidget* color = inField("color c", [](GtkWidget* w) { return GTK_IS_COLOR_DIALOG_BUTTON(w); });
+    g_autofree char* a = gtk_test_accessible_check_property(GTK_ACCESSIBLE(color),
+                                                            GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "#102030");
+    EXPECT_FALSE(a) << a;
+    GtkWidget* file = inField("file f", [](GtkWidget* w) { return GTK_IS_BUTTON(w); });
+    g_autofree char* b =
+            gtk_test_accessible_check_property(GTK_ACCESSIBLE(file), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "a.png");
+    EXPECT_FALSE(b) << b;
+}
+
+TEST_F(PluginFields, aChangeWhichFallsIntoASaveIsCalledAfterIt) {
+    startWith(withBlocks(CHANGES));
+    type("text t", "a");
+    control->block("Save");
+    runMainLoop(600);
+    control->unblock("Save");
+    runMainLoop(600);
+    EXPECT_EQ(output(), Lines{"change a false"});
+}
+
+TEST_F(PluginFields, aDisabledFieldDoesNotStopAButtonWhichNeedsValidFields) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 't', label = 'Title', required = true, enabled = false },
+     { kind = 'button', id = 'b', label = 'Draw', needsValid = true, run = function() report('draw') end } }
+)LUA"));
+    letButtonsAge();
+    click("Draw");
+    EXPECT_EQ(output(), Lines{"draw"});
+}
+
+TEST_F(PluginFields, aKeyRightAfterSetValueGoesIntoTheNewText) {
+    startWith(withBlocks(TYPING));
+    EXPECT_TRUE(control->getCommands().run("calltest.put"));
+    // The next key is handled before the view is brought up to date: events go first in the main loop
+    GtkWidget* w = textOfField("text q");
+    int at = -1;
+    gtk_editable_insert_text(GTK_EDITABLE(w), "x", 1, &at);
+    settle();
+    run("ask");
+    EXPECT_EQ(output(), Lines{"putx"});
+}
+
+TEST_F(PluginFields, aFieldWhichTheScriptEmptiesIsNotAnError) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'text', id = 't', label = 'T', required = true },
+     { kind = 'button', id = 'b', label = 'Add', needsValid = true, run = function() report('add') p:setValue('t', '') end } }
+)LUA"));
+    letButtonsAge();
+    click("Add");
+    ASSERT_EQ(messageOf("text t"), "Enter something here");
+    type("text t", "x");
+    click("Add");
+    ASSERT_EQ(output(), Lines{"add"});
+    EXPECT_EQ(messageOf("text t"), "") << "it was added, and nobody has typed since";
+}
+
+TEST_F(PluginFields, aHalfTypedNumberStaysWhenItsBlockMoves) {
+    startWith(withBlocks(R"LUA(
+local n = { kind = 'number', id = 'n', label = 'N', min = 10, max = 500, default = 100 }
+set{ n }
+cmd('moved', function() set{ { kind = 'row', id = 'r', n } } end)
+cmd('ask', function() report(tostring(p:value('n'))) end)
+)LUA"));
+    GtkWidget* number = spinOf(block("number n"));
+    ASSERT_TRUE(gtk_widget_grab_focus(number));
+    gtk_editable_set_text(GTK_EDITABLE(number), "4");  // The first digit of 42
+    run("moved");
+    EXPECT_STREQ(gtk_editable_get_text(GTK_EDITABLE(number)), "4");
+    EXPECT_EQ(focusedKey(), "number n");
+    run("ask");
+    EXPECT_EQ(output(), Lines{"100"});
+}
+
+TEST_F(PluginFields, aCheckCannotSetAValue) {
+    startWith(withBlocks(R"LUA(
+calls = 0
+set{ { kind = 'text', id = 't', label = 'T', check = function(v)
+    calls = calls + 1
+    if calls < 3000 then pcall(p.setValue, p, 't', v) end
+    return 'no' end },
+     { kind = 'button', id = 'b', label = 'Go', needsValid = true, run = print } }
+cmd('ask', function() report(calls < 100 and 'few' or 'many ' .. calls) end)
+)LUA"));
+    letButtonsAge();
+    click("Go");
+    runMainLoop(300);
+    run("ask");
+    EXPECT_EQ(output(), Lines{"few"});
+}
+
+TEST_F(PluginFields, aFailingChangeWhichIsMadeAnewIsShownOnce) {
+    startWith(withBlocks(R"LUA(
+local function show()
+    set{ { kind = 'switch', id = 's', label = 'S', change = function(on) report('change') show2() error('broken') end } }
+end
+show2 = show
+show()
+)LUA"));
+    GtkWidget* on = inField("switch s", [](GtkWidget* w) { return GTK_IS_SWITCH(w); });
+    size_t shown = 0;
+    for (int i = 0; i < 5; ++i) {
+        gtk_switch_set_active(GTK_SWITCH(on), !gtk_switch_get_active(GTK_SWITCH(on)));
+        settle();
+        shown += messageDialogs().size();
+        destroyMessageDialogs();
+    }
+    EXPECT_EQ(shown, 1U);
+    EXPECT_EQ(output().size(), 3U);
+}
+
+TEST_F(PluginFields, composedTextStaysWhenItsBlockWouldMove) {
+    startWith(withBlocks(TYPING));
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server";
+    }
+    testInputType();
+    imText.clear();
+    GtkWidget* w = textOfField("text q");
+    g_object_set(w, "im-module", "xoj-test", nullptr);
+    gtk_widget_grab_focus(w);
+    composing = true;
+    input.tap('a');
+    input.tap('b');
+    composing = false;
+    ASSERT_EQ(imText, "ab");
+    run("moved");
+    EXPECT_EQ(imText, "ab");
+}
+
+TEST_F(PluginFields, anOpenDialogStaysWhenItsBlockWouldMove) {
+    startWith(withBlocks(R"LUA(
+local c = { kind = 'color', id = 'c', label = 'C', default = 0x102030 }
+set{ c }
+cmd('again', function() set{ { kind = 'label', id = 'l', text = 'x' }, c } end)
+cmd('moved', function() set{ { kind = 'row', id = 'r', c } } end)
+)LUA"));
+    GtkWidget* color = inField("color c", [](GtkWidget* w) { return GTK_IS_COLOR_DIALOG_BUTTON(w); });
+    const auto windows = []() { return g_list_model_get_n_items(gtk_window_get_toplevels()); };
+    const guint before = windows();
+    GtkWidget* press = findWidget(color, [](GtkWidget* w) { return GTK_IS_BUTTON(w); });
+    ASSERT_TRUE(press);
+    g_signal_emit_by_name(press, "clicked");
+    settle();
+    ASSERT_EQ(windows(), before + 1);
+    run("again");
+    EXPECT_EQ(windows(), before + 1) << "set again";
+    run("moved");
+    EXPECT_EQ(windows(), before + 1) << "moved";
+}
+
+/// Each number asks all numbers beside it, so their cost grows with the square
+TEST_F(PluginFields, sameContentAgainIsAsFastForOneKindAsForTwo) {
+    startWith(withBlocks(R"LUA(
+local function show(mixed)
+    local all = {}
+    for i = 1, 200 do all[i] = { kind = (mixed and i % 2 == 0) and 'switch' or 'number', id = 'f' .. i, label = 'Name ' .. i }
+        if all[i].kind == 'number' then all[i].default = i end end
+    set(all)
+end
+cmd('same', function() show(false) end)
+cmd('mixed', function() show(true) end)
+)LUA"));
+    const auto milliseconds = [&](const char* name) {
+        run(name);
+        // The same content again: nothing is new
+        EXPECT_TRUE(control->getCommands().run(std::string("calltest.") + name));
+        const gint64 start = g_get_monotonic_time();
+        while (g_main_context_iteration(nullptr, false)) {}
+        gtk_widget_queue_resize(content());
+        int least = 0;
+        gtk_widget_measure(content(), GTK_ORIENTATION_VERTICAL, 240, &least, nullptr, nullptr, nullptr);
+        return (g_get_monotonic_time() - start) / 1000;
+    };
+    const auto mixed = milliseconds("mixed");
+    EXPECT_LT(milliseconds("same"), 10 * mixed + 50) << "numbers and switches in turn need " << mixed << " ms";
+}
+
+/// As `run`: the user has asked
+TEST_F(PluginFields, aChangeMayEditTheDocument) {
+    startWith(withBlocks(R"LUA(
+set{ { kind = 'switch', id = 's', label = 'S', change = function()
+    local ok, message = pcall(xoj.document.edit, 'By change', function()
+        xoj.document.page(1):layers()[1]:insert{ kind = 'text', text = 'x', x = 10, y = 10 } end)
+    report(ok and 'edited' or 'refused: ' .. tostring(message)) end } }
+)LUA"));
+    gtk_switch_set_active(GTK_SWITCH(inField("switch s", [](GtkWidget* w) { return GTK_IS_SWITCH(w); })), true);
+    settle();
+    ASSERT_EQ(output().size(), 1U);
+    EXPECT_EQ(output().front(), "edited");
 }
 
 }  // namespace

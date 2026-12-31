@@ -11,6 +11,7 @@
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
 #include <string>      // for string
+#include <utility>     // for exchange, move
 
 #include <gtk/gtk.h>  // for GtkWidget
 
@@ -26,12 +27,31 @@ class FieldRow;
 
 /**
  * What a field remembers about the user. Whoever makes the item keeps it, so that it is there also while the field
- * has no widgets
+ * has no widgets. It is changed by what happens only
  */
-struct FieldMemory {
+class FieldMemory {
+public:
+    bool isTouched() const { return touched; }
+    bool isStrict() const { return strict; }
+    /// What is shown below the field. Empty: nothing is wrong
+    const std::string& getMessage() const { return message; }
+
+    /// The user has given the field a value
+    void typed() { touched = true; }
+    /// The value of the user is taken over by whoever asks. @return whether there was one
+    bool takeTouched() { return std::exchange(touched, false); }
+    /// A check has decided. @param keeps whether the field is asked again with each change from now on
+    void checked(std::string text, bool keeps) {
+        message = std::move(text);
+        strict = strict || keeps;
+    }
+    /// The value comes from elsewhere: nothing of the user is in it
+    void reset() { *this = {}; }
+
+private:
     bool touched = false;  ///< by the user
     bool strict = false;   ///< It was refused once: asked again with each change
-    std::string message;   ///< What is shown below the field. Empty: nothing is wrong
+    std::string message;
 };
 
 class FormItem final {
@@ -70,6 +90,8 @@ public:
     bool validate(const json::Object& values);
     /// Gives the field the keyboard, shows its message and says it
     void goTo();
+    /// Shows what the memory has: it may have been changed by others
+    void showMemory() { present(memory.getMessage(), false); }
     /// No question which waits for the user to be away
     void cancelCheck() { pendingCheck.cancel(); }
 
@@ -77,6 +99,7 @@ private:
     void userChanged();
     void left();
     void show(const std::string& text, bool announce);
+    void present(const std::string& text, bool announce);
     void scrollToMessage();
 
     FormField spec;

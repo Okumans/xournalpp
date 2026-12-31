@@ -86,7 +86,16 @@ public:
     }
     bool standsBeside() const override { return true; }
     void commit() override { gtk_spin_button_update(spin()); }
-    std::function<bool()> keepKeyboard(GtkWidget* of) override { return keepCursor(of); }
+    /// A number which is not finished is no value: it stays as text, and is not taken over because its block moves
+    std::function<bool()> keepKeyboard(GtkWidget* of) override {
+        auto giveBack = keepCursor(of);
+        const std::string typed = gtk_editable_get_text(GTK_EDITABLE(getWidget()));
+        gtk_spin_button_set_value(spin(), gtk_spin_button_get_value(spin()));  // The text of the value
+        return [this, typed, giveBack = std::move(giveBack)]() {
+            gtk_editable_set_text(GTK_EDITABLE(getWidget()), typed.c_str());
+            return giveBack();
+        };
+    }
 
 private:
     GtkSpinButton* spin() const { return GTK_SPIN_BUTTON(getWidget()); }

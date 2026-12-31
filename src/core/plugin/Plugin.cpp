@@ -842,11 +842,13 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
         limit.emplace(clock, *how.limit);
     }
     const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
+    const bool wasChecking = std::exchange(checking, checking || how.kind == PluginCall::CHECK);
     const bool forTool = how.kind == PluginCall::GESTURE;
     toolCalls += forTool;
     const bool ok = runProtected(2, true, notWhileBlocked && !how.readOnly, how.error);
     toolCalls -= forTool;
     readOnly = wasReadOnly;
+    checking = wasChecking;
     return ok;
 }
 

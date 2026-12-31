@@ -176,9 +176,6 @@ public:
         if (!how.isChange) {
             return plugin.callForUser(function, arguments);
         }
-        if (plugin.getControl()->isBlocked()) {
-            return true;  // Nothing is run now, which is no fault of the function
-        }
         std::string problem;
         ScriptCall call;
         call.kind = PluginCall::COMMAND;
@@ -192,16 +189,12 @@ public:
         return ok;
     }
 
-    /// The function itself: a script which sets the same content again gives the same one
-    const void* identity() const override {
-        lua_State* L = plugin.getLuaState();
-        if (!L) {
-            return this;
+    bool postpone(std::function<void()> later) const override {
+        if (!plugin.getControl()->isBlocked()) {
+            return false;
         }
-        function->push(L);
-        const void* found = lua_topointer(L, -1);
-        lua_pop(L, 1);
-        return found;
+        plugin.getControl()->runWhenUnblocked(std::move(later));
+        return true;
     }
 
 private:

@@ -43,7 +43,7 @@ bool isOwnId(const std::string& id) {
 
 /// A text in place of a block: the setting of this name
 std::shared_ptr<const Block> readSetting(BlockSource& source, BlockReader::Totals& totals, const std::string& name,
-                                         std::string& where, bool inRow) {
+                                         std::string& where) {
     where += " (\"" + BlockReader::shortened(name) + "\")";
     auto part = source.takeSetting(name);
     if (!part) {
@@ -67,7 +67,7 @@ std::shared_ptr<const Block> readBlock(BlockSource& source, BlockReader::Totals&
     std::string where = "block " + place;
     try {
         if (const auto name = source.settingName()) {
-            return readSetting(source, totals, *name, where, inRow);
+            return readSetting(source, totals, *name, where);
         }
         const auto kindName = source.takeString("kind");
         if (!kindName) {

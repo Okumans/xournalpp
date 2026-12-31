@@ -65,8 +65,8 @@ public:
     virtual ~Action() = default;
     /// @return whether it ran without an error
     virtual bool call(const Call& how) const = 0;
-    /// The same for two actions which call the same function of a script
-    virtual const void* identity() const { return this; }
+    /// If it cannot be called now, calls `later` when it can be. @return whether it does that
+    virtual bool postpone(std::function<void()> later) const { return false; }
 };
 
 /// What a block has which holds a field
@@ -113,6 +113,12 @@ public:
     virtual bool fits(const Block&) const { return true; }
     /// Makes the widget show what the block says
     virtual void update(const Block& now) = 0;
+    /// Its state has a value from elsewhere: it is shown at once
+    virtual void refresh() {}
+    /// Whether the user is at something which taking the widget out would end, such as composed text or a window
+    virtual bool isBusy() const { return false; }
+    /// @param run the widgets of one kind which follow each other in a box, this one first: they may lay out alike
+    virtual void shareLayout(std::span<BlockWidget* const> run) {}
     /// Where the blocks inside of this one go, if it has any
     virtual GtkBox* childBox() { return nullptr; }
     /// Where the blocks inside stand, across

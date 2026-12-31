@@ -121,6 +121,14 @@ public:
                 });
     }
 
+    bool isBusy() const override { return chooser.isAsking(); }
+    void adopt(const Field& field) override {
+        label = field.getLabel();
+        description = field.getDescription();
+        defaultValue = field.getDefault();
+        update();
+    }
+
 private:
     void listen(GtkWidget* button, void (*fn)(FileRow*)) {
         watch(button);
@@ -146,8 +154,7 @@ private:
             adw_action_row_set_subtitle(ADW_ACTION_ROW(getWidget()), subtitle.c_str());
         }
         gtk_widget_set_tooltip_text(getWidget(), path.empty() ? nullptr : path.c_str());
-        gtk_accessible_update_property(GTK_ACCESSIBLE(getControl()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, name.c_str(),
-                                       -1);
+        sayValue(name);
         gtk_widget_set_visible(reset, !isSame(current, defaultValue));
     }
 

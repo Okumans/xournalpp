@@ -9,6 +9,7 @@
 #include "BlockView.h"
 
 #include <utility>  // for move
+#include <vector>   // for vector
 
 #include <gtk/gtk.h>
 #ifdef GDK_WINDOWING_X11
@@ -77,6 +78,19 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
     addKeys();
     xoj_assert(!contents->changed);
     contents->changed = [this]() { scheduleUpdate(); };
+    contents->valueSet = [this](const std::string& key) {
+        if (const auto found = widgets.find(key); found != widgets.end()) {
+            found->second.widget->refresh();
+        }
+    };
+    // A panel which is hidden waits for nobody: what waits is shown
+    g_signal_connect(root.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
+                         auto* self = static_cast<BlockView*>(d);
+                         if (self->waiting) {
+                             self->waiting = g_idle_add_full(G_PRIORITY_HIGH_IDLE, &BlockView::updateLater, self, nullptr);
+                         }
+                     }),
+                     this);
     g_signal_connect(root.get(), "map",
                      G_CALLBACK(+[](GtkWidget*, gpointer self) { static_cast<BlockView*>(self)->scheduleUpdate(); }),
                      this);
@@ -85,6 +99,7 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
 
 BlockView::~BlockView() {
     contents->changed = {};
+    contents->valueSet = {};
     g_signal_handlers_disconnect_by_data(root.get(), this);
 }
 
@@ -207,7 +222,8 @@ bool BlockView::validateFields() {
     const json::Object all = values();
     form::FormItem* first = nullptr;
     forEachField(*shown, [&](form::FormItem& item) {
-        if (!item.validate(all) && !first) {
+        // The user cannot fill in what is disabled
+        if (gtk_widget_is_sensitive(item.getRow().getWidget()) && !item.validate(all) && !first) {
             first = &item;
         }
     });
@@ -242,8 +258,36 @@ void BlockView::scheduleUpdate() {
     }
 }
 
+gboolean BlockView::updateLater(gpointer d) {
+    auto* self = static_cast<BlockView*>(d);
+    self->waiting.consume();
+    self->update();
+    return G_SOURCE_REMOVE;
+}
+
+bool BlockView::wouldDisturb(const Fates& fates) const {
+    for (const auto& [key, entry]: widgets) {
+        const auto fate = fates.find(key);
+        // A block which goes for good ends what the user was at
+        if (fate != fates.end() && fate->second != Fate::STAYS && entry.widget->isBusy()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void BlockView::update() {
     const auto content = contents->getContent();
+    const Fates fates = decide(content.get());
+    // What the user is at is not ended by a block which moves: the newest content is shown afterwards
+    if (gtk_widget_get_mapped(root.get()) && wouldDisturb(fates)) {
+        constexpr guint ASK_AGAIN_MS = 100;
+        if (!waiting) {
+            waiting = g_timeout_add(ASK_AGAIN_MS, &BlockView::updateLater, this);
+        }
+        return;
+    }
+    waiting.cancel();
     GtkWidget* focus = focusOf(root.get());
     const bool hadKeyboard = isInside(focus, root.get());
     // The widget of the block which has the keyboard: the innermost one
@@ -258,9 +302,11 @@ void BlockView::update() {
     }
     // Held: GTK drops the last reference of a widget which leaves its box
     const xoj::util::WidgetSPtr held(focus, xoj::util::ref);
-    const auto giveBack = focusedWidget ? widgets.at(focused).widget->keepKeyboard(focus) : std::function<bool()>();
-
-    const Fates fates = decide(content.get());
+    std::function<bool()> giveBack = [focus]() -> bool { return gtk_widget_grab_focus(focus); };
+    // Only for a block which goes to another place: the others are left as they are
+    if (const auto fate = fates.find(focused); focusedWidget && fate != fates.end() && fate->second != Fate::STAYS) {
+        giveBack = widgets.at(focused).widget->keepKeyboard(focus);
+    }
     takeOut(fates);
     std::erase_if(widgets, [&](const auto& entry) {
         const auto fate = fates.find(entry.first);
@@ -379,6 +425,14 @@ void BlockView::arrange(GtkBox* box, const std::string& in, std::span<const std:
             gtk_box_reorder_child_after(box, widget, before);
         }
         before = widget;
+    }
+    std::vector<BlockWidget*> run;
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        run.push_back(widgets.at(keyOf(*blocks[i])).widget.get());
+        if (i + 1 == blocks.size() || blocks[i + 1]->kind != blocks[i]->kind) {
+            run.front()->shareLayout(run);
+            run.clear();
+        }
     }
 }
 

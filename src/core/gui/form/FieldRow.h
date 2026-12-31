@@ -58,6 +58,13 @@ public:
     virtual const PickedFile* getPicked() const { return nullptr; }
     /// Takes over what is typed and not finished
     virtual void commit() {}
+    /// Whether the user is at something which ends if the row leaves its box: composed text of an input method, or a
+    /// window or list which the row has opened
+    virtual bool isBusy() const { return composing; }
+    /// The same field with other words: those which the row keeps for itself
+    virtual void adopt(const Field&) {}
+    /// What a screen reader says beside the name, together with what the row says of its value
+    void describeControl(const std::string& about);
 
     /// Why the row did not take what the user chose. Empty again with the next change
     const std::string& getOwnRefusal() const { return ownRefusal; }
@@ -79,6 +86,12 @@ protected:
     void changesWith(gpointer widget, const char* signal);
     void onChanged();
     void refuse(std::string why);
+    /// For a control which a screen reader cannot read the value of
+    void sayValue(const std::string& text);
+    /// Whether the value is put into the widgets, so that what they tell is not the user
+    bool isShowing() const { return showing; }
+    /// Notes whether this GtkText or GtkTextView has composed text of an input method
+    void watchComposing(GtkWidget* text);
     /// For what this object listens to: its signals end with this object, also if somebody else still holds it
     void watch(gpointer object);
 
@@ -100,6 +113,10 @@ private:
     std::string ownRefusal;
     Listener listener;
     bool showing = false;
+    bool composing = false;
+    std::string about;      ///< The description
+    std::string saidValue;  ///< See sayValue()
+    void updateDescription();
     xoj::util::GObjectSPtr<GtkWidget> control;
     std::vector<xoj::util::GObjectSPtr<GObject>> watched;
 };

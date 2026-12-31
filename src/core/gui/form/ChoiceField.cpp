@@ -83,6 +83,16 @@ public:
         changesWith(getWidget(), "notify::selected");
     }
 
+    /// Its list is open
+    bool isBusy() const override {
+        for (GtkWidget* c = gtk_widget_get_first_child(getWidget()); c; c = gtk_widget_get_next_sibling(c)) {
+            if (GTK_IS_POPOVER(c)) {
+                return gtk_widget_get_visible(c);
+            }
+        }
+        return false;
+    }
+
 private:
     GtkDropDown* dropDown() const { return GTK_DROP_DOWN(getWidget()); }
     void display(const json::Value& value) override { gtk_drop_down_set_selected(dropDown(), indexOf(choices, value)); }

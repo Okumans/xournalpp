@@ -36,9 +36,7 @@ FormItem::FormItem(FormField given, std::unique_ptr<FieldRow> givenRow, FieldMem
                           }
                       },
                       listener.takesEnter});
-    if (!this->memory.message.empty()) {
-        show(std::string(this->memory.message), false);
-    }
+    showMemory();
 }
 
 FormItem::~FormItem() {
@@ -67,8 +65,8 @@ void FormItem::userChanged() {
         show(own, true);
         return;  // The value is still the old one
     }
-    memory.touched = true;
-    if (!memory.strict) {
+    memory.typed();
+    if (!memory.isStrict()) {
         show("", false);
     }
     if (listener.changed) {
@@ -77,13 +75,13 @@ void FormItem::userChanged() {
 }
 
 void FormItem::recheck(const json::Object& all) {
-    if (memory.strict) {
+    if (memory.isStrict()) {
         show(refusal(all), false);
     }
 }
 
 void FormItem::left() {
-    if (!memory.touched || memory.strict) {
+    if (!memory.isTouched() || memory.isStrict()) {
         return;
     }
     pendingCheck = g_timeout_add(
@@ -100,8 +98,11 @@ void FormItem::left() {
 }
 
 void FormItem::show(const std::string& text, bool announce) {
-    memory.message = text;
-    memory.strict = memory.strict || (!text.empty() && row->getOwnRefusal().empty());
+    memory.checked(text, !text.empty() && row->getOwnRefusal().empty());
+    present(text, announce);
+}
+
+void FormItem::present(const std::string& text, bool announce) {
     const bool wasShown = gtk_widget_get_visible(holder);
     if (text.empty() && !wasShown) {
         return;
@@ -146,7 +147,7 @@ bool FormItem::validate(const json::Object& all) {
 void FormItem::goTo() {
     row->focus();
     scrollToMessage();
-    xoj::util::gtk::announce(row->getWidget(), memory.message.c_str());
+    xoj::util::gtk::announce(row->getWidget(), memory.getMessage().c_str());
 }
 
 }  // namespace xoj::form

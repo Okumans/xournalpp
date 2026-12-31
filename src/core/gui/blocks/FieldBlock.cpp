@@ -7,8 +7,10 @@
  */
 
 #include <algorithm>  // for max
+#include <span>       // for span
 #include <string>     // for string
 #include <utility>    // for move
+#include <vector>     // for vector
 
 #include "gui/form/FieldRow.h"      // for FieldRow
 #include "gui/form/FormItem.h"      // for FormItem
@@ -26,15 +28,28 @@ namespace {
 constexpr int BELOW_NAME = 6;
 constexpr int BESIDE_NAME = 10;
 
-/// What the layout of a field needs to know, also of the fields beside it
+struct FieldLayout;
+
+/// The fields of one kind which follow each other: all beside their names, or all below
+struct Alike {
+    std::vector<const FieldLayout*> members;
+    /// The least width at which each of them fits beside its name. -1: not asked yet
+    int needed = -1;
+    guint serial = 0;  ///< Of the text of the first of them when it was asked: the font may be another by now
+
+    void forget() { needed = -1; }
+    bool fit(int width);
+};
+
+/// What the layout of a field needs to know
 struct FieldLayout {
     GtkWidget* name = nullptr;
     GtkWidget* control = nullptr;
     GtkWidget* note = nullptr;  ///< The description
     GtkWidget* message = nullptr;
-    std::string kind;
     bool beside = false;     ///< Whether the control is small enough for that
     bool stretches = false;  ///< Below the name it takes the whole width
+    std::shared_ptr<Alike> alike{};
 };
 
 constexpr const char* LAYOUT = "xoj-field-layout";
@@ -73,31 +88,31 @@ int longestWord(GtkWidget* label) {
     g_object_unref(layout);
     return longest;
 }
-bool fitsBeside(const FieldLayout& field, int width) {
-    return longestWord(field.name) + BESIDE_NAME + naturalWidth(field.control) <= width;
+int widthBeside(const FieldLayout& field) {
+    return longestWord(field.name) + BESIDE_NAME + naturalWidth(field.control);
 }
 
-/// Fields of one kind which follow each other are all beside their names, or all below
+bool Alike::fit(int width) {
+    if (members.empty()) {
+        return true;
+    }
+    const guint now = pango_context_get_serial(gtk_widget_get_pango_context(members.front()->name));
+    if (needed < 0 || now != serial) {
+        serial = now;
+        needed = 0;
+        for (const FieldLayout* member: members) {
+            needed = std::max(needed, widthBeside(*member));
+        }
+    }
+    return needed <= width;
+}
+
 bool standsBeside(GtkWidget* box, int width) {
     const FieldLayout& field = *layoutOf(box);
     if (!field.beside || width < 0) {
         return field.beside;
     }
-    if (!fitsBeside(field, width)) {
-        return false;
-    }
-    for (const auto step: {gtk_widget_get_prev_sibling, gtk_widget_get_next_sibling}) {
-        for (GtkWidget* other = step(box); other; other = step(other)) {
-            const FieldLayout* neighbour = layoutOf(other);
-            if (!neighbour || neighbour->kind != field.kind) {
-                break;
-            }
-            if (!fitsBeside(*neighbour, width)) {
-                return false;
-            }
-        }
-    }
-    return true;
+    return field.alike ? field.alike->fit(width) : widthBeside(field) <= width;
 }
 
 /// Name, control and what is below them, for this width. @param place given to each, or nullptr
@@ -189,17 +204,7 @@ public:
     const FieldPart* field() const override { return &part; }
     std::shared_ptr<BlockState> makeState() const override { return std::make_shared<FieldState>(); }
     void updateState(BlockState& given) const override {
-        auto& state = static_cast<FieldState&>(given);
-        const form::Field& of = *part.spec.field;
-        if (!state.hasValue) {
-            state.value = part.store ? part.stored : of.getDefault();
-            state.hasValue = true;
-        } else if (part.store && !state.unstored) {
-            state.value = part.stored;
-        } else {
-            // The options may be others now
-            state.value = of.effective(&state.value);
-        }
+        static_cast<FieldState&>(given).contentSet(*part.spec.field, part.store ? &part.stored : nullptr);
     }
 
     const FieldPart part;
@@ -214,18 +219,17 @@ public:
             key(std::move(key)),
             state(std::move(state)),
             control(block.part.control),
-            seen(this->state->shown) {
+            seen(this->state->getRevision()) {
         const form::Field& field = *block.part.spec.field;
         std::unique_ptr<form::FieldRow> row = field.makeCompact();
-        layout.kind = block.kind;
         layout.beside = row->standsBeside();
         layout.name = newText(nullptr);
         layout.control = row->getWidget();
         layout.note = newText("blocks-dimmed");
         gtk_widget_add_css_class(layout.note, "blocks-sm");
-        row->show(this->state->value);
+        row->show(this->state->getValue());
         formItem = std::make_unique<form::FormItem>(
-                block.part.spec, std::move(row), this->state->memory, [this]() { return this->host.values(); },
+                block.part.spec, std::move(row), this->state->getMemory(), [this]() { return this->host.values(); },
                 form::FormItem::Listener{
                         [this]() { changed(); }, [this]() { entered(); }, {}, [this]() { return runs; }});
         layout.message = formItem->getMessage();
@@ -243,6 +247,9 @@ public:
         gtk_label_set_mnemonic_widget(GTK_LABEL(layout.name), formItem->getRow().getControl());
     }
     ~FieldWidget() override {
+        if (layout.alike) {
+            layout.alike->members.clear();  // Its widgets are grouped anew, or go too
+        }
         formItem.reset();
         g_object_set_data(G_OBJECT(box.get()), LAYOUT, nullptr);
         gtk_widget_set_layout_manager(box.get(), nullptr);
@@ -256,6 +263,9 @@ public:
         return static_cast<const FieldBlock&>(now).part.control == control;
     }
     void update(const Block& now) override;
+    void refresh() override;
+    bool isBusy() const override { return formItem->getRow().isBusy(); }
+    void shareLayout(std::span<BlockWidget* const> run) override;
     std::function<bool()> keepKeyboard(GtkWidget* of) override {
         auto giveBack = formItem->getRow().keepKeyboard(of);
         return [this, giveBack = std::move(giveBack)]() {
@@ -302,21 +312,39 @@ void FieldWidget::update(const Block& now) {
     formItem->setSpec(block.part.spec);
     runs = block.part.run != nullptr;
     form::FieldRow& row = formItem->getRow();
+    row.adopt(field);
     gtk_label_set_text(GTK_LABEL(layout.name), field.getLabel().c_str());
     gtk_accessible_update_property(GTK_ACCESSIBLE(row.getControl()), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    field.getLabel().c_str(), -1);
     const std::string& description = field.getDescription();
     gtk_label_set_text(GTK_LABEL(layout.note), description.c_str());
     gtk_widget_set_visible(layout.note, !description.empty());
-    gtk_accessible_update_property(GTK_ACCESSIBLE(row.getControl()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
-                                   description.c_str(), -1);
+    row.describeControl(description);
     gtk_widget_set_sensitive(box.get(), block.enabled);
-    // Only what came from elsewhere goes over what is in the control: what the user types stays
-    if (seen != state->shown || !form::isSame(row.getValue(), state->value)) {
-        seen = state->shown;
-        row.show(state->value);
+    refresh();
+    if (layout.alike) {
+        layout.alike->forget();
     }
     gtk_widget_queue_resize(box.get());
+}
+
+void FieldWidget::refresh() {
+    // Only what came from elsewhere goes over what is in the control: what the user types stays
+    form::FieldRow& row = formItem->getRow();
+    if (seen != state->getRevision() || !form::isSame(row.getValue(), state->getValue())) {
+        seen = state->getRevision();
+        row.show(state->getValue());
+        formItem->showMemory();
+    }
+}
+
+void FieldWidget::shareLayout(std::span<BlockWidget* const> run) {
+    auto alike = std::make_shared<Alike>();
+    for (BlockWidget* widget: run) {
+        FieldLayout& of = static_cast<FieldWidget*>(widget)->layout;  // Of one kind with this one
+        alike->members.push_back(&of);
+        of.alike = alike;
+    }
 }
 
 }  // namespace

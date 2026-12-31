@@ -29,8 +29,20 @@ public:
         }
         setControl(GTK_WIDGET(button), field.getLabel());
         changesWith(GTK_WIDGET(button), "notify::rgba");
+        g_signal_connect(button, "notify::rgba", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
+                             auto* row = static_cast<ColorRow*>(self);
+                             row->name(std::get<int64_t>(row->read().data));
+                         }),
+                         this);
     }
     bool standsBeside() const override { return alone; }
+    /// The button in it cannot be pressed while its window is open
+    bool isBusy() const override {
+        return !gtk_widget_get_sensitive(gtk_widget_get_first_child(GTK_WIDGET(button)));
+    }
+    void adopt(const Field& field) override {
+        gtk_color_dialog_set_title(gtk_color_dialog_button_get_dialog(button), field.getLabel().c_str());
+    }
 
 private:
     static GtkWidget* newButton(const Field& field) {
@@ -45,21 +57,19 @@ private:
         const auto part = [color](int shift) { return static_cast<float>((color >> shift) & 0xff) / 255.f; };
         const GdkRGBA rgba{part(16), part(8), part(0), 1.f};
         gtk_color_dialog_button_set_rgba(button, &rgba);
-        name(color);
+        name(color);  // Also if it is the color it had
     }
     json::Value read() const override {
         const GdkRGBA* rgba = gtk_color_dialog_button_get_rgba(button);
         const auto part = [](float f) { return static_cast<int64_t>(std::lround(f * 255.f)); };
-        const int64_t color = part(rgba->red) << 16 | part(rgba->green) << 8 | part(rgba->blue);
-        name(color);
-        return {color};
+        return {part(rgba->red) << 16 | part(rgba->green) << 8 | part(rgba->blue)};
     }
     /// The button shows the color and nothing else
-    void name(int64_t color) const {
+    void name(int64_t color) {
         std::array<char, 16> text{};
         std::snprintf(text.data(), text.size(), "#%06x", static_cast<unsigned>(color));
         gtk_widget_set_tooltip_text(GTK_WIDGET(button), text.data());
-        gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, text.data(), -1);
+        sayValue(text.data());
     }
 
     GtkColorDialogButton* button;

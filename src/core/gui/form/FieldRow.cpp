@@ -87,6 +87,30 @@ void FieldRow::refuse(std::string why) {
     }
 }
 
+void FieldRow::describeControl(const std::string& text) {
+    about = text;
+    updateDescription();
+}
+
+void FieldRow::sayValue(const std::string& text) {
+    saidValue = text;
+    updateDescription();
+}
+
+void FieldRow::updateDescription() {
+    const std::string both = about.empty() || saidValue.empty() ? about + saidValue : saidValue + "\n" + about;
+    gtk_accessible_update_property(GTK_ACCESSIBLE(getControl()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, both.c_str(), -1);
+}
+
+void FieldRow::watchComposing(GtkWidget* text) {
+    watch(text);
+    g_signal_connect(text, "preedit-changed",
+                     G_CALLBACK(+[](GtkWidget*, const char* preedit, gpointer self) {
+                         static_cast<FieldRow*>(self)->composing = preedit && *preedit;
+                     }),
+                     this);
+}
+
 void FieldRow::setControl(GtkWidget* widget, const std::string& name) {
     control.reset(widget, xoj::util::ref);
     nameControl(name);
@@ -130,7 +154,7 @@ void FieldRow::useTextOf(GtkWidget* editable) {
     control.reset(text, xoj::util::ref);
     // GtkText says so after the input method had its turn: Enter may belong to that
     if (GTK_IS_TEXT(text)) {
-        watch(text);
+        watchComposing(text);
         g_signal_connect_swapped(text, "activate", G_CALLBACK(+[](FieldRow* self) {
                                      if (self->listener.activated) {
                                          self->listener.activated();

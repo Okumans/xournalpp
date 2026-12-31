@@ -10,9 +10,11 @@
 
 #include <functional>     // for function
 #include <memory>         // for shared_ptr
+#include <optional>       // for optional
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
 
+#include "gui/form/Field.h"         // for PickedFile
 #include "gui/form/FormItem.h"      // for FieldMemory
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
@@ -20,18 +22,52 @@
 
 namespace xoj::blocks {
 
-/// What a field keeps while its block is there, also without a widget
+/**
+ * What a field keeps while its block is there, also without a widget. It is changed by what happens only, and each of
+ * these functions leaves all of it right
+ */
 class FieldState final: public BlockState {
 public:
+    const json::Value& getValue() const { return value; }
+    form::FieldMemory& getMemory() { return memory; }
+    /// Counted up by each value which came from elsewhere: it goes over what is in the control
+    unsigned getRevision() const { return revision; }
+    /// Of a setting: the value of the user was refused
+    bool isUnstored() const { return unstored; }
+    /// `change` has not heard of the value
+    bool hasChange() const { return changed; }
+    /// The file the user picked for this value, or nullptr
+    const form::PickedFile* getPicked() const { return picked ? &*picked : nullptr; }
+    /// Of `change`, in a row
+    int countFailures() const { return failures; }
+
+    /// The content is set, for the first time or again. @param stored what the setting has, or nullptr: it is none
+    void contentSet(const form::Field& field, const json::Value* stored);
+    /// The user has given a value. @param tells whether `change` is to hear of it
+    void typed(json::Value given, bool tells, const form::PickedFile* file);
+    /// The script has set it
+    void setByScript(json::Value given);
+    /// A setting was stored or changed elsewhere. @return whether the field takes it
+    bool settingChanged(const json::Value& stored);
+    /// The setting was stored, or refused
+    void storeAnswered(bool accepted) { unstored = !accepted; }
+    /// `change` is to be called `in` a while
+    void delayChange(guint source) { delayed = source; }
+    /// `change` is called now. @return false if there is nothing to tell, or it has failed too often
+    bool takeChange();
+    void changeAnswered(bool ok) { failures = ok ? 0 : failures + 1; }
+
+private:
+    void fromElsewhere(json::Value given);
+
     json::Value value;
     form::FieldMemory memory;
-    /// Counted up by each value which came from elsewhere: it goes over what is in the control
-    unsigned shown = 0;
+    std::optional<form::PickedFile> picked;
+    unsigned revision = 0;
     bool hasValue = false;
-    bool unstored = false;           ///< Of a setting: the value of the user was refused
-    bool changed = false;            ///< and `change` has not heard of it
-    int failures = 0;                ///< Of `change`, in a row
-    const void* failing = nullptr;   ///< The function which they are of
+    bool unstored = false;
+    bool changed = false;
+    int failures = 0;
     xoj::util::GSourceURef delayed;  ///< Until `change` is called
 };
 
@@ -96,13 +132,20 @@ public:
 
     /// Who shows them. There is one view at most
     std::function<void()> changed;
+    /// The value of the field of this key came from elsewhere: its control takes it at once, before the next key
+    std::function<void(const std::string& key)> valueSet;
 
 private:
+    /// Stores what was refused and is accepted now, of all settings but the one of this key
+    void storeRefused(const std::string& except);
+    /// @return why the value of this field cannot be stored, or an empty text: then it is
+    std::string store(const FieldPart& part, const json::Value& value, const form::PickedFile* picked) const;
     /// Calls `change` of this field
     void tellChange(const std::string& key);
     void changeSoon(const std::string& key, FieldState& state, unsigned delayMs);
     std::shared_ptr<FieldState> fieldState(const Block& block) const;
 
+    bool storing = false;  ///< Storing tells of the setting, which asks for storing
     std::string focusKey;
     gint64 focusAsked = 0;
     std::shared_ptr<const Block> content;

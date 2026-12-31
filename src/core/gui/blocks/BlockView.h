@@ -82,6 +82,9 @@ private:
 
     void scheduleUpdate();
     void update();
+    static gboolean updateLater(gpointer self);
+    /// Whether a widget at which the user is would be taken out of its box
+    bool wouldDisturb(const Fates& fates) const;
     /// Decided once, before anything is changed: all of update() goes by it
     Fates decide(const Block* content) const;
     /// Takes each widget out of its box which does not stay there, so that none is ever put into itself
@@ -104,6 +107,7 @@ private:
     xoj::util::GSourceURef relayout;
     std::unordered_map<std::string, Shown> widgets;  ///< By key
     std::shared_ptr<const Block> shown;              ///< Held: the widgets refer to its blocks
+    xoj::util::GSourceURef waiting;  ///< While an update waits for a widget at which the user is
     xoj::util::GSourceURef pending;
     xoj::util::AliveFlag alive;
 };

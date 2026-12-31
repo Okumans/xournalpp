@@ -204,12 +204,19 @@ the sidebar shows another tab.
 | `check` | `function(value, values)`: the text it returns refuses the value and is shown below the field |
 | `enabled` | `false` greys the field |
 
-`values` holds the values of all fields, by their ids. `change` has 200 ms and cannot edit the document: keep longer work
-for `run`. An error in it is shown once; after three errors in a row it is not called until the content gives another
-function.
+`values` holds the values of all fields, by their ids. `change` has 200 ms: keep longer work for `run`. It may edit the
+document, but each call is a step of undo of its own, so a plugin should rather do that in `run`. A change while the
+program is busy, as during a save, is told afterwards. An error in `change` is shown once; after three errors in a row
+it is not called any more for this field.
 
-A button with `needsValid = true` asks all fields first, and does not run while one of them is refused. The `run` of a
-button gets `values` too.
+A button with `needsValid = true` asks all fields first, and does not run while one of them is refused. A field with
+`enabled = false` is not asked, but its value is in `values` all the same. The `run` of a button gets `values` too.
+
+A text holds at most 65000 letters. Of what is typed or pasted, as much as fits is taken; a script which gives more gets
+an error. A `check` only looks at the values: `panel:setContent`, `panel:setRows` and `panel:setValue` are errors in it.
+
+While the user is in the middle of something which moving a field would end, such as a window for a color or a file or a
+character which is composed, content which moves that field is shown once it is done.
 
 `panel:focus(id)` gives the keyboard to a field or another block, only after an action of the user. While a field has the
 keyboard, letters are typed into it and choose no tool.
