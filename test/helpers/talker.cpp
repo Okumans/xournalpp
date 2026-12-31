@@ -19,6 +19,12 @@
  *   pid FILE                  writes its own number into FILE
  *   spawn FILE MS             starts itself with `sleep MS` and writes the number of that program into FILE
  *   wait                      waits for that program
+ *   child FILE HOW ARGS... ;  starts itself with these arguments and writes the number of that program into FILE. HOW:
+ *                             `shared` it has the same output, `quiet` it has none, `daemon` as shared and in a session
+ *                             of its own (as shared on Windows)
+ *   tidy MS FILE READY        writes READY, waits for the signal TERM, needs MS for its end and writes FILE then (only
+ *                             writes READY on Windows)
+ *   eprint-later MS TEXT      TEXT to the error output after MS, while what follows goes on
  *   die                       ends itself with the signal TERM (with exit code 1 on Windows)
  *   exit N
  *
@@ -31,6 +37,7 @@
 #include <cstdio>     // for fwrite, fread
 #include <cstdlib>    // for atoi, atol
 #include <string>     // for string
+#include <vector>     // for vector
 
 #include <gio/gio.h>  // for GSubprocess
 
@@ -68,6 +75,22 @@ long ownNumber() {
     return getpid();
 #endif
 }
+
+struct Later {
+    long ms;
+    std::string text;
+};
+
+gpointer printLater(gpointer data) {
+    const auto* later = static_cast<const Later*>(data);
+    g_usleep(static_cast<gulong>(later->ms) * 1000);
+    put(later->text, stderr);
+    return nullptr;
+}
+
+#ifndef _WIN32
+void ownSession(gpointer) { setsid(); }
+#endif
 
 }  // namespace
 
@@ -165,6 +188,51 @@ int main(int argc, char** argv) {
             if (child) {
                 g_subprocess_wait(child, nullptr, nullptr);
             }
+        } else if (command == "child") {
+            const char* file = next();
+            const std::string how = next();
+            std::vector<const char*> arguments = {argv[0]};
+            while (i < argc && std::string(argv[i]) != ";") {
+                arguments.push_back(next());
+            }
+            next();  // the ;
+            arguments.push_back(nullptr);
+            const auto flags = how == "quiet" ? static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_SILENCE |
+                                                                              G_SUBPROCESS_FLAGS_STDERR_SILENCE) :
+                                                G_SUBPROCESS_FLAGS_NONE;
+            GSubprocessLauncher* launcher = g_subprocess_launcher_new(flags);
+#ifndef _WIN32
+            if (how == "daemon") {
+                g_subprocess_launcher_set_child_setup(launcher, ownSession, nullptr, nullptr);
+            }
+#endif
+            child = g_subprocess_launcher_spawnv(launcher, arguments.data(), nullptr);
+            g_object_unref(launcher);
+            if (!child) {
+                return 120;
+            }
+            writeNumber(file, g_subprocess_get_identifier(child));
+        } else if (command == "tidy") {
+            const long milliseconds = std::atol(next());
+            const char* file = next();
+            const char* ready = next();
+#ifndef _WIN32
+            sigset_t term;
+            sigemptyset(&term);
+            sigaddset(&term, SIGTERM);
+            sigprocmask(SIG_BLOCK, &term, nullptr);
+            writeNumber(ready, "1");
+            int signal = 0;
+            sigwait(&term, &signal);
+            g_usleep(static_cast<gulong>(milliseconds) * 1000);
+            writeNumber(file, "1");
+            return 0;
+#else
+            writeNumber(ready, "1");
+#endif
+        } else if (command == "eprint-later") {
+            const long milliseconds = std::atol(next());
+            g_thread_unref(g_thread_new("later", printLater, new Later{milliseconds, next()}));
         } else if (command == "die") {
 #ifdef _WIN32
             return 1;

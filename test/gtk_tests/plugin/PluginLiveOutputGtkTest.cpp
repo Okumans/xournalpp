@@ -113,14 +113,19 @@ TEST_F(PluginLiveOutputTest, nothingIsLostWhileTheApplicationIsBlockedLongerThan
     control->block("job");
     auto& p = withTalker(R"LUA(
         local n, wrong = 0, 0
-        xoj.process.run{ argv = {talker, 'spawn', 'child', '30000', 'lines', '300000'},
+        xoj.process.run{ argv = {talker, 'pid', 'own', 'spawn', 'child', '30000', 'lines', '28000'},
             onLine = function(line) n = n + 1 if line ~= tostring(n) then wrong = wrong + 1 end end,
             onDone = function() report(n, wrong) end })LUA");
     runMainLoop(2500);  // Longer than what a program leaves behind is waited for
     EXPECT_TRUE(p.output().empty());
+#ifdef __linux__
+    // 28,000 lines fit into the pipe and what waits for the script: the last of them are in the pipe of a program which
+    // is gone
+    EXPECT_FALSE(isAlive(readPid(p.dir / "own")));
+#endif
     control->unblock("job");
     EXPECT_TRUE(reports(p, 1, 60));
-    EXPECT_EQ(p.output(), Strings{"300000 0"});
+    EXPECT_EQ(p.output(), Strings{"28000 0"});
     xoj::test::endProgram(readPid(p.dir / "child"));
 }
 
@@ -133,17 +138,26 @@ TEST_F(PluginLiveOutputTest, theWindowGoesOnWhileASlowScriptReadsWithoutEnd) {
             while os.clock() - from < 0.001 do end
         end }
         function tell() report(n) end)LUA");
-    int frames = 0;
+    struct Frames {
+        int count = 0;
+        int late = 0;
+        gint64 last = g_get_monotonic_time();
+    } frames;
     const guint id = g_timeout_add_full(
             G_PRIORITY_HIGH_IDLE + 20, 16,
             +[](gpointer data) -> gboolean {
-                ++*static_cast<int*>(data);
+                auto* frames = static_cast<Frames*>(data);
+                const gint64 now = g_get_monotonic_time();
+                frames->late += now - frames->last > 120000;
+                frames->last = now;
+                ++frames->count;
                 return G_SOURCE_CONTINUE;
             },
             &frames, nullptr);
     runMainLoop(2000);
     g_source_remove(id);
-    EXPECT_GT(frames, 60) << "of 125: a turn of 8 ms, then as long for the application";
+    EXPECT_GT(frames.count, 60) << "of 125: a turn of 8 ms, then as long for the application";
+    EXPECT_LE(frames.late, 3) << "a turn which takes too long keeps a frame waiting";
     ASSERT_TRUE(p.call("tell"));
     const int lines = std::stoi(p.output().at(0));
     EXPECT_GT(lines, 100);
@@ -242,6 +256,134 @@ TEST_F(PluginLiveOutputTest, cancelAndReloadFromOnLineAreSafe) {
     ASSERT_TRUE(reports(p, 1, 10));
     runMainLoop(300);
     EXPECT_EQ(p.output(), Strings{"line"});
+}
+
+TEST_F(PluginLiveOutputTest, errorLinesArriveWhileThereIsMuchOutput) {
+    auto& p = withTalker(R"LUA(
+        local process
+        process = xoj.process.run{ argv = {talker, 'eprint-later', '300', 'oops\n', 'endless'},
+            onLine = function() local t = os.clock() while os.clock() - t < 0.001 do end end,
+            onErrorLine = function(line) report(line) process:cancel() end })LUA");
+    EXPECT_TRUE(reports(p, 1, 10)) << "much output kept the error output away";
+    EXPECT_EQ(p.output(), Strings{"oops"});
+}
+
+TEST_F(PluginLiveOutputTest, theApplicationHasTimeBetweenTheTurns) {
+    auto& p = withTalker(R"LUA(
+        xoj.process.run{ argv = {talker, 'endless'},
+            onLine = function() local t = os.clock() while os.clock() - t < 0.001 do end end })LUA");
+    runMainLoop(300);
+    int calls = 0;
+    const guint id = g_timeout_add_full(
+            G_PRIORITY_DEFAULT_IDLE + 10, 1,  // After the turns
+            +[](gpointer data) -> gboolean {
+                ++*static_cast<int*>(data);
+                return G_SOURCE_CONTINUE;
+            },
+            &calls, nullptr);
+    runMainLoop(2000);
+    g_source_remove(id);
+    EXPECT_GT(calls, 30) << "what comes after the turns was never reached";
+    EXPECT_TRUE(p.output().empty());
+}
+
+TEST_F(PluginLiveOutputTest, theApplicationHasAsLongAsACallTookAlsoWhenNothingWaitedThen) {
+    // The second line arrives 50 ms after the call for the first one has ended
+    auto& p = withTalker(R"LUA(
+        xoj.process.run{ argv = {talker, 'sleep', '500', 'print', 'a\n', 'sleep', '200', 'print', 'b\n', 'sleep', '60000'},
+            onLine = function(line)
+                report(line)
+                if line == 'a' then local t = os.clock() while os.clock() - t < 0.15 do end end
+            end })LUA");
+    // Above the turns: it sees a call right after its end
+    struct Seen {
+        const TestPlugin& plugin;
+        std::vector<gint64> at;
+    } seen{p, {}};
+    const guint id = g_timeout_add_full(
+            G_PRIORITY_HIGH, 2,
+            +[](gpointer data) -> gboolean {
+                auto* seen = static_cast<Seen*>(data);
+                while (seen->at.size() < seen->plugin.output().size()) {
+                    seen->at.push_back(g_get_monotonic_time());
+                }
+                return G_SOURCE_CONTINUE;
+            },
+            &seen, nullptr);
+    EXPECT_TRUE(waitFor([&] { return seen.at.size() >= 2; }, 10));
+    g_source_remove(id);
+    ASSERT_EQ(seen.at.size(), 2U);
+    EXPECT_GE(seen.at[1] - seen.at[0], 120000) << "microseconds";
+}
+
+#ifndef _WIN32
+TEST_F(PluginLiveOutputTest, whatTheProgramStartedHasItsTwoSecondsAfterStop) {
+    // The program ends at once when it is asked to; what it started, which holds no output, needs a second
+    auto& p = withTalker(R"LUA(
+        local process = xoj.process.run{ argv = {talker, 'child', 'worker', 'quiet', 'tidy', '800', 'tidied', 'ready', ';',
+                'sleep', '60000'},
+            onDone = function(r) report('done', r.stopped, r.signal) end }
+        function stop() process:stop() end)LUA");
+    ASSERT_TRUE(waitFor([&] { return fs::exists(p.dir / "ready"); }, 10));
+    const auto from = std::chrono::steady_clock::now();
+    ASSERT_TRUE(p.call("stop"));
+    ASSERT_TRUE(reports(p, 1, 10));
+    EXPECT_EQ(p.output(), Strings{"done true 15"});
+    EXPECT_TRUE(fs::exists(p.dir / "tidied")) << "it was killed before its 2 seconds were over";
+    EXPECT_LT(std::chrono::steady_clock::now() - from, std::chrono::milliseconds(1900))
+            << "nothing is left, so nothing is waited for";
+    xoj::test::endProgram(readPid(p.dir / "worker"));
+}
+
+TEST_F(PluginLiveOutputTest, whatDoesNotEndAfterStopIsKilledAfter2Seconds) {
+    auto& p = withTalker(R"LUA(
+        local process = xoj.process.run{ argv = {talker, 'child', 'worker', 'quiet', 'ignore-term', 'pid', 'ready',
+                'sleep', '60000', ';', 'sleep', '60000'},
+            onDone = function(r) report('done', r.stopped) end }
+        function stop() process:stop() end)LUA");
+    ASSERT_TRUE(waitFor([&] { return readPid(p.dir / "ready") > 0; }, 10));
+    const long worker = readPid(p.dir / "worker");
+    const auto from = std::chrono::steady_clock::now();
+    ASSERT_TRUE(p.call("stop"));
+    ASSERT_TRUE(reports(p, 1, 10));
+    EXPECT_GE(std::chrono::steady_clock::now() - from, std::chrono::milliseconds(1800));
+    EXPECT_TRUE(waitFor([&] { return !isAlive(worker); }));
+    xoj::test::endProgram(worker);
+}
+#endif
+
+TEST_F(PluginLiveOutputTest, stoppedSaysThatStopWasCalledBeforeOnDone) {
+    // The program has ended by itself, and lines still wait for the script
+    auto& p = withTalker(R"LUA(
+        local process, n = nil, 0
+        process = xoj.process.run{ argv = {talker, 'pid', 'own', 'lines', '1000'},
+            onLine = function() n = n + 1 local t = os.clock() while os.clock() - t < 0.002 do end end,
+            onDone = function(r) report(r.stopped, r.code, n < 1000) end }
+        function stop() process:stop() end)LUA");
+    ASSERT_TRUE(waitFor([&] { return readPid(p.dir / "own") > 0 && !isAlive(readPid(p.dir / "own")); }, 10));
+    runMainLoop(200);
+    ASSERT_TRUE(p.output().empty());
+    ASSERT_TRUE(p.call("stop"));
+    ASSERT_TRUE(reports(p, 1, 10));
+    EXPECT_EQ(p.output(), Strings{"true 0 true"});
+}
+
+TEST_F(PluginLiveOutputTest, stopEndsTheWaitForWhatWritesOnAfterTheProgram) {
+    // What the program left behind writes without end, to a script which is slower: onDone does not come by itself
+    auto& p = withTalker(R"LUA(
+        local process = xoj.process.run{ argv = {talker, 'child', 'writer', 'shared', 'endless', ';', 'exit', '0'},
+            onLine = function() local t = os.clock() while os.clock() - t < 0.001 do end end,
+            onDone = function(r) report(r.stopped, r.code) end }
+        function stop() process:stop() end)LUA");
+    ASSERT_TRUE(waitFor([&] { return readPid(p.dir / "writer") > 0; }, 10));
+    const long writer = readPid(p.dir / "writer");
+    runMainLoop(2500);
+    EXPECT_TRUE(p.output().empty());
+    ASSERT_TRUE(p.call("stop"));
+    EXPECT_TRUE(reports(p, 1, 10));
+    EXPECT_EQ(p.output(), Strings{"true 0"});
+    EXPECT_TRUE(waitFor([&] { return !isAlive(writer); }));
+    xoj::test::endProgram(writer);
 }
 
 class PluginLiveOutputLifeTest: public InstalledPluginTest {

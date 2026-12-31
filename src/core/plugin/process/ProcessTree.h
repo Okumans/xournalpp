@@ -43,6 +43,8 @@ public:
 
     /// Ends every tree there is. Only what a signal handler may do: it is for the crash of the application
     static void killAllAfterCrash() noexcept;
+    /// How many trees killAllAfterCrash() would end. For the tests
+    static int listed() noexcept;
 
 private:
 #ifdef G_OS_WIN32

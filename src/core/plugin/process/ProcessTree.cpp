@@ -69,6 +69,8 @@ void ProcessTree::leaveAlone() {
 
 void ProcessTree::killAllAfterCrash() noexcept {}
 
+int ProcessTree::listed() noexcept { return 0; }
+
 #else
 
 namespace {
@@ -132,6 +134,14 @@ void ProcessTree::killAllAfterCrash() noexcept {
             ::kill(-group, SIGKILL);
         }
     }
+}
+
+int ProcessTree::listed() noexcept {
+    int count = 0;
+    for (const auto& entry: groups) {
+        count += entry.load() > 0;
+    }
+    return count;
 }
 
 #endif

@@ -173,3 +173,14 @@ TEST(OutputSinkTest, whatIsDiscardedIsGone) {
     EXPECT_FALSE(sink.hasPiece());
     EXPECT_TRUE(sink.wantsMore());
 }
+
+TEST(OutputSinkTest, aLineWhichIsCutEndsNoCharacterInTheMiddle) {
+    std::mt19937 random(6);
+    // The character of 3 bytes begins one byte before the limit
+    const std::string text = std::string(LineCutter::MAX_LINE - 1, 'l') + "ก and more\nnext\n";
+    const Parts parts = feed<LineCutter>(text, random, 100000);
+    ASSERT_EQ(parts.texts.size(), 2U);
+    EXPECT_EQ(parts.texts[0].size(), LineCutter::MAX_LINE - 1);
+    EXPECT_TRUE(parts.cut[0]);
+    EXPECT_EQ(parts.texts[1], "next");
+}

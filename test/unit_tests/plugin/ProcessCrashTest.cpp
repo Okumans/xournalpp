@@ -20,8 +20,13 @@
 #endif
 
 #include "control/CrashHandler.h"
+#include "model/Document.h"
+#include "model/DocumentHandler.h"
+#include "model/XojPage.h"
 #include "plugin/process/BackgroundProcess.h"
+#include "plugin/process/ProcessTree.h"
 
+#include "DocumentEdit.h"
 #include "Talker.h"
 
 namespace {
@@ -114,6 +119,97 @@ TEST_F(ProcessCrashTest, theCrashHandlerEndsTheProgramsAndAllTheyStarted) {
             crashed, "Crash Handler");
     EXPECT_TRUE(ends("program"));
     EXPECT_TRUE(ends("child"));
+}
+
+TEST_F(ProcessCrashTest, everySignalWhichAsksToEndTheApplicationEndsThePrograms) {
+    for (const int sig: {SIGTERM, SIGINT, SIGHUP, SIGQUIT}) {
+        SCOPED_TRACE(sig);
+        std::error_code ec;
+        fs::remove(folder / "program", ec);
+        fs::remove(folder / "child", ec);
+        EXPECT_EXIT(
+                {
+                    installCrashHandlers();
+                    auto running = startWithChild();
+                    std::raise(sig);
+                },
+                ::testing::ExitedWithCode(1), "Force close");
+        EXPECT_TRUE(ends("program"));
+        EXPECT_TRUE(ends("child"));
+        for (const char* file: {"program", "child"}) {
+            xoj::test::endProgram(readPid(folder / file));
+        }
+    }
+}
+
+TEST_F(ProcessCrashTest, aBusErrorIsACrashWithItsEmergencySave) {
+    const auto crashed = [](int status) {
+        return ::testing::ExitedWithCode(1)(status) || ::testing::KilledBySignal(SIGBUS)(status);
+    };
+    EXPECT_EXIT(
+            {
+                DocumentHandler handler;
+                Document document(&handler);
+                document.addPage(xoj::test::writeTo(document), std::make_shared<XojPage>(100, 100));
+                installCrashHandlers();
+                setEmergencyDocument(&document);
+                auto running = startWithChild();
+                std::raise(SIGBUS);
+            },
+            crashed, "Successfully saved document");
+    EXPECT_TRUE(ends("program"));
+    EXPECT_TRUE(ends("child"));
+}
+
+TEST_F(ProcessCrashTest, aHangupWhichIsIgnoredStaysIgnored) {
+    // As under nohup
+    EXPECT_EXIT(
+            {
+                std::signal(SIGHUP, SIG_IGN);
+                installCrashHandlers();
+                std::raise(SIGHUP);
+                std::_Exit(3);
+            },
+            ::testing::ExitedWithCode(3), "");
+}
+
+/// The crash handler ends what is in its list: a number stays there only as long as the group is surely the program's
+TEST_F(ProcessCrashTest, theNumberOfAProgramWhichHasEndedIsForgotten) {
+    const auto run = [this](std::vector<std::string> arguments, const auto& meanwhile) {
+        BackgroundProcess::Request request;
+        request.argv = {xoj::test::talkerPath()};
+        request.argv.insert(request.argv.end(), arguments.begin(), arguments.end());
+        request.folder = folder;
+        std::string error;
+        bool done = false;
+        auto running = BackgroundProcess::start(request, [&done](BackgroundProcess::Result) { done = true; }, error);
+        ASSERT_TRUE(running) << error;
+        EXPECT_EQ(ProcessTree::listed(), 1);
+        meanwhile(done);
+    };
+
+    // What it leaves behind has left its group and keeps the output open: the group is empty, and its number free
+    run({"child", "child", "daemon", "sleep", "60000", ";", "exit", "0"}, [](const bool& done) {
+        for (int i = 0; i < 80 && ProcessTree::listed() > 0 && !done; ++i) {
+            g_main_context_iteration(nullptr, false);
+            g_usleep(5000);
+        }
+        EXPECT_EQ(ProcessTree::listed(), 0);
+        EXPECT_FALSE(done) << "what holds the output is waited for a second";
+    });
+    xoj::test::endProgram(readPid(folder / "child"));
+
+    // What it leaves in its group is left alone once it is over
+    std::error_code ec;
+    fs::remove(folder / "child", ec);
+    run({"child", "child", "quiet", "sleep", "60000", ";"}, [](const bool& done) {
+        for (int i = 0; i < 1000 && !done; ++i) {
+            g_main_context_iteration(nullptr, false);
+            g_usleep(5000);
+        }
+        EXPECT_TRUE(done);
+        EXPECT_EQ(ProcessTree::listed(), 0);
+    });
 }
 
 #ifdef __linux__
