@@ -18,13 +18,12 @@
 #include "filesystem.h"  // for path
 
 /**
- * Started without a shell. Its output is read while it runs, up to MAX_OUTPUT bytes of each stream; the rest is read
- * and thrown away, so that a program which writes a lot is not held up. It gets a process group of its own (a job
- * object on Windows), so that what it starts ends with it when it is killed.
+ * Started without a shell. Its output is read while it runs, up to CollectedOutput::MAX bytes of each stream; the rest
+ * is read and thrown away, so that a program which writes a lot is not held up. What it starts ends with it when it is
+ * killed (ProcessTree).
  */
 class BackgroundProcess final {
 public:
-    static constexpr size_t MAX_OUTPUT = 4 * 1024 * 1024;
     /// How long what a program left behind may go on writing to its output, once the program itself has ended
     static constexpr unsigned DRAIN_MS = 1000;
 

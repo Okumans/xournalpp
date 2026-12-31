@@ -15,11 +15,11 @@
 #include <memory>   // for shared_ptr
 #include <string>   // for string
 
-#include "model/DocumentTarget.h"      // for DocumentTarget
-#include "model/Element.h"             // for ElementPtr
-#include "model/Ids.h"                 // for PageId, LayerId
-#include "plugin/BackgroundProcess.h"  // for BackgroundProcess
-#include "plugin/PluginPermissions.h"  // for Permission
+#include "model/DocumentTarget.h"              // for DocumentTarget
+#include "model/Element.h"                     // for ElementPtr
+#include "model/Ids.h"                         // for PageId, LayerId
+#include "plugin/PluginPermissions.h"          // for Permission
+#include "plugin/process/BackgroundProcess.h"  // for BackgroundProcess
 
 extern "C" {
 #include <lauxlib.h>  // for luaL_Reg

@@ -15,9 +15,9 @@
 #include <string>   // for string
 #include <utility>  // for move
 
-#include "plugin/BackgroundProcess.h"  // for BackgroundProcess
-#include "plugin/Plugin.h"             // for Plugin
-#include "util/PathUtil.h"             // for fromGFilename
+#include "plugin/Plugin.h"                     // for Plugin
+#include "plugin/process/BackgroundProcess.h"  // for BackgroundProcess
+#include "util/PathUtil.h"                     // for fromGFilename
 
 #include "Common.h"
 #include "Tables.h"

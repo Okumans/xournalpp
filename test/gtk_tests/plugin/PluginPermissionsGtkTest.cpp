@@ -32,6 +32,7 @@
 
 #include "InstalledPluginFixture.h"
 #include "PluginManagerDriver.h"
+#include "Talker.h"
 #include "TempDir.h"
 #include "ToastTexts.h"
 #include "WaitFor.h"
@@ -43,6 +44,8 @@ extern "C" {
 }
 
 namespace {
+
+using xoj::test::talkerInLua;
 
 using xoj::test::runMainLoop;
 using xoj::test::toastTexts;
@@ -210,13 +213,11 @@ TEST_F(PluginPermissionsGtkTest, processRunRequiresProcessesPermission) {
     )LUA");
     EXPECT_EQ(luaGlobalString(*noProc.plugin, "res"), "DENIED");
 
-#ifndef _WIN32
-    auto& withProc = loadPlugin("withproc", "permissions=processes", R"LUA(
+    auto& withProc = loadPlugin("withproc", "permissions=processes", talkerInLua() + R"LUA(
         done = ""
-        xoj.process.run{ argv = { "sh", "-c", "printf ok" }, onDone = function(r) done = r.stdout end }
+        xoj.process.run{ argv = { talker, "print", "ok" }, onDone = function(r) done = r.stdout end }
     )LUA");
     ASSERT_TRUE(waitFor([&] { return luaGlobalString(*withProc.plugin, "done") == "ok"; }));
-#endif
 }
 
 // ---------------------------------------------------------------- Document edit permission & bypasses
@@ -446,12 +447,11 @@ TEST_F(PluginPermissionsGtkTest, editPermissionAllowsTimerEventAndProcessOnDoneT
     pump();
     EXPECT_EQ(control->getDocument()->getPage(1)->getSelectedLayer()->getElementsView().size(), 1U);
 
-#ifndef _WIN32
     // Process onDone blocked without edit, allowed with edit
-    auto& procNoEdit = loadPlugin("procnoedit", "permissions=processes", R"LUA(
+    auto& procNoEdit = loadPlugin("procnoedit", "permissions=processes", talkerInLua() + R"LUA(
         res = ""
         xoj.process.run{
-            argv = { "sh", "-c", "printf hi" },
+            argv = { talker, "print", "hi" },
             onDone = function()
                 local ok, err = pcall(function()
                     app.addStrokes{ strokes = { { x = { 5, 15 }, y = { 5, 15 } } }, allowUndoRedoAction = "none" }
@@ -463,10 +463,10 @@ TEST_F(PluginPermissionsGtkTest, editPermissionAllowsTimerEventAndProcessOnDoneT
     ASSERT_TRUE(waitFor([&] { return !luaGlobalString(*procNoEdit.plugin, "res").empty(); }));
     EXPECT_EQ(luaGlobalString(*procNoEdit.plugin, "res"), "DENIED");
 
-    auto& procEdit = loadPlugin("procedit", "permissions=processes,edit", R"LUA(
+    auto& procEdit = loadPlugin("procedit", "permissions=processes,edit", talkerInLua() + R"LUA(
         res = ""
         xoj.process.run{
-            argv = { "sh", "-c", "printf hi" },
+            argv = { talker, "print", "hi" },
             onDone = function()
                 app.addStrokes{ strokes = { { x = { 5, 15 }, y = { 5, 15 } } }, allowUndoRedoAction = "none" }
                 res = "OK"
@@ -475,7 +475,6 @@ TEST_F(PluginPermissionsGtkTest, editPermissionAllowsTimerEventAndProcessOnDoneT
     )LUA");
     ASSERT_TRUE(waitFor([&] { return luaGlobalString(*procEdit.plugin, "res") == "OK"; }));
     EXPECT_EQ(control->getDocument()->getPage(1)->getSelectedLayer()->getElementsView().size(), 2U);
-#endif
 }
 
 TEST_F(PluginPermissionsGtkTest, dialogOpenedFromTimerCannotGainEditByReplacingGlobalCallback) {
