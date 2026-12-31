@@ -565,8 +565,16 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
     if (auto* model = menubar->getModel()) {
         // Nested (cascading) like a menubar: each submenu sizes to its own content and Right/Left walk the tree.
-        GtkWidget* primary = gtk_popover_menu_new_from_model_full(model, GTK_POPOVER_MENU_NESTED);
-        gtk_menu_button_set_popover(GTK_MENU_BUTTON(get("primaryMenuButton")), primary);
+        // The popover has widgets for every command, so it is built when it is opened first
+        gtk_menu_button_set_create_popup_func(
+                GTK_MENU_BUTTON(get("primaryMenuButton")),
+                +[](GtkMenuButton* button, gpointer model) {
+                    if (!gtk_menu_button_get_popover(button)) {
+                        gtk_menu_button_set_popover(button, gtk_popover_menu_new_from_model_full(
+                                                                    G_MENU_MODEL(model), GTK_POPOVER_MENU_NESTED));
+                    }
+                },
+                g_object_ref(model), g_object_unref);
         // The menu displays the model's accelerators. GTK4 needs them registered on the application.
         registerMenuAccelerators(gtk_window_get_application(GTK_WINDOW(this->window)), model);
     }
