@@ -275,9 +275,48 @@ ImageProbeInfo probePng(std::string_view bytes) {
     return info;
 }
 
-/// The number of pixels in the frame header of a JPEG file. Segments before it, such as Exif data with a preview, are
-/// skipped
-std::optional<uint64_t> pixelCountOfJpeg(std::string_view bytes) {
+/// The orientation in the data of an Exif segment, 1 to 8, or nothing if it cannot be made out
+std::optional<uint32_t> orientationOfExif(std::string_view exif) {
+    if (exif.size() < 8 || (!exif.starts_with("II") && !exif.starts_with("MM"))) {
+        return std::nullopt;
+    }
+    const bool little = exif[0] == 'I';
+    const auto number = [&](size_t at, size_t length) {
+        uint32_t value = 0;
+        for (size_t i = 0; i < length; ++i) {
+            value = value << 8U | static_cast<uint8_t>(exif[little ? at + length - 1 - i : at + i]);
+        }
+        return value;
+    };
+    const size_t directory = number(4, 4);
+    if (directory > exif.size() - 2) {
+        return std::nullopt;
+    }
+    const size_t entries = number(directory, 2);
+    for (size_t i = 0; i < entries; ++i) {
+        const size_t entry = directory + 2 + 12 * i;
+        if (entry + 12 > exif.size()) {
+            return std::nullopt;
+        }
+        if (number(entry, 2) == 0x0112U) {
+            return number(entry + 8, 2);
+        }
+    }
+    return 1;
+}
+
+struct JpegFrame {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    bool turned = false;    ///< Painted on its side
+    bool sureTurn = true;   ///< Whether the Exif data could be made out
+    bool hasPixels = false;  ///< The segment with the pixels follows
+};
+
+/// The frame header of a JPEG file. Segments before it, such as Exif data with a preview, are skipped
+std::optional<JpegFrame> frameOfJpeg(std::string_view bytes) {
+    JpegFrame frame;
+    bool found = false;
     const auto at = [&](size_t i) -> uint32_t { return static_cast<uint8_t>(bytes[i]); };
     size_t offset = 2;  // behind the mark of the start
     while (offset + 4 <= bytes.size() && at(offset) == 0xFFU) {
@@ -291,6 +330,7 @@ std::optional<uint64_t> pixelCountOfJpeg(std::string_view bytes) {
             continue;
         }
         if (marker == 0xD9U || marker == 0xDAU) {  // the end, or the pixels
+            frame.hasPixels = marker == 0xDAU;
             break;
         }
         const size_t length = at(offset + 2) << 8U | at(offset + 3);
@@ -300,13 +340,39 @@ std::optional<uint64_t> pixelCountOfJpeg(std::string_view bytes) {
             if (length < 7 || offset + 9 > bytes.size()) {
                 break;
             }
-            const uint64_t height = at(offset + 5) << 8U | at(offset + 6);
-            const uint64_t width = at(offset + 7) << 8U | at(offset + 8);
-            return width * height;
+            frame.height = at(offset + 5) << 8U | at(offset + 6);
+            frame.width = at(offset + 7) << 8U | at(offset + 8);
+            found = true;
+        } else if (marker == 0xE1U && length >= 8 && offset + 2 + length <= bytes.size() &&
+                   bytes.substr(offset + 4, 6) == std::string_view("Exif\0\0", 6)) {
+            const auto orientation = orientationOfExif(bytes.substr(offset + 10, length - 8));
+            frame.sureTurn = orientation.has_value();
+            frame.turned = orientation && *orientation >= 5 && *orientation <= 8;
         }
         offset += 2 + length;
     }
-    return std::nullopt;
+    return found ? std::optional(frame) : std::nullopt;
+}
+
+/// Whether the chunks of a PNG file are whole up to its end, with pixels among them. @param exif set if it has one
+bool isWholePng(std::string_view bytes, bool& exif) {
+    const auto* u = reinterpret_cast<const uint8_t*>(bytes.data());
+    bool pixels = false;
+    size_t offset = 8;
+    while (offset <= bytes.size() && bytes.size() - offset >= 12) {
+        const size_t length = readBE32(u + offset);
+        if (length > bytes.size() - offset - 12) {
+            return false;
+        }
+        const std::string_view type = bytes.substr(offset + 4, 4);
+        pixels = pixels || type == "IDAT";
+        exif = exif || type == "eXIf";
+        if (type == "IEND") {
+            return pixels;
+        }
+        offset += length + 12;
+    }
+    return false;
 }
 
 ImageProbeInfo probeWebp(std::string_view bytes) {
@@ -759,9 +825,39 @@ std::optional<uint64_t> pixelCountOfHeader(std::string_view bytes) {
     if (probe.format == ImageFormat::Png) {
         count = uint64_t{probe.width} * probe.height;
     } else if (probe.format == ImageFormat::Jpeg) {
-        count = pixelCountOfJpeg(bytes);
+        if (const auto frame = frameOfJpeg(bytes)) {
+            count = uint64_t{frame->width} * frame->height;
+        }
     }
     return count && *count > 0 ? count : std::nullopt;
+}
+
+std::optional<PictureHeader> inspectPicture(std::string_view bytes) {
+    const auto probe = probeEncodedImage(bytes);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    bool sure = true;
+    if (probe.format == ImageFormat::Png) {
+        bool exif = false;
+        if (!isWholePng(bytes, exif)) {
+            return std::nullopt;
+        }
+        width = probe.width;
+        height = probe.height;
+        sure = !exif;  // Which of the loaders turn a PNG is theirs
+    } else if (probe.format == ImageFormat::Jpeg) {
+        const auto frame = frameOfJpeg(bytes);
+        if (!frame || !frame->hasPixels) {
+            return std::nullopt;
+        }
+        width = frame->turned ? frame->height : frame->width;
+        height = frame->turned ? frame->width : frame->height;
+        sure = frame->sureTurn;
+    }
+    if (width == 0 || height == 0 || width > INT32_MAX || height > INT32_MAX) {
+        return std::nullopt;
+    }
+    return PictureHeader{{static_cast<int>(width), static_cast<int>(height)}, sure};
 }
 
 xoj::util::raii::CairoSurfaceSPtr surfaceFromPixbuf(GdkPixbuf* pixbuf) {

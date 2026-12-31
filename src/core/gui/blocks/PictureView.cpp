@@ -69,7 +69,7 @@ struct Job {
 
 void makeCopy(GtkWidget* widget, xoj::util::Size<int> pixels) {
     State& state = stateOf(widget);
-    cairo_surface_t* source = state.picture.pixels.get();
+    cairo_surface_t* source = state.picture.pixels();
     if (pixels == xoj::util::Size<int>{state.picture.width(), state.picture.height()}) {
         state.texture = textureOf(source);
         state.pixels = pixels;
@@ -77,7 +77,7 @@ void makeCopy(GtkWidget* widget, xoj::util::Size<int> pixels) {
     }
     state.busy = true;
     auto* job = new Job{
-            state.picture.pixels,
+            xoj::util::raii::CairoSurfaceSPtr(source, xoj::util::ref),
             xoj::util::raii::CairoSurfaceSPtr(
                     cairo_image_surface_create_for_data(cairo_image_surface_get_data(source),
                                                         cairo_image_surface_get_format(source), state.picture.width(),
@@ -94,7 +94,7 @@ void makeCopy(GtkWidget* widget, xoj::util::Size<int> pixels) {
                 auto* copy = static_cast<cairo_surface_t*>(g_task_propagate_pointer(G_TASK(result), nullptr));
                 now.busy = false;
                 // Else there is another picture by now
-                if (copy && done->source.get() == now.picture.pixels.get()) {
+                if (copy && done->source.get() == now.picture.pixels()) {
                     now.texture = textureOf(copy);
                     now.pixels = done->pixels;
                 }
@@ -133,15 +133,15 @@ void xoj_picture_view_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     State& state = stateOf(widget);
     const xoj::util::Size<int> picture{state.picture.width(), state.picture.height()};
     const auto shown = shownSize(picture.width, picture.height, gtk_widget_get_width(widget));
-    if (shown.width <= 0) {
-        return;
+    if (shown.width <= 0 || !state.picture.pixels()) {
+        return;  // Its room is there already, so nothing moves when it comes
     }
     const auto wanted = pixelsFor(picture, shown, gtk_widget_get_scale_factor(widget));
     if (!state.busy && (!state.texture || !(state.pixels == wanted))) {
         makeCopy(widget, wanted);
     }
     if (!state.texture) {
-        return;  // Its room is there already, so nothing moves when it comes
+        return;
     }
     const int free = gtk_widget_get_width(widget) - shown.width;
     const bool rightToLeft = gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL;
@@ -175,7 +175,7 @@ GtkWidget* newPictureView() { return GTK_WIDGET(g_object_new(xoj_picture_view_ge
 void showPicture(GtkWidget* view, const Picture& picture, const std::string& label) {
     State& state = stateOf(view);
     gtk_accessible_update_property(GTK_ACCESSIBLE(view), GTK_ACCESSIBLE_PROPERTY_LABEL, label.c_str(), -1);
-    if (state.picture.pixels.get() == picture.pixels.get()) {
+    if (state.picture.source == picture.source) {
         return;
     }
     state.picture = picture;

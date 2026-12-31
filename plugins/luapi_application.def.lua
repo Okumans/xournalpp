@@ -1742,6 +1742,11 @@ function xoj.events.on(event, run) end
 --- "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
 --- script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
 --- 
+--- Reading the file does not wait for the picture to be unpacked, which takes long for a large one. An error at once:
+--- there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels, it is not a PNG or JPEG
+--- picture, or it ends too soon or lacks a part. Damaged pixels show only when the picture is unpacked: then a panel
+--- shows the label in its place, and a preview or layer:insert() is an error.
+--- 
 --- @param name string the file, such as "stamp.png"
 --- @return Image
 --- 

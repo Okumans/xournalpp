@@ -20,7 +20,8 @@
 #include <cairo.h>
 
 #include "model/Drawing.h"             // for Drawing
-#include "model/ImageCodec.h"          // for pixelCountOfHeader
+#include "model/ImageCodec.h"          // for pixelCountOfHeader, inspectPicture
+#include "model/PictureDecoding.h"     // for PictureDecoding
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/PluginPermissions.h"  // for resolveInsidePluginFolder
 #include "util/PathUtil.h"             // for fromGFilename
@@ -79,6 +80,11 @@ std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::st
  * "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
  * script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
  *
+ * Reading the file does not wait for the picture to be unpacked, which takes long for a large one. An error at once:
+ * there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels, it is not a PNG or JPEG
+ * picture, or it ends too soon or lacks a part. Damaged pixels show only when the picture is unpacked: then a panel
+ * shows the label in its place, and a preview or layer:insert() is an error.
+ *
  * @param name string the file, such as "stamp.png"
  * @return Image
  *
@@ -99,21 +105,23 @@ static int applib_image(lua_State* L) {
         pixels && *pixels > Drawing::MAX_IMAGE_PIXELS) {
         throw ScriptError("\"" + std::string(name) + "\" cannot be used: a picture has at most 16 megapixels");
     }
-
-    // Unpacked now, so that a broken picture is an error here, and once: a drawing which holds it keeps it
-    DrawingItem item;
-    item.type = DrawingItem::Type::Image;
-    item.box = {0, 0, 1, 1};
-    item.image = image->bytes;
-    Drawing::Problem problem;
-    image->unpacked = Drawing::make({item}, problem);
-    if (!image->unpacked) {
-        // Without the place in the drawing which was made to try it
-        throw ScriptError("\"" + std::string(name) + "\": " + problem.what);
+    const auto format = xoj::media::probeEncodedImage(*image->bytes).format;
+    if (format != xoj::media::ImageFormat::Png && format != xoj::media::ImageFormat::Jpeg) {
+        throw ScriptError("\"" + std::string(name) + "\": only PNG and JPEG pictures can be used");
     }
-    cairo_surface_t* surface = image->unpacked->imageOf(0);
-    image->width = cairo_image_surface_get_width(surface);
-    image->height = cairo_image_surface_get_height(surface);
+    const auto header = xoj::media::inspectPicture(*image->bytes);
+    if (!header) {
+        throw ScriptError("\"" + std::string(name) + "\": the picture cannot be read");
+    }
+
+    // Unpacked beside the main thread, once: a drawing which holds the same bytes uses it
+    image->decoding = PictureDecoding::start(image->bytes, header->size);
+    if (!header->sureSize && !image->decoding->wait()) {
+        throw ScriptError("\"" + std::string(name) + "\": the picture cannot be read");
+    }
+    const auto size = image->decoding->size();
+    image->width = size.width;
+    image->height = size.height;
     return 1;
 }
 
@@ -146,6 +154,14 @@ void openImages(lua_State* L) {
     lua_pushliteral(L, "xoj.Image");  // the script cannot take the metatable and call __gc itself
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
+}
+
+void needPixels(lua_State* L, const ScriptImage& image) {
+    // How long a picture takes is not up to the script
+    const ScriptClock::Uncounted waiting(Plugin::getPluginFromLua(L)->getClock());
+    if (!image.decoding->wait()) {
+        throw ScriptError("the picture cannot be read");
+    }
 }
 
 const ScriptImage* toImage(lua_State* L, int index) {

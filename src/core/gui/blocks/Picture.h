@@ -9,18 +9,24 @@
 #pragma once
 
 #include <cstddef>        // for size_t
+#include <memory>         // for shared_ptr
 #include <unordered_set>  // for unordered_set
 
-#include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
+#include <cairo.h>  // for cairo_surface_t
+
+#include "model/PictureDecoding.h"  // for PictureDecoding
 
 namespace xoj::blocks {
 
-/// Unpacked, ARGB32. Nothing is drawn on it any more
+/// Unpacked beside the main thread, ARGB32. Nothing is drawn on it any more
 struct Picture {
-    xoj::util::raii::CairoSurfaceSPtr pixels;
+    std::shared_ptr<PictureDecoding> source;
 
+    explicit operator bool() const { return static_cast<bool>(source); }
     int width() const;
     int height() const;
+    /// nullptr as long as it is being unpacked, or if it cannot be read
+    cairo_surface_t* pixels() const { return source ? source->pixels() : nullptr; }
 };
 
 /// What the pictures of one content may take together

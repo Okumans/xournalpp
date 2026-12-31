@@ -241,8 +241,8 @@ public:
         if (!image) {
             throw wrong(name, "a picture, from xoj.image()");
         }
-        // The pixels stay while the block holds them, also if the script lets the picture go
-        xoj::blocks::Picture picture{xoj::util::raii::CairoSurfaceSPtr(image->unpacked->imageOf(0), xoj::util::ref)};
+        // Held by the block, also if the script lets the picture go
+        xoj::blocks::Picture picture{image->decoding};
         lua_pop(L, 1);
         return picture;
     }

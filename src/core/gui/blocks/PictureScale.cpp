@@ -17,19 +17,19 @@
 
 namespace xoj::blocks {
 
-int Picture::width() const { return pixels ? cairo_image_surface_get_width(pixels.get()) : 0; }
-int Picture::height() const { return pixels ? cairo_image_surface_get_height(pixels.get()) : 0; }
+int Picture::width() const { return source ? source->size().width : 0; }
+int Picture::height() const { return source ? source->size().height : 0; }
 
 bool PictureBudget::take(const Picture& picture) {
     const size_t size = static_cast<size_t>(picture.width()) * static_cast<size_t>(picture.height());
-    if (taken.contains(picture.pixels.get())) {
+    if (taken.contains(picture.source.get())) {
         return true;
     }
     if (size > left) {
         return false;
     }
     left -= size;
-    taken.insert(picture.pixels.get());
+    taken.insert(picture.source.get());
     return true;
 }
 

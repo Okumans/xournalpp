@@ -115,11 +115,25 @@ A long text of `xl` and more takes the next smaller size, also if a word does no
 
 ### Pictures, progress and keys
 
-A **picture** is never larger than it is, never wider than the panel and at most 400 pixels high. Its limits are those of
-`xoj.image` (16 MiB, 16 megapixels; a broken or missing file is an error of `xoj.image`), and the pictures of one panel
-have at most 50 megapixels together: what is beyond that shows its label instead. The same picture, that is the same
-value of `xoj.image`, counts once. A picture is read when `xoj.image` is called: if the file changes, call it again.
-Keep the value, do not read the file for every `setContent`. A plugin reads the pictures of its own folder without a permission.
+A **picture** is never larger than it is, never wider than the panel and at most 400 pixels high. The pictures of one
+panel have at most 50 megapixels together: what is beyond that shows its label instead. The same picture, that is the
+same value of `xoj.image`, counts once. A plugin reads the pictures of its own folder without a permission.
+
+`xoj.image` reads the file and returns at once; the picture is unpacked beside the window, which takes half a second
+and more for a large photo. Its room in the panel is there from the start, and the picture appears in it when it is
+ready. A picture is read when `xoj.image` is called: if the file changes, call it again. Keep the value, do not read
+the file for every `setContent`.
+
+| An error of `xoj.image` at once | Shows only when the picture is unpacked |
+|---|---|
+| no such file, or it may not be read | damaged pixel data |
+| more than 16 MiB or 16 megapixels | |
+| not a PNG or JPEG file | |
+| the file ends too soon or lacks a part | |
+
+A picture which turns out to be damaged shows a small sign and its label in the panel. In a preview of a tool and in
+`layer:insert` it is an error ("the picture cannot be read"), and nothing goes onto the page: both wait for the picture,
+so one which was read just before holds the window there until it is unpacked.
 
 The **`key`** of a button is a letter, a digit or `"space"`, once in a panel. It presses the button while the keyboard
 is in the panel and not in a field of text, before the app chooses a tool or a color with it. With Ctrl, Alt or Shift it

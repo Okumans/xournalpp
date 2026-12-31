@@ -15,6 +15,7 @@
 #include "util/PathUtil.h"
 
 #include "BlocksDriver.h"
+#include "DamagedPng.h"
 
 #ifdef ENABLE_PLUGINS
 
@@ -212,6 +213,27 @@ set(content)
     EXPECT_TRUE(text("Picture d"));
     EXPECT_FALSE(text("Picture a"));
     EXPECT_EQ(painted(block("picture p5")).width, 0);
+}
+
+TEST_F(PluginMoreBlocks, aDamagedPictureShowsASmallSignAndItsLabel) {
+    addPlugin("calltest", withBlocks(R"LUA(
+set{ { kind = 'picture', id = 'p', label = 'A map of the harbour', image = xoj.image('a.png') } }
+)LUA"),
+              "api=2\npermissions=files\n");
+    writePicture("a.png", 400, 300);
+    xoj::test::damagePixelsOf(Util::getConfigSubfolder("plugins") / "calltest" / "a.png");
+    startWindow();
+    openPanel();
+    ASSERT_TRUE(block("picture p"));
+    EXPECT_TRUE(xoj::test::waitFor([&]() {
+        settle();
+        return text("A map of the harbour") != nullptr;
+    }));
+    EXPECT_TRUE(findWidget(block("picture p"),
+                           [](GtkWidget* w) { return GTK_IS_IMAGE(w) && gtk_widget_get_mapped(w); }));
+    // Small, not the room which the picture would have taken
+    EXPECT_LT(gtk_widget_get_height(block("picture p")), 100);
+    expectInside();
 }
 
 TEST_F(PluginMoreBlocks, errorsOfAPicture) {

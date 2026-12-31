@@ -66,8 +66,9 @@ struct ImageCache {
 };
 
 ImageCache& imageCache() {
-    static ImageCache cache;
-    return cache;
+    // Never destroyed: a picture may still be unpacked beside the main thread while the program ends
+    static auto* const cache = new ImageCache;
+    return *cache;
 }
 
 constexpr auto TOO_MANY_PIXELS = "the pictures of a drawing have more than 16 megapixels together";
