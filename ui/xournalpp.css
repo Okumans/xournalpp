@@ -1073,3 +1073,7 @@ preferencesgroup.invalid-range .labels > .body {
 .blocks-lines textview > text { background: none; }
 .blocks-lines:focus-within { outline: 2px solid alpha(@accent_color, 0.5); outline-offset: -2px; }
 .blocks-lines.error { box-shadow: inset 0 0 0 1px @error_color; }
+/* libadwaita writes what is refused in its red, which cannot be read on a background of a plugin's choice: there the text
+ * keeps the color of the panel, and the message below and the tint of the control say that it is refused */
+.blocks-on .blocks-field .error,
+.blocks-on .blocks-field .error > * { color: inherit; }
