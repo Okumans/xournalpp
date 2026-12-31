@@ -1923,7 +1923,8 @@ function xoj.settings.remove(name) end
 --- functions, userdata, tables which contain themselves, NaN and infinity. A value may take up to 64 KB, as JSON text,
 --- and all settings of a plugin 1 MB; larger data belongs into a file, see app.getFolder().
 --- 
---- For a field of xoj.settings.add, a value which the field cannot have is an error. Its `check` is not asked.
+--- For a field of xoj.settings.add, a value which the field cannot have is an error. Its `check` is not asked. Calling
+--- this from the "check" of a field is an error.
 --- 
 --- @param name string 1 to 128 bytes of valid text
 --- @param value any
