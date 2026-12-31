@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -154,6 +155,7 @@ protected:
     }
     void dropItem(size_t) override { --made; }
     void listLaidOut() override { ++laidOut; }
+    std::optional<size_t> getItemToEnter() const override { return itemToEnter; }
 
     GtkWidget* window = nullptr;
     GtkWidget* scroller = nullptr;
@@ -161,6 +163,7 @@ protected:
     int height = 120;
     int made = 0;
     int laidOut = 0;
+    std::optional<size_t> itemToEnter;
 };
 
 TEST_F(LazyFlowBoxGtkTest, theNumberOfWidgetsDoesNotGrowWithTheList) {
@@ -206,6 +209,16 @@ TEST_F(LazyFlowBoxGtkTest, theKeysOfAFlowBoxMoveTheFocus) {
     EXPECT_EQ(focused(), 3U);
     gtk_widget_child_focus(list->getWidget(), GTK_DIR_UP);
     EXPECT_EQ(focused(), 1U);
+}
+
+TEST_F(LazyFlowBoxGtkTest, theKeyboardComesToTheItemOfTheOwner) {
+    show(1000);
+    itemToEnter = 700;
+    for (const GtkDirectionType direction: {GTK_DIR_TAB_FORWARD, GTK_DIR_TAB_BACKWARD}) {
+        gtk_root_set_focus(GTK_ROOT(window), nullptr);
+        gtk_widget_child_focus(list->getWidget(), direction);
+        EXPECT_EQ(list->indexOf(gtk_root_get_focus(GTK_ROOT(window))), 700U);
+    }
 }
 
 }  // namespace

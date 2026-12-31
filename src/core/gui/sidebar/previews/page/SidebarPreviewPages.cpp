@@ -178,6 +178,10 @@ void SidebarPreviewPages::listLaidOut() {
     layout();  // Scrolls, if the list was to be scrolled before the places in it were known
 }
 
+std::optional<size_t> SidebarPreviewPages::getItemToEnter() const {
+    return this->selectedEntry < this->pages.size() ? std::make_optional(this->selectedEntry) : std::nullopt;
+}
+
 void SidebarPreviewPages::makeProbes() {
     const auto addProbe = [this](double pageSize, size_t index) {
         const auto page = std::make_shared<XojPage>(pageSize, pageSize);

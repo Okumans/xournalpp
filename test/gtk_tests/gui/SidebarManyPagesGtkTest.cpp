@@ -494,4 +494,18 @@ TEST_F(SidebarManyPagesGtkTest, aPageResizedWhileItsPictureIsOrderedGetsARightPi
     EXPECT_EQ(at(0.9, 0.5), 0x2040c0U) << std::hex << at(0.9, 0.5);
 }
 
+/// Tab comes to the current page, wherever the list has been scrolled to
+TEST_F(SidebarManyPagesGtkTest, theKeyboardComesToTheCurrentPage) {
+    makeDistinctPages(80);
+    goTo(40);
+    scrollListTo(0);
+    for (const GtkDirectionType direction: {GTK_DIR_TAB_FORWARD, GTK_DIR_TAB_BACKWARD}) {
+        gtk_root_set_focus(GTK_ROOT(control->getGtkWindow()), nullptr);
+        ASSERT_TRUE(gtk_widget_child_focus(flowBox(), direction));
+        GtkWidget* focus = gtk_root_get_focus(GTK_ROOT(control->getGtkWindow()));
+        ASSERT_NE(focus, nullptr);
+        EXPECT_EQ(numberOn(focus), "41");
+    }
+}
+
 }  // namespace

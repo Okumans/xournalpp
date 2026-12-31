@@ -45,6 +45,8 @@ public:
         virtual void dropItem(size_t index) = 0;
         /// The list has been laid out after a change of its items or its width: the places hold from now on
         virtual void listLaidOut() = 0;
+        /// Which item the keyboard comes to from outside of the list. Nothing for the one at that end of it
+        virtual std::optional<size_t> getItemToEnter() const = 0;
 
     protected:
         ~Client() = default;

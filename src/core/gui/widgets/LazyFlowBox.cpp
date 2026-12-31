@@ -426,7 +426,7 @@ bool LazyFlowBox::focus(GtkDirectionType direction) {
     const auto focused = getFocusedItem();
     if (!focused) {
         const bool fromBehind = direction == GTK_DIR_UP || direction == GTK_DIR_TAB_BACKWARD;
-        return focusItem(fromBehind ? this->items.size() - 1 : 0, direction);
+        return focusItem(this->client.getItemToEnter().value_or(fromBehind ? this->items.size() - 1 : 0), direction);
     }
     if (gtk_widget_child_focus(this->items[*focused], direction)) {
         return true;

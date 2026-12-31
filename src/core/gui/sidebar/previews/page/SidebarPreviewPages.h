@@ -81,6 +81,7 @@ private:
     GtkWidget* makeItem(size_t index) override;
     void dropItem(size_t index) override;
     void listLaidOut() override;
+    std::optional<size_t> getItemToEnter() const override;
     /// Forgets the pictures which were not needed for the longest time, until the others fit into the memory for them
     void limitKeptMiniatures();
     /// Shows a card as its page is: number, current, selected, dragged
