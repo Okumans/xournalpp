@@ -400,8 +400,10 @@ TEST_F(SidebarReorderGtkTest, theDraggedPagesStayDimmedWhereverTheyGo) {
         EXPECT_EQ(marked("dnd-dragging"), Cards{}) << "the dragged page is gone";
     }
     ASSERT_EQ(control->getDocument()->getPageCount(), 4U);
-    ctrlSpace(1);
-    ctrlSpace(3);
+    control->getScrollHandler()->jumpToPage(1);
+    control->firePageSelected(size_t{1});
+    runMainLoop();
+    ctrlSpace(3);  // Beside the current page
     ASSERT_EQ(selected(), (Cards{1, 3}));
     {
         const Drag drag(card(1));
