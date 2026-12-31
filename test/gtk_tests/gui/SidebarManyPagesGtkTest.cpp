@@ -537,8 +537,11 @@ TEST_F(SidebarManyPagesGtkTest, theCurrentPageIsInSightWhenAWideListGetsMorePage
     setWidth(500);
     openALongDocumentAtPage41();
 }
-/// The same in a sidebar as wide as it is by default
-TEST_F(SidebarManyPagesGtkTest, theCurrentPageIsInSightWhenAListOfOnePageGetsMore) { openALongDocumentAtPage41(); }
+/// In a sidebar as wide as it is by default, where the columns stay as they are. Unlike the test above, this one does not
+/// show that the list waits for its layout before it scrolls
+TEST_F(SidebarManyPagesGtkTest, aLongDocumentAfterOneOfOnePageOpensWithItsCurrentPageInSight) {
+    openALongDocumentAtPage41();
+}
 
 /// The same, with the sidebar made wider while another tab is shown
 TEST_F(SidebarManyPagesGtkTest, theCurrentPageIsInSightAfterTheWidthChangedBehindAnotherTab) {
