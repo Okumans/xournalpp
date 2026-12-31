@@ -28,6 +28,7 @@ extern "C" {
 
 class Control;
 class Drawing;
+class PictureDecoding;
 class XojFont;
 namespace xoj::events {
 struct ChangeSet;
@@ -102,8 +103,8 @@ void pushTimer(lua_State* L, int id);
 void pushProcessResult(lua_State* L, const BackgroundProcess::Result& result);
 /// What xoj.image() gives
 struct ScriptImage {
-    std::shared_ptr<const std::string> bytes;  ///< of the file
-    std::shared_ptr<const Drawing> unpacked;   ///< Keeps the picture unpacked
+    std::shared_ptr<const std::string> bytes;   ///< of the file
+    std::shared_ptr<PictureDecoding> decoding;  ///< Unpacks it, and keeps it unpacked
     int width = 0;                             ///< in pixels
     int height = 0;
 };
@@ -113,6 +114,11 @@ extern const ApiReg imageFunctions[];
 void openImages(lua_State* L);
 /// The picture at `index`, or nullptr
 const ScriptImage* toImage(lua_State* L, int index);
+/**
+ * Holds the program until the picture is unpacked, for what needs its pixels now.
+ * @throw ScriptError if it cannot be read
+ */
+void needPixels(lua_State* L, const ScriptImage& image);
 
 /**
  * The element which the table at `index` describes, as layer:insert() takes it, without what the plugin keeps on it

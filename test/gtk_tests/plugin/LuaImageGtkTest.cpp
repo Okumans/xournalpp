@@ -15,6 +15,7 @@
 
 #include "model/Image.h"
 
+#include "DamagedPng.h"
 #include "LuaApiFixture.h"
 #include "TinyJpeg.h"
 
@@ -161,6 +162,52 @@ end
         EXPECT_NE(lines[i].find(wanted[i]), std::string::npos) << lines[i];
     }
     EXPECT_EQ(elementCount(), 0U);
+}
+
+/// Its structure is whole: only unpacking it shows that it is damaged, and that is not waited for
+TEST_F(LuaImageGtk, aPictureWhosePixelsAreDamagedIsAnErrorWhenItGoesOntoAPage) {
+    TestPlugin& p = withPicture(R"lua(
+local picture = xoj.image("damaged.png")
+report(picture.width, picture.height)
+local ok, message = pcall(function()
+  xoj.document.edit("Stamp", function()
+    xoj.document.currentPage().layerInUse:insert{kind = "image", image = picture, x = 1, y = 1, width = 4, height = 2}
+  end)
+end)
+report(ok, (tostring(message):gsub("^.-:%d+: ", "")))
+)lua");
+    fs::copy_file(p.dir / "stamp.png", p.dir / "damaged.png");
+    xoj::test::damagePixelsOf(p.dir / "damaged.png");
+    ASSERT_TRUE(p.call("run"));
+    pump();
+    const auto lines = p.output();
+    ASSERT_EQ(lines.size(), 2U);
+    EXPECT_EQ(lines[0], "40 20");
+    EXPECT_TRUE(lines[1].starts_with("false ")) << lines[1];
+    EXPECT_NE(lines[1].find("cannot be read"), std::string::npos) << lines[1];
+    EXPECT_EQ(elementCount(), 0U);
+}
+
+TEST_F(LuaImageGtk, aFileWhichEndsTooSoonIsAnErrorAtOnce) {
+    TestPlugin& p = withPicture(R"lua(
+for _, name in ipairs{ "half.png", "half.jpg" } do
+  local ok, message = pcall(xoj.image, name)
+  report(ok, (tostring(message):gsub("^.-:%d+: ", "")))
+end
+)lua");
+    const std::string png = bytesOf(p.dir / "stamp.png");
+    std::ofstream(p.dir / "half.png", std::ios::binary) << png.substr(0, png.size() / 2);
+    // Ends inside of the header of the picture, before any pixel
+    const std::string jpeg = xoj::test::makeTinyJpeg(false);
+    std::ofstream(p.dir / "half.jpg", std::ios::binary) << jpeg.substr(0, jpeg.find("\xff\xda"));
+    ASSERT_TRUE(p.call("run"));
+    pump();
+    const auto lines = p.output();
+    ASSERT_EQ(lines.size(), 2U);
+    for (const auto& line: lines) {
+        EXPECT_TRUE(line.starts_with("false ")) << line;
+        EXPECT_NE(line.find("cannot be read"), std::string::npos) << line;
+    }
 }
 
 }  // namespace

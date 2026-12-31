@@ -1468,6 +1468,12 @@ function Panel:select(row) end
 ---  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
 ---  - space: free room. One above and one below bring a block to the middle
 ---  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
+---  - picture: image from xoj.image() and label (both needed; the label is what a screen reader says). Never larger than
+---    it is, as wide as the panel at most, at most 400 pixels high. 50 megapixels for all of a panel, beyond that the
+---    label is shown
+---  - progress: label (needed) above a bar. value from 0 to 1; without it the bar moves
+---  - a button also takes key: a letter, a digit or "space", once in a panel. It presses the button while the keyboard
+---    is in the panel and not in a field, and is named in the tooltip
 --- 
 --- A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
 --- system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;
@@ -1519,6 +1525,7 @@ function Panel:setRows(rows) end
 function Panel:setValue(id, value) end
 
 --- Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
+--- The keyboard goes into the panel if it was not on screen before.
 --- 
 --- Example: panel:show()
 function Panel:show() end
@@ -1807,20 +1814,34 @@ function xoj.events.on(event, run) end
 --- "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
 --- script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
 --- 
+--- Reading the file does not wait for the picture to be unpacked, which takes long for a large one. An error at once:
+--- there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels or a side of more than 32767
+--- pixels, it is not a PNG or JPEG picture, it is a PNG which ends too soon or lacks a part, or a JPEG which ends before
+--- its pixels begin. A JPEG which is cut off within its pixels is shown as far as it goes. Damaged pixels show only when
+--- the picture is unpacked: then `onReady` is told, a panel shows the label in its place, and a preview or
+--- layer:insert() is an error.
+--- 
+--- The pictures which a plugin holds have at most 100 megapixels together: those which the script or a panel still has.
+--- 
 --- @param name string the file, such as "stamp.png"
+--- @param opts? {onReady:fun(ok:boolean, message:string|nil)} onReady: called once, from the main loop, when the picture
+---                                is unpacked: with true, or with false and what is wrong. Not after the plugin was
+---                                switched off or loaded again
 --- @return Image
 --- 
---- Example: local stamp = xoj.image("stamp.png")
-function xoj.image(name) end
+--- Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, why) print(ok, why) end })
+function xoj.image(name, opts?) end
 
 --- The value of a JSON text. Never an error for what is wrong with the text, as it comes from others: nil and what is
 --- wrong, with the place (the bytes are counted from 1).
 --- 
---- An object gives a table, a list a table which xoj.json.list() has marked. null in an object is not there; null in a
---- list, or by itself, is xoj.json.NULL. A number without fraction and exponent which fits into 64 bits is an integer,
---- any other one a float, which keeps about 17 digits. Refused are what JSON does not allow (also NaN and Infinity),
---- text which is no UTF-8, two members of the same name, a number too large for a float, more than 32 levels, more than
---- 32 MiB and more than 1,000,000 values.
+--- An object gives a table, a list a table which xoj.json.list() has marked. null in an object is not there (so
+--- {"result":null} looks like {}); null in a list, or by itself, is xoj.json.NULL, which counts as true in an `if`:
+--- compare with it. Half of a surrogate pair, which JavaScript writes when it cuts a text, becomes U+FFFD. A number
+--- without fraction and exponent which fits into 64 bits is an integer, any other one a float, which keeps about 17
+--- digits. Refused are what JSON does not allow (also NaN and Infinity), text which is no UTF-8 (also one which begins
+--- with a byte order mark), two members of the same name, a number too large for a float, more than 128 levels, more
+--- than 32 MiB and more than 1,000,000 values.
 --- 
 --- @param text string
 --- @return any value, string|nil problem
@@ -1835,10 +1856,11 @@ function xoj.json.decode(text) end
 --- Possible are texts of valid UTF-8, finite numbers, true, false, xoj.json.NULL and tables of these. A table with the
 --- keys 1 to n is a list, one with texts as keys an object. An empty table is an object, {}; mark it with
 --- xoj.json.list() to write []. Metatables are not asked. A whole number stays one; a float is written with a fraction
---- (7 / 1 gives 7.0). The members of an object come in the order of their names.
+--- (7 / 1 gives 7.0). The members of an object come in the order of their names. A member which is nil is not there:
+--- to write "id":null, set it to xoj.json.NULL.
 --- 
 --- An error for anything else: a function, a text which is no UTF-8, NaN or infinity, a list with gaps, a table which
---- contains itself, more than 32 levels, more than 32 MiB.
+--- contains itself, more than 128 levels, more than 32 MiB, more than 1,000,000 values. What it writes, decode() reads.
 --- 
 --- @param value any
 --- @return string

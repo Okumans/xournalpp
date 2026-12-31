@@ -53,7 +53,7 @@ TEST_F(PluginJsonTest, whatJsonCannotSayIsAnError) {
             report(ok, (tostring(e):gsub('^.-:%d+: ', '')))
         end
         local loop = {} loop.self = loop
-        local deep = 1 for _ = 1, 33 do deep = { deep } end
+        local deep = 1 for _ = 1, 129 do deep = { deep } end
         local large = ('x'):rep(1024 * 1024)
         local many = {} for i = 1, 40 do many[i] = large end
         local named = xoj.json.list{} named.a = 1
@@ -116,12 +116,12 @@ TEST_F(PluginJsonTest, whatIsWrongWithATextIsToldAndIsNoError) {
         read('{"a":1,"a":2}')
         read('"\255"')
         read('"a\nb"')
-        read('"\\ud800"')
-        read(('['):rep(33) .. (']'):rep(33))
+        read('"\\uzz00"')
+        read(('['):rep(129) .. (']'):rep(129))
         read('[' .. ('0,'):rep(1000000) .. '0]')
         read('"' .. ('x'):rep(32 * 1024 * 1024) .. '"')
         report(#xoj.json.decode('[' .. ('0,'):rep(999998) .. '0]'))
-        report(xoj.json.decode(('['):rep(32) .. (']'):rep(32)) ~= nil)
+        report(xoj.json.decode(('['):rep(128) .. (']'):rep(128)) ~= nil)
         report(pcall(xoj.json.decode, nil))
         -- Whatever the bytes are, a value or a problem comes back
         math.randomseed(1)
@@ -151,7 +151,8 @@ TEST_F(PluginJsonTest, whatIsWrittenIsReadAsItWas) {
         math.randomseed(2)
         local function value(depth)
             local kind = math.random(depth < 4 and 9 or 7)
-            if kind == 1 then return math.random(math.mininteger, math.maxinteger)
+            if kind == 1 then  -- all 64 bits; Lua 5.3 has no random number of this range
+                return (math.random(0, 0x7fffffff) << 33) ~ (math.random(0, 0x7fffffff) << 2) ~ math.random(0, 3)
             elseif kind == 2 then return math.random() * 10 ^ math.random(-30, 30)
             elseif kind == 3 then return math.random(2) == 1
             elseif kind == 4 then return xoj.json.NULL
@@ -177,6 +178,34 @@ TEST_F(PluginJsonTest, whatIsWrittenIsReadAsItWas) {
         end
         report(wrong))LUA"),
               Strings{"0"});
+}
+
+TEST_F(PluginJsonTest, whatIsWrittenCanBeReadAlsoAtTheLimits) {
+    EXPECT_EQ(run(R"LUA(
+        local function both(v)
+            local ok, text = pcall(xoj.json.encode, v)
+            if not ok then return 'not written' end
+            return xoj.json.decode(text) == nil and 'not read' or 'both'
+        end
+        local many = {} for i = 1, 999999 do many[i] = 1 end  -- and the list itself
+        report(both(many))
+        many[1000000] = 1
+        report(both(many))
+        local shared = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+        for _ = 1, 6 do local t = {} for i = 1, 10 do t[i] = shared end shared = t end
+        report(both(shared))  -- few tables, ten million values
+        local deep = 1 for _ = 1, 128 do deep = { a = deep } end
+        report(both(deep), both({ deep }))
+        deep = xoj.json.list{} for _ = 1, 127 do deep = xoj.json.list{ deep } end
+        report(both(deep), both({ deep })))LUA"),
+              (Strings{"both", "not written", "not written", "both not written", "both not written"}));
+}
+
+TEST_F(PluginJsonTest, aTextWhichWasCutInsideOfACharacterIsStillRead) {
+    EXPECT_EQ(run(R"LUA(
+        report(xoj.json.decode('"Good \\ud83d"') == 'Good \u{FFFD}', xoj.json.decode('"\\ude00 morning"') == '\u{FFFD} morning')
+        report(xoj.json.decode('"\\udc00"') == '\u{FFFD}'))LUA"),
+              (Strings{"true true", "true"}));
 }
 
 }  // namespace

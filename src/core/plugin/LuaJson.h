@@ -27,6 +27,11 @@ namespace xoj::plugin {
 /// Whether what xoj.json marks counts: the lists of xoj.json.list() and xoj.json.NULL
 enum class JsonMarks { NO, YES };
 
+/// In one text of xoj.json, written or read: each takes a hundred bytes or so, whatever the size of the text
+inline constexpr size_t MAX_JSON_VALUES = 1000000;
+/// Of the texts of xoj.json, which other programs write. What is kept has json::MAX_DEPTH
+inline constexpr size_t MAX_JSON_DEPTH = 128;
+
 /**
  * Makes the metatable of the lists and leaves xoj.json.NULL on the stack. Once for each script, before the others are
  * used with JsonMarks::YES
@@ -52,6 +57,8 @@ std::optional<std::string> toJson(lua_State* L, int index, size_t maxBytes, std:
 
 /// Room on the stack which pushJson() needs
 inline constexpr int JSON_STACK = static_cast<int>(3 * xoj::json::MAX_DEPTH + 4);
+/// The same for what was read with JsonMarks::YES
+inline constexpr int MARKED_JSON_STACK = static_cast<int>(3 * MAX_JSON_DEPTH + 4);
 /**
  * Tables are new ones. A null is nil: in a table, the key is not there. With marks, lists are marked, and a null in a
  * list or by itself is xoj.json.NULL, so that no place is lost
