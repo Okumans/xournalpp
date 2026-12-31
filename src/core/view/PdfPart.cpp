@@ -44,14 +44,16 @@ std::optional<PdfPartRequest> PdfPartRequest::of(const XojPage& page, cairo_t* c
     return PdfPartRequest{page.getPdfPageNr(), matrix.xx * scaleX, clip, page.getWidth(), page.getHeight()};
 }
 
-PdfPart::PdfPart(PdfPartRequest request, std::shared_ptr<const Mask> picture):
-        request(std::move(request)), picture(std::move(picture)) {}
+PdfPart::PdfPart(PdfPartRequest request, std::shared_ptr<const Mask> picture, XojPdfDocument pdf):
+        request(std::move(request)), picture(std::move(picture)), pdf(std::move(pdf)) {}
 
 bool PdfPart::fits(const PdfPartRequest& other) const {
     return request && request->pdfPageNo == other.pdfPageNo && request->zoom == other.zoom &&
            request->pageWidth == other.pageWidth && request->pageHeight == other.pageHeight &&
            coversArea(request->clip, other.clip);
 }
+
+bool PdfPart::isOf(const XojPdfDocument& other) const { return this->pdf == other; }
 
 void PdfPart::paintTo(cairo_t* cr, double pageWidth, double pageHeight) const {
     if (!picture) {

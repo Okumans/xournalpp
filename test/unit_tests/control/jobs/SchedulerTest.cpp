@@ -2,8 +2,11 @@
 #include <chrono>
 #include <deque>
 #include <future>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -301,6 +304,147 @@ TEST(Scheduler, FinishTaskMissesNoJobWhichWasOutsideForAMoment) {
     }
     scheduler.stop();
     EXPECT_EQ(missed, 0);
+}
+
+namespace {
+/// The test may hold the mutex of the queue
+class HeldScheduler: public XournalScheduler {
+public:
+    std::mutex& queue() { return this->jobQueueMutex; }
+};
+
+/// Outside of the lane it holds the queue until finishTask() waits there, and takes it again first when it comes back
+class OrderedJob: public Job {
+public:
+    explicit OrderedJob(std::mutex& queue): queue(queue) {}
+    JobType getType() override { return JOB_TYPE_PREVIEW; }
+    void* getSource() override { return this; }
+
+    std::promise<void> inLane;
+    std::promise<void> goOutside;
+    std::atomic<bool> done{false};
+
+protected:
+    void run() override {
+        inLane.set_value();
+        goOutside.get_future().wait();
+        EXPECT_TRUE(runOutsideLane([this] {
+            std::lock_guard hold(queue);
+            std::this_thread::sleep_for(50ms);
+        }));
+        std::this_thread::sleep_for(50ms);
+        done = true;
+    }
+
+private:
+    std::mutex& queue;
+};
+}  // namespace
+
+/// The order which the test above can only hope for
+TEST(Scheduler, FinishTaskWaitsForAJobWhichIsBackBeforeItLooks) {
+    int missed = 0;
+    for (int i = 0; i < 10; ++i) {
+        HeldScheduler scheduler;
+        scheduler.start();
+        auto* job = new OrderedJob(scheduler.queue());
+        scheduler.addJob(job, JOB_PRIORITY_HIGH);
+        job->inLane.get_future().wait();
+        auto finished = std::async(std::launch::async, [&] {
+            scheduler.finishTask();
+            return job->done.load();
+        });
+        std::this_thread::sleep_for(20ms);  // It waits for the job in the lane
+        job->goOutside.set_value();
+        missed += finished.get() ? 0 : 1;
+        scheduler.stop();
+        job->unref();
+    }
+    EXPECT_EQ(missed, 0) << "of 10";
+}
+
+namespace {
+/// In its lane, outside of it, and back, twice. Whoever removes the source may delete it afterwards
+class WanderingJob: public Job {
+public:
+    WanderingJob(JobType type, std::shared_ptr<int>* source): type(type), source(source) {}
+    JobType getType() override { return type; }
+    void* getSource() override { return source; }
+
+protected:
+    void run() override {
+        for (int i = 0; i < 2; ++i) {
+            ++**source;  // The address sanitizer sees it if it is deleted
+            if (!runOutsideLane([] { std::this_thread::yield(); })) {
+                return;
+            }
+        }
+        ++**source;
+    }
+
+private:
+    JobType type;
+    std::shared_ptr<int>* source;
+};
+}  // namespace
+
+/// Sources are deleted from three threads, others wait for all jobs, and others lock the lanes. Nobody waits for ever
+TEST(Scheduler, ManyWaitersAndWanderingJobs) {
+    XournalScheduler scheduler;
+    scheduler.start();
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> threads;
+    std::atomic<int> rounds{0};
+    const auto end = std::chrono::steady_clock::now() + 1s;
+    for (int t = 0; t < 3; ++t) {
+        threads.emplace_back([&, t] {
+            while (std::chrono::steady_clock::now() < end) {
+                auto* source = new std::shared_ptr<int>(std::make_shared<int>(0));
+                const bool render = t == 1;
+                for (int i = 0; i < 2; ++i) {
+                    auto* job = new WanderingJob(render ? JOB_TYPE_RENDER : JOB_TYPE_PREVIEW, source);
+                    scheduler.addJob(job, render ? JOB_PRIORITY_URGENT : JOB_PRIORITY_HIGH);
+                    job->unref();
+                }
+                if (rounds % 3 != 0) {
+                    std::this_thread::yield();
+                }
+                if (render) {
+                    if (rounds % 2 == 0) {  // As XournalView::pageDeleted()
+                        scheduler.lockRenderLane();
+                        scheduler.removePage(reinterpret_cast<XojPageView*>(source));
+                        scheduler.unlockRenderLane();
+                    } else {
+                        scheduler.removePage(reinterpret_cast<XojPageView*>(source));
+                    }
+                } else {
+                    scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(source));
+                }
+                delete source;
+                ++rounds;
+            }
+        });
+    }
+    threads.emplace_back([&] {
+        while (!stop) {
+            scheduler.finishTask();
+        }
+    });
+    threads.emplace_back([&] {
+        while (!stop) {
+            scheduler.lock();
+            scheduler.unlock();
+            std::this_thread::sleep_for(100us);
+        }
+    });
+    for (int i = 0; i < 3; ++i) {
+        threads[static_cast<size_t>(i)].join();
+    }
+    stop = true;
+    threads[3].join();
+    threads[4].join();
+    scheduler.stop();
+    EXPECT_GT(rounds, 100);
 }
 
 /// Something new may be at the address of what is gone: no job of it runs

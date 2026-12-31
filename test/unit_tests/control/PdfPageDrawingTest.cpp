@@ -205,6 +205,26 @@ TEST_F(PdfPageDrawingTest, aPictureOfTheOldPdfIsNotTakenForThePageOfTheNewOne) {
     EXPECT_EQ(draws, 1);
 }
 
+/// As after every edit of the PDF: documentChanged() tells the cache at once, long before the render is done
+TEST_F(PdfPageDrawingTest, aPictureOfTheOldPdfIsNotUsedIfTheCacheWasToldDuringTheRender) {
+    int renders = 0;
+    EXPECT_TRUE(xoj::drawWithPdf(
+            doc, cache, part, [&] { return wholePage(4); }, [&] { ++draws; },
+            [&](const std::function<void()>& render) {
+                render();
+                if (++renders == 1) {
+                    {
+                        const DocumentWrite edit(doc);
+                        EXPECT_TRUE(doc.replacePdfBytes(somePdf(7), {}, true));
+                    }
+                    EXPECT_TRUE(cache->setDocument(doc.getPdfDocument()));
+                }
+                return true;
+            }));
+    EXPECT_EQ(renders, 2) << "the picture of the old PDF was drawn";
+    EXPECT_EQ(draws, 1);
+}
+
 /// Its first PDF: the view has no cache yet
 TEST_F(PdfPageDrawingTest, thePagesOfAFirstPdfAreSeenWithoutACache) {
     EXPECT_TRUE(xoj::drawWithPdf(doc, nullptr, part, [&] { return wholePage(2); }, [&] { ++draws; }));

@@ -14,6 +14,7 @@
 
 #include <cairo.h>  // for cairo_t
 
+#include "pdf/base/XojPdfDocument.h"          // for XojPdfDocument
 #include "util/Range.h"                       // for Range
 #include "view/background/BackgroundFlags.h"  // for VisibilityTreatment
 
@@ -44,14 +45,17 @@ public:
     /// Fits nothing
     PdfPart() = default;
     /// @param picture null if the PDF has no such page
-    PdfPart(PdfPartRequest request, std::shared_ptr<const Mask> picture);
+    PdfPart(PdfPartRequest request, std::shared_ptr<const Mask> picture, XojPdfDocument pdf);
 
-    /// Whether it is right for this request too, which may be for a smaller area
+    /// Whether it is right for this request too, which may be for a smaller area. Of the same PDF: see isOf()
     bool fits(const PdfPartRequest& other) const;
+    /// Whether it was made from this PDF: an edit may have given the document another one
+    bool isOf(const XojPdfDocument& other) const;
     void paintTo(cairo_t* cr, double pageWidth, double pageHeight) const;
 
 private:
     std::optional<PdfPartRequest> request;
     std::shared_ptr<const Mask> picture;
+    XojPdfDocument pdf;
 };
 }  // namespace xoj::view
