@@ -563,7 +563,7 @@ auto ClipboardHandler::copy() -> bool {
     cairo_translate(cr, -extent.minX, -extent.minY);
 
     xoj::view::ElementContainerView view(this->selection);
-    view.draw(xoj::view::Context::createDefault(cr));
+    view.draw(xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY));
     cairo_destroy(cr);
 
     /////////////////////////////////////////////////////////////////

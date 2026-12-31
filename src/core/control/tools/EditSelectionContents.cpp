@@ -742,8 +742,7 @@ void EditSelectionContents::paintShownCopies(cairo_t* cr, double zoom, const Sel
             }
         }
     }
-    auto ctx = xoj::view::Context::createDefault(cr);
-    ctx.highlighterOperator = this->sourcePage->getHighlighterOperator();
+    auto ctx = xoj::view::Context::createDefault(cr, this->sourcePage->getHighlighterOperator());
     ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
     xoj::view::ElementContainerView view(&preview);
     view.draw(ctx);
@@ -779,8 +778,7 @@ void EditSelectionContents::renderBuffer(const xoj::util::Matrix& matrix, double
             mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
         }
     }
-    auto ctx = xoj::view::Context::createDefault(cr);
-    ctx.highlighterOperator = this->sourcePage->getHighlighterOperator();
+    auto ctx = xoj::view::Context::createDefault(cr, this->sourcePage->getHighlighterOperator());
     ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
     xoj::view::ElementContainerView view(this);
     view.draw(ctx);

@@ -161,7 +161,7 @@ TEST(NewElementKindTest, oneRegisteredHereIsDrawnBoundSteppedAndExported) {
     // Drawn with the layer
     cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 300, 200);
     cairo_t* cr = cairo_create(surface);
-    xoj::view::LayerView(layer).draw(xoj::view::Context::createDefault(cr));
+    xoj::view::LayerView(layer).draw(xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY));
     EXPECT_EQ(pixel(surface, 210, 100), 0x0000ccU);
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
