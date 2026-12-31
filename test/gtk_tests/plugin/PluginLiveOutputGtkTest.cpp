@@ -270,8 +270,9 @@ TEST_F(PluginLiveOutputTest, errorLinesArriveWhileThereIsMuchOutput) {
 
 TEST_F(PluginLiveOutputTest, theApplicationHasTimeBetweenTheTurns) {
     auto& p = withTalker(R"LUA(
-        xoj.process.run{ argv = {talker, 'endless'},
-            onLine = function() local t = os.clock() while os.clock() - t < 0.001 do end end })LUA");
+        local process = xoj.process.run{ argv = {talker, 'endless'},
+            onLine = function() local t = os.clock() while os.clock() - t < 0.001 do end end }
+        function cancel() process:cancel() end)LUA");
     runMainLoop(300);
     int calls = 0;
     const guint id = g_timeout_add_full(
@@ -283,6 +284,7 @@ TEST_F(PluginLiveOutputTest, theApplicationHasTimeBetweenTheTurns) {
             &calls, nullptr);
     runMainLoop(2000);
     g_source_remove(id);
+    EXPECT_TRUE(p.call("cancel"));  // Else a turn which takes no rest would keep the test from ending
     EXPECT_GT(calls, 30) << "what comes after the turns was never reached";
     EXPECT_TRUE(p.output().empty());
 }
