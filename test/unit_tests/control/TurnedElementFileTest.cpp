@@ -225,3 +225,41 @@ TEST(TurnedElementFile, anOlderFileWithTheMatrixOnlyIsRepairedBySaving) {
     const std::string again = written<SaveHandler>(*loaded, file);
     expectReadableWithoutMatrix(again, *loaded);
 }
+
+/// A picture without content is left out. What it said about its place or size is not for the picture after it
+TEST(TurnedElementFile, aPictureWithoutContentDoesNotMoveTheNextOne) {
+    xoj::test::TempDir tmp;
+    const xoj::util::Matrix m{0, 1, -1, 0, {200, 100}};
+    const auto doc = documentWith(m);
+    const fs::path file = tmp.path() / "a.xopp";
+    const std::string current = written<SaveHandler>(*doc, file);
+    const size_t picture = current.find("<image ");
+    ASSERT_NE(picture, std::string::npos);
+
+    // As an old file has it: the sides only
+    std::string old = current;
+    old.insert(picture, "<image left=\"1\" top=\"2\" right=\"3\" bottom=\"4\"></image>\n");
+    std::ofstream(file, std::ios::binary) << old;
+    auto loaded = LoadHandler().loadDocument(file);
+    ASSERT_TRUE(loaded);
+    auto elements = elementsOf(*loaded);
+    ASSERT_EQ(elements.size(), 3U);
+    expectSameMatrix(elements[0]->getTransformation(), m);
+
+    // A size said by an empty picture does not stretch an old picture which says none
+    old = std::regex_replace(current, std::regex("(<image [^>]*?) matrix=\"[^\"]*\""), "$1");
+    old = std::regex_replace(old, std::regex("(<image [^>]*?) natural_size=\"[^\"]*\""), "$1");
+    const size_t plain = old.find("<image ");
+    old.insert(plain, "<image matrix=\"1 0 0 1 0 0\" natural_size=\"1000 1000\"></image>\n");
+    std::ofstream(file, std::ios::binary) << old;
+    loaded = LoadHandler().loadDocument(file);
+    ASSERT_TRUE(loaded);
+    elements = elementsOf(*loaded);
+    ASSERT_EQ(elements.size(), 3U);
+    const auto box = elements[0]->getBoundingBox();
+    const auto was = elementsOf(*doc)[0]->getBoundingBox();
+    EXPECT_NEAR(box.x, was.x, 1e-6);
+    EXPECT_NEAR(box.y, was.y, 1e-6);
+    EXPECT_NEAR(box.width, was.width, 1e-6);
+    EXPECT_NEAR(box.height, was.height, 1e-6);
+}
