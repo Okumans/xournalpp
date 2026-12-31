@@ -107,7 +107,7 @@ private:
     xoj::util::GSourceURef relayout;
     std::unordered_map<std::string, Shown> widgets;  ///< By key
     std::shared_ptr<const Block> shown;              ///< Held: the widgets refer to its blocks
-    xoj::util::GSourceURef waiting;  ///< While an update waits for a widget at which the user is
+    xoj::util::GSourceURef waiting;                  ///< While an update waits for a widget at which the user is
     xoj::util::GSourceURef pending;
     xoj::util::AliveFlag alive;
 };

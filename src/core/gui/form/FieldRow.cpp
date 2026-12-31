@@ -104,8 +104,7 @@ void FieldRow::updateDescription() {
 
 void FieldRow::watchComposing(GtkWidget* text) {
     watch(text);
-    g_signal_connect(text, "preedit-changed",
-                     G_CALLBACK(+[](GtkWidget*, const char* preedit, gpointer self) {
+    g_signal_connect(text, "preedit-changed", G_CALLBACK(+[](GtkWidget*, const char* preedit, gpointer self) {
                          static_cast<FieldRow*>(self)->composing = preedit && *preedit;
                      }),
                      this);

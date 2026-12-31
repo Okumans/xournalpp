@@ -877,12 +877,14 @@ TEST_F(PluginFields, aFileWhichTheUserPicksMayBeReadAsAPicture) {
     ASSERT_EQ(cairo_surface_write_to_png(made, picture.string().c_str()), CAIRO_STATUS_SUCCESS);
     cairo_surface_destroy(made);
     // Without the permission for files, so it cannot write the report either: what it found is shown in the panel
-    addPlugin("calltest", withBlocks(R"LUA(
+    addPlugin("calltest",
+              withBlocks(R"LUA(
 local field = { kind = 'file', id = 'f', label = 'F' }
 set{ field }
 cmd('name', function() p:setValue('f', PICTURE) end)
 cmd('read', function() set{ field, { kind = 'label', id = 'l', text = pcall(xoj.image, p:value('f')) and 'read' or 'refused' } } end)
-)LUA") + "PICTURE = [==[" + picture.string() + "]==]\n",
+)LUA") + "PICTURE = [==[" +
+                      picture.string() + "]==]\n",
               "api=2\npermissions=\n");
     startWindow();
     openPanel();
@@ -1052,11 +1054,14 @@ xoj.settings.add{ title = 'T', fields = { { kind = 'text', id = 't', label = 'T'
 set{ { kind = 'label', id = 'l', text = 'x' } }
 cmd('show', function() set{ 't' } end)
 cmd('ask', function() report(#p:value('t') .. ' ' .. #xoj.settings.get('t')) end)
-)LUA"), "api=2\npermissions=files\n");
+)LUA"),
+              "api=2\npermissions=files\n");
     startWindow();
     // As by hand: the program itself stores no more than 64 KiB
-    control->getSettings()->getCustomElement("pluginSettings").child("calltest").setString(
-            "t", "\"" + std::string(150000, 'x') + "\"");
+    control->getSettings()
+            ->getCustomElement("pluginSettings")
+            .child("calltest")
+            .setString("t", "\"" + std::string(150000, 'x') + "\"");
     openPanel();
     run("show");
     EXPECT_GT(typed("text t").size(), 65000U) << "as much as an entry holds, which is not all of it";
@@ -1109,9 +1114,8 @@ cmd('other', function() show('/tmp/b.png') p:setValue('f', '/tmp/c.png') end)
 cmd('ask', function() report(tostring(p:value('f'))) end)
 )LUA"));
     run("other");
-    GtkWidget* reset = inField("file f", [](GtkWidget* w) {
-        return GTK_IS_BUTTON(w) && gtk_button_get_icon_name(GTK_BUTTON(w));
-    });
+    GtkWidget* reset =
+            inField("file f", [](GtkWidget* w) { return GTK_IS_BUTTON(w) && gtk_button_get_icon_name(GTK_BUTTON(w)); });
     g_signal_emit_by_name(reset, "clicked");
     settle();
     run("ask");
@@ -1124,8 +1128,8 @@ set{ { kind = 'color', id = 'c', label = 'C', default = 0x102030 },
      { kind = 'file', id = 'f', label = 'F', default = '/tmp/a.png' } }
 )LUA"));
     GtkWidget* color = inField("color c", [](GtkWidget* w) { return GTK_IS_COLOR_DIALOG_BUTTON(w); });
-    g_autofree char* a = gtk_test_accessible_check_property(GTK_ACCESSIBLE(color),
-                                                            GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "#102030");
+    g_autofree char* a =
+            gtk_test_accessible_check_property(GTK_ACCESSIBLE(color), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "#102030");
     EXPECT_FALSE(a) << a;
     GtkWidget* file = inField("file f", [](GtkWidget* w) { return GTK_IS_BUTTON(w); });
     g_autofree char* b =

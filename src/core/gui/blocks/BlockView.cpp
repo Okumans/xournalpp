@@ -87,7 +87,8 @@ BlockView::BlockView(std::shared_ptr<BlockContents> given, std::function<void()>
     g_signal_connect(root.get(), "unmap", G_CALLBACK(+[](GtkWidget*, gpointer d) {
                          auto* self = static_cast<BlockView*>(d);
                          if (self->waiting) {
-                             self->waiting = g_idle_add_full(G_PRIORITY_HIGH_IDLE, &BlockView::updateLater, self, nullptr);
+                             self->waiting =
+                                     g_idle_add_full(G_PRIORITY_HIGH_IDLE, &BlockView::updateLater, self, nullptr);
                          }
                      }),
                      this);

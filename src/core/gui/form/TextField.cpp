@@ -226,7 +226,9 @@ public:
     std::optional<json::Value> accept(const json::Value& value) const override {
         const auto* text = std::get_if<std::string>(&value.data);
         // With several lines there may be tabs: they are pasted
-        const auto refused = [this](unsigned char c) { return isControl(c) && !(lines > 1 && (c == '\n' || c == '\t')); };
+        const auto refused = [this](unsigned char c) {
+            return isControl(c) && !(lines > 1 && (c == '\n' || c == '\t'));
+        };
         const bool fits = text && !isTooLong(*text) && std::none_of(text->begin(), text->end(), refused);
         return fits ? std::optional(value) : std::nullopt;
     }
@@ -235,8 +237,8 @@ public:
         return text ? std::optional(json::Value{lines > 1 ? *text : onOneLine(*text)}) : std::nullopt;
     }
     std::string describeValues() const override {
-        return std::string(lines > 1 ? "a text" : "a text of one line") + " of at most " + std::to_string(MOST_LETTERS) +
-               " letters";
+        return std::string(lines > 1 ? "a text" : "a text of one line") + " of at most " +
+               std::to_string(MOST_LETTERS) + " letters";
     }
     bool hasEnter() const override { return true; }
     unsigned changeDelayMs() const override { return 300; }

@@ -37,9 +37,7 @@ public:
     }
     bool standsBeside() const override { return alone; }
     /// The button in it cannot be pressed while its window is open
-    bool isBusy() const override {
-        return !gtk_widget_get_sensitive(gtk_widget_get_first_child(GTK_WIDGET(button)));
-    }
+    bool isBusy() const override { return !gtk_widget_get_sensitive(gtk_widget_get_first_child(GTK_WIDGET(button))); }
     void adopt(const Field& field) override {
         gtk_color_dialog_set_title(gtk_color_dialog_button_get_dialog(button), field.getLabel().c_str());
     }
