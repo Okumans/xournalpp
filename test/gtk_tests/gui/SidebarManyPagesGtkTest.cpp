@@ -727,8 +727,18 @@ TEST_F(SidebarManyPagesGtkTest, cardsGoAwayWhileAHeavyPageIsDrawn) {
 
 /// The pictures of pages which have gone out of sight take a limited amount of memory
 TEST_F(SidebarManyPagesGtkTest, thePicturesOutOfSightDoNotPileUp) {
-    makeDistinctPages(900);  // Their pictures take about twice what is allowed
+    constexpr size_t COUNT = 600;
     showTab(LAYERS_TAB);
+    edit([&](const DocumentWrite& write) {
+        control->getDocument()->getPage(0)->setSize(write, 750, 1100);
+        while (control->getDocument()->getPageCount() < COUNT) {
+            control->getDocument()->addPage(write, std::make_shared<XojPage>(750, 1100));
+        }
+    });
+    control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+    // All pictures together would take much more
+    ASSERT_GT(COUNT * static_cast<size_t>(miniatureWidth(*control->getDocument()->getPage(0))) * 187 * 4,
+              SidebarPreviewPages::MAX_KEPT_BYTES * 3 / 2);
     GtkWidget* own = gtk_window_new();
     gtk_window_set_default_size(GTK_WINDOW(own), 700, 900);
     {
@@ -747,7 +757,7 @@ TEST_F(SidebarManyPagesGtkTest, thePicturesOutOfSightDoNotPileUp) {
             most = std::max(most, previews.getKeptBytes());
         }
         EXPECT_LE(most, SidebarPreviewPages::MAX_KEPT_BYTES);
-        EXPECT_GE(most, SidebarPreviewPages::MAX_KEPT_BYTES / 2) << "too few pictures to show anything";
+        EXPECT_GE(most, SidebarPreviewPages::MAX_KEPT_BYTES * 3 / 4) << "too few pictures were drawn to show anything";
         gtk_window_set_child(GTK_WINDOW(own), nullptr);
     }
     gtk_window_destroy(GTK_WINDOW(own));
