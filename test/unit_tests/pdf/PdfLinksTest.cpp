@@ -37,6 +37,7 @@
 #include "util/raii/CairoWrappers.h"
 
 #include "DocumentEdit.h"
+#include "PdfFromObjects.h"
 #include "filesystem.h"
 
 namespace {
@@ -407,3 +408,127 @@ TEST(PdfLinks, aLineUnderWordsOfThePdfLinksTheWords) {
     EXPECT_EQ(targetAt(linksIn(out, 0), {60, 45}), "-");
 }
 #endif
+
+// The bookmarks of the PDF in an export: the same from both exporters
+
+namespace {
+/// Three pages. "Part 1" (page 1) > "Section 1.1" (page 2); "Chapter", a heading without a target > "A" (page 1) > "B"
+/// (page 3), and "C" (page 2); "Web", an address; "Part 2" (page 2, closed) > "Section 2.1" (page 3)
+void openPdfWithBookmarks(Document& doc) {
+    const std::string page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 260] >>";
+    ASSERT_TRUE(doc.readPdf(
+            {}, true, true,
+            std::make_unique<std::string>(*xoj::test::pdfFromObjects({
+                    "<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R "
+                    "/Names << /Dests << /Names [(one) [3 0 R /Fit] (two) [4 0 R /Fit]] >> >> >>",
+                    "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
+                    page,
+                    page,
+                    page,
+                    "<< /Type /Outlines /First 7 0 R /Last 14 0 R /Count 8 >>",
+                    "<< /Title (Part 1) /Parent 6 0 R /Next 9 0 R /First 8 0 R /Last 8 0 R /Count 1 "
+                    "/Dest (one) >>",
+                    "<< /Title (Section 1.1) /Parent 7 0 R /Dest (two) >>",
+                    "<< /Title (Chapter) /Parent 6 0 R /Prev 7 0 R /Next 13 0 R /First 10 0 R /Last 12 0 R /Count 3 >>",
+                    "<< /Title (A) /Parent 9 0 R /Next 12 0 R /First 11 0 R /Last 11 0 R /Count 1 "
+                    "/Dest [3 0 R /Fit] >>",
+                    "<< /Title (B) /Parent 10 0 R /Dest [5 0 R /Fit] >>",
+                    "<< /Title (C) /Parent 9 0 R /Prev 10 0 R /Dest [4 0 R /Fit] >>",
+                    "<< /Title (Web) /Parent 6 0 R /Prev 9 0 R /Next 14 0 R "
+                    "/A << /S /URI /URI (https://example.org) >> >>",
+                    "<< /Title (Part 2) /Parent 6 0 R /Prev 13 0 R /First 15 0 R /Last 15 0 R /Count -1 "
+                    "/A << /S /GoTo /D [4 0 R /Fit] >> >>",
+                    "<< /Title (Section 2.1) /Parent 14 0 R /Dest [5 0 R /Fit] >>",
+            }))));
+    ASSERT_EQ(doc.getPageCount(), 3U);
+}
+
+/// "Title@page[children] ...", "-" before the children of a closed bookmark
+std::string outlineOf(const std::vector<TocEntry>& entries) {
+    std::string res;
+    for (const auto& e: entries) {
+        res += res.empty() ? "" : " ";
+        res += e.title;
+        if (e.dest.getURI()) {
+            res += "<" + *e.dest.getURI() + ">";
+        } else if (e.dest.getPdfPage() != npos) {
+            res += "@" + std::to_string(e.dest.getPdfPage() + 1);
+        }
+        if (!e.children.empty()) {
+            res += std::string(e.dest.getExpand() ? "" : "-") + "[" + outlineOf(e.children) + "]";
+        }
+    }
+    return res;
+}
+
+std::string outlineIn(const fs::path& path) {
+    Notebook out;
+    EXPECT_TRUE(out.doc.readPdf(path, true, false)) << path;
+    return outlineOf(out.doc.getContents());
+}
+
+const std::vector<PdfExportBackend> BACKENDS = {PdfExportBackend::CAIRO,
+#ifdef ENABLE_QPDF
+                                                PdfExportBackend::QPDF
+#endif
+};
+}  // namespace
+
+TEST(PdfOutline, aBookmarkOfADeletedPageLeavesItsChildren) {
+    for (const auto backend: BACKENDS) {
+        SCOPED_TRACE(static_cast<int>(backend));
+        TempDir tmp;
+        Notebook n;
+        Document& doc = n.doc;
+        openPdfWithBookmarks(doc);
+        doc.deletePage(xoj::test::writeTo(doc), 0);
+        const auto out = tmp.dir / "out.pdf";
+        exportTo(doc, out, nullptr, nullptr, false, backend);
+        EXPECT_EQ(outlineIn(out), "Section 1.1@1 Chapter[B@2 C@1] Web<https://example.org> Part 2@1-[Section 2.1@2]");
+    }
+}
+
+TEST(PdfOutline, anExportOfSomePagesLeadsToItsOwnPages) {
+    for (const auto backend: BACKENDS) {
+        SCOPED_TRACE(static_cast<int>(backend));
+        TempDir tmp;
+        Notebook n;
+        Document& doc = n.doc;
+        openPdfWithBookmarks(doc);
+        const auto out = tmp.dir / "out.pdf";
+        exportTo(doc, out, "2-3", nullptr, false, backend);
+        EXPECT_EQ(outlineIn(out), "Section 1.1@1 Chapter[B@2 C@1] Web<https://example.org> Part 2@1-[Section 2.1@2]");
+    }
+}
+
+TEST(PdfOutline, layerByLayerLeadsToTheFirstPageOfAPage) {
+    for (const auto backend: BACKENDS) {
+        SCOPED_TRACE(static_cast<int>(backend));
+        TempDir tmp;
+        Notebook n;
+        Document& doc = n.doc;
+        openPdfWithBookmarks(doc);
+        addLayerTo(*doc.getPage(0));
+        addLayerTo(*doc.getPage(0));
+        const auto out = tmp.dir / "out.pdf";
+        exportTo(doc, out, nullptr, nullptr, true, backend);
+        EXPECT_EQ(outlineIn(out),
+                  "Part 1@1[Section 1.1@4] Chapter[A@1[B@5] C@4] Web<https://example.org> Part 2@4-[Section 2.1@5]");
+    }
+}
+
+TEST(PdfOutline, aHiddenBackgroundKeepsItsBookmarks) {
+    for (const auto backend: BACKENDS) {
+        SCOPED_TRACE(static_cast<int>(backend));
+        TempDir tmp;
+        Notebook n;
+        Document& doc = n.doc;
+        openPdfWithBookmarks(doc);
+        const PageRef page = doc.getPage(0);
+        page->setLayerVisible(xoj::test::writeTo(*page), 0, false);
+        const auto out = tmp.dir / "out.pdf";
+        exportTo(doc, out, nullptr, nullptr, false, backend);
+        EXPECT_EQ(outlineIn(out),
+                  "Part 1@1[Section 1.1@2] Chapter[A@1[B@3] C@2] Web<https://example.org> Part 2@2-[Section 2.1@3]");
+    }
+}

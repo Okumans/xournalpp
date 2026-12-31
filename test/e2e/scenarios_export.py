@@ -1,7 +1,10 @@
 """Export from the command line: formats by option and extension, options, exit codes and messages."""
+import gzip
+import json
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from e2elib import T, scenario, write_xopp
 
@@ -65,3 +68,67 @@ def command_line(t: T) -> None:
     t.check(code == 253 and "Do not overwrite the background PDF! This will cause errors!" in out,
             "the background PDF is not overwritten", f"{code} {out}")
     t.check((t.work / "bg.pdf").read_bytes() == before, "it is unchanged")
+
+
+def outlined_pdf(path: Path) -> None:
+    """Three empty pages with the bookmarks "First chapter" (page 1) > "Detail" (page 2), and "Second chapter" (page 2)
+    > "Summary" (page 3)."""
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 260] >>"
+    objects = ["<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R >>",
+               "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>", page, page, page,
+               "<< /Type /Outlines /First 7 0 R /Last 9 0 R /Count 4 >>",
+               "<< /Title (First chapter) /Parent 6 0 R /Next 9 0 R /First 8 0 R /Last 8 0 R /Count 1 "
+               "/Dest [3 0 R /Fit] >>",
+               "<< /Title (Detail) /Parent 7 0 R /Dest [4 0 R /Fit] >>",
+               "<< /Title (Second chapter) /Parent 6 0 R /Prev 7 0 R /First 10 0 R /Last 10 0 R /Count 1 "
+               "/Dest [4 0 R /Fit] >>",
+               "<< /Title (Summary) /Parent 9 0 R /Dest [5 0 R /Fit] >>"]
+    pdf = b"%PDF-1.7\n"
+    offsets: list[int] = []
+    for i, body in enumerate(objects):
+        offsets.append(len(pdf))
+        pdf += f"{i + 1} 0 obj\n{body}\nendobj\n".encode()
+    xref = len(pdf)
+    pdf += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    pdf += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    pdf += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(pdf)
+
+
+def outline(path: Path) -> str:
+    """"Title@page[children] ..." as qpdf reads it."""
+    done = subprocess.run(["qpdf", "--json=2", "--json-key=outlines", str(path)], capture_output=True, text=True,
+                          check=True, timeout=30)
+
+    def text(items: list[dict[str, Any]]) -> str:
+        return " ".join(f"{i['title']}@{i['destpageposfrom1']}" + (f"[{text(i['kids'])}]" if i["kids"] else "")
+                        for i in items)
+
+    return text(json.loads(done.stdout)["outlines"])
+
+
+@scenario("export.bookmarks", "export")
+def bookmarks(t: T) -> None:
+    """The notebook has lost the first page of its PDF. Both exporters keep the other bookmarks, those below a lost one
+    one level up, and they lead to the pages of the exported file."""
+    outlined_pdf(t.work / "book.pdf")
+    xml = ('<?xml version="1.0"?><xournal creator="xopp-e2e" fileversion="4">'
+           f'<page width="200" height="260"><background type="pdf" domain="absolute" filename="{t.work / "book.pdf"}" '
+           'pageno="2"/><layer/></page>'
+           '<page width="200" height="260"><background type="pdf" pageno="3"/><layer/></page></xournal>')
+    with gzip.open(t.work / "doc.xopp", "wb") as f:
+        f.write(xml.encode())
+
+    want = "Detail@1 Second chapter@1[Summary@2]"
+    for backend in ("cairo", "qpdf"):
+        for name, extra, expected in (("all", [], want),
+                                      ("part", ["--export-range=2"], "Summary@1"),
+                                      ("layers", ["--export-layers-progressively"], want)):
+            out = f"{backend}-{name}.pdf"
+            code, log = run(t, "doc.xopp", "-p", out, f"--export-pdf-backend={backend}", *extra)
+            if not t.check(code == 0 and (t.work / out).exists(), f"{out} is written", log):
+                continue
+            got = outline(t.work / out)
+            t.check(got == expected, f"{out}: bookmarks", got)
+            checked = subprocess.run(["qpdf", "--check", str(t.work / out)], capture_output=True, text=True, timeout=30)
+            t.check(checked.returncode == 0, f"{out}: qpdf finds nothing wrong", checked.stdout + checked.stderr)

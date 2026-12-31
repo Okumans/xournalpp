@@ -190,12 +190,14 @@ void writeLinks(cairo_t* cr, const std::vector<PdfLink>& links) {
         if (link.page) {
             attributes << "page=" << *link.page + 1;
         } else {
-            attributes << "uri=" << quoted(withBalancedParentheses(link.uri));
+            attributes << uriAttribute(link.uri);
         }
         cairo_tag_begin(cr, CAIRO_TAG_LINK, attributes.str().c_str());
         cairo_tag_end(cr, CAIRO_TAG_LINK);
     }
 }
+
+std::string uriAttribute(const std::string& uri) { return "uri=" + quoted(withBalancedParentheses(uri)); }
 
 std::string toUri(const std::string& address) {
     // The characters no URI has. A percent sign stays: the address may be encoded already.
