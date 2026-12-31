@@ -10,6 +10,11 @@
 
 #include <utility>  // for move
 
+#include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/x11/gdkx.h>  // for gdk_x11_get_server_time
+#endif
+
 #include "gui/form/FieldRow.h"     // for FieldRow
 #include "gui/form/FormItem.h"     // for FormItem
 #include "gui/widgets/HeldKeys.h"  // for HeldKeys
@@ -21,8 +26,30 @@
 #include "Layout.h"         // for PANEL_HANDLE
 
 namespace xoj::blocks {
-
 namespace {
+/**
+ * X11 only. A text which leaves its box gives up what is marked (PRIMARY), and takes it again when it is marked anew.
+ * The server tells of the giving up later, and GTK ignores that only if it happened before the taking, by a clock of
+ * milliseconds. If both were in one, GTK believes that another program has the selection now, and the mark is gone. So
+ * the mark is given back in a later millisecond.
+ */
+void letServerTimePass([[maybe_unused]] GtkWidget* widget) {
+#ifdef GDK_WINDOWING_X11
+    GtkNative* native = gtk_widget_get_native(widget);
+    GdkSurface* surface = native ? gtk_native_get_surface(native) : nullptr;
+    if (!surface || !GDK_IS_X11_SURFACE(surface)) {
+        return;
+    }
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS  // With the X11 backend, since GTK 4.18
+            const guint32 given = gdk_x11_get_server_time(surface);
+    // Bounded: the clock of a server goes on, but nothing is to hang if one does not
+    for (int i = 0; i < 100 && gdk_x11_get_server_time(surface) == given; ++i) {
+        g_usleep(100);
+    }
+    G_GNUC_END_IGNORE_DEPRECATIONS
+#endif
+}
+
 /// Set on the widget of each block
 constexpr const char* BLOCK = "xoj-block";
 bool isInside(GtkWidget* widget, GtkWidget* parent) {
@@ -269,8 +296,11 @@ void BlockView::update() {
         // GTK still names it, but takes the keyboard away later: it has to be taken anew
         gtk_root_set_focus(gtk_widget_get_root(root.get()), nullptr);
     }
-    if (focusOf(root.get()) != focus && !giveBack()) {
-        lostKeyboard();
+    if (focusOf(root.get()) != focus) {
+        letServerTimePass(root.get());
+        if (!giveBack()) {
+            lostKeyboard();
+        }
     }
     giveRequestedFocus();
 }
