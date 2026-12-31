@@ -592,11 +592,23 @@ std::vector<PathStep> plot(size_t n, double size, bool noise) {
     return steps;
 }
 
+/// Cairo keeps an error of its context: nothing would be painted after letters which are too large for it
+TEST(Drawing, lettersTooLargeForCairoDoNotStopWhatFollows) {
+    const auto d = made({words("W", 0, 0, 1000), rect(0, 0, 1, 1, {}, RED)});
+    // Letters of 200000 pixels: a picture cannot be that large, so only the context is
+    Canvas canvas(200);
+    cairo_scale(canvas.cr.get(), 200, 200);
+    canvas.draw(*d);
+    EXPECT_EQ(cairo_status(canvas.cr.get()), CAIRO_STATUS_SUCCESS);
+    EXPECT_EQ(canvas.at(100, 100), 0xffff0000U) << "the item after the letters";
+}
+
 TEST(Drawing, longLinesAreThinnedAndStrokedInPiecesAndLookTheSame) {
     for (const bool noise: {false, true}) {
         for (const size_t n: {size_t{150}, size_t{1500}, size_t{10000}}) {
             for (const auto [zoom, dpi]: ZOOMS) {
-                for (const double width: {1.0, 3.0}) {
+                // Below a pixel, a point which is left out takes its ink with it
+                for (const double width: {0.2, 0.5, 1.0, 3.0}) {
                     SCOPED_TRACE((noise ? "noise " : "walk ") + std::to_string(n) + " zoom " + std::to_string(zoom) +
                                  " dpi " + std::to_string(dpi) + " width " + std::to_string(width));
                     const auto steps = plot(n, 200, noise);
@@ -855,6 +867,27 @@ TEST(DrawingSpeed, DISABLED_replacingTwoHundredItems) {
             }
             timed(place + (clipped ? ", page-sized boxes in 8 turned clips" : ", the same boxes without clips"),
                   std::move(list));
+        }
+    }
+    limits = Drawing::AREA_LIMITS;
+    fast = false;
+
+    // As many gradients as a place takes, each over a page at 200 %
+    for (const bool area: {false, true}) {
+        limits = area ? Drawing::AREA_LIMITS : Drawing::PREVIEW_LIMITS;
+        fast = !area;
+        for (const bool radial: {false, true}) {
+            auto item = rect(0, 0, 595, 842, {});
+            auto gradient = std::make_shared<DrawingGradient>();
+            gradient->radial = radial;
+            gradient->from = {297, 421};
+            gradient->to = {595, 842};
+            gradient->radius = 500;
+            gradient->stops = {{0, RED}, {1, HALF_RED}};
+            item.gradient = gradient;
+            timed(std::string(area ? "area" : "preview") + (radial ? ", radial" : ", linear") + " gradients over a page: " +
+                          std::to_string(limits.gradients),
+                  Items(limits.gradients, item));
         }
     }
     limits = Drawing::AREA_LIMITS;

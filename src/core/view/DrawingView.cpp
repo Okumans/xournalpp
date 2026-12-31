@@ -42,6 +42,8 @@ void appendPath(cairo_t* cr, const std::vector<PathStep>& path) {
  * painted as they are.
  */
 constexpr size_t THIN_ABOVE = 2000;
+/// Letters of more device pixels are tried on their own before they are painted
+constexpr double LARGE_LETTERS = 1000;
 /// An opaque line without a filling which has more steps is stroked in pieces of so many
 constexpr size_t PIECE = 100;
 
@@ -224,13 +226,50 @@ double pixelScale(cairo_t* cr, int dpiScale) {
     return std::max({std::abs(x), std::abs(y), static_cast<double>(dpiScale)});
 }
 
+/// The device pixels for one unit of `cr`
+double pixelsPerUnit(cairo_t* cr) {
+    cairo_matrix_t m;
+    cairo_get_matrix(cr, &m);
+    double x = 1;
+    double y = 1;
+    cairo_surface_get_device_scale(cairo_get_group_target(cr), &x, &y);
+    return std::sqrt(std::abs((m.xx * m.yy - m.xy * m.yx) * x * y));
+}
+
+/**
+ * Whether Cairo can paint these words here. An error of a cairo_t stays, so that nothing would be painted after them,
+ * and the context is that of other things too: large letters are tried on a context of their own first.
+ */
+bool canShow(cairo_t* cr, PangoLayout* layout, double fontSize) {
+    if (fontSize * pixelsPerUnit(cr) <= LARGE_LETTERS) {
+        return true;
+    }
+    cairo_matrix_t matrix;
+    cairo_get_matrix(cr, &matrix);
+    double x = 1;
+    double y = 1;
+    cairo_surface_get_device_scale(cairo_get_group_target(cr), &x, &y);
+    const xoj::util::CairoSurfaceSPtr pixel(cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1), xoj::util::adopt);
+    const xoj::util::CairoSPtr probe(cairo_create(pixel.get()), xoj::util::adopt);
+    matrix.xx *= x;
+    matrix.xy *= x;
+    matrix.yx *= y;
+    matrix.yy *= y;
+    matrix.x0 = matrix.y0 = 0;
+    cairo_set_matrix(probe.get(), &matrix);
+    cairo_move_to(probe.get(), 0, 0);
+    pango_cairo_show_layout(probe.get(), layout);
+    return cairo_status(probe.get()) == CAIRO_STATUS_SUCCESS;
+}
+
 void paintPathItem(cairo_t* cr, const DrawingItem& item, double scale) {
     if (!item.fill && !item.stroke && !item.gradient) {
         return;
     }
     std::vector<PathStep> fewer;
     const std::vector<PathStep>* path = &item.path;
-    if (scale > 0 && item.path.size() > THIN_ABOVE) {
+    // Of a line thinner than a pixel, each step which is left out takes ink with it
+    if (scale > 0 && item.path.size() > THIN_ABOVE && item.stroke && item.width * pixelsPerUnit(cr) >= 1) {
         fewer = thinned(cr, item.path, 2 * scale);
         path = &fewer;
     }
@@ -283,6 +322,9 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
     const DrawingPlace* place = nullptr;  ///< what `cr` is set to: the items of one group follow each other
     for (size_t i = 0; i < items.size(); ++i) {
         const DrawingItem& item = items[i];
+        if (item.place && item.place->hidden) {
+            continue;
+        }
         if (item.place.get() != place) {
             if (place) {
                 cairo_restore(cr);
@@ -315,7 +357,9 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
                 setColour(cr, *item.fill);
                 cairo_translate(cr, item.box.x, item.box.y);
                 cairo_move_to(cr, 0, 0);
-                pango_cairo_show_layout(cr, layout.get());
+                if (canShow(cr, layout.get(), item.font.getSize())) {
+                    pango_cairo_show_layout(cr, layout.get());
+                }
                 cairo_new_path(cr);
                 break;
             }

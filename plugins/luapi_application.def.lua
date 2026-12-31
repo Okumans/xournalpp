@@ -1899,7 +1899,7 @@ function xoj.settings.set(name, value) end
 --- tool. A text there is never hinted, so this size holds at every zoom.
 --- 
 --- @param text string
---- @param font {name:string, size:number} as of a text item
+--- @param font {name:string, size:number}|nil as of a text item; nil, or a part left out: that of a new text element
 --- @param width number|nil where the lines break
 --- @return number width
 --- @return number height
@@ -1968,7 +1968,7 @@ function xoj.toast(text) end
 --- A text of a preview may also have anchor = "top-left" (default), "top", "top-right", "left", "center", "right",
 --- "bottom-left", "bottom" or "bottom-right": which point of it is at x, y, and width = number, where lines break.
 --- See xoj.textSize() and docs/plugins/drawing.md. A preview has at most 1000 items (those of its groups included),
---- 4000 points and steps and 10000 bytes of text.
+--- 40 items with a gradient, 4000 points and steps and 10000 bytes of text.
 --- 
 --- @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
 --- description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,

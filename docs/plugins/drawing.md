@@ -29,7 +29,9 @@ time and much less memory. A path without points is nothing, no error: so a curv
 - `{ "move", x, y }`, the start of a part, and `{ "line", x, y }`,
 - `{ "curve", x1, y1, x2, y2, x, y }`, a Bezier curve with two control points,
 - `{ "arc", cx, cy, r, from, to }`: degrees, clockwise, 0 is on the right. A line leads to its start. From 0 to 360 is a
-  circle; from 90 to 0 goes on over 360. It may be the first step,
+  circle, and so is every `to - from` of 360 or more. Else the arc ends in the direction of `to`: from 90 to 0 goes on
+  over 360, three quarters of a circle. Equal directions, also such which differ only by the rounding of a
+  calculation, give no arc. It may be the first step,
 - `{ "close" }`.
 
 ### Gradients
@@ -42,10 +44,13 @@ time and much less memory. A path without points is nothing, no error: so a curv
 
 `anchor` says which point of the text is at `x, y`: `"top-left"` (without it), `"top"`, `"top-right"`, `"left"`,
 `"center"`, `"right"`, `"bottom-left"`, `"bottom"` or `"bottom-right"`. It aligns the lines as well. `width` is where
-lines break. A text without `font` or `color` is black, in the font of a new text element.
+lines break. A text without `font` or `color` is black, in the font of a new text element. The font size, times the
+`scale` of the groups around the text, is at most 1000.
 
-`xoj.textSize(text, font, width)` gives the width and height which a text takes, in points; `width` may be left out.
-With `anchor = "top-left"` that is the box from `x, y`.
+`xoj.textSize(text, font, width)` gives the width and height which a text takes, in points; `font` and `width` may be
+left out, the font being that of a text without one. With `anchor = "top-left"` that is the box from `x, y`. Words
+which are written from right to left are aligned to the right: with a `width` they are at the right end of it, not at
+`x`.
 
 ### Groups
 
@@ -55,12 +60,12 @@ the group. Groups go up to 8 deep. A group scaled to 0 shows nothing.
 
 ## Limits
 
-One preview has at most 1000 items (those of groups included), 4000 points and steps (an arc is several), 10,000
-bytes of text and groups 8 deep. They are what can be painted again at every motion of the pointer. A number has to be finite, and what is painted within +-100,000 points. What is wrong
+One preview has at most 1000 items (those of groups included), 40 items with a gradient, 4000 points and steps (an
+arc is several), 10,000 bytes of text and groups 8 deep. A font name has at most 200 bytes. They are what can be painted again at every motion of the pointer. A number has to be finite, and what is painted within +-100,000 points. What is wrong
 is an error which names the item, as in `item 2 (group): item 1 (path): ...`.
 
-An opaque path without a filling is painted fastest: the app can leave out points which fall into one column of
-pixels, and paint a long line in pieces.
+A line which is at least a pixel wide is painted fastest when it is long: the app can leave out points which fall
+into one column of pixels, and paint an opaque line without a filling in pieces.
 
 ## Examples
 

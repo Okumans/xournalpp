@@ -18,6 +18,9 @@
 namespace {
 
 constexpr double MIN_ZOOM_FOR_REPAINT = 0.05;
+/// Pango counts 1/1024 of a point as int. Words whose bytes times font size are more are measured smaller first
+constexpr double LARGEST_MEASURED_AS_IS = 2.5e5;
+constexpr auto TEXT_TOO_LARGE = "the text is too large to be laid out";
 
 /// False for "nan" and "inf"
 bool isWithin(double v) { return std::abs(v) <= Drawing::MAX_COORDINATE; }
@@ -217,6 +220,49 @@ Range extentsOf(PangoLayout* layout, double fontSize) {
     return range;
 }
 
+std::shared_ptr<::Text> textOf(const DrawingItem& item) {
+    auto text = std::make_shared<::Text>();
+    text->setText(item.text);
+    text->setFont(item.font);
+    if (item.fill) {
+        text->setColor(*item.fill);
+    }
+    if (item.box.width > 0) {
+        text->setWrap(item.box.width);
+    }
+    if (item.anchorX > 0) {
+        text->setAlignment(item.anchorX < 1 ? TextAlignment::CENTER : TextAlignment::RIGHT);
+    }
+    return text;
+}
+
+/**
+ * The layout of the words of a Text item, or nothing and a `problem` if they cover more than a drawing may: the one
+ * check for the item and for textSize(). Nothing is hinted, so the size of the words grows with that of the font, and
+ * a layout which is too large for the numbers of Pango can be measured smaller.
+ */
+xoj::util::GObjectSPtr<PangoLayout> checkedLayout(const DrawingItem& item, std::string& problem) {
+    const double size = item.font.getSize();
+    const double asked = static_cast<double>(item.text.size()) * size;
+    if (asked > LARGEST_MEASURED_AS_IS) {
+        const double k = LARGEST_MEASURED_AS_IS / asked;
+        DrawingItem smaller = item;
+        smaller.font = XojFont(item.font.getName(), size * k);
+        smaller.box.width *= k;
+        const Range r = extentsOf(layoutWords(*textOf(smaller)).get(), size * k);
+        if (!isWithin(Range(r.minX / k, r.minY / k, r.maxX / k, r.maxY / k))) {
+            problem = TEXT_TOO_LARGE;
+            return {};
+        }
+    }
+    auto layout = layoutWords(*textOf(item));
+    if (!isWithin(extentsOf(layout.get(), size))) {
+        problem = TEXT_TOO_LARGE;
+        return {};
+    }
+    return layout;
+}
+
 /// The message about what is wrong with a path, and its range without the line width
 std::string checkPath(const std::vector<PathStep>& path, Range& range) {
     if (!path.empty() && path.front().type != PathStep::Type::Move) {
@@ -238,22 +284,6 @@ std::string checkPath(const std::vector<PathStep>& path, Range& range) {
         }
     }
     return {};
-}
-
-std::shared_ptr<::Text> textOf(const DrawingItem& item) {
-    auto text = std::make_shared<::Text>();
-    text->setText(item.text);
-    text->setFont(item.font);
-    if (item.fill) {
-        text->setColor(*item.fill);
-    }
-    if (item.box.width > 0) {
-        text->setWrap(item.box.width);
-    }
-    if (item.anchorX > 0) {
-        text->setAlignment(item.anchorX < 1 ? TextAlignment::CENTER : TextAlignment::RIGHT);
-    }
-    return text;
 }
 
 /**
@@ -292,7 +322,10 @@ auto Drawing::textSize(const std::string& text, const XojFont& font, double widt
     if (!problem.empty()) {
         return std::nullopt;
     }
-    const auto layout = layoutWords(*textOf(item));
+    const auto layout = checkedLayout(item, problem);
+    if (!layout) {
+        return std::nullopt;
+    }
     PangoRectangle logical;
     pango_layout_get_extents(layout.get(), nullptr, &logical);
     return xoj::util::Point<double>{pango_units_to_double(logical.width), pango_units_to_double(logical.height)};
@@ -315,6 +348,7 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem, const Limit
     size_t steps = 0;
     size_t textBytes = 0;
     size_t pixels = 0;
+    size_t gradients = 0;
     std::set<const Unpacked*> pictures;  ///< the same bytes count once
 
     for (size_t i = 0; i < items.size(); ++i) {
@@ -326,6 +360,10 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem, const Limit
                 if (item.gradient) {
                     if (item.fill) {
                         return fail(i, "a path is filled with a color or with a gradient");
+                    }
+                    if (++gradients > limits.gradients) {
+                        return fail(i, "a drawing has at most " + std::to_string(limits.gradients) +
+                                               " items with a gradient");
                     }
                     problem = checkGradient(*item.gradient);
                     if (!problem.empty()) {
@@ -371,14 +409,23 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem, const Limit
                     return fail(i, what);
                 }
                 const double size = item.font.getSize();
+                if (item.place && !item.place->hidden &&
+                    size * scaleOf(item.place->matrix) > MAX_FONT_SIZE * (1 + 1e-9)) {
+                    return fail(i, "the font size, with the scale of the groups around it, has to be at most 1000 "
+                                   "points");
+                }
                 auto text = textOf(item);
                 if (!item.text.empty()) {
-                    const auto layout = layoutWords(*text);
+                    std::string tooLarge;
+                    const auto layout = checkedLayout(item, tooLarge);
+                    if (!layout) {
+                        return fail(i, tooLarge);
+                    }
                     anchor(items[i], layout.get());
                     range = extentsOf(layout.get(), size);
                     range.translate(item.box.x, item.box.y);
                     if (!isWithin(range)) {
-                        return fail(i, "the text is too large to be laid out");
+                        return fail(i, TEXT_TOO_LARGE);
                     }
                     if (!isVisible(item.fill)) {
                         range = Range();
@@ -425,7 +472,9 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem, const Limit
                 range = Range();
             }
         }
-        if (item.place) {
+        if (item.place && item.place->hidden) {
+            range = Range();
+        } else if (item.place) {
             if (std::string what = placed(range, *item.place); !what.empty()) {
                 return fail(i, what);
             }

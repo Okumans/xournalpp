@@ -341,7 +341,7 @@ static auto namedArgument(const char* name, Read read) {
  * tool. A text there is never hinted, so this size holds at every zoom.
  *
  * @param text string
- * @param font {name:string, size:number} as of a text item
+ * @param font {name:string, size:number}|nil as of a text item; nil, or a part left out: that of a new text element
  * @param width number|nil where the lines break
  * @return number width
  * @return number height
@@ -351,9 +351,13 @@ static auto namedArgument(const char* name, Read read) {
  */
 static int applib_textSize(lua_State* L) {
     lua_settop(L, 3);
+    if (!lua_isnil(L, 2) && !lua_istable(L, 2)) {
+        throw xoj::plugin::ScriptError("font: must be a font such as { name = \"Sans\", size = 12 }");
+    }
+    const XojFont& usual = Plugin::getPluginFromLua(L)->getControl()->getSettings()->getFont();
+    const XojFont font = xoj::plugin::api::textFontAt(L, 2, usual);
+    // After the font, whose mistakes are errors of Lua
     const std::string text = namedArgument("text", [&] { return xoj::plugin::readText(L, 1); });
-    const auto font = namedArgument(
-            "font", [&] { return std::get<XojFont>(xoj::plugin::readValue(L, 2, xoj::kinds::ValueType::FONT)); });
     double width = 0;
     if (!lua_isnil(L, 3)) {
         width = namedArgument("width", [&] { return xoj::plugin::readNumber(L, 3); });

@@ -364,7 +364,11 @@ local font = {name = "Sans", size = 10}
 local w, h = xoj.textSize("word word", font)
 local nw, nh = xoj.textSize("word word", font, w / 2 + 2)
 report(w > 2 * h, nw < w, nh > h)
-for _, args in ipairs{ {5, font}, {"a"}, {"a", {name = "Sans"}}, {"a", {name = "Sans", size = 0/0}},
+-- Without a font, or a part of it: that of a new text element, as for a text item
+local usual = app.getFont()
+report(xoj.textSize("a") == xoj.textSize("a", usual),
+       xoj.textSize("a", {size = 30}) == xoj.textSize("a", {name = usual.name, size = 30}))
+for _, args in ipairs{ {5, font}, {"a", false}, {"a", {name = 5, size = {}}}, {"a", {name = "Sans", size = 0/0}},
                        {"a", {name = "Sans", size = 1e9}}, {"a", font, -1}, {"a", font, 0/0}, {"a", font, 1e9},
                        {("a"):rep(10001), font}, {"\255", font} } do
   local ok, message = pcall(xoj.textSize, table.unpack(args, 1, 3))
@@ -372,13 +376,15 @@ for _, args in ipairs{ {5, font}, {"a"}, {"a", {name = "Sans"}}, {"a", {name = "
 end
 )lua");
     const Lines lines = p.output();
-    ASSERT_EQ(lines.size(), 11U) << p.loadProblem();
+    ASSERT_EQ(lines.size(), 12U) << p.loadProblem();
     EXPECT_EQ(lines[0], "true true true");
-    for (size_t i = 1; i < lines.size(); ++i) {
+    EXPECT_EQ(lines[1], "true true");
+    for (size_t i = 2; i < lines.size(); ++i) {
         EXPECT_TRUE(lines[i].starts_with("false ")) << lines[i];
     }
-    EXPECT_NE(lines[1].find("text: must be a text"), std::string::npos) << lines[1];
-    EXPECT_NE(lines[6].find("width"), std::string::npos) << lines[6];
+    EXPECT_NE(lines[2].find("text: must be a text"), std::string::npos) << lines[2];
+    EXPECT_NE(lines[3].find("font: must be a font such as"), std::string::npos) << lines[3];
+    EXPECT_NE(lines[7].find("width"), std::string::npos) << lines[7];
 }
 
 TEST_F(LuaToolsGtk, everyBadItemIsNamed) {

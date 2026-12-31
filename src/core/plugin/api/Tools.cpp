@@ -163,7 +163,7 @@ std::string idOfHandle(lua_State* L) {
  * A text of a preview may also have anchor = "top-left" (default), "top", "top-right", "left", "center", "right",
  * "bottom-left", "bottom" or "bottom-right": which point of it is at x, y, and width = number, where lines break.
  * See xoj.textSize() and docs/plugins/drawing.md. A preview has at most 1000 items (those of its groups included),
- * 4000 points and steps and 10000 bytes of text.
+ * 40 items with a gradient, 4000 points and steps and 10000 bytes of text.
  *
  * @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
  * description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,

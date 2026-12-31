@@ -9,6 +9,7 @@
 #include <cstdint>    // for uint8_t
 #include <initializer_list>
 #include <numbers>
+#include <set>
 #include <string>       // for string
 #include <string_view>  // for string_view
 #include <utility>      // for move
@@ -23,8 +24,11 @@
 #include "model/ShapeGeometry.h"
 #include "model/ShapeTypes.h"
 #include "model/Text.h"
+#include "util/raii/CStringWrapper.h"  // for OwnedCString
 
 #include "DocumentValues.h"  // for readColor, readNumber, readText
+
+#include <glib.h>  // for g_utf8_make_valid
 
 extern "C" {
 #include <lua.h>
@@ -34,7 +38,20 @@ namespace xoj::plugin {
 
 namespace {
 
-std::string inQuotes(std::string_view text) { return "\"" + std::string(text) + "\""; }
+/// What a script calls a thing, for a message: short, and UTF-8 whatever its bytes are
+std::string inQuotes(std::string_view text) {
+    constexpr size_t LONGEST = 40;
+    const xoj::util::OwnedCString valid = xoj::util::OwnedCString::assumeOwnership(
+            g_utf8_make_valid(text.data(), static_cast<gssize>(std::min(text.size(), LONGEST))));
+    return "\"" + std::string(valid.get()) + (text.size() > LONGEST ? "...\"" : "\"");
+}
+
+/// The text at `index`, also the bytes after a zero byte
+std::string_view bytesAt(lua_State* L, int index) {
+    size_t length = 0;
+    const char* text = lua_tolstring(L, index, &length);
+    return {text, length};
+}
 
 /// What has been read of one preview, and the group which is being read
 struct Reading {
@@ -49,6 +66,9 @@ struct Reading {
     size_t count = 0;
     size_t steps = 0;
     size_t textBytes = 0;
+    /// Tables of paths and groups whose names have been looked at: a script can give one table many items, and going
+    /// through a table which once was large takes long
+    std::set<const void*> namesChecked{};
 
     void add(DrawingItem item) {
         item.place = place;
@@ -78,7 +98,10 @@ bool field(lua_State* L, int table, const char* name) {
 void checkFields(lua_State* L, int table, std::initializer_list<std::string_view> names, const std::string& thing) {
     lua_pushnil(L);
     while (lua_next(L, table) != 0) {
-        const std::string name = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "(not a text)";
+        if (lua_type(L, -2) != LUA_TSTRING) {
+            throw ScriptError(thing + " numbered entry, only names");
+        }
+        const std::string_view name = bytesAt(L, -2);
         if (std::find(names.begin(), names.end(), name) == names.end()) {
             throw ScriptError(thing + " " + inQuotes(name));
         }
@@ -109,7 +132,7 @@ double optionalNumber(lua_State* L, int table, const char* name, double without)
 /// 0xRRGGBB, or a name if the rules know names
 Color colorAt(Reading& r, int index) {
     if (r.rules.colorByName && lua_type(r.L, index) == LUA_TSTRING) {
-        const char* name = lua_tostring(r.L, index);
+        const std::string_view name = bytesAt(r.L, index);
         if (const auto color = r.rules.colorByName(name)) {
             return *color;
         }
@@ -196,11 +219,20 @@ void appendArc(std::vector<PathStep>& path, double cx, double cy, double radius,
     if (radius < 0) {
         throw ScriptError("the radius of an arc must not be negative");
     }
+    // A full circle is 360 or more as written. Otherwise the arc ends in the direction of `to`, and two angles which
+    // are the same direction but for the rounding of their calculation give no arc, not a circle
     double sweep = to - from;
-    if (sweep < 0) {
-        sweep = std::fmod(sweep, 360) + 360;
+    if (sweep >= 360) {
+        sweep = 360;
+    } else if (sweep < 0) {
+        sweep = std::fmod(sweep, 360);
+        if (sweep < 0) {
+            sweep += 360;
+        }
+        if (sweep > 360 - 1e-9) {
+            sweep = 0;
+        }
     }
-    sweep = std::min(sweep, 360.0);
     constexpr double RADIANS = std::numbers::pi / 180;
     double angle = std::fmod(from, 360) * RADIANS;
     const auto pointAt = [&](double a) {
@@ -238,7 +270,7 @@ std::vector<PathStep> readStepPath(Reading& r, int list) {
         }
         const int step = lua_gettop(L);
         lua_rawgeti(L, step, 1);
-        const std::string_view kind = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+        const std::string_view kind = lua_type(L, -1) == LUA_TSTRING ? bytesAt(L, -1) : "";
         const size_t wanted = kind == "move" || kind == "line" ? 2 : kind == "curve" ? 6 : kind == "arc" ? 5 : 0;
         if (wanted == 0 && kind != "close") {
             throw ScriptError(what + ": a step is \"move\", \"line\", \"curve\", \"arc\" or \"close\"");
@@ -333,8 +365,12 @@ std::shared_ptr<const DrawingGradient> readGradient(Reading& r, double opacityOf
 
 void readPath(Reading& r, int table) {
     lua_State* L = r.L;
-    checkFields(L, table, {"kind", "points", "steps", "close", "color", "lineWidth", "fill", "opacity", "fillOpacity"},
-                "a path has no");
+    if (!r.namesChecked.contains(lua_topointer(L, table))) {
+        checkFields(L, table,
+                    {"kind", "points", "steps", "close", "color", "lineWidth", "fill", "opacity", "fillOpacity"},
+                    "a path has no");
+        r.namesChecked.insert(lua_topointer(L, table));
+    }
     DrawingItem item;
     const bool hasPoints = field(L, table, "points");
     const bool hasSteps = field(L, table, "steps");
@@ -440,7 +476,7 @@ int asElement(Reading& r, int table, bool isText, std::initializer_list<std::str
     lua_pushnil(L);
     while (lua_next(L, table) != 0) {
         const bool isString = lua_type(L, -2) == LUA_TSTRING;
-        const std::string_view name = isString ? lua_tostring(L, -2) : "";
+        const std::string_view name = isString ? bytesAt(L, -2) : "";
         if (std::find(without.begin(), without.end(), name) != without.end()) {
             lua_pop(L, 1);
             continue;
@@ -517,10 +553,19 @@ void readWords(Reading& r, int table) {
         }
     }
     lua_pop(L, 1);
+    // Also before: the name is copied once for each item which shows it
+    if (field(L, table, "font") && lua_istable(L, -1)) {
+        if (field(L, lua_gettop(L), "name") && lua_type(L, -1) == LUA_TSTRING &&
+            lua_rawlen(L, -1) > Drawing::MAX_FAMILY_BYTES) {
+            throw ScriptError("the font needs a name of at most 200 bytes");
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
     DrawingItem item;
     item.type = DrawingItem::Type::Text;
     if (field(L, table, "anchor")) {
-        const std::string_view name = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+        const std::string_view name = lua_type(L, -1) == LUA_TSTRING ? bytesAt(L, -1) : "";
         const auto* found =
                 std::find_if(std::begin(ANCHORS), std::end(ANCHORS), [&](const Anchor& a) { return a.name == name; });
         if (found == std::end(ANCHORS)) {
@@ -554,21 +599,43 @@ void readWords(Reading& r, int table) {
 
 void readItems(Reading& r, int list, size_t count);
 
-void readGroup(Reading& r, int table) {
-    lua_State* L = r.L;
-    const size_t count = lua_rawlen(L, table);
+/// A group is its names and a list without a hole
+void checkGroupNames(lua_State* L, int table) {
+    lua_Integer entries = 0;
+    lua_Integer last = 0;
     lua_pushnil(L);
     while (lua_next(L, table) != 0) {
         lua_pop(L, 1);
-        if (lua_isinteger(L, -1) && lua_tointeger(L, -1) >= 1 && static_cast<size_t>(lua_tointeger(L, -1)) <= count) {
+        if (lua_isinteger(L, -1) && lua_tointeger(L, -1) >= 1) {
+            ++entries;
+            last = std::max(last, lua_tointeger(L, -1));
             continue;
         }
-        const std::string_view name = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "(not a text)";
+        if (lua_type(L, -1) != LUA_TSTRING) {
+            throw ScriptError("a group has no entry which is neither a name nor a place in its list");
+        }
+        const std::string_view name = bytesAt(L, -1);
         constexpr std::string_view FIELDS[] = {"kind", "x", "y", "scale", "angle", "clip"};
         if (std::find(std::begin(FIELDS), std::end(FIELDS), name) == std::end(FIELDS)) {
             throw ScriptError("a group has no " + inQuotes(name));
         }
     }
+    for (lua_Integer i = 1; entries < last && i <= last; ++i) {
+        const bool missing = lua_rawgeti(L, table, i) == LUA_TNIL;
+        lua_pop(L, 1);
+        if (missing) {
+            throw ScriptError("the list of a group has a hole: item " + std::to_string(i) + " is nil");
+        }
+    }
+}
+
+void readGroup(Reading& r, int table) {
+    lua_State* L = r.L;
+    if (!r.namesChecked.contains(lua_topointer(L, table))) {
+        checkGroupNames(L, table);
+        r.namesChecked.insert(lua_topointer(L, table));
+    }
+    const size_t count = lua_rawlen(L, table);
     if (r.depth >= Drawing::MAX_GROUP_DEPTH) {
         throw ScriptError("groups go at most 8 deep");
     }
@@ -595,7 +662,6 @@ void readGroup(Reading& r, int table) {
             throw ScriptError("\"clip\" is a box such as { x = 0, y = 0, width = 10, height = 10 }");
         }
         named(inQuotes("clip"), [&] {
-            checkFields(L, clip, {"x", "y", "width", "height"}, "a box has no");
             for (const char* name: {"x", "y", "width", "height"}) {
                 const bool found = field(L, clip, name);
                 lua_pop(L, 1);
@@ -603,6 +669,7 @@ void readGroup(Reading& r, int table) {
                     throw ScriptError("a box needs x, y, width and height");
                 }
             }
+            checkFields(L, clip, {"x", "y", "width", "height"}, "a box has no");
             const xoj::util::Rectangle<double> box{optionalNumber(L, clip, "x", 0), optionalNumber(L, clip, "y", 0),
                                                    optionalNumber(L, clip, "width", 0),
                                                    optionalNumber(L, clip, "height", 0)};
@@ -615,18 +682,14 @@ void readGroup(Reading& r, int table) {
     }
     lua_pop(L, 1);
 
+    // Scaled to nothing: there is no matrix for Cairo, but its items are read and checked like all others
+    place->hidden = place->hidden || total < Drawing::MIN_SCALE;
     const auto outer = std::move(r.place);
-    const size_t before = r.items.size();
     r.place = std::move(place);
     ++r.depth;
     readItems(r, table, count);
     --r.depth;
     r.place = outer;
-    // Scaled away: nothing to paint, and no matrix for Cairo. Its items have been read, and their mistakes named
-    if (total < Drawing::MIN_SCALE) {
-        r.items.resize(before);
-        r.names.resize(before);
-    }
 }
 
 /// The kinds which only a drawing knows, or reads on its own. Every other one is an element
@@ -647,7 +710,7 @@ void readItems(Reading& r, int list, size_t count) {
         std::string where = "item " + std::to_string(i);
         try {
             if (++r.count > r.rules.limits.items) {
-                throw ScriptError("a preview has at most " + std::to_string(r.rules.limits.items) +
+                throw ScriptError("a drawing has at most " + std::to_string(r.rules.limits.items) +
                                   " items, those of its groups included");
             }
             if (lua_rawgeti(L, list, static_cast<lua_Integer>(i)) != LUA_TTABLE) {
@@ -657,7 +720,12 @@ void readItems(Reading& r, int list, size_t count) {
             if (!field(L, table, "kind") || lua_type(L, -1) != LUA_TSTRING) {
                 throw ScriptError("an item needs a \"kind\", such as \"path\"");
             }
-            const std::string kind = lua_tostring(L, -1);
+            const std::string_view asked = bytesAt(L, -1);
+            // No kind of an item is long or has a zero byte, and a message must not be either
+            if (asked.size() > 40 || !g_utf8_validate(asked.data(), static_cast<gssize>(asked.size()), nullptr)) {
+                throw ScriptError("there is no item of the kind " + inQuotes(asked));
+            }
+            const std::string kind(asked);
             lua_pop(L, 1);
             where += " (" + kind + ")";
             r.name = outer.empty() ? where : outer + ": " + where;
@@ -693,7 +761,7 @@ std::optional<std::shared_ptr<const Drawing>> readPreview(lua_State* L, int inde
         return std::shared_ptr<const Drawing>();
     }
     if (count > rules.limits.items) {
-        throw ScriptError("a preview has at most " + std::to_string(rules.limits.items) + " items");
+        throw ScriptError("a drawing has at most " + std::to_string(rules.limits.items) + " items");
     }
     Reading reading{L, rules};
     readItems(reading, lua_absindex(L, index), count);

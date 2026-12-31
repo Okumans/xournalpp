@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 
+#include <glib.h>
 #include <gtest/gtest.h>
 
 #include "config-features.h"  // for ENABLE_PLUGINS
@@ -273,7 +274,7 @@ TEST_F(PreviewItemsTest, groups) {
     // Nothing is left of one which is scaled away, but its mistakes are named
     const auto gone = read(group("scale = 0, ", LINE));
     ASSERT_TRUE(gone && *gone);
-    EXPECT_TRUE((*gone)->items().empty());
+    EXPECT_FALSE((*gone)->bounds().isValid());
     EXPECT_EQ(refusal(group("scale = 0, ", "{kind = 'path'}")),
               "item 1 (group): item 1 (path): a path needs \"points\" or \"steps\", one of the two");
     EXPECT_TRUE(drawing(group("", "")));
@@ -282,7 +283,7 @@ TEST_F(PreviewItemsTest, groups) {
 TEST_F(PreviewItemsTest, aWrongGroupIsNamed) {
     const std::pair<std::string, const char*> WRONG[] = {
             {group("size = 1, ", ""), "item 1 (group): a group has no \"size\""},
-            {"{{kind = 'group', [3] = 1}}", "item 1 (group): a group has no \"(not a text)\""},
+            {"{{kind = 'group', [3] = 1}}", "item 1 (group): the list of a group has a hole: item 1 is nil"},
             {group("x = 0/0, ", ""), "item 1 (group): \"x\": must be a finite number"},
             {group("y = -math.huge, ", ""), "item 1 (group): \"y\": must be a finite number"},
             {group("angle = 1e300, ", ""), "item 1 (group): \"angle\": must be a finite number"},
@@ -365,13 +366,13 @@ TEST_F(PreviewItemsTest, theLimitsOfEachPlace) {
     };
     EXPECT_EQ(rules.limits.items, 1000U) << "what a tool gets";
     EXPECT_EQ(rules.limits.steps, 4000U);
-    EXPECT_EQ(refusal(dots(1001)), "a preview has at most 1000 items");
+    EXPECT_EQ(refusal(dots(1001)), "a drawing has at most 1000 items");
     for (const auto& [place, limits]: PLACES) {
         SCOPED_TRACE(place);
         rules.limits = limits;
         const std::string steps = std::to_string(limits.steps);
         EXPECT_TRUE(drawing(dots(limits.items)));
-        EXPECT_EQ(refusal(dots(limits.items + 1)), "a preview has at most " + std::to_string(limits.items) + " items");
+        EXPECT_EQ(refusal(dots(limits.items + 1)), "a drawing has at most " + std::to_string(limits.items) + " items");
         EXPECT_TRUE(drawing(line(limits.steps, "false")));
         EXPECT_EQ(refusal(line(limits.steps, "true")),
                   "item 1 (path): the paths of a drawing have at most " + steps + " steps together");
@@ -382,6 +383,115 @@ TEST_F(PreviewItemsTest, theLimitsOfEachPlace) {
                           "return {{kind = 'path', steps = s}} end)()"),
                   "item 1 (path): the paths of a drawing have at most " + steps + " steps together");
     }
+}
+
+/// Cairo goes into an error state for huge letters, so their size counts with the scale of the groups
+TEST_F(PreviewItemsTest, theFontSizeCountsWithTheScaleOfTheGroups) {
+    const auto scaled = [](const char* scale, const char* size) {
+        return "{{kind = 'group', scale = " + std::string(scale) +
+               ", {kind = 'text', text = 'a', x = 0, y = 0, font = {name = 'Sans', size = " + size + "}}}}";
+    };
+    EXPECT_TRUE(drawing(scaled("10", "100")));
+    EXPECT_TRUE(drawing("{{kind = 'group', angle = 33, {kind = 'text', text = 'a', x = 0, y = 0, "
+                        "font = {name = 'Sans', size = 1000}}}}"));
+    EXPECT_EQ(refusal(scaled("10", "101")), "item 1 (group): item 1 (text): the font size, with the scale of the "
+                                            "groups around it, has to be at most 1000 points");
+}
+
+/// Each pixel of a gradient costs far more than that of a color
+TEST_F(PreviewItemsTest, gradientsHaveALimitOfTheirOwn) {
+    const auto many = [](size_t n) {
+        return "(function() local p = {kind = 'path', points = {0, 0, 9, 0, 9, 9}, fill = {from = {x = 0, y = 0}, "
+               "to = {x = 9, y = 9}, stops = {{color = 0}, {color = 1}}}} local l = {} for i = 1, " +
+               std::to_string(n) + " do l[i] = p end return l end)()";
+    };
+    for (const auto& [place, limits]: PLACES) {
+        SCOPED_TRACE(place);
+        rules.limits = limits;
+        EXPECT_TRUE(drawing(many(limits.gradients)));
+        EXPECT_EQ(refusal(many(limits.gradients + 1)),
+                  "item " + std::to_string(limits.gradients + 1) + " (path): a drawing has at most " +
+                          std::to_string(limits.gradients) + " items with a gradient");
+    }
+    EXPECT_EQ(Drawing::PREVIEW_LIMITS.gradients, 40U);
+    EXPECT_EQ(Drawing::AREA_LIMITS.gradients, 160U);
+}
+
+/// One name of a megabyte, named by many texts, is refused before it is copied for each
+TEST_F(PreviewItemsTest, aLongFontNameIsRefusedBeforeItIsCopied) {
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_EQ(refusal("(function() local f = {name = ('a'):rep(1000000), size = 9} local l = {} for i = 1, 1000 do "
+                      "l[i] = {kind = 'text', text = 'a', x = 0, y = 0, font = f} end return l end)()"),
+              "item 1 (text): the font needs a name of at most 200 bytes");
+    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
+}
+
+TEST_F(PreviewItemsTest, aHoleInTheListOfAGroupIsNamed) {
+    const std::string dot = "{kind = 'path', points = {}}";
+    EXPECT_EQ(refusal("{{kind = 'group', " + dot + ", nil, " + dot + "}}"),
+              "item 1 (group): the list of a group has a hole: item 2 is nil");
+    EXPECT_EQ(refusal("{{kind = 'group', [1] = " + dot + ", [1000000000] = " + dot + "}}"),
+              "item 1 (group): the list of a group has a hole: item 2 is nil");
+    EXPECT_TRUE(drawing("{{kind = 'group', " + dot + ", nil}}"));
+    EXPECT_EQ(refusal("{{kind = 'group', clip = {0, 0, 1, 1}}}"),
+              "item 1 (group): \"clip\": a box needs x, y, width and height");
+}
+
+/// What is scaled to nothing is read like all else, so that a mistake does not wait for the scale to grow
+TEST_F(PreviewItemsTest, theItemsOfAGroupScaledToNothingAreChecked) {
+    const auto hidden = [](const std::string& item) { return "{{kind = 'group', scale = 0, " + item + "}}"; };
+    EXPECT_NE(refusal(hidden("{kind = 'path', points = {0, 0, 1, 1}, color = 0, lineWidth = -5}")).find("line width"),
+              std::string::npos)
+            << error;
+    EXPECT_NE(refusal(hidden("{kind = 'path', points = {0, 0, 9e8, 1}, color = 0}")).find("+-100000"),
+              std::string::npos)
+            << error;
+    EXPECT_NE(refusal(hidden("{kind = 'group', scale = 1e6, {kind = 'path', points = {9e8, 0}}}")).find("+-100000"),
+              std::string::npos)
+            << error;
+}
+
+/// A message is short and UTF-8 whatever the bytes of a script are, and a zero byte does not end a name
+TEST_F(PreviewItemsTest, messagesAboutStrangeNames) {
+    for (const char* chunk: {"{{kind = '\\255\\254'}}", "{{kind = ('k'):rep(20000000)}}",
+                             "{{kind = 'path', points = {}, ['\\255' .. ('f'):rep(1000)] = 1}}"}) {
+        const std::string message = refusal(chunk);
+        EXPECT_NE(message, "") << chunk;
+        EXPECT_LT(message.size(), 200U) << chunk;
+        EXPECT_TRUE(g_utf8_validate(message.data(), static_cast<gssize>(message.size()), nullptr)) << message;
+    }
+    EXPECT_NE(refusal("{{kind = 'path\\0x', points = {}}}"), "");
+    EXPECT_NE(refusal("{{kind = 'path', points = {}, ['color\\0x'] = 1}}"), "");
+}
+
+TEST_F(PreviewItemsTest, anArcIsAFullCircleOnlyWhenItSaysSo) {
+    const auto steps = [&](const std::string& angles) {
+        return drawing("{{kind = 'path', steps = {{'arc', 0, 0, 10, " + angles + "}}}}")->items()[0].path.size();
+    };
+    EXPECT_EQ(steps("0, 360"), 9U);
+    EXPECT_EQ(steps("10, 1000"), 9U);
+    EXPECT_EQ(steps("90, 90"), 1U) << "the line to its start, and nothing more";
+    EXPECT_EQ(steps("90, 90 - 1e-13"), 1U) << "the same direction but for rounding";
+    EXPECT_EQ(steps("360, 0"), 1U);
+    EXPECT_EQ(steps("90, 0"), 7U);
+}
+
+TEST_F(PreviewItemsTest, textSizeRefusesWhatATextItemRefuses) {
+    std::string problem;
+    const XojFont huge("Sans", 1000);
+    for (const size_t letters: {size_t{1000}, size_t{3000}, size_t{5000}, size_t{10000}}) {
+        const std::string words(letters, 'W');
+        EXPECT_FALSE(Drawing::textSize(words, huge, 0, problem)) << letters;
+        EXPECT_EQ(problem, "the text is too large to be laid out") << letters;
+        EXPECT_EQ(refusal("{{kind = 'text', text = ('W'):rep(" + std::to_string(letters) +
+                          "), x = 0, y = 0, font = {name = 'Sans', size = 1000}}}"),
+                  "item 1 (text): the text is too large to be laid out");
+    }
+    // Measured smaller first, and accepted, with the size which grows with the letters
+    const auto small = Drawing::textSize(std::string(1000, 'W'), XojFont("Sans", 10), 0, problem);
+    const auto large = Drawing::textSize(std::string(1000, 'W'), XojFont("Sans", 100), 0, problem);
+    ASSERT_TRUE(small && large) << problem;
+    EXPECT_NEAR(large->x, 10 * small->x, 0.01 * large->x);
 }
 
 TEST_F(PreviewItemsTest, gradients) {
