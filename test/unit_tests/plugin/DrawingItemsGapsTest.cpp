@@ -66,7 +66,8 @@ TEST(DrawingItemsGaps, aVectorTargetKeepsEveryPoint) {  // fault 5
                                               },
                                               &out, 200, 200),
                                       xoj::util::adopt);
-        paint(s.get(), *read("local l = {} for i = 1, 3000 do l[2*i-1] = i / 15 l[2*i] = i % 2 == 0 and 20 + i % 7 or 180 - i % 5 end "
+        paint(s.get(), *read("local l = {} for i = 1, 3000 do l[2*i-1] = i / 15 l[2*i] = i % 2 == 0 and 20 + i % 7 or "
+                             "180 - i % 5 end "
                              "return {{kind='path', points=l, color=0}}"));
         cairo_surface_finish(s.get());
     }
@@ -114,8 +115,9 @@ TEST(DrawingItemsGaps, anArcIsRound) {  // fault 11
     for (size_t i = 1; i < path.size(); ++i) {
         const auto& a = path[i - 1].to;
         const auto& s = path[i];
-        EXPECT_NEAR(std::hypot((a.x + 3 * s.c1.x + 3 * s.c2.x + s.to.x) / 8, (a.y + 3 * s.c1.y + 3 * s.c2.y + s.to.y) / 8),
-                    100, 0.001);
+        EXPECT_NEAR(
+                std::hypot((a.x + 3 * s.c1.x + 3 * s.c2.x + s.to.x) / 8, (a.y + 3 * s.c1.y + 3 * s.c2.y + s.to.y) / 8),
+                100, 0.001);
     }
 }
 TEST(DrawingItemsGaps, fillOpacityCountsForAGradient) {  // fault 12

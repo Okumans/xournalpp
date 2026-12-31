@@ -15,6 +15,8 @@
 #include <utility>      // for move
 #include <vector>       // for vector
 
+#include <glib.h>  // for g_utf8_make_valid
+
 #include "api/Common.h"  // for ScriptError
 #include "api/Tables.h"  // for readNewElement
 #include "model/Drawing.h"
@@ -27,8 +29,6 @@
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 
 #include "DocumentValues.h"  // for readColor, readNumber, readText
-
-#include <glib.h>  // for g_utf8_make_valid
 
 extern "C" {
 #include <lua.h>

@@ -885,8 +885,8 @@ TEST(DrawingSpeed, DISABLED_replacingTwoHundredItems) {
             gradient->radius = 500;
             gradient->stops = {{0, RED}, {1, HALF_RED}};
             item.gradient = gradient;
-            timed(std::string(area ? "area" : "preview") + (radial ? ", radial" : ", linear") + " gradients over a page: " +
-                          std::to_string(limits.gradients),
+            timed(std::string(area ? "area" : "preview") + (radial ? ", radial" : ", linear") +
+                          " gradients over a page: " + std::to_string(limits.gradients),
                   Items(limits.gradients, item));
         }
     }
