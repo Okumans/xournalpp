@@ -199,6 +199,13 @@ TEST(Json, cutOffInput) {
     }
 }
 
+TEST(Json, theNumberOfValuesCanBeLimited) {
+    std::string error;
+    EXPECT_TRUE(parse("[1,{\"a\":2}]", &error, 4));
+    EXPECT_FALSE(parse("[1,{\"a\":2}]", &error, 3));
+    EXPECT_EQ(error, "there are too many values at byte 9");
+}
+
 TEST(Json, depthIsLimited) {
     EXPECT_TRUE(parse(nested(MAX_DEPTH, "[", "]")));
     EXPECT_FALSE(parse(nested(MAX_DEPTH + 1, "[", "]")));
