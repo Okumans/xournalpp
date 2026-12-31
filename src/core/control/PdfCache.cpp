@@ -93,13 +93,18 @@ void PdfCache::updateSettings(Settings* settings) {
     }
 }
 
-void PdfCache::setDocument(const XojPdfDocument& doc) {
-    auto document = std::make_shared<const XojPdfDocument>(doc);
+bool PdfCache::setDocument(const XojPdfDocument& doc) {
+    std::shared_ptr<const XojPdfDocument> document;  // The old one is let go of when the mutex is free
     std::lock_guard lock(this->cacheMutex);
+    if (*this->pdfDocument == doc) {
+        return false;
+    }
+    document = std::make_shared<const XojPdfDocument>(doc);
     this->data.clear();
     this->pageIndex.clear();
     this->currentBytes = 0;
     this->pdfDocument.swap(document);
+    return true;
 }
 
 void PdfCache::evictAllExcept(const std::unordered_set<size_t>& retainedPdfPages) {

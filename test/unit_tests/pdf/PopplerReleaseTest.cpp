@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -21,6 +22,7 @@
 #include "pdf/base/XojPdfDocument.h"
 #include "pdf/base/XojPdfPage.h"
 #include "pdf/popplerapi/PopplerRelease.h"
+#include "util/LeavableThread.h"
 #include "util/raii/CairoWrappers.h"
 
 #include "PdfLibraryHold.h"
@@ -101,5 +103,29 @@ TEST(PopplerRelease, theLastReleaseHasTheMutexAndIsInAnotherThread) {
     EXPECT_TRUE(seen.released);
     EXPECT_TRUE(seen.wasLocked);
     EXPECT_NE(seen.thread, std::this_thread::get_id());
+}
+
+/// Which works on while everything static is destroyed, and is joined after the thread which releases
+TEST(PopplerRelease, aThreadWhichWasLeftMayLetGoOfAPdfUntilTheEndOfTheProgram) {
+    testing::GTEST_FLAG(death_test_style) = "threadsafe";
+    EXPECT_EXIT(
+            {
+                xoj::util::LeavableThread thread;
+                std::promise<void> outside;
+                thread.start([&outside](xoj::util::LeavableThread::Owner& owner) {
+                    (void)owner.workWithout([&outside] {
+                        outside.set_value();
+                        const auto mutex = std::make_shared<std::mutex>();
+                        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+                        while (std::chrono::steady_clock::now() < end) {
+                            xoj::popplerapi::releaseLater([] {}, mutex);
+                        }
+                    });
+                });
+                outside.get_future().wait();
+                thread.leave();
+                std::exit(0);
+            },
+            testing::ExitedWithCode(0), "");
 }
 }  // namespace

@@ -55,7 +55,8 @@ ImportPdfPagesDialog::ImportPdfPagesDialog(GladeSearchpath* gladeSearchPath, fs:
             return nullptr;
         }
         return [pdf](size_t n, cairo_t* cr, xoj::util::LeavableThread::Owner& owner) {
-            owner.workWithout([&] {
+            // If the grid is gone, its state ends the thread
+            (void)owner.workWithout([&] {
                 if (const auto page = pdf->getPage(n)) {
                     page->render(cr);
                 }

@@ -256,31 +256,39 @@ auto Scheduler::jobRenderThreadTimer(Scheduler* scheduler) -> bool {
     return false;
 }
 
+void Scheduler::takeLocked(Lane& lane, Job* job) {
+    lane.hasJob = true;
+    lane.source = job->getSource();
+}
+
 void Scheduler::execute(Lane& lane, Job* job) {
     job->setOutsideLane([this, &lane](const std::function<void()>& work) { return runOutside(lane, work); });
     job->execute();
     job->setOutsideLane({});  // Its callback in the UI thread may keep it longer than the scheduler is there
     job->unref();
+    {
+        std::lock_guard lock(this->jobQueueMutex);
+        lane.hasJob = false;
+        lane.source = nullptr;
+        ++lane.jobsDone;
+    }
+    lane.jobCond.notify_all();
 }
 
 bool Scheduler::runOutside(Lane& lane, const std::function<void()>& work) {
     {
         std::lock_guard lock(this->jobQueueMutex);
-        lane.outsideSource = std::exchange(lane.runningSource, nullptr);
         lane.isOutside = true;
     }
-    lane.jobRunningMutex.unlock();
+    lane.jobCond.notify_all();
     lane.schedulerMutex.unlock();
 
     work();
 
     lane.schedulerMutex.lock();
     std::lock_guard lock(this->jobQueueMutex);
-    lane.jobRunningMutex.lock();
-    lane.runningSource = std::exchange(lane.outsideSource, nullptr);
     lane.isOutside = false;
-    lane.backCond.notify_all();
-    return lane.runningSource != nullptr;
+    return lane.source != nullptr;
 }
 
 auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
@@ -288,7 +296,6 @@ auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
         std::unique_lock schedulerLock{scheduler->renderLane.schedulerMutex};
         SDEBUG("Render Thread: Blocked render lane.");
 
-        std::unique_lock runningLock{scheduler->renderLane.jobRunningMutex, std::defer_lock};
         Job* job = nullptr;
         {
             std::unique_lock jobLock{scheduler->jobQueueMutex};
@@ -333,9 +340,7 @@ auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
                 scheduler->renderLane.queueCond.wait(jobLock);
                 continue;
             }
-            // Before the queue is released: a job is at any time either queued or behind this mutex
-            runningLock.lock();
-            scheduler->renderLane.runningSource = job->getSource();
+            scheduler->takeLocked(scheduler->renderLane, job);
         }
 
         SDEBUG("do render job: %" PRId64, (uint64_t)job);
@@ -351,7 +356,6 @@ auto Scheduler::backgroundThreadCallback(Scheduler* scheduler) -> gpointer {
         std::unique_lock schedulerLock{scheduler->backgroundLane.schedulerMutex};
         SDEBUG("Background Thread: Blocked background lane.");
 
-        std::unique_lock runningLock{scheduler->backgroundLane.jobRunningMutex, std::defer_lock};
         Job* job = nullptr;
         {
             std::unique_lock jobLock{scheduler->jobQueueMutex};
@@ -370,8 +374,7 @@ auto Scheduler::backgroundThreadCallback(Scheduler* scheduler) -> gpointer {
                 scheduler->backgroundLane.queueCond.wait(jobLock);
                 continue;
             }
-            runningLock.lock();
-            scheduler->backgroundLane.runningSource = job->getSource();
+            scheduler->takeLocked(scheduler->backgroundLane, job);
         }
 
         SDEBUG("do background job: %" PRId64, (uint64_t)job);

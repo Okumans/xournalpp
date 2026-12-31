@@ -9,6 +9,8 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <memory>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -54,5 +56,26 @@ TEST(LeavableThread, leavingWaitsForTheOtherWork) {
     reached.get_future().wait();
     thread.leave();
     EXPECT_TRUE(done);
+}
+
+/// Closed before the thread has got as far as its first line
+TEST(LeavableThread, aThreadWhichWasLeftBeforeItBeganUsesNothingOfTheOwner) {
+    struct Owner {
+        std::atomic<bool> gone{false};
+    };
+    auto late = std::make_shared<std::atomic<int>>(0);
+    for (int i = 0; i < 1000; ++i) {
+        auto owner = std::make_shared<Owner>();
+        LeavableThread thread;
+        thread.start([owner, late](LeavableThread::Owner&) {
+            if (owner->gone) {
+                ++*late;
+            }
+        });
+        thread.leave();
+        owner->gone = true;
+    }
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(*late, 0) << "of 1000 threads used the owner after leave() had returned";
 }
 }  // namespace

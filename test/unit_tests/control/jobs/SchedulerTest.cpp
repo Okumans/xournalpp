@@ -3,6 +3,7 @@
 #include <deque>
 #include <future>
 #include <random>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -161,6 +162,173 @@ TEST_F(OutsideJobTest, finishTaskWaitsForIt) {
     EXPECT_EQ(finished.wait_for(100ms), std::future_status::timeout);
     job->release.set_value();
     EXPECT_EQ(finished.wait_for(5s), std::future_status::ready);
+}
+
+namespace {
+/// Is in its lane until told to go on, then works outside of it until released
+class LateOutsideJob: public Job {
+public:
+    explicit LateOutsideJob(void* source): source(source) {}
+    JobType getType() override { return JOB_TYPE_PREVIEW; }
+    void* getSource() override { return source; }
+
+    std::promise<void> inLane;
+    std::promise<void> goOutside;
+    std::promise<void> outside;
+    std::promise<void> release;
+    std::promise<bool> sourceIsThere;
+
+protected:
+    void run() override {
+        inLane.set_value();
+        goOutside.get_future().wait();
+        sourceIsThere.set_value(runOutsideLane([this] {
+            outside.set_value();
+            release.get_future().wait();
+        }));
+    }
+
+private:
+    void* source;
+};
+
+/// As SourceJob, with a render outside of the lane first
+class OutsideSourceJob: public Job {
+public:
+    OutsideSourceJob(Source& source, std::atomic<int>& lateUses): source(source), lateUses(lateUses) {}
+    JobType getType() override { return JOB_TYPE_PREVIEW; }
+    void* getSource() override { return &source; }
+
+protected:
+    void run() override {
+        const bool there = runOutsideLane([] { std::this_thread::sleep_for(20us); });
+        if (there && source.removed) {
+            ++lateUses;
+        }
+    }
+
+private:
+    Source& source;
+    std::atomic<int>& lateUses;
+};
+}  // namespace
+
+/// The source is removed while its job is still in the lane, and goes outside while the remover waits for it
+TEST(Scheduler, AJobWhichGoesOutsideWhileItsSourceIsRemovedIsTold) {
+    XournalScheduler scheduler;
+    scheduler.start();
+    int source = 0;
+    auto* job = new LateOutsideJob(&source);
+    scheduler.addJob(job, JOB_PRIORITY_HIGH);
+    job->inLane.get_future().wait();
+    auto removed = std::async(std::launch::async,
+                              [&] { scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(&source)); });
+    EXPECT_EQ(removed.wait_for(200ms), std::future_status::timeout) << "the job is in its lane: to be waited for";
+    job->goOutside.set_value();
+    job->outside.get_future().wait();
+    EXPECT_EQ(removed.wait_for(5s), std::future_status::ready);
+    // The entry is deleted here
+    job->release.set_value();
+    EXPECT_FALSE(job->sourceIsThere.get_future().get()) << "the job goes on with a deleted entry";
+    scheduler.stop();
+    job->unref();
+}
+
+/// The same without any help: how often the removal meets it
+TEST(Scheduler, NoJobComesBackToARemovedSource) {
+    std::atomic<int> lateUses{0};
+    std::deque<Source> sources;
+    XournalScheduler scheduler;
+    scheduler.start();
+    std::minstd_rand random(1);
+    std::uniform_int_distribution<int> delay(0, 30000);
+    for (int i = 0; i < 50000; ++i) {
+        Source& source = sources.emplace_back();
+        auto* job = new OutsideSourceJob(source, lateUses);
+        scheduler.addJob(job, JOB_PRIORITY_HIGH);
+        job->unref();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::nanoseconds(delay(random));
+        while (std::chrono::steady_clock::now() < until) {}
+        scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(&source));
+        source.removed = true;
+    }
+    scheduler.stop();
+    EXPECT_EQ(lateUses, 0);
+}
+
+namespace {
+/// Goes outside of the lane for a moment only, and works on in it
+class BrieflyOutsideJob: public Job {
+public:
+    struct Counts {
+        std::atomic<int> begun{0};
+        std::atomic<int> done{0};
+    };
+    BrieflyOutsideJob(Counts& counts, void* source): counts(counts), source(source) {}
+    JobType getType() override { return JOB_TYPE_PREVIEW; }
+    void* getSource() override { return source; }
+
+protected:
+    void run() override {
+        ++counts.begun;
+        std::this_thread::sleep_for(20us);
+        EXPECT_TRUE(runOutsideLane([] {}));
+        std::this_thread::sleep_for(200us);
+        ++counts.done;
+    }
+
+private:
+    Counts& counts;
+    void* source;
+};
+}  // namespace
+
+/// Also for a job which has come back from outside of the lane before finishTask() has seen it there
+TEST(Scheduler, FinishTaskMissesNoJobWhichWasOutsideForAMoment) {
+    XournalScheduler scheduler;
+    scheduler.start();
+    BrieflyOutsideJob::Counts counts;
+    int source = 0;
+    int missed = 0;
+    for (int i = 1; i <= 5000; ++i) {
+        auto* job = new BrieflyOutsideJob(counts, &source);
+        scheduler.addJob(job, JOB_PRIORITY_HIGH);
+        job->unref();
+        while (counts.begun < i) {}
+        scheduler.finishTask();
+        missed += counts.done < i ? 1 : 0;
+        while (counts.done < i) {}
+    }
+    scheduler.stop();
+    EXPECT_EQ(missed, 0);
+}
+
+/// Something new may be at the address of what is gone: no job of it runs
+TEST(Scheduler, AFinishedJobLeavesNothingToWaitFor) {
+    XournalScheduler scheduler;
+    scheduler.start();
+    int source = 0;
+    BrieflyOutsideJob::Counts counts;
+    auto* job = new BrieflyOutsideJob(counts, &source);
+    scheduler.addJob(job, JOB_PRIORITY_HIGH);
+    while (counts.begun == 0) {}
+    scheduler.finishTask();
+    job->unref();
+
+    int other = 0;
+    auto* next = new LateOutsideJob(&other);
+    scheduler.addJob(next, JOB_PRIORITY_HIGH);
+    next->inLane.get_future().wait();
+    auto removed = std::async(std::launch::async, [&] {
+        scheduler.removeSidebar(reinterpret_cast<SidebarPreviewBaseEntry*>(&source));
+        scheduler.removeSidebar(nullptr);
+    });
+    EXPECT_EQ(removed.wait_for(5s), std::future_status::ready);
+    next->goOutside.set_value();
+    next->release.set_value();
+    EXPECT_TRUE(next->sourceIsThere.get_future().get());
+    scheduler.stop();
+    next->unref();
 }
 
 TEST(Scheduler, NoPreviewJobOfARemovedSidebarEntryRunsAfterwards) {

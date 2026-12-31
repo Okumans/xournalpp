@@ -26,7 +26,7 @@ public:
     public:
         /// For long work which uses nothing that goes away with the owner.
         /// @return false if the owner has left meanwhile. The thread has to end then, and uses nothing of it any more
-        bool workWithout(const std::function<void()>& work);
+        [[nodiscard]] bool workWithout(const std::function<void()>& work);
 
     private:
         explicit Owner(State& state): state(state) {}
@@ -40,6 +40,7 @@ public:
     LeavableThread(const LeavableThread&) = delete;
     LeavableThread& operator=(const LeavableThread&) = delete;
 
+    /// The body does not begin at all if the thread is left before
     void start(std::function<void(Owner&)> body);
     bool isRunning() const { return this->thread.joinable(); }
     /**

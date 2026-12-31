@@ -8,6 +8,8 @@
  */
 
 #include <chrono>
+#include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -23,6 +25,7 @@
 #include "control/settings/Settings.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/DocumentWrite.h"
 #include "pdf/base/XojPdfDocument.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/PdfPart.h"
@@ -33,7 +36,7 @@
 namespace {
 constexpr double SIZE = 100;
 
-XojPdfDocument somePdf(int pages) {
+std::unique_ptr<std::string> somePdf(int pages) {
     auto data = std::make_unique<std::string>();
     {
         const xoj::util::CairoSurfaceSPtr surface(cairo_pdf_surface_create_for_stream(
@@ -52,15 +55,29 @@ XojPdfDocument somePdf(int pages) {
         }
         cairo_surface_finish(surface.get());
     }
-    XojPdfDocument doc;
-    EXPECT_TRUE(doc.load(std::move(data), "", nullptr));
-    return doc;
+    return data;
 }
 
 xoj::view::PdfPartRequest wholePage(size_t pdfPage) { return {pdfPage, 1.0, Range(0, 0, SIZE, SIZE), SIZE, SIZE}; }
 
 class PdfPageDrawingTest: public ::testing::Test {
 protected:
+    PdfPageDrawingTest() {
+        EXPECT_TRUE(doc.readPdf(DocumentWrite(doc), {}, false, true, somePdf(5)));
+        pdf = doc.getPdfDocument();
+        cache = std::make_shared<PdfCache>(pdf, &settings);
+    }
+    /// The page of somePdf() is black there, and what is said of a missing page is not
+    bool isThePageSeen() const {
+        const xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 100, 100),
+                                                  xoj::util::adopt);
+        const xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+        part.paintTo(cr.get(), SIZE, SIZE);
+        cairo_surface_flush(surface.get());
+        const auto* row =
+                cairo_image_surface_get_data(surface.get()) + 15 * cairo_image_surface_get_stride(surface.get());
+        return reinterpret_cast<const uint32_t*>(row)[15] == 0xff000000U;
+    }
     /// Whether another thread could edit now
     bool isUnlocked() {
         return std::async(std::launch::async, [this] { return std::unique_lock(doc, std::try_to_lock).owns_lock(); })
@@ -69,9 +86,9 @@ protected:
 
     DocumentHandler handler;
     Document doc{&handler};
-    XojPdfDocument pdf = somePdf(5);
+    XojPdfDocument pdf;
     Settings settings{fs::temp_directory_path() / "xopp-pdf-page-drawing.xml"};
-    std::shared_ptr<PdfCache> cache = std::make_shared<PdfCache>(pdf, &settings);
+    std::shared_ptr<PdfCache> cache;
     xoj::view::PdfPart part;
     int looks = 0;
     int draws = 0;
@@ -147,9 +164,52 @@ TEST_F(PdfPageDrawingTest, nothingIsDrawnIfThePageChangesAgainAndAgain) {
     EXPECT_EQ(draws, 0) << "white paper, or the wrong page";
 }
 
-TEST_F(PdfPageDrawingTest, withoutACacheThePageIsSaidToBeMissing) {
+TEST_F(PdfPageDrawingTest, withoutAPdfThePageIsSaidToBeMissing) {
+    doc.resetPdf();
     EXPECT_TRUE(xoj::drawWithPdf(doc, nullptr, part, [&] { return wholePage(0); }, [&] { ++draws; }));
     EXPECT_EQ(draws, 1);
+    EXPECT_FALSE(isThePageSeen());
+}
+
+/// An edit has given the document another PDF, and a job draws before the cache is told
+TEST_F(PdfPageDrawingTest, aPageOfAPdfTheCacheDoesNotKnowYetIsNotMissing) {
+    EXPECT_TRUE(xoj::drawWithPdf(doc, cache, part, [&] { return wholePage(0); }, [&] { ++draws; }));
+    {
+        const DocumentWrite edit(doc);
+        ASSERT_TRUE(doc.replacePdfBytes(somePdf(7), {}, true));
+    }
+    EXPECT_TRUE(xoj::drawWithPdf(doc, cache, part, [&] { return wholePage(6); }, [&] { ++draws; }));
+    EXPECT_EQ(draws, 2);
+    EXPECT_TRUE(isThePageSeen());
+
+    // The cache has the new PDF now, and keeps what it has rendered of it when it is told
+    EXPECT_FALSE(cache->setDocument(doc.getPdfDocument()));
+    EXPECT_TRUE(cache->findPart(wholePage(6)).fits(wholePage(6)));
+    EXPECT_FALSE(cache->findPart(wholePage(0)).fits(wholePage(0))) << "of the old PDF";
+}
+
+/// It is replaced during the render
+TEST_F(PdfPageDrawingTest, aPictureOfTheOldPdfIsNotTakenForThePageOfTheNewOne) {
+    int renders = 0;
+    EXPECT_TRUE(xoj::drawWithPdf(
+            doc, cache, part, [&] { return wholePage(4); }, [&] { ++draws; },
+            [&](const std::function<void()>& render) {
+                render();
+                if (++renders == 1) {
+                    const DocumentWrite edit(doc);
+                    EXPECT_TRUE(doc.replacePdfBytes(somePdf(7), {}, true));
+                }
+                return true;
+            }));
+    EXPECT_EQ(renders, 2);
+    EXPECT_EQ(draws, 1);
+}
+
+/// Its first PDF: the view has no cache yet
+TEST_F(PdfPageDrawingTest, thePagesOfAFirstPdfAreSeenWithoutACache) {
+    EXPECT_TRUE(xoj::drawWithPdf(doc, nullptr, part, [&] { return wholePage(2); }, [&] { ++draws; }));
+    EXPECT_EQ(draws, 1);
+    EXPECT_TRUE(isThePageSeen());
 }
 
 }  // namespace

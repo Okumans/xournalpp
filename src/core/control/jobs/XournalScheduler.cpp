@@ -61,51 +61,42 @@ void XournalScheduler::removeAllJobs() {
 }
 
 void XournalScheduler::finishTask() {
-    // One after the other: the render worker waits for its mutex with the queue locked, which a background job may need
+    std::unique_lock lock{this->jobQueueMutex};
     for (Lane* lane: {&this->renderLane, &this->backgroundLane}) {
-        bool again = true;
-        while (again) {
-            {
-                std::lock_guard running{lane->jobRunningMutex};
-            }
-            std::unique_lock queueLock{this->jobQueueMutex};
-            again = lane->isOutside;  // Then it comes back to the lane
-            lane->backCond.wait(queueLock, [lane] { return !lane->isOutside; });
+        if (lane->hasJob) {
+            lane->jobCond.wait(lock, [lane, before = lane->jobsDone] { return lane->jobsDone != before; });
         }
     }
 }
 
 void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask) {
     Lane& lane = type == JOB_TYPE_RENDER ? this->renderLane : this->backgroundLane;
-    bool running = false;
-    {
-        std::lock_guard lock{this->jobQueueMutex};
-        std::deque<Job*>& queue = *this->jobQueue[priority];
+    std::unique_lock lock{this->jobQueueMutex};
+    std::deque<Job*>& queue = *this->jobQueue[priority];
 
-        auto it = queue.begin();
+    auto it = queue.begin();
 
-        while (it != queue.end()) {
-            Job* job = *it;
+    while (it != queue.end()) {
+        Job* job = *it;
 
-            if (job->getType() == type && job->getSource() == source) {
-                it = queue.erase(it);
+        if (job->getType() == type && job->getSource() == source) {
+            it = queue.erase(it);
 
-                job->deleteJob();
-                job->unref();
-                job = nullptr;
-            } else {
-                ++it;
-            }
-        }
-        running = lane.runningSource == source;
-        if (lane.outsideSource == source) {
-            lane.outsideSource = nullptr;  // The job uses nothing of it now, and hears that it is gone
+            job->deleteJob();
+            job->unref();
+            job = nullptr;
+        } else {
+            ++it;
         }
     }
 
     // Only a job of this source may be using it: any other one is not waited for
-    if (awaitFinishTask && running) {
-        std::lock_guard lock{lane.jobRunningMutex};
+    if (source == nullptr || lane.source != source) {
+        return;
+    }
+    lane.source = nullptr;  // If the job goes or is outside of the lane, it hears there that the source is gone
+    if (awaitFinishTask) {
+        lane.jobCond.wait(lock, [&lane, before = lane.jobsDone] { return lane.isOutside || lane.jobsDone != before; });
     }
 }
 

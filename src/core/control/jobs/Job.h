@@ -70,9 +70,10 @@ public:
 protected:
     /**
      * For long work in run() which uses neither the source of the job nor the document: meanwhile nobody waits for this
-     * job, and its source may be deleted. Then it returns false, and the job has to end without touching the source.
+     * job, and its source (it must have one) may be deleted. Then it returns false, and the job has to end without
+     * touching the source.
      */
-    bool runOutsideLane(const std::function<void()>& work);
+    [[nodiscard]] bool runOutsideLane(const std::function<void()>& work);
     /// Whether runOutsideLane() has returned false
     bool isSourceGone() const { return this->sourceGone; }
 

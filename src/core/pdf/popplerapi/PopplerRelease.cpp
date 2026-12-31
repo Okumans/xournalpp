@@ -1,19 +1,16 @@
 #include "PopplerRelease.h"
 
-#include <atomic>              // for atomic
 #include <condition_variable>  // for condition_variable
 #include <deque>               // for deque
 #include <thread>              // for thread
 
 namespace {
-/// Something static may still have a PDF when the program ends. It is not released then
-std::atomic<bool> ended{false};
-
+/// Never destroyed: something static, or a thread which works until the end of the program, may let go of a PDF at any
+/// time. After stop() it is not released
 class Releaser {
 public:
     Releaser(): thread([this] { run(); }) {}
-    ~Releaser() {
-        ended = true;
+    void stop() {
         {
             std::lock_guard lock(this->mutex);
             this->stopped = true;
@@ -27,6 +24,9 @@ public:
     void add(std::function<void()> release, std::shared_ptr<std::mutex> pdfMutex) {
         {
             std::lock_guard lock(this->mutex);
+            if (this->stopped) {
+                return;
+            }
             this->waiting.push_back({std::move(release), std::move(pdfMutex)});
         }
         this->changed.notify_all();
@@ -73,19 +73,16 @@ private:
 };
 
 Releaser& releaser() {
-    static Releaser instance;
+    static Releaser& instance = *new Releaser;
+    static const struct AtTheEnd {
+        ~AtTheEnd() { instance.stop(); }
+    } atTheEnd;
     return instance;
 }
 }  // namespace
 
 void xoj::popplerapi::releaseLater(std::function<void()> release, std::shared_ptr<std::mutex> mutex) {
-    if (!ended) {
-        releaser().add(std::move(release), std::move(mutex));
-    }
+    releaser().add(std::move(release), std::move(mutex));
 }
 
-void xoj::popplerapi::finishReleases() {
-    if (!ended) {
-        releaser().finish();
-    }
-}
+void xoj::popplerapi::finishReleases() { releaser().finish(); }

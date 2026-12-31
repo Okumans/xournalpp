@@ -200,7 +200,7 @@ XournalView::~XournalView() {
     // The widget can outlive this view: do not leave it with a dangling pointer to it
     xournalWidget->view = nullptr;
     g_signal_handlers_disconnect_by_data(this->widget.get(), this);
-    // Destroy page views (joining any in-flight RenderJob via Scheduler::removePage) before freeing the controller.
+    // Destroy the page views before the controller: afterwards no RenderJob uses either, see Scheduler::removePage
     this->viewPages.clear();
     this->linkEditor.reset();
     this->mediaAnimationController.reset();

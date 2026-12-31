@@ -47,8 +47,10 @@ void LeavableThread::start(std::function<void(Owner&)> body) {
     this->state = std::make_shared<State>();
     this->thread = std::thread([state = this->state, body = std::move(body)]() mutable {
         std::lock_guard lock(state->usesOwner);
-        Owner owner(*state);
-        body(owner);
+        if (!state->left) {
+            Owner owner(*state);
+            body(owner);
+        }
         body = nullptr;
         state->ended = true;
     });
