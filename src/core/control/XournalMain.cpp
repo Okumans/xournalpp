@@ -33,6 +33,7 @@
 #include "control/xojfile/SaveHandler.h"     // for SaveHandler
 #include "gui/GladeSearchpath.h"             // for GladeSearchpath
 #include "gui/MainWindow.h"                  // for MainWindow
+#include "gui/StartGtk.h"                    // for initGtkWithoutDesktopTheme
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "pdf/popplerapi/PopplerRelease.h"   // for finishReleases
@@ -604,6 +605,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
                 },
                 "saveDocument");
     }
+    xoj::gui::initGtkWithoutDesktopTheme();  // Before startup, which would read the theme with it
     return -1;
 }
 
