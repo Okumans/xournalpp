@@ -150,11 +150,20 @@ std::string idOfHandle(lua_State* L) {
  *  - color, lineWidth: what the tool is set to, if it has "color" or "widths"
  * `cancel` gets only `g`: it is called instead of `release` when the gesture is broken off.
  *
- * The preview is a list of items. nil keeps the preview, false or an empty list removes it. An item is an element as
- * layer:insert() takes it (kind "shape" with "rectangle" or "ellipse", "text" with x, y, font and color, or "image"),
- * or a path, which only a preview has:
- * {kind = "path", points = {{x, y}, ...} or steps = {{"move", x, y}, {"line", x, y}, {"curve", x1, y1, x2, y2, x, y},
- * {"close"}}, close = boolean, color = color, lineWidth = number, fill = color, opacity = 0..1, fillOpacity = 0..1}
+ * The preview is a list of items. nil keeps the preview, false or an empty list removes it. The last one is on top.
+ * An item is an element as layer:insert() takes it (kind "shape" with "rectangle" or "ellipse", "text" with x, y, font
+ * and color, or "image"), or one of the two which only a preview has:
+ *  - {kind = "path", points = {x1, y1, x2, y2, ...} or {{x = , y = }, ...}, or steps = {{"move", x, y},
+ *    {"line", x, y}, {"curve", x1, y1, x2, y2, x, y}, {"arc", cx, cy, r, from, to}, {"close"}}, close = boolean,
+ *    color = color, lineWidth = number, fill = color or gradient, opacity = 0..1, fillOpacity = 0..1}
+ *    An arc is in degrees, clockwise, 0 is on the right. A gradient is {from = {x = , y = }, to = {x = , y = }, stops}
+ *    or {center = {x = , y = }, radius = number, stops}, with stops = {{color = , opacity = 0..1, at = 0..1}, ...}
+ *  - {kind = "group", x = , y = , scale = , angle = , clip = {x = , y = , width = , height = }, item, ...}: the items
+ *    are moved, scaled, turned (degrees, clockwise) and clipped, up to 8 deep
+ * A text of a preview may also have anchor = "top-left" (default), "top", "top-right", "left", "center", "right",
+ * "bottom-left", "bottom" or "bottom-right": which point of it is at x, y, and width = number, where lines break.
+ * See xoj.textSize() and docs/plugins/drawing.md. A preview has at most 4000 items, 20000 points and steps and 10000
+ * bytes of text.
  *
  * @param opts {id:string, label:string, press:function, move:function, release:function, cancel:function, icon:string,
  * description:string, cursor:string, color:integer, widths:number[], accelerator:string, canvasKey:string,
