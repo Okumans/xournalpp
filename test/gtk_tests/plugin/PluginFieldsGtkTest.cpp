@@ -24,9 +24,9 @@
 #include "gui/sidebar/BuiltInTabs.h"
 
 #include "BlocksDriver.h"
-#include "TestInputMethod.h"
 #include "ChooserDriver.h"
 #include "RealInput.h"
+#include "TestInputMethod.h"
 
 #ifdef ENABLE_PLUGINS
 

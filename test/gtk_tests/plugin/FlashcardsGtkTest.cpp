@@ -14,10 +14,9 @@
 
 #include <gtest/gtest.h>
 
+#include "model/PluginData.h"
 #include "model/Text.h"
 #include "undo/ElementSteps.h"
-
-#include "model/PluginData.h"
 
 #include "BlocksDriver.h"
 #include "RealInput.h"

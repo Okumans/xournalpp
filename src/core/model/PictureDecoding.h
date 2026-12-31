@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include <atomic>              // for atomic
-#include <cstddef>             // for size_t
-#include <functional>          // for function
-#include <memory>              // for shared_ptr
-#include <string>              // for string
+#include <atomic>      // for atomic
+#include <cstddef>     // for size_t
+#include <functional>  // for function
+#include <memory>      // for shared_ptr
+#include <string>      // for string
 
 #include <cairo.h>  // for cairo_surface_t
 
