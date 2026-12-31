@@ -185,9 +185,9 @@ TEST(ShippedPluginsUsageTest, allShippedPluginsArePresent) {
         }
     }
     const std::set<std::string> expected = {
-            "BeamerPresentation", "ColorCycle",    "DrawingTools",      "Example",      "Export",
-            "FitToContent",       "Flashcards", "Headings",      "HighlightPosition", "ImageActions", "LayerActions",
-            "QuickScreenshot",    "SpaceForNotes", "ToggleGrid",
+            "BeamerPresentation", "ColorCycle",      "DrawingTools",  "Example",           "Export",
+            "FitToContent",       "Flashcards",      "Headings",      "HighlightPosition", "ImageActions",
+            "LayerActions",       "QuickScreenshot", "SpaceForNotes", "ToggleGrid",
     };
     EXPECT_EQ(dirs, expected);
 }
