@@ -7,15 +7,13 @@
 #include <utility>    // for move
 #include <vector>     // for vector
 
-#include "util/Rectangle.h"  // for Rectangle
+#include "model/kinds/ElementKind.h"  // for kindOf
+#include "util/Rectangle.h"           // for Rectangle
 
 #include "Element.h"        // for Element
-#include "Image.h"          // for Image
 #include "Layer.h"          // for Layer
 #include "Shape.h"          // for Shape
 #include "ShapeGeometry.h"  // for OutlinePath, distanceToOutline, containsPoint
-#include "TexImage.h"       // for TexImage
-#include "Text.h"           // for Text
 
 namespace xoj::shape {
 
@@ -151,8 +149,10 @@ P stepOutwardToGap(const OutlinePath& path, P crossing, P dir, double want) {
     }
     return crossing + dir * ((lo + hi) / 2);
 }
-std::optional<BindTargetGeometry> rectBindTargetGeometry(ShapeId id, const xoj::util::Matrix& m,
-                                                         const xoj::util::Rectangle<double>& localRect, double pad) {
+}  // namespace
+
+std::optional<BindTargetGeometry> rectBindTarget(ShapeId id, const xoj::util::Matrix& m,
+                                                 const xoj::util::Rectangle<double>& localRect, double pad) {
     if (id == 0 || !(localRect.width > 0.0 && localRect.height > 0.0)) {
         return std::nullopt;
     }
@@ -176,47 +176,8 @@ std::optional<BindTargetGeometry> rectBindTargetGeometry(ShapeId id, const xoj::
     path.pts = {c0, c1, c2, c3};
     return BindTargetGeometry{id, std::move(path), centre, 0.0, halfWidth, halfHeight, angle};
 }
-}  // namespace
 
-std::optional<BindTargetGeometry> bindTargetGeometry(const Element& e) {
-    if (e.getType() == ELEMENT_SHAPE) {
-        const auto& s = static_cast<const Shape&>(e);
-        if (!s.isClosed() || s.getStyle().opacity <= 0.0 || s.getId() == 0) {
-            return std::nullopt;
-        }
-        const auto outlinePtr = s.getOutline();
-        if (outlinePtr->empty() || outlinePtr->front().pts.size() < 3) {
-            return std::nullopt;
-        }
-        const auto& f = s.getFrame();
-        return BindTargetGeometry{s.getId(),     outlinePtr->front(), f.centre, s.getStyle().width,
-                                  f.width * 0.5, f.height * 0.5,      f.angle};
-    }
-    if (e.getType() == ELEMENT_TEXT) {
-        const auto& t = static_cast<const Text&>(e);
-        if (t.getText().empty() || t.getId() == 0) {
-            return std::nullopt;
-        }
-        return rectBindTargetGeometry(t.getId(), t.getTransformation(), t.getEffectiveBounds(), TEXT_BINDING_PAD);
-    }
-    if (e.getType() == ELEMENT_TEXIMAGE) {
-        const auto& tex = static_cast<const TexImage&>(e);
-        if ((!tex.getPdf() && !tex.getImage()) || tex.getId() == 0) {
-            return std::nullopt;
-        }
-        return rectBindTargetGeometry(tex.getId(), tex.getTransformation(), {{0, 0}, tex.getNaturalSize()},
-                                      TEXT_BINDING_PAD);
-    }
-    if (e.getType() == ELEMENT_IMAGE) {
-        const auto& img = static_cast<const Image&>(e);
-        // Check hasNaturalSize() first so hover/fill never triggers lazy image decoding.
-        if (!img.hasNaturalSize() || img.getId() == 0) {
-            return std::nullopt;
-        }
-        return rectBindTargetGeometry(img.getId(), img.getTransformation(), {{0, 0}, img.getNaturalSize()}, 0.0);
-    }
-    return std::nullopt;
-}
+std::optional<BindTargetGeometry> bindTargetGeometry(const Element& e) { return xoj::kinds::kindOf(e).bindTarget(e); }
 
 P computeAnchor(const Element& target, P cursorPos) {
     const auto geom = bindTargetGeometry(target);

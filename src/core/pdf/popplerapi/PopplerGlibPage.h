@@ -25,11 +25,8 @@
 
 class PopplerGlibPage: public XojPdfPage {
 public:
-    PopplerGlibPage(PopplerPage* page, PopplerDocument* doc, std::shared_ptr<std::mutex> mutex,
-                    bool lockAlreadyHeld = false);
-    PopplerGlibPage(const PopplerGlibPage& other);
-    ~PopplerGlibPage() override;
-    PopplerGlibPage& operator=(const PopplerGlibPage& other);
+    /// @param page See xoj::popplerapi::adoptObject()
+    PopplerGlibPage(std::shared_ptr<PopplerPage> page, PopplerDocument* doc, std::shared_ptr<std::mutex> mutex);
 
 public:
     double getWidth() const override;
@@ -75,8 +72,8 @@ private:
     };
     std::shared_ptr<TextLayout> textLayout = std::make_shared<TextLayout>();
     std::shared_ptr<LinksCache> linksCache = std::make_shared<LinksCache>();
-    PopplerPage* page;
-    PopplerDocument* document;
+    std::shared_ptr<PopplerPage> page;
+    PopplerDocument* document;  ///< The page holds it
     std::shared_ptr<std::mutex>
             mutex;  ///< Poppler doesn't support parallel operations. Lock this mutex for Poppler calls
 };

@@ -128,7 +128,7 @@ public:
         Picture pic(static_cast<int>(WIDTH * zoom), static_cast<int>(HEIGHT * zoom));
         cairo_scale(pic.cr, zoom, zoom);
         DocumentView view;
-        view.drawPage(page, pic.cr, false);
+        view.drawPage(page, pic.cr, false, xoj::view::BACKGROUND_WITHOUT_PDF);
         return pic;
     }
 
@@ -143,7 +143,7 @@ public:
         cairo_set_operator(pic.cr, CAIRO_OPERATOR_OVER);
         cairo_scale(pic.cr, zoom, zoom);
         DocumentView view;
-        view.drawPage(page, pic.cr, false);
+        view.drawPage(page, pic.cr, false, xoj::view::BACKGROUND_WITHOUT_PDF);
         cairo_restore(pic.cr);
     }
 
@@ -370,7 +370,7 @@ TEST(HighlighterLook, pdfStaysVectors) {
         cairo_surface_t* surface = cairo_pdf_surface_create_for_stream(write, &pdf, WIDTH, HEIGHT);
         cairo_t* cr = cairo_create(surface);
         DocumentView view;
-        view.drawPage(sheet.page, cr, true);
+        view.drawPage(sheet.page, cr, true, xoj::view::BACKGROUND_WITHOUT_PDF);
         cairo_show_page(cr);
         cairo_destroy(cr);
         cairo_surface_finish(surface);

@@ -14,18 +14,21 @@
 #include <cstddef>   // for size_t
 #include <memory>    // for shared_ptr
 #include <optional>  // for optional
-#include <thread>    // for thread
 
 #include <gtk/gtk.h>  // for GtkDrawingArea
 
 #include "model/PageRef.h"            // for PageRef
 #include "model/PageTransform.h"      // for PageChange
+#include "util/LeavableThread.h"      // for LeavableThread
 #include "util/Rectangle.h"           // for Rectangle
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 
 class Document;
-class DocumentView;
 class Settings;
+
+namespace xoj::view {
+class PdfPart;
+}
 
 namespace xoj::popup {
 
@@ -58,7 +61,7 @@ private:
     struct WorkerState;
 
     void startWorker();
-    static Picture render(const ConstPageRef& page, DocumentView& view);
+    static Picture render(const ConstPageRef& page, const xoj::view::PdfPart& pdf);
     void draw(cairo_t* cr, int width, int height);
 
     GtkDrawingArea* area;
@@ -70,7 +73,7 @@ private:
     std::optional<Picture> picture;
 
     std::shared_ptr<WorkerState> state;
-    std::thread worker;
+    xoj::util::LeavableThread worker;
 };
 
 }  // namespace xoj::popup

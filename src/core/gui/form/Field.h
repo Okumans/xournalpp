@@ -38,8 +38,6 @@ public:
     using std::runtime_error::runtime_error;
 };
 
-/// The member of this name, or nullptr
-const json::Value* find(const json::Object& object, std::string_view name);
 /// Adds it, or gives it another value
 void put(json::Object& object, std::string_view name, json::Value value);
 bool isSame(const json::Value& a, const json::Value& b);

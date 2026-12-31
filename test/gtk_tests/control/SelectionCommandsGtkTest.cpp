@@ -262,7 +262,7 @@ protected:
     std::string picture() {
         return checksumOf([this](cairo_t* cr) {
             std::shared_lock lock(*control->getDocument());
-            DocumentView().drawPage(page, cr, true);
+            DocumentView().drawPage(page, cr, true, xoj::view::BACKGROUND_WITHOUT_PDF);
         });
     }
 
@@ -589,7 +589,7 @@ auto SelectionCommandsGtk::selectionCommands() -> std::vector<SelectionCommand> 
              },
              " | ab, cddTRdTReTRWf, gh"},
             {"bring to front", [this] { control->reorderSelection(Order::BringToFront); }, " | ab, ceWfdTR, gh"},
-            {"bring forward", [this] { control->reorderSelection(Order::BringForward); }, " | ab, ceWfdTR, gh"},
+            {"bring forward", [this] { control->reorderSelection(Order::BringForward); }, " | ab, ceWdTRf, gh"},
             {"send backward", [this] { control->reorderSelection(Order::SendBackward); }, " | ab, dTRceWf, gh"},
             {"send to back", [this] { control->reorderSelection(Order::SendToBack); }, " | ab, dTRceWf, gh"},
             {"back, front, back",
@@ -745,3 +745,36 @@ TEST_F(SelectionCommandsGtk, theElementsLieWhereACommandOnTheSelectionPutsThem) 
 }
 
 }  // namespace
+
+TEST_F(SelectionCommandsGtk, forwardAndBackwardMoveTheSelectionByOneElement) {
+    using Order = EditSelection::OrderChange;
+    struct Case {
+        const char* selected;
+        Order change;
+        const char* layer;
+    };
+    const Case cases[] = {
+            {"cd", Order::BringForward, "ecdTRWf"},
+            {"cT", Order::BringForward, "deRcTWf"},  // with a gap: together, above what was above the upper one
+            {"cf", Order::BringForward, "deTRWcf"},  // on top already: together there
+            {"TW", Order::SendBackward, "cdTWeRf"},
+            {"cT", Order::SendBackward, "cTdeRWf"},  // at the bottom already: together there
+    };
+    for (const Case& c: cases) {
+        SCOPED_TRACE(std::string(c.selected) + (c.change == Order::BringForward ? " forward" : " backward"));
+        prepare();
+        const std::string before = where();
+        select(c.selected);
+        control->reorderSelection(c.change);
+        control->clearSelection();
+        pump();
+        const std::string after = where();
+        EXPECT_NE(after.find(std::string(", ") + c.layer + ", "), std::string::npos) << after;
+        control->getUndoRedoHandler()->undo();
+        pump();
+        EXPECT_EQ(where(), before);
+        control->getUndoRedoHandler()->redo();
+        pump();
+        EXPECT_EQ(where(), after);
+    }
+}

@@ -56,8 +56,10 @@ public:
     /// What this context has drawn, across layers: a highlighter drawn later darkens where it lies over it
     mutable HighlightsDrawn highlights{};
 
-    static Context createDefault(cairo_t* cr, int dpiScale = 1) {
-        return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR, CAIRO_OPERATOR_MULTIPLY, dpiScale, nullptr};
+    /// @param highlighterOperator that of the page which is drawn on (XojPage::getHighlighterOperator()): multiply
+    /// hides a highlighter on a dark page
+    static Context createDefault(cairo_t* cr, cairo_operator_t highlighterOperator, int dpiScale = 1) {
+        return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR, highlighterOperator, dpiScale, nullptr};
     }
     static Context createColorBlind(cairo_t* cr, int dpiScale = 1) {
         return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, COLORBLIND, CAIRO_OPERATOR_MULTIPLY, dpiScale, nullptr};

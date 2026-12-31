@@ -22,11 +22,13 @@
 #include "control/pages/PageController.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/PdfElemSelection.h"
+#include "control/tools/PdfTextGesture.h"
 #include "control/toolstyle/ToolController.h"  // for ToolController
 #include "control/zoom/ZoomControl.h"
 #include "gui/PageView.h"
 #include "gui/PdfFloatingToolbox.h"
 #include "gui/XournalView.h"
+#include "gui/inputdevices/PositionInputData.h"
 #include "model/DocumentWrite.h"
 #include "model/LinkTarget.h"
 #include "model/Stroke.h"
@@ -99,7 +101,7 @@ protected:
     }
 
     void selectText(double toX = 250, double toY = 80) {
-        bar()->newSelection(55, 60);
+        bar()->newSelection(55, 60, control->getCurrentPage());
         auto* selected = bar()->getSelection();
         selected->currentPos(toX, toY, XojPdfPageSelectionStyle::Linear);
         ASSERT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
@@ -349,8 +351,8 @@ GtkWidget* findNamed(GtkWidget* root, const std::string& name) {
 TEST_F(PdfTextBarGtkTest, theSelectionOfPdfTextSaysWhereItIs) {
     ASSERT_NO_FATAL_FAILURE(openLines(20));
     auto* page = window->getXournal()->getViewFor(0);
-    page->addOverlayView(
-            std::make_unique<xoj::view::PdfElementSelectionView>(bar()->newSelection(55, 60), page, Color(0xff0000U)));
+    page->addOverlayView(std::make_unique<xoj::view::PdfElementSelectionView>(
+            bar()->newSelection(55, 60, control->getCurrentPage()), page, Color(0xff0000U)));
     auto* selection = bar()->getSelection();
     const Range empty = page->getOverlayBoundsInLayout({0, 0}, 2.0);
     EXPECT_LE(empty.getWidth(), 16);
@@ -494,7 +496,7 @@ TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
     const double origH = control->getCurrentPage()->getHeight();
 
     auto selectBox = [&](double x1, double y1, double x2, double y2) -> std::vector<XojPdfRectangle> {
-        bar()->newSelection(x1, y1);
+        bar()->newSelection(x1, y1, control->getCurrentPage());
         auto* selected = bar()->getSelection();
         selected->currentPos(x2, y2, XojPdfPageSelectionStyle::Linear);
         EXPECT_TRUE(selected->finalizeSelectionAndRepaint(XojPdfPageSelectionStyle::Linear));
@@ -626,4 +628,55 @@ TEST_F(PdfTextBarGtkTest, underlineAndStrikeFollowTextDirectionOnRotatedPage) {
         }
         control->getUndoRedoHandler()->undo();
     }
+}
+
+TEST_F(PdfTextBarGtkTest, aPageWhosePdfPageIsMissingStartsNoTextSelection) {
+    // As after opening a document whose PDF file is gone or shorter: the page names a PDF page which is not there
+    auto page = control->getCurrentPage();
+    page->setBackgroundPdfPageNr(DocumentWrite(*control->getDocument()), 99);
+    ASSERT_EQ(control->getDocument()->getPdfPage(99), nullptr);
+    auto* view = window->getXournal()->getViewFor(0);
+    const double zoom = control->getZoomControl()->getZoom();
+    const auto at = [zoom](double x, double y, GdkModifierType state) {
+        PositionInputData p{};
+        p.x = x * zoom;
+        p.y = y * zoom;
+        p.pressure = Point::NO_PRESSURE;
+        p.state = state;
+        return p;
+    };
+
+    // Smart select's Alt+drag, which takes PDF text also where there is none under the press
+    control->getToolController().selectTool(TOOL_SMART_SELECT);
+    view->onButtonPressEvent(at(55, 60, GDK_ALT_MASK));
+    view->onMotionNotifyEvent(at(250, 80, GDK_ALT_MASK));
+    view->onButtonReleaseEvent(at(250, 80, GDK_ALT_MASK));
+    EXPECT_FALSE(bar()->hasSelection());
+
+    control->getToolController().selectTool(TOOL_SELECT_PDF_TEXT_LINEAR);
+    view->onButtonPressEvent(at(55, 60, GdkModifierType(0)));
+    view->onMotionNotifyEvent(at(250, 80, GdkModifierType(0)));
+    view->onButtonReleaseEvent(at(250, 80, GdkModifierType(0)));
+    EXPECT_FALSE(bar()->hasSelection());
+}
+
+TEST_F(PdfTextBarGtkTest, theSelectionIsOfThePageWhichWasPressedNotOfTheCurrentOne) {
+    ASSERT_NO_FATAL_FAILURE(openLines(1));
+    control->getPageController().duplicatePages({0});
+    runMainLoop();
+    const auto second = control->getDocument()->getPage(1);
+    second->setBackgroundPdfPageNr(DocumentWrite(*control->getDocument()), 99);
+    control->firePageSelected(second);
+    ASSERT_EQ(control->getCurrentPage(), second);
+
+    PdfTextGesture gesture(control.get(), control->getDocument()->getPage(0), *window->getXournal()->getViewFor(0),
+                           XojPdfPageSelectionStyle::Linear);
+    PositionInputData p{};
+    p.x = 55;
+    p.y = 66;
+    gesture.onButtonPressEvent(p, 1.0);
+    ASSERT_TRUE(bar()->hasSelection());
+    EXPECT_EQ(bar()->getSelection()->getSelectionPageNr(), 0U);
+    p.x = 250;
+    gesture.onButtonReleaseEvent(p, 1.0);
 }

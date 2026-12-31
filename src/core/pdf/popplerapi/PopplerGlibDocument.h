@@ -29,8 +29,6 @@ class XojPdfBookmarkIterator;
 class PopplerGlibDocument: public XojPdfDocumentInterface {
 public:
     PopplerGlibDocument();
-    PopplerGlibDocument(const PopplerGlibDocument& doc);
-    ~PopplerGlibDocument() override;
 
 public:
     std::unique_ptr<XojPdfDocumentInterface> clone() const override;
@@ -53,8 +51,10 @@ private:
     /// Takes over a freshly loaded document. A null one leaves the current document in place: returns false.
     bool replaceBy(PopplerDocument* loaded);
 
-    PopplerDocument* document = nullptr;
+    // To copy, compare or let go of these needs no mutex: nobody waits for a render there. See PopplerRelease.h
+    std::shared_ptr<PopplerDocument> document;
     /// Remembered: whoever finishes a stroke may ask for it, and must not wait for a render
     size_t pageCount = 0;
+    /// Of the library, for this document
     std::shared_ptr<std::mutex> mutex;
 };
