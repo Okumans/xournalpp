@@ -1249,6 +1249,34 @@ auto MainWindow::getToastOverlay() const -> AdwToastOverlay* { return toastOverl
 void MainWindow::show(GtkWindow* /*parent*/) {
     gtk_window_present(GTK_WINDOW(this->window));
     control->windowShown();
+#ifdef ENABLE_AUDIO
+    lookForAudioDevicesAfterFirstFrame();
+#endif
+}
+
+#ifdef ENABLE_AUDIO
+void MainWindow::lookForAudioDevicesAfterFirstFrame() {
+    GdkFrameClock* clock = gtk_widget_get_frame_clock(this->window);
+    if (!clock || !control->getAudioController()) {
+        return;
+    }
+    // The clock goes away with the window, and the Control outlives the window
+    g_signal_connect(clock, "after-paint", G_CALLBACK(+[](GdkFrameClock* clock, gpointer self) {
+                         g_signal_handlers_disconnect_matched(clock, G_SIGNAL_MATCH_DATA, 0, 0, nullptr, nullptr, self);
+                         if (auto* audio = static_cast<Control*>(self)->getAudioController()) {
+                             audio->lookForDevices();
+                         }
+                     }),
+                     control);
+}
+#endif
+
+void MainWindow::removeAudioControls() {
+    menubar->removeAudioItems();
+    ToolbarData* shown = getSelectedToolbar();
+    clearToolbar();
+    toolbar->removeAudioItems();
+    toolbarSelected(shown);
 }
 
 void MainWindow::setUndoDescription(const string& description) { menubar->setUndoDescription(description); }

@@ -32,6 +32,7 @@
 
 #include "GladeGui.h"            // for GladeGui
 #include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIONS_LEN
+#include "config-features.h"     // for ENABLE_AUDIO
 
 class Control;
 class Layout;
@@ -81,6 +82,8 @@ public:
      * This is especially useful when a change in the SettingsDialog should be reflected right away
      */
     void reloadToolbars();
+    /// Takes every control of the audio functions away: menu items, toolbar buttons and the tool which plays
+    void removeAudioControls();
     /// The same, once, when the present event is dealt with
     void scheduleToolbarReload();
 
@@ -158,6 +161,10 @@ public:
     void revealCanvas();
 
 private:
+#ifdef ENABLE_AUDIO
+    /// Looking for the sound devices takes long, so it waits until the window is on the screen
+    void lookForAudioDevicesAfterFirstFrame();
+#endif
     void initXournalWidget();
     void initHeaderBar();
     /// Keep pages and zoom-to-fit clear of the floating color card.
