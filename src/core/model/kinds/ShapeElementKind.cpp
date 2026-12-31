@@ -294,6 +294,19 @@ public:
         return {};
     }
     std::span<const Property> properties() const override { return PROPERTIES; }
+    std::optional<xoj::shape::BindTargetGeometry> bindTarget(const Element& e) const override {
+        const Shape& s = shape(e);
+        if (!s.isClosed() || s.getStyle().opacity <= 0.0 || s.getId() == 0) {
+            return std::nullopt;
+        }
+        const auto outline = s.getOutline();
+        if (outline->empty() || outline->front().pts.size() < 3) {
+            return std::nullopt;
+        }
+        const auto& f = s.getFrame();
+        return xoj::shape::BindTargetGeometry{s.getId(),     outline->front(), f.centre, s.getStyle().width,
+                                              f.width * 0.5, f.height * 0.5,   f.angle};
+    }
     std::string searchText(const Element& e) const override {
         return hasLabel(e) ? shape(e).getLabel()->getText() : "";
     }

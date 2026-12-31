@@ -45,6 +45,10 @@ Table& table() {
 
 std::string ElementKind::searchText(const Element&) const { return {}; }
 
+std::optional<xoj::shape::BindTargetGeometry> ElementKind::bindTarget(const Element&) const { return std::nullopt; }
+
+std::optional<std::string> ElementKind::plainText(const Element&) const { return std::nullopt; }
+
 std::vector<XojPdfRectangle> ElementKind::findText(const Element&, const std::string&) const { return {}; }
 
 ElementKind::Replaced ElementKind::replaceText(Element&, const std::string&, const std::string&) const { return {}; }
