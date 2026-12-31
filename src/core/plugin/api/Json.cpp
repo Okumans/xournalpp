@@ -76,12 +76,12 @@ static int applib_jsonEncode(lua_State* L) {
  * wrong, with the place (the bytes are counted from 1).
  *
  * An object gives a table, a list a table which xoj.json.list() has marked. null in an object is not there (so
- * {"result":null} looks like {}); null in a list, or by itself, is xoj.json.NULL, which counts as true in an `if`: compare
- * with it. Half of a surrogate pair, which JavaScript writes when it cuts a text, becomes U+FFFD. A number without fraction and exponent which fits into 64 bits is an integer,
- * any other one a float, which keeps about 17 digits. Refused are what JSON does not allow (also NaN and Infinity),
- * text which is no UTF-8 (also one which begins with a byte order mark), two members of the same name, a number too
- * large for a float, more than 128 levels, more than
- * 32 MiB and more than 1,000,000 values.
+ * {"result":null} looks like {}); null in a list, or by itself, is xoj.json.NULL, which counts as true in an `if`:
+ * compare with it. Half of a surrogate pair, which JavaScript writes when it cuts a text, becomes U+FFFD. A number
+ * without fraction and exponent which fits into 64 bits is an integer, any other one a float, which keeps about 17
+ * digits. Refused are what JSON does not allow (also NaN and Infinity), text which is no UTF-8 (also one which begins
+ * with a byte order mark), two members of the same name, a number too large for a float, more than 128 levels, more
+ * than 32 MiB and more than 1,000,000 values.
  *
  * @param text string
  * @return any value, string|nil problem
