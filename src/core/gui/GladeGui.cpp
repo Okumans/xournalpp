@@ -1,3 +1,4 @@
+#include "gui/widgets/DialogButtons.h"  // for keepDialogButtonsWhileAsking
 #include "GladeGui.h"
 
 #include <cstdlib>  // for exit
@@ -47,6 +48,7 @@ GladeGui::GladeGui(GladeSearchpath* gladeSearchPath, const std::string& glade, c
         }
         XojMsgBox::showErrorAndQuit(msg, -1);
     }
+    xoj::gui::keepDialogButtonsWhileAsking(builder.get());
 
     this->window = get(mainWnd);
     if (this->window) {

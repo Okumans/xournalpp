@@ -2,6 +2,7 @@
 
 #include <string_view>
 
+#include "gui/widgets/DialogButtons.h"  // for keepDialogButtonsWhileAsking
 #include "util/StringUtils.h"
 
 #include "GladeSearchpath.h"  // for GladeSearchpath
@@ -23,4 +24,6 @@ fs::path resolveUiFile(GladeSearchpath* gladeSearchPath, const std::string& uiFi
 
 Builder::Builder(GladeSearchpath* gladeSearchPath, const std::string& uiFile):
         builder(gtk_builder_new_from_file(char_cast(resolveUiFile(gladeSearchPath, uiFile).u8string().c_str())),
-                xoj::util::adopt) {}
+                xoj::util::adopt) {
+    xoj::gui::keepDialogButtonsWhileAsking(builder.get());
+}
