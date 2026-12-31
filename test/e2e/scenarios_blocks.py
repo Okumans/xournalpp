@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from e2elib import RGB, Point, T, bbox_of_mask, region, scenario
+from e2elib import RGB, Point, T, bbox_of_mask, frame_diff, region, scenario
 from scenarios_canvas_accent import app_settings
 from scenarios_plugins import add_plugin, press, reported
 
@@ -133,4 +133,53 @@ def held_key(t: T) -> None:
     t.check(got == ["folder 1"], "a key held on a row runs no row of the next list", str(got))
     got = press(t, "Return") + press(t, "Return")
     t.check(got == ["folder 2", "folder 3"], "each press runs one", str(got))
+    t.check(t.alive(), "application alive")
+
+
+CHAT = """
+local xoj = require('xoj')
+local panel = xoj.panels.add{ id = 'p', label = 'Chat', icon = 'view-list-symbolic', accelerator = '<Control><Shift>F9' }
+local items = {}
+for i = 1, 30 do
+  items[i] = { id = i, from = i % 2 == 1 and 'user' or nil, markdown = true,
+               text = i % 2 == 1 and ('Question ' .. i) or ('Answer **' .. i .. '** with words which go over lines.') }
+end
+items[31] = { id = 31, busy = true, markdown = true, text = 'Start' }
+local function show() panel:setContent{ { kind = 'messages', id = 'log', label = 'Chat', items = items } } end
+xoj.commands.add{ id = 'grow', label = 'Grow', accelerator = '<Control><Shift>F8', run = function()
+  for i = 1, 3 do items[31].text = items[31].text .. '\\n\\nA further paragraph, number ' .. i .. '.' end
+  show() report('grown')
+end }
+show()
+"""
+
+
+@scenario("blocks.chat_scrolling", "plugins")
+def chat_scrolling(t: T) -> None:
+    """A chat stays at its end while an answer grows; who has scrolled up with the wheel stays there."""
+    add_plugin(t, "chat", CHAT, ini="api=2\npermissions=files\n")
+    t.start(settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
+    press(t, "ctrl+shift+F9")
+
+    def seen() -> np.ndarray:
+        t.settle(timeout=4, quiet=0.5, max_diff=200)  # the spinner turns
+        # Without the scrollbar at the end, and without the lowest lines, where the spinner is
+        return region(t.frame(), 0, BELOW_TABS + 10, SIDEBAR_WIDTH - 20, 500).copy()
+
+    before = seen()
+    t.snap("end")
+    got = press(t, "ctrl+shift+F8")
+    after = seen()
+    t.check(got == ["grown"], "the answer grows", str(got))
+    t.check(frame_diff(before, after) > 1000, "who is at the end sees the new text", str(frame_diff(before, after)))
+    t.move(SIDEBAR_WIDTH // 2, 300)
+    for _ in range(8):
+        t.scroll(dy=-60)
+        time.sleep(0.05)
+    before = seen()
+    t.snap("scrolled up")
+    got = press(t, "ctrl+shift+F8")
+    after = seen()
+    t.check(got == ["grown"], "the answer grows again", str(got))
+    t.check(frame_diff(before, after) < 100, "who has scrolled up stays", str(frame_diff(before, after)))
     t.check(t.alive(), "application alive")

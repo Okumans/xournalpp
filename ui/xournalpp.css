@@ -904,7 +904,9 @@ button.blocks-button.destructive-action:focus-visible {
 .blocks-code { background-color: alpha(currentColor, 0.08); border-radius: 9px; padding: 10px 12px 7px 12px; }
 .blocks-code textview { font-family: monospace; font-size: 90%; background: none; }
 .blocks-code textview text { background: none; }
-.blocks-messages messages:focus-visible { outline: 2px solid alpha(@accent_color, 0.65); outline-offset: -2px; }
+/* The focus ring of the chat lies around its texts, in room which the scrolled window takes from its surroundings */
+.blocks-messages { margin: -4px; padding: 4px; }
+.blocks-messages messages:focus-visible { outline: 2px solid alpha(@accent_color, 0.65); outline-offset: 1px; }
 .blocks-messages undershoot, .blocks-messages overshoot { background: none; box-shadow: none; }
 .blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging),
 .blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging) trough {
