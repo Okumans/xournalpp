@@ -40,7 +40,7 @@ void DrawingOverlayView::draw(cairo_t* cr) const {
         xoj::util::CairoSaveGuard guard(cr);
         cairo_set_antialias(cr, CAIRO_ANTIALIAS_FAST);
         cairo_set_tolerance(cr, 0.25);
-        drawDrawing(*drawing, Context::createDefault(cr, parent->getDpiScaleFactor()));
+        drawDrawing(*drawing, Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY, parent->getDpiScaleFactor()));
     }
 }
 
