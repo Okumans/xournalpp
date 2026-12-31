@@ -100,7 +100,7 @@ SettingsDialogPluginTab::SettingsDialogPluginTab(Control& control, AdwPreference
                                                     const json::Object values = storedValues(
                                                             *this->control.getSettings(), entry.plugin, *group);
                                                     for (const std::string& name: names->second.names) {
-                                                        entry.form->showStored(name, xoj::form::find(values, name));
+                                                        entry.form->showStored(name, xoj::json::find(values, name));
                                                     }
                                                 }
                                             },
