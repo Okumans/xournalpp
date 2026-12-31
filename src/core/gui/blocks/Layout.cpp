@@ -16,6 +16,7 @@ namespace xoj::blocks {
 namespace {
 
 constexpr const char* LAYOUT = "xoj-layout";
+constexpr const char* END_ROOM = "xoj-end-room";
 /// Of the padding of the panel. At the end lie the handle and a scrollbar, so that there is at least this much
 constexpr int EDGE_NARROW = 10, EDGE = 12, EDGE_WIDE = 16;
 constexpr int END_NARROW = 13, END = 14;
@@ -42,6 +43,8 @@ void place(GtkWidget* box, GtkWidget* child, int x, int y, int width, int height
 }
 
 }  // namespace
+
+int endRoomOf(GtkWidget* widget) { return GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), END_ROOM)); }
 
 void BoxLayout::attach(GtkWidget* box, BoxLayout* layout) {
     g_object_set_data_full(G_OBJECT(box), LAYOUT, layout, +[](gpointer d) { delete static_cast<BoxLayout*>(d); });
@@ -216,7 +219,12 @@ void ColumnLayout::allocate(GtkWidget* box, int width, int height) {
         const int free = inner - item.width;
         const int x = pad.start + (look.align == Align::CENTER ? free / 2 : look.align == Align::END ? free : 0);
         y += item.space;
-        place(box, children[i].widget, x, y, item.width, item.height, width);
+        int reaches = 0;
+        if (look.isContent && children[i].traits.takesEnd) {
+            reaches = pad.end;
+            g_object_set_data(G_OBJECT(children[i].widget), END_ROOM, GINT_TO_POINTER(reaches));
+        }
+        place(box, children[i].widget, x, y, item.width + reaches, item.height, width);
         y += item.height;
     }
 }

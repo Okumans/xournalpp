@@ -19,6 +19,7 @@
 #include "Kinds.h"        // for LABEL_BLOCK
 #include "Layout.h"       // for STEPS, NARROW, MOST_PADDING_NARROW
 #include "PaintedBox.h"   // for newPaintedBox, setPaint
+#include "RichText.h"     // for newReadingLabel
 
 namespace xoj::blocks {
 namespace {
@@ -174,7 +175,6 @@ private:
         return static_cast<LabelWidget*>(g_object_get_data(G_OBJECT(holder), HOLDER));
     }
     void rebuild(const std::vector<const Size*>& sizes, bool heading);
-    GtkWidget* newLabel(bool heading);
     /// The place in `labels` of the one for this width
     size_t choose(int width) const;
     void measure(GtkOrientation orientation, int forSize, int* least, int* natural);
@@ -218,38 +218,6 @@ public:
     const LabelLook look;
 };
 
-GtkWidget* LabelWidget::newLabel(bool heading) {
-    // The role can only be said when the widget is made
-    GtkWidget* label =
-            heading ?
-                    GTK_WIDGET(g_object_new(GTK_TYPE_LABEL, "accessible-role", GTK_ACCESSIBLE_ROLE_HEADING, nullptr)) :
-                    gtk_label_new(nullptr);
-    GtkLabel* l = GTK_LABEL(label);
-    gtk_label_set_wrap(l, true);
-    gtk_label_set_wrap_mode(l, PANGO_WRAP_WORD_CHAR);
-    gtk_label_set_selectable(l, true);
-    gtk_widget_add_css_class(label, "blocks-reading");
-    // It takes the keyboard only while the user marks text in it, so that Tab goes past it
-    gtk_widget_set_focusable(label, false);
-    GtkGesture* press = gtk_gesture_click_new();
-    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(press), GTK_PHASE_CAPTURE);
-    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(press), 0);
-    g_signal_connect(press, "pressed", G_CALLBACK(+[](GtkGestureClick* gesture, int, double, double, gpointer) {
-                         GtkWidget* w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
-                         gtk_widget_set_focusable(w, true);
-                     }),
-                     nullptr);
-    gtk_widget_add_controller(label, GTK_EVENT_CONTROLLER(press));
-    GtkEventController* focus = gtk_event_controller_focus_new();
-    g_signal_connect(focus, "leave", G_CALLBACK(+[](GtkEventControllerFocus* controller, gpointer) {
-                         gtk_widget_set_focusable(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)),
-                                                  false);
-                     }),
-                     nullptr);
-    gtk_widget_add_controller(label, focus);
-    return label;
-}
-
 void LabelWidget::rebuild(const std::vector<const Size*>& newSizes, bool heading) {
     for (GtkWidget* label: labels) {
         gtk_widget_unparent(label);
@@ -257,7 +225,7 @@ void LabelWidget::rebuild(const std::vector<const Size*>& newSizes, bool heading
     labels.clear();
     sizes = newSizes;
     for (const Size* size: sizes) {
-        GtkWidget* label = newLabel(heading);
+        GtkWidget* label = newReadingLabel(heading);
         if (*size->css) {
             gtk_widget_add_css_class(label, size->css);
         }
@@ -334,7 +302,7 @@ std::function<bool()> LabelWidget::keepKeyboard(GtkWidget* of) {
         from = to = 0;
     }
     return [of, from, to]() -> bool {
-        gtk_widget_set_focusable(of, true);  // Only while it has the keyboard, see newLabel()
+        gtk_widget_set_focusable(of, true);  // Only while it has the keyboard, see newReadingLabel()
         if (!gtk_widget_grab_focus(of)) {
             return false;
         }

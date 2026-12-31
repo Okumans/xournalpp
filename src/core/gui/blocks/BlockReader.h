@@ -41,6 +41,9 @@ public:
     virtual std::shared_ptr<const Action> takeAction(std::string_view name) = 0;
     /// The name of an icon, or the path of an image
     virtual std::optional<std::string> takeIcon(std::string_view name) = 0;
+    /// A list of tables of one option, such as the messages of a chat: how many, and each
+    virtual std::optional<size_t> countItems(std::string_view) { return std::nullopt; }
+    virtual std::unique_ptr<BlockSource> item(std::string_view, size_t) { return nullptr; }
     /// The rows with what stands behind them: "rows", "run" and "toggle"
     virtual void takeRows(ListSpec& list, size_t most) = 0;
     /// The blocks inside: how many, and each
