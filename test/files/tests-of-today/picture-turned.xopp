@@ -1,0 +1,14 @@
+<?xml version="1.0" standalone="no"?>
+<xournal fileversion="8">
+<title>Xournal++ document - see https://xournalpp.github.io/</title>
+<page width="595" height="842">
+<background type="solid" color="#ffffffff" style="lined"/>
+<layer>
+<image matrix="35.103302 19.177022 -19.177022 35.103302 238.55893 168.991" natural_size="4 3" element.asked="2 1.5" element.kind="sticky/note" element.look.later="&lt;&amp;&gt; &quot;q&quot; hé" element.place="2 0 0 2 0 0" element.size="2 1.5" element.version="2" group="9f3c0a17d2b84e61 41d207be90c3aa58" plugin.sticky="{&quot;text&quot;:&quot;Ask before the exam&quot;}">iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAEElEQVR42mM4IacBRww4OQD+cwypfpeNdQAAAABJRU5ErkJggg==</image>
+</layer>
+</page>
+<page width="595" height="842">
+<background type="solid" color="#ffffffff" style="lined"/>
+<layer/>
+</page>
+</xournal>
