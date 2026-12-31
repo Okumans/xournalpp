@@ -231,11 +231,31 @@ TEST_F(BlocksRepairs, picturesWhichTheScriptLetsGoAreLetGo) {
     EXPECT_LT(residentMB() - before, 500) << "at most the 100 megapixels of the limit, of 24 pictures";
 }
 
+/// 12 megapixels which take as long to unpack as a photograph: a plain colour is unpacked at once
+void writePhotograph(const fs::path& file) {
+    GdkPixbuf* p = gdk_pixbuf_new(GDK_COLORSPACE_RGB, false, 8, 4000, 3000);
+    guint32 noise = 1;
+    for (int y = 0; y < 3000; ++y) {
+        guchar* line = gdk_pixbuf_get_pixels(p) + y * gdk_pixbuf_get_rowstride(p);
+        for (int x = 0; x < 3 * 4000; ++x) {
+            noise = noise * 1103515245U + 12345U;
+            line[x] = static_cast<guchar>((x + y) / 80 + (noise >> 27));
+        }
+    }
+    GError* error = nullptr;
+    ASSERT_TRUE(gdk_pixbuf_save(p, file.string().c_str(), "jpeg", &error, nullptr)) << (error ? error->message : "");
+    g_object_unref(p);
+}
+
 TEST_F(BlocksRepairs, aPictureWhichIsWaitedForGoesFirst) {
     add(R"LUA(
 local all = {}
 local small
-cmd('many', function() for i = 1, 8 do all[i] = xoj.image('a.png') end small = xoj.image('small.png') end)
+cmd('many', function()
+  -- Each is to be told how it went, so each is unpacked, kept or not
+  for i = 1, 30 do xoj.image('a.jpg', { onReady = function() end }) end
+  small = xoj.image('small.png')
+end)
 cmd('insert', function()
   xoj.document.edit('x', function()
     xoj.document.currentPage().layerInUse:insert{kind = 'image', image = small, x = 1, y = 1, width = 40, height = 30}
@@ -243,14 +263,14 @@ cmd('insert', function()
   report('done')
 end)
 )LUA");
-    png("a.png", 4000, 3000);
+    writePhotograph(folder() / "a.jpg");
     png("small.png", 40, 30);
     open();
     // More than the threads which GLib has for this
     run("many");
-    run("many");
     const double seconds = secondsFor("insert");
     EXPECT_EQ(output(), Lines{"done"});
+    std::cout << "[ TIME     ] the insert took " << seconds << " s\n";
     EXPECT_LT(seconds, 0.6);
 }
 
