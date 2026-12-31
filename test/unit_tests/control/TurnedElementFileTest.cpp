@@ -51,6 +51,7 @@ const std::vector<Turn>& turns() {
             {"turned by a half", {-1, 0, 0, -1, {200, 100}}},
             {"mirrored", {-1, 0, 0, 1, {200, 100}}},
             {"sheared", {1, 0, 0.5, 1, {200, 100}}},
+            {"mirrored top to bottom", {1, 0, 0, -1, {200, 100}}},
     };
     return list;
 }
