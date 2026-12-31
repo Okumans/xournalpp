@@ -943,7 +943,7 @@ try{ 'own' }
 
 GtkWidget* spinOf(GtkWidget* block);
 
-/// The decimal mark of another language, while this is there
+/// The decimal mark of another language, while this is there. The program itself sets "C" for numbers when it starts
 class DecimalComma {
 public:
     DecimalComma(): before(setlocale(LC_NUMERIC, nullptr)), there(setlocale(LC_NUMERIC, "de_DE.utf8")) {}
@@ -957,7 +957,8 @@ TEST_F(PluginFields, aNumberWithADecimalCommaIsTypedAndStaysOverAMove) {
 local n = { kind = 'number', id = 'n', label = 'N', min = 0, max = 10, step = 0.5, default = 1 }
 set{ n }
 cmd('moved', function() set{ { kind = 'row', id = 'r', n } } end)
-cmd('ask', function() report(tostring(p:value('n'))) end)
+-- Not as a text: Lua writes numbers with the comma of the locale too
+cmd('ask', function() report(p:value('n') == 2.5 and 'two and a half' or 'another value') end)
 )LUA"));
     const DecimalComma comma;
     if (!comma.there) {
@@ -971,7 +972,7 @@ cmd('ask', function() report(tostring(p:value('n'))) end)
     gtk_spin_button_update(GTK_SPIN_BUTTON(number));
     settle();
     run("ask");
-    EXPECT_EQ(output(), Lines{"2.5"});
+    EXPECT_EQ(output(), Lines{"two and a half"});
     EXPECT_STREQ(gtk_editable_get_text(GTK_EDITABLE(number)), "2,5");
 }
 
