@@ -119,8 +119,7 @@ void drawPage(cairo_t* cr, const XojPdfDocument& pdfDoc, DocumentView& view, con
         }
     }
 
-    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL;
-    flags.showPDF = xoj::view::HIDE_PDF_BACKGROUND;  // Already printed (if any)
+    const xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_WITHOUT_PDF;  // Already printed (if any)
 
     view.drawPage(page, cr, true /* dont render eraseable */, flags);
 

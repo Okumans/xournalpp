@@ -92,10 +92,15 @@ public:
         this->drawn.clear();
     }
     ~ToolDrawingWatch() {
+        if (this->abandoned) {
+            return;
+        }
         std::lock_guard lock(this->mutex);
         this->rendering = false;
         this->drawn.clear();
     }
+    /// The page view is gone, and with it what this refers to
+    void abandon() { this->abandoned = true; }
     ToolDrawingWatch(const ToolDrawingWatch&) = delete;
     ToolDrawingWatch& operator=(const ToolDrawingWatch&) = delete;
 
@@ -103,6 +108,7 @@ private:
     std::mutex& mutex;
     bool& rendering;
     std::vector<Range>& drawn;
+    bool abandoned = false;
 };
 }  // namespace
 
@@ -135,8 +141,12 @@ auto RenderJob::infoOf(const xoj::gui::RenderedPart& part) const -> std::optiona
 
 void RenderJob::renderPart(xoj::gui::RenderedPart& part, const PartInfo& wanted, bool dropOverview,
                            const RenderInputs& inputs) {
-    const ToolDrawingWatch watch(this->view->drawingMutex, this->view->rendering, this->view->drawnWhileRendering);
+    ToolDrawingWatch watch(this->view->drawingMutex, this->view->rendering, this->view->drawnWhileRendering);
     xoj::view::Mask render = renderArea(wanted.extent, wanted.zoom, wanted.dpiScale, inputs);
+    if (isSourceGone()) {
+        watch.abandon();
+        return;
+    }
     if (!render.isInitialized()) {
         return;
     }
@@ -160,7 +170,12 @@ void RenderJob::renderPart(xoj::gui::RenderedPart& part, const PartInfo& wanted,
         }
         // A tool has finished an element meanwhile, which may be missing in the render
         for (const Range& area: drawn) {
-            if (const auto patch = renderAreaOf(wanted, area, inputs); patch.isInitialized()) {
+            const auto patch = renderAreaOf(wanted, area, inputs);
+            if (isSourceGone()) {
+                watch.abandon();
+                return;
+            }
+            if (patch.isInitialized()) {
                 patch.paintTo(render.get());
             }
         }
@@ -182,6 +197,9 @@ void RenderJob::renderTarget(const xoj::view::RenderTarget& target, bool pageCha
     if (!hadOverview) {
         // First: it is there sooner, and must be there when the page is scrolled out of the buffer
         renderPart(overview, wantedOverview, false, inputs);
+        if (isSourceGone()) {
+            return;
+        }
     }
     if (target.part.isValid()) {
         renderPart(buffer, wanted, false, inputs);
@@ -191,7 +209,7 @@ void RenderJob::renderTarget(const xoj::view::RenderTarget& target, bool pageCha
         before = buffer.replace({});
         ++this->view->bufferGeneration;
     }
-    if (hadOverview && pageChanged) {
+    if (hadOverview && pageChanged && !isSourceGone()) {
         renderPart(overview, wantedOverview, false, inputs);
     }
 }
@@ -203,9 +221,13 @@ void RenderJob::rerenderRectangle(xoj::gui::RenderedPart& part, Rectangle<double
         return;
     }
     // Nobody else replaces it, but the UI thread may delete it
-    const ToolDrawingWatch watch(this->view->drawingMutex, this->view->rendering, this->view->drawnWhileRendering);
+    ToolDrawingWatch watch(this->view->drawingMutex, this->view->rendering, this->view->drawnWhileRendering);
     for (;;) {
         const auto render = renderAreaOf(*info, Range(rect), inputs);
+        if (isSourceGone()) {
+            watch.abandon();
+            return;
+        }
         if (!render.isInitialized()) {
             return;
         }
@@ -257,6 +279,9 @@ void RenderJob::run() {
     if (newTarget) {
         inputs.linkZoom = target.zoom;
         renderTarget(target, pageChanged, inputs);
+        if (isSourceGone()) {
+            return;
+        }
         if (mc) {
             mc->recordPageRenderCompleted(this->view, this->view->getBufferGeneration(), /*fullPage=*/true, {},
                                           inputs.media);
@@ -286,7 +311,12 @@ void RenderJob::run() {
     inputs.linkZoom = buffer ? buffer->zoom : target.zoom;
     for (Rectangle<double> const& rect: rerenderRects) {
         rerenderRectangle(this->view->buffer, rect, inputs);
-        rerenderRectangle(this->view->overview, rect, inputs);
+        if (!isSourceGone()) {
+            rerenderRectangle(this->view->overview, rect, inputs);
+        }
+        if (isSourceGone()) {
+            return;
+        }
         if (mc) {
             mc->recordPageRenderCompleted(this->view, this->view->getBufferGeneration(), /*fullPage=*/false, {rect},
                                           inputs.media);
@@ -312,7 +342,6 @@ bool RenderJob::renderToBuffer(cairo_t* cr, const RenderInputs& inputs) {
     localView.setMarkAudioStroke(inputs.look.markAudioStroke);
     // Taken now and not with the job: a queued job stands for later requests too, also those for another PDF
     const std::shared_ptr<PdfCache> pdfCache = this->view->xournal->getCache();
-    localView.setPdfPart(&this->pdf);
     const xoj::view::LinkMarks linkMarks{&xoj::interaction::linkLooksOf, inputs.look.linkColor, inputs.linkZoom};
     localView.setLinkMarks(&linkMarks);
     localView.setHidden(inputs.look.hidden.get());
@@ -321,7 +350,8 @@ bool RenderJob::renderToBuffer(cairo_t* cr, const RenderInputs& inputs) {
     return xoj::drawWithPdf(
             *this->view->xournal->getDocument(), pdfCache, this->pdf,
             [&] { return xoj::view::PdfPartRequest::of(*this->view->page, cr); },
-            [&] { localView.drawPage(this->view->page, cr, false); });
+            [&] { localView.drawPage(this->view->page, cr, false, xoj::view::backgroundWithPdf(this->pdf)); },
+            [this](const std::function<void()>& work) { return runOutsideLane(work); });
 }
 
 auto RenderJob::getType() -> JobType { return JOB_TYPE_RENDER; }

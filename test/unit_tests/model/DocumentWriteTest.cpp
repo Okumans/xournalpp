@@ -23,6 +23,8 @@
 #include "model/Stroke.h"
 #include "model/XojPage.h"
 
+#include "DeathTestLocale.h"
+
 namespace {
 
 // Each concept is one change, asked for with whatever `lock...` is: a DocumentWrite, something else, or nothing
@@ -190,41 +192,43 @@ TEST_F(DocumentWriteTest, aPageBelongsToTheDocumentWhichHasItNow) {
 #ifndef NDEBUG
 TEST_F(DocumentWriteTest, debugBuildsStopAtASecondOneAndAtTheWrongOne) {
     ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    const xoj::test::DeathTestLocale locale;
     EXPECT_DEATH(
             {
                 const DocumentWrite first(doc);
                 const DocumentWrite second(doc);
             },
-            "");
+            "Assertion failed");
     EXPECT_DEATH(
             {
                 Document other(&handler);
                 doc.addPage(DocumentWrite(other), std::make_shared<XojPage>(100., 100.));
             },
-            "");
+            "Assertion failed");
     EXPECT_DEATH(
             {
                 doc.setShared();
                 DocumentWrite::unshared(doc);
             },
-            "");
+            "Assertion failed");
 }
 
 TEST_F(DocumentWriteTest, debugBuildsStopAtAReaderWhoWantsToWrite) {
     ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    const xoj::test::DeathTestLocale locale;
     EXPECT_DEATH(
             {
                 std::shared_lock reading(doc);
                 const DocumentWrite write(doc);
             },
-            "");
+            "Assertion failed");
     EXPECT_DEATH(
             {
                 std::shared_lock reading(doc);
                 { std::shared_lock again(doc); }
                 const DocumentWrite write(doc);
             },
-            "");
+            "Assertion failed");
     // But not after the reading, or while another document is read
     { std::shared_lock reading(doc); }
     { const DocumentWrite write(doc); }

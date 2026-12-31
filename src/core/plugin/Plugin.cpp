@@ -1177,15 +1177,14 @@ void Plugin::showToast(std::string text) {
             return;
         }
         if (toast && !g_object_get_data(G_OBJECT(toast.get()), "xoj-dismissed")) {
-            xoj::gui::setLongToastText(toast.get(), GTK_WIDGET(win->getToastOverlay()), text);
+            toast.setText(text);
             return;
         }
-        AdwToast* made = xoj::gui::showLongToast(win->getToastOverlay(), text, TOAST_SECONDS);
-        if (!made) {
+        toast = xoj::gui::showLongToast(win->getToastOverlay(), text, TOAST_SECONDS);
+        if (!toast) {
             return;
         }
-        toast.reset(made, xoj::util::ref);
-        g_signal_connect(made, "dismissed", G_CALLBACK(+[](AdwToast* self, gpointer) {
+        g_signal_connect(toast.get(), "dismissed", G_CALLBACK(+[](AdwToast* self, gpointer) {
                              g_object_set_data(G_OBJECT(self), "xoj-dismissed", GINT_TO_POINTER(1));
                          }),
                          nullptr);

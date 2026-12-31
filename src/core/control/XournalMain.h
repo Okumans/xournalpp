@@ -17,4 +17,6 @@
 namespace XournalMain {
 auto run(int argc, char** argv) -> int;
 void initLocalisation();
+/// Before the program ends: nothing may use a PDF while static objects are destroyed. See LeavableThread::joinLeft()
+void waitForThreads();
 }

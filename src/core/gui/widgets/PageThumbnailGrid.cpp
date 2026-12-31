@@ -340,7 +340,7 @@ void PageThumbnailGrid::requestIfInView(Card& card) {
         return;
     }
     card.requested = true;
-    if (!this->worker.joinable()) {
+    if (!this->worker.isRunning()) {
         startWorker();
     }
     {
@@ -363,8 +363,8 @@ void PageThumbnailGrid::startWorker() {
     }
 
     // The worker must not touch the grid: it only hands the surfaces over to the UI thread
-    this->worker = std::thread([this, state = this->state, factory = this->rendererFactory,
-                                targets = std::move(targets)] {
+    this->worker.start([this, state = this->state, factory = this->rendererFactory,
+                        targets = std::move(targets)](xoj::util::LeavableThread::Owner& owner) {
         const Renderer render = factory();
         if (!render) {
             return;
@@ -379,7 +379,7 @@ void PageThumbnailGrid::startWorker() {
             cairo_set_source_rgb(cr.get(), 1, 1, 1);
             cairo_paint(cr.get());
             cairo_scale(cr.get(), scale, scale);
-            render(*page, cr.get());
+            render(*page, cr.get(), owner);
 
             Util::execInUiThread([this, state, page = *page, surface = std::move(surface)]() {
                 if (state->isCancelled()) {
@@ -400,9 +400,7 @@ void PageThumbnailGrid::stop() {
         this->state->cancelled = true;
     }
     this->state->wakeUp.notify_all();
-    if (this->worker.joinable()) {
-        this->worker.join();
-    }
+    this->worker.leave();
     this->rendererFactory = nullptr;
 }
 

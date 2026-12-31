@@ -118,7 +118,8 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
 XojPageView::~XojPageView() {
     this->unregisterFromHandler();
 
-    // First: it waits for a running render job, which would report to the controller once more
+    // First: a running render job would report to the controller once more. It is waited for, unless it is at a page of
+    // the PDF: then it ends afterwards without using this view
     this->xournal->getControl()->getScheduler()->removePage(this);
 
     if (auto* mc = this->xournal->getMediaAnimationController()) {

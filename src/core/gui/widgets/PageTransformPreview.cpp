@@ -50,9 +50,7 @@ std::optional<xoj::view::PdfPartRequest> neededPdf(const XojPage& page) {
     const auto surface = makeSurface(wholeOf(size), scale);
     const xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
     cairo_scale(cr.get(), scale, scale);
-    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL;
-    flags.forceVisible = xoj::view::FORCE_VISIBLE;
-    return xoj::view::PdfPartRequest::of(page, cr.get(), flags);
+    return xoj::view::PdfPartRequest::of(page, cr.get(), xoj::view::FORCE_VISIBLE);
 }
 
 /// Paints a surface that covers an area of the old page, with so many pixels per point, to where the transform puts it
@@ -114,7 +112,7 @@ void PageTransformPreview::show(size_t newPage, const xoj::PageChange& newChange
         std::shared_lock lock(*this->doc);
         this->pageRef = this->doc->getPage(newPage);
     }
-    if (!this->worker.joinable()) {
+    if (!this->worker.isRunning()) {
         startWorker();
     }
     {
@@ -124,8 +122,9 @@ void PageTransformPreview::show(size_t newPage, const xoj::PageChange& newChange
     this->state->wakeUp.notify_one();
 }
 
-auto PageTransformPreview::render(const ConstPageRef& page, DocumentView& view) -> Picture {
+auto PageTransformPreview::render(const ConstPageRef& page, const xoj::view::PdfPart& pdf) -> Picture {
     using namespace xoj::view;
+    DocumentView view;
     Picture res;
     const PageSize size{page->getWidth(), page->getHeight()};
     const double scale = pictureScale(size);
@@ -144,10 +143,8 @@ auto PageTransformPreview::render(const ConstPageRef& page, DocumentView& view) 
         res.background = drawOn(wholeOf(size), [&](cairo_t* cr) {
             cairo_set_source_rgb(cr, 1, 1, 1);
             cairo_paint(cr);
-            BackgroundFlags flags = BACKGROUND_SHOW_ALL;
-            flags.forceVisible = FORCE_VISIBLE;
             view.initDrawing(page, cr, true);
-            view.drawBackground(flags);
+            view.drawBackground(backgroundWithPdf(pdf, FORCE_VISIBLE));
             view.finializeDrawing();
         });
     }
@@ -179,7 +176,8 @@ auto PageTransformPreview::render(const ConstPageRef& page, DocumentView& view) 
 
 void PageTransformPreview::startWorker() {
     // The worker must not touch the preview: it only hands the pictures over to the UI thread
-    this->worker = std::thread([this, state = this->state, doc = this->doc, settings = this->settings] {
+    this->worker.start([this, state = this->state, doc = this->doc,
+                        settings = this->settings](xoj::util::LeavableThread::Owner& owner) {
         std::shared_ptr<PdfCache> cache;
         {
             std::shared_lock lock(*doc);
@@ -188,8 +186,6 @@ void PageTransformPreview::startWorker() {
             }
         }
         xoj::view::PdfPart pdf;
-        DocumentView view;
-        view.setPdfPart(&pdf);
 
         while (const auto number = state->next()) {
             Picture result;
@@ -200,10 +196,11 @@ void PageTransformPreview::startWorker() {
                         *doc, cache, pdf, [&] { return there() ? neededPdf(*doc->getPage(*number)) : std::nullopt; },
                         [&] {
                             if (there()) {
-                                result = render(doc->getPage(*number), view);
+                                result = render(doc->getPage(*number), pdf);
                                 drawn = true;
                             }
-                        });
+                        },
+                        [&owner](const std::function<void()>& work) { return owner.workWithout(work); });
                 if (!finished || !drawn) {
                     continue;
                 }
@@ -230,9 +227,7 @@ void PageTransformPreview::stop() {
         this->state->cancelled = true;
     }
     this->state->wakeUp.notify_all();
-    if (this->worker.joinable()) {
-        this->worker.join();
-    }
+    this->worker.leave();
     this->doc = nullptr;
 }
 

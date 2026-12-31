@@ -163,7 +163,7 @@ struct Fixture {
                 cairo_save(cr.get());
                 cairo_rectangle(cr.get(), left, top, size, size);
                 cairo_clip(cr.get());
-                xoj::view::BackgroundView::drawForPage(cr.get(), page, xoj::view::BACKGROUND_SHOW_ALL);
+                xoj::view::BackgroundView::drawForPage(cr.get(), page, xoj::view::BACKGROUND_WITHOUT_PDF);
                 cairo_restore(cr.get());
             }
         }

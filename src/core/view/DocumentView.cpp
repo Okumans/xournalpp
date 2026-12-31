@@ -19,8 +19,6 @@
  */
 void DocumentView::setMarkAudioStroke(bool markAudioStroke) { this->markAudioStroke = markAudioStroke; }
 
-void DocumentView::setPdfPart(const xoj::view::PdfPart* part) { this->pdfPart = part; }
-
 void DocumentView::setMediaOverrides(const std::vector<xoj::view::MediaRenderOverride>* overrides) {
     this->mediaOverrides = overrides;
 }
@@ -70,7 +68,7 @@ void DocumentView::finializeDrawing() {
  * Draw the background
  */
 void DocumentView::drawBackground(xoj::view::BackgroundFlags bgFlags) const {
-    xoj::view::BackgroundView::drawForPage(cr, page, bgFlags, pdfPart);
+    xoj::view::BackgroundView::drawForPage(cr, page, bgFlags);
 }
 
 void DocumentView::drawPage(ConstPageRef page, cairo_t* cr, bool dontRenderEditingStroke,
