@@ -14,7 +14,8 @@
 #else
 #include <csignal>  // for kill, signal
 
-#include <unistd.h>  // for setsid
+#include <glib-unix.h>  // for g_unix_set_fd_nonblocking
+#include <unistd.h>     // for setsid
 #endif
 
 #include "util/PathUtil.h"          // for toGFilename
@@ -32,6 +33,16 @@ constexpr gsize CHUNK = 64 * 1024;
 void childSetup(gpointer) {
     setsid();  // a group of its own, and no terminal to ask for a password on
     signal(SIGPIPE, SIG_DFL);
+}
+
+/**
+ * GLib writes to a pipe when there is room for something, and waits in write() if there is not room for all of it.
+ * A program which does not read its input would stop the whole window, so the pipe must not wait.
+ */
+void neverWaitOnWriting(GOutputStream* pipe) {
+    int fd = -1;
+    g_object_get(pipe, "fd", &fd, nullptr);
+    g_unix_set_fd_nonblocking(fd, TRUE, nullptr);
 }
 #endif
 
@@ -236,9 +247,12 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
 
     if (request.input) {
         state->input = *request.input;
+        GOutputStream* inputPipe = g_subprocess_get_stdin_pipe(state->process.get());
+#ifndef G_OS_WIN32
+        neverWaitOnWriting(inputPipe);
+#endif
         g_output_stream_write_all_async(
-                g_subprocess_get_stdin_pipe(state->process.get()), state->input.data(), state->input.size(),
-                IO_PRIORITY, state->cancellable.get(),
+                inputPipe, state->input.data(), state->input.size(), IO_PRIORITY, state->cancellable.get(),
                 +[](GObject* source, GAsyncResult* result, gpointer data) {
                     const std::unique_ptr<std::shared_ptr<State>> state(static_cast<std::shared_ptr<State>*>(data));
                     // It fails if the program ends without reading all of it
