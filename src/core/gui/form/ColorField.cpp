@@ -6,6 +6,7 @@
 #include <adwaita.h>
 
 #include "gui/widgets/DialogButtons.h"  // for keepWhileAsking
+
 #include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"

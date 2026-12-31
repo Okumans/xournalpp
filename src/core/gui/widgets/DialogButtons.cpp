@@ -29,13 +29,13 @@ void setPressable(GtkWidget* button, bool pressable) {
 Question* newQuestion(GtkWidget* button) {
     auto* question = new Question{xoj::util::GObjectSPtr<GtkWidget>(button, xoj::util::ref),
                                   xoj::util::GObjectSPtr<GCancellable>(g_cancellable_new(), xoj::util::adopt), 0};
-    question->rootHandler = g_signal_connect(button, "notify::root", G_CALLBACK(+[](GtkWidget* w, GParamSpec*,
-                                                                                   gpointer cancellable) {
-                                                 if (!gtk_widget_get_root(w)) {
-                                                     g_cancellable_cancel(G_CANCELLABLE(cancellable));
-                                                 }
-                                             }),
-                                             question->cancellable.get());
+    question->rootHandler =
+            g_signal_connect(button, "notify::root", G_CALLBACK(+[](GtkWidget* w, GParamSpec*, gpointer cancellable) {
+                                 if (!gtk_widget_get_root(w)) {
+                                     g_cancellable_cancel(G_CANCELLABLE(cancellable));
+                                 }
+                             }),
+                             question->cancellable.get());
     setPressable(button, false);
     return question;
 }

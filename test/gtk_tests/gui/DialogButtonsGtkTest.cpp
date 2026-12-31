@@ -26,14 +26,12 @@ struct Kind {
     GtkWidget* (*make)();
 };
 
-const Kind COLOR{"color",
-                 []() {
+const Kind COLOR{"color", []() {
                      GtkWidget* button = gtk_color_dialog_button_new(gtk_color_dialog_new());
                      xoj::gui::keepWhileAsking(GTK_COLOR_DIALOG_BUTTON(button));
                      return button;
                  }};
-const Kind FONT{"font",
-                []() {
+const Kind FONT{"font", []() {
                     GtkWidget* button = gtk_font_dialog_button_new(gtk_font_dialog_new());
                     xoj::gui::keepWhileAsking(GTK_FONT_DIALOG_BUTTON(button));
                     return button;

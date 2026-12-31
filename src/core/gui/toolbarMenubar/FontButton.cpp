@@ -7,11 +7,11 @@
 
 #include "control/actions/ActionDatabase.h"       // for ActionDatabase
 #include "gui/FontWindows.h"                      // for setFont, getFont
-#include "gui/widgets/DialogButtons.h"  // for keepWhileAsking
 #include "gui/toolbarMenubar/AbstractToolItem.h"  // for AbstractToolItem
 #include "gui/toolbarMenubar/ToolbarIcon.h"
-#include "util/GtkUtil.h"  // for setWidgetFollowActionEnabled
-#include "util/i18n.h"     // for _
+#include "gui/widgets/DialogButtons.h"  // for keepWhileAsking
+#include "util/GtkUtil.h"               // for setWidgetFollowActionEnabled
+#include "util/i18n.h"                  // for _
 #include "util/raii/GVariantSPtr.h"
 
 static constexpr const char* ICON_NAME = "xopp-font-button";

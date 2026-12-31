@@ -5,13 +5,13 @@
 
 #include <adwaita.h>
 
-#include "gui/FontWindows.h"           // for setFont, getFont, shownFont
-#include "util/GtkUtil.h"              // for setAccessibleNameAndValue
-#include "util/raii/AliveFlag.h"       // for AliveFlag
-#include "util/raii/CStringWrapper.h"  // for OwnedCString
-#include "util/raii/GObjectSPtr.h"     // for GObjectSPtr
-
+#include "gui/FontWindows.h"            // for setFont, getFont, shownFont
 #include "gui/widgets/DialogButtons.h"  // for keepWhileAsking
+#include "util/GtkUtil.h"               // for setAccessibleNameAndValue
+#include "util/raii/AliveFlag.h"        // for AliveFlag
+#include "util/raii/CStringWrapper.h"   // for OwnedCString
+#include "util/raii/GObjectSPtr.h"      // for GObjectSPtr
+
 #include "BarControl.h"
 #include "Field.h"
 #include "FieldRow.h"
