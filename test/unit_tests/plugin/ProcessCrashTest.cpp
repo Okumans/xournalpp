@@ -101,13 +101,17 @@ TEST_F(ProcessCrashTest, windowsEndsTheProgramsOfAnApplicationWhichIsGone) {
 #else
 
 TEST_F(ProcessCrashTest, theCrashHandlerEndsTheProgramsAndAllTheyStarted) {
+    // The handler sends the signal on to the whole process and exits then. Another thread may take the signal first
+    const auto crashed = [](int status) {
+        return ::testing::ExitedWithCode(1)(status) || ::testing::KilledBySignal(SIGSEGV)(status);
+    };
     EXPECT_EXIT(
             {
                 installCrashHandlers();
                 auto running = startWithChild();
                 std::raise(SIGSEGV);
             },
-            ::testing::ExitedWithCode(1), "Crash Handler");  // The handler ends so
+            crashed, "Crash Handler");
     EXPECT_TRUE(ends("program"));
     EXPECT_TRUE(ends("child"));
 }
