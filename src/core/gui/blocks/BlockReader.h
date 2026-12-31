@@ -48,6 +48,20 @@ public:
     virtual std::unique_ptr<BlockSource> child(size_t index) = 0;
     /// An option which nobody has taken
     virtual std::optional<std::string> unknownOption() const = 0;
+
+    // What fields need. A source which has no fields leaves these
+    /// All options which are left and are data, for the fields of a form, which read their own
+    virtual json::Object takeRest() { return {}; }
+    /// The `check` of a field
+    virtual std::function<std::string(const json::Value&, const json::Object&)> takeCheck(std::string_view) {
+        return {};
+    }
+    /// Notes the files which the user picks
+    virtual std::function<void(const form::PickedFile&)> pickedFiles() { return {}; }
+    /// If the block is a text in place of a table: the name of a setting
+    virtual std::optional<std::string> settingName() const { return std::nullopt; }
+    /// The field of the setting, or nothing if there is none
+    virtual std::optional<FieldPart> takeSetting(const std::string&) { return std::nullopt; }
 };
 
 class BlockReader;
@@ -77,7 +91,8 @@ public:
 
     /// @param place where it stands, such as "3, 2". Empty for the content
     BlockReader(BlockSource& source, Totals& totals, std::string id, std::string place, int depth, bool inRow,
-                bool hasOwnId = false):
+                bool hasOwnId = false, std::string kind = {}):
+            kind(std::move(kind)),
             source(source),
             totals(totals),
             id(std::move(id)),
@@ -86,6 +101,7 @@ public:
             depth(depth),
             inRow(inRow) {}
 
+    const std::string kind;  ///< Of the block which is read
     BlockSource& source;
     Totals& totals;
     const std::string id;  ///< Of the block which is read

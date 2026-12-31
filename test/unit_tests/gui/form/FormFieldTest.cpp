@@ -58,10 +58,10 @@ const std::vector<Kind> KINDS = {
         {"text",
          "",
          "\"\"",
-         {{"\"ä b\"", "\"ä b\""}},
-         {"1", "\"a\\nb\""},
+         {{"\"ä b\"", "\"ä b\""}, {"\"a\\nb\"", "\"a b\""}},
+         {"1"},
          {{"\"a\\nb\"", "\"a b\""}, {"3", "\"\""}},
-         "a text of one line"},
+         "a text of one line of at most 65000 letters and 65534 bytes"},
         {"number",
          R"("min": 10, "max": 400, "default": 48)",
          "48",
@@ -214,4 +214,21 @@ TEST(FormField, tellsTheAuthorWhatIsWrong) {
     for (const auto& [field, problem]: rows) {
         EXPECT_EQ(problemOf(field), problem) << field;
     }
+}
+
+TEST(FormField, aTextIsKeptSoThatItCanBeSetAgain) {
+    const auto field = [](int lines) {
+        xoj::json::Object options;
+        options.push_back({"kind", {std::string("text")}});
+        options.push_back({"id", {std::string("t")}});
+        options.push_back({"label", {std::string("T")}});
+        if (lines > 1) {
+            options.push_back({"lines", {int64_t(lines)}});
+        }
+        return xoj::form::readField(std::move(options));
+    };
+    const xoj::json::Value pasted{std::string("a\r\nb\rc\nd\te\x01")};
+    const auto taken = [&](int lines) { return std::get<std::string>(field(lines)->accept(pasted)->data); };
+    EXPECT_EQ(taken(1), "a b c d e ");
+    EXPECT_EQ(taken(3), "a\nb\nc\nd\te ");
 }

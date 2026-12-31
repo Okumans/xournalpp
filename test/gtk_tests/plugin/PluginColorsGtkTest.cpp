@@ -149,6 +149,27 @@ protected:
         const auto at = boundsIn(content(), window);
         return Picture(window).at(static_cast<int>(at.origin.x) + 2, static_cast<int>(at.origin.y) + 2);
     }
+    /// The line around each refused control, against what is beside it. A switch is red all over
+    void expectOutlines(const std::string& theme) {
+        const Rgb panel = panelColor();
+        const Picture picture(content());
+        size_t checked = 0;
+        std::function<void(GtkWidget*)> visit = [&](GtkWidget* w) {
+            if (gtk_widget_has_css_class(w, "field-refused") && !GTK_IS_SWITCH(w) && gtk_widget_get_mapped(w)) {
+                const auto at = boundsIn(w, content());
+                const int left = static_cast<int>(at.origin.x);
+                const int y = static_cast<int>(at.origin.y + at.size.height / 2);
+                EXPECT_GE(contrast(picture.at(left - 1, y, panel), picture.at(left - 4, y, panel)), 3.0)
+                        << theme << " " << gtk_widget_get_css_name(w) << " at " << left << " " << y;
+                ++checked;
+            }
+            for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+                visit(c);
+            }
+        };
+        visit(content());
+        EXPECT_GT(checked, 40U) << theme;
+    }
     /// The text of each label whose text is made of full blocks, against what is beside it
     void expectReadable(double least, const std::function<bool(const std::string&)>& which = {}) {
         const Rgb panel = panelColor();
@@ -265,6 +286,89 @@ TEST_F(PluginColors, theShadesOfAnyAccentCanBeRead) {
                 }
             }
         }
+    }
+}
+
+/// Fields on the panel and in a row or a column with a background: the name, what is typed and the message are read
+TEST_F(PluginColors, fieldsOnEveryBackgroundCanBeRead) {
+    startWith(withBlocks(R"LUA(
+local all = { gap = 'xs' }
+local refused = function() return BLOCK end
+for i, hue in ipairs{ 'none', table.unpack(HUES) } do
+    all[i] = { kind = 'column', id = 'on.' .. hue, background = hue ~= 'none' and hue or nil,
+        { kind = 'text', id = hue .. '.text', label = BLOCK, default = BLOCK },
+        { kind = 'text', id = hue .. '.refused', label = BLOCK, default = BLOCK, check = refused },
+        { kind = 'text', id = hue .. '.lines', label = BLOCK, default = BLOCK, lines = 2, check = refused },
+        { kind = 'number', id = hue .. '.number', label = BLOCK, default = 8, min = 0, max = 9, check = refused },
+        { kind = 'choice', id = hue .. '.choice', label = BLOCK, choices = { BLOCK }, check = refused },
+        { kind = 'file', id = hue .. '.file', label = BLOCK, description = BLOCK, check = refused } }
+end
+all[#all + 1] = { kind = 'button', id = 'all', label = 'Check', needsValid = true, run = function() end }
+set(all)
+)LUA"));
+    setWidth(320);
+    runMainLoop(600);  // A button which has just appeared takes no click
+    GtkWidget* check = findWidget(block("button all"), [](GtkWidget* w) { return GTK_IS_BUTTON(w); });
+    ASSERT_TRUE(check);
+    g_signal_emit_by_name(check, "clicked");
+    runMainLoop(300);
+    // The keyboard went to the first refused field, and its text is marked
+    gtk_window_set_focus(gtkWindow(), nullptr);
+    for (const bool dark: {false, true}) {
+        SCOPED_TRACE(dark ? "dark" : "light");
+        theme(dark);
+        const Rgb panel = panelColor();
+        const Picture picture(content());
+        size_t checked = 0;
+        const auto measure = [&](PangoLayout* layout, GtkWidget* w, int x, int y, const std::string& what) {
+            PangoRectangle first;
+            pango_layout_index_to_pos(layout, 0, &first);
+            graphene_point_t at{};  // Of what is inside of the padding, where the text is
+            const graphene_point_t none{};
+            EXPECT_TRUE(gtk_widget_compute_point(w, content(), &none, &at));
+            const int left = static_cast<int>(at.x) + x;
+            const int top = static_cast<int>(at.y) + y;
+            const Rgb behind = picture.at(left - 3, top + PANGO_PIXELS(first.y + first.height / 2), panel);
+            // The strongest pixel of the first letter: the middle of a digit may be a hole
+            double strongest = 0;
+            for (int i = PANGO_PIXELS(first.x); i < PANGO_PIXELS(first.x + first.width); ++i) {
+                for (int j = PANGO_PIXELS(first.y); j < PANGO_PIXELS(first.y + first.height); ++j) {
+                    strongest = std::max(strongest, contrast(picture.at(left + i, top + j, panel), behind));
+                }
+            }
+            EXPECT_GE(strongest, 4.5) << what;
+            ++checked;
+        };
+        std::function<void(GtkWidget*, const std::string&)> visit = [&](GtkWidget* w, const std::string& in) {
+            if (!gtk_widget_get_mapped(w) || !gtk_widget_get_child_visible(w)) {
+                return;
+            }
+            const std::string key = keyOf(w) ? keyOf(w) : in;
+            int x = 0, y = 0;
+            if (GTK_IS_LABEL(w) && std::string(gtk_label_get_text(GTK_LABEL(w))).starts_with("\u2588")) {
+                gtk_label_get_layout_offsets(GTK_LABEL(w), &x, &y);
+                measure(gtk_label_get_layout(GTK_LABEL(w)), w, x, y, key + " label");
+            } else if (GTK_IS_TEXT(w) || GTK_IS_TEXT_VIEW(w)) {
+                const bool text = GTK_IS_TEXT(w);
+                PangoLayout* layout =
+                        gtk_widget_create_pango_layout(w, text ? gtk_editable_get_text(GTK_EDITABLE(w)) : "\u2588");
+                int high = 0;
+                pango_layout_get_pixel_size(layout, nullptr, &high);
+                measure(layout, w, 0, text ? (gtk_widget_get_height(w) - high) / 2 : 0, key + " typed");
+                g_object_unref(layout);
+            }
+            for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+                visit(c, key);
+            }
+        };
+        visit(content(), "");
+        EXPECT_GT(checked, 100U);
+        expectOutlines(dark ? "dark" : "light");
+        xoj::blocks::showColors(dark, true);
+        runMainLoop(200);
+        expectOutlines("high contrast");
+        xoj::blocks::showColors(dark, false);
+        runMainLoop(200);
     }
 }
 

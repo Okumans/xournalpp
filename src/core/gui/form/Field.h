@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <functional>  // for function
 #include <memory>       // for shared_ptr, unique_ptr
 #include <optional>     // for optional
 #include <span>         // for span
@@ -76,6 +77,8 @@ public:
     const std::string& getShortLabel() const { return shortLabel.empty() ? label : shortLabel; }
     const std::string& getDescription() const { return description; }
     const json::Value& getDefault() const { return defaultValue; }
+    /// The name of its kind, as in fieldKinds()
+    const std::string& getKindName() const { return kind; }
 
     /// The value as it is kept, or nothing if it is none of this field
     virtual std::optional<json::Value> accept(const json::Value& value) const = 0;
@@ -92,6 +95,12 @@ public:
     virtual bool isFileToRead() const { return false; }
 
     virtual std::unique_ptr<FieldRow> makeRow() const = 0;
+    /// The control alone, for a panel: the name and the message stand beside it and are the panel's
+    virtual std::unique_ptr<FieldRow> makeCompact() const = 0;
+    /// Whether Enter in it means "done"
+    virtual bool hasEnter() const { return false; }
+    /// How long a panel waits after a change of the user for further ones
+    virtual unsigned changeDelayMs() const { return 0; }
     /// For a bar. The host lives longer
     virtual std::unique_ptr<BarControl> makeBarControl(BarHost& host) const = 0;
 
@@ -100,11 +109,19 @@ protected:
 
 private:
     friend std::shared_ptr<const Field> readField(json::Object options);
+    std::string kind;
     std::string id;
     std::string label;
     std::string shortLabel;
     std::string description;
     json::Value defaultValue;
+};
+
+/// A field in a form, and what else is asked about its value
+struct FormField {
+    std::shared_ptr<const Field> field;
+    /// What the user reads if the value is refused, or an empty text. `values` has those of all fields. May be empty
+    std::function<std::string(const json::Value& value, const json::Object& values)> check{};
 };
 
 struct FieldKind {

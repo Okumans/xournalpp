@@ -400,6 +400,8 @@ public:
 
     /// Whether the running function may only read and draw
     bool isReadOnly() const { return readOnly; }
+    /// Whether a field is being checked: then nothing may change the panel, which would ask the check again
+    bool isChecking() const { return checking; }
 
     /// Shows the message as an error of the plugin, also one which has been shown before
     void reportAgain(const std::string& message);
@@ -506,6 +508,7 @@ private:
     bool closing = false;  ///< Nothing can be added any more
     bool stoppedBackgroundWork = false;
     bool readOnly = false;  ///< See isReadOnly()
+    bool checking = false;  ///< See isChecking()
     int toolCalls = 0;      ///< Functions of tools which run: their tools stay until they have returned
     struct ScriptToolEntry {
         std::shared_ptr<xoj::plugin::ToolScript> script;

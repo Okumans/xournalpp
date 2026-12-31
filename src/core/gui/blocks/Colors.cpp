@@ -73,6 +73,11 @@ std::string sheet(bool dark, bool highContrast) {
         for (const auto& [style, of]: {std::pair{"error", "red"}, {"warning", "yellow"}, {"success", "green"}}) {
             if (name == of) {
                 rule(std::string("label.blocks-reading.") + style, "color: " + text);
+                // The line around a refused control has the color of the message below it. A shadow takes no room and
+                // leaves the ring of the focus, which is inside, as it is. A switch is red all over
+                if (std::string(style) == "error") {
+                    rule(".blocks-field .field-refused:not(switch)", "box-shadow: 0 0 0 1px " + text);
+                }
             }
         }
     }

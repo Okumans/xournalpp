@@ -23,6 +23,18 @@ private:
     json::Value read() const override { return {adw_switch_row_get_active(ADW_SWITCH_ROW(getWidget())) != 0}; }
 };
 
+class SwitchCompact final: public FieldRow {
+public:
+    SwitchCompact(): FieldRow(gtk_switch_new()) { changesWith(getWidget(), "notify::active"); }
+    bool standsBeside() const override { return true; }
+
+private:
+    void display(const json::Value& value) override {
+        gtk_switch_set_active(GTK_SWITCH(getWidget()), std::get<bool>(value.data));
+    }
+    json::Value read() const override { return {gtk_switch_get_active(GTK_SWITCH(getWidget())) != 0}; }
+};
+
 /// A button with the name of the field, tinted while it is on
 class SwitchInBar final: public BarControl {
 public:
@@ -52,6 +64,7 @@ public:
     }
     std::string describeValues() const override { return "true or false"; }
     std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<SwitchRow>(*this); }
+    std::unique_ptr<FieldRow> makeCompact() const override { return std::make_unique<SwitchCompact>(); }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<SwitchInBar>(host, *this);
     }

@@ -134,3 +134,49 @@ def held_key(t: T) -> None:
     got = press(t, "Return") + press(t, "Return")
     t.check(got == ["folder 2", "folder 3"], "each press runs one", str(got))
     t.check(t.alive(), "application alive")
+
+
+FIELDS = """
+local xoj = require('xoj')
+local panel = xoj.panels.add{ id = 'p', label = 'Fields', icon = 'view-list-symbolic' }
+panel:setContent{
+  { kind = 'text', id = 'question', label = 'Question',
+    run = function(text) report('run ' .. text) end },
+  { kind = 'switch', id = 'exact', label = 'Exact', change = function(on) report('exact ' .. tostring(on)) end } }
+xoj.commands.add{ id = 'ask', label = 'Ask', accelerator = '<Control><Shift>F10',
+                  run = function() panel:show() panel:focus('question') end }
+"""
+
+
+@scenario("blocks.fields", "plugins")
+def fields(t: T) -> None:
+    """Fields of a content: the letters are typed and choose no tool, Ctrl+Z, Enter, Tab and Space, Escape."""
+    add_plugin(t, "fields", FIELDS, ini="api=2\npermissions=files\n")
+    t.start(settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
+    press(t, "ctrl+shift+F10")
+    time.sleep(0.4)
+
+    def says(*keys: str) -> list[str]:
+        seen = len(reported(t))
+        for k in keys:
+            t.key(k)
+        t.settle(timeout=3)
+        time.sleep(0.4)
+        return reported(t)[seen:]
+
+    t.type("ehp")
+    got = says("Return")
+    t.check(got == ["run ehp"], "the letters are typed into the field and Enter runs it", str(got))
+    t.type("x")
+    t.combo("ctrl+z")
+    got = says("Return")
+    # How much one step takes back is GTK's affair
+    t.check(len(got) == 1 and got[0] != "run ehpx" and got[0].startswith("run "),
+            "Ctrl+Z takes back what was typed in the field", str(got))
+    t.snap("typed")
+    got = says("Tab", "space")
+    t.check(got == ["exact true"], "Tab goes on to the switch, and Space turns it", str(got))
+    t.snap("switched")
+    got = says("Escape", "space", "Return")
+    t.check(got == [], "after Escape the keys are the page's", str(got))
+    t.check(t.alive(), "application alive")

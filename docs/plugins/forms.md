@@ -22,7 +22,7 @@ A field is a table. The order of the list is the order on the screen.
 | `kind` | Own options | Value in Lua | `default` if left out |
 |---|---|---|---|
 | `"switch"` | | `true` or `false` | `false` |
-| `"text"` | `required`: not empty | text, one line | `""` |
+| `"text"` | `required`: not empty. `lines` (2 to 10), only in a [panel](panels.md) | text of at most 65000 letters; one line, of at most 65534 bytes, without `lines` | `""` |
 | `"number"` | `min`, `max`, `step` (1) | number. An integer if `step` is one | an error |
 | `"choice"` | `choices`: `{ "cm", "inch" }` or `{ { id = "cm", label = "Centimetres" }, ... }` | the id | the first one |
 | `"color"` | | `0xRRGGBB` | an error |
@@ -275,6 +275,7 @@ xoj.commands.add{
 }
 ```
 
-`check` is called often and has to be quick. It can read the document and the settings, but not change the document or open anything. In a dialog OK
+`check` is called often and has to be quick. It can read the document and the settings, but not change the document, store
+a setting or open anything. A `check` which fails with an error accepts the value. In a dialog OK
 goes to the first refused field. In the preferences, a value which is refused is not stored when they are closed, and the
 user is told so. In the style bar the old value stays; the reason is shown below what was typed, or on a toast.

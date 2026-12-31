@@ -17,19 +17,11 @@
 
 #include <adwaita.h>  // for AdwPreferencesGroup
 
-#include "util/Json.h"              // for Object, Value
-#include "util/raii/GSourceURef.h"  // for GSourceURef
+#include "util/Json.h"  // for Object, Value
 
 #include "Field.h"  // for Field, PickedFile
 
 namespace xoj::form {
-
-/// A field in a form
-struct FormField {
-    std::shared_ptr<const Field> field;
-    /// What the user reads if the value is refused, or an empty text. `values` has those of all fields. May be empty
-    std::function<std::string(const json::Value& value, const json::Object& values)> check{};
-};
 
 class Form final {
 public:
@@ -72,11 +64,7 @@ public:
 
 private:
     struct Item;
-    void onChanged(Item& item);
-    void onLeft(Item& item);
-    std::string refusalOf(const Item& item, const json::Object& values) const;
-    void showMessage(Item& item, const std::string& text, bool announce);
-    static void scrollToMessage(Item& item);
+    void onChanged();
     json::Object collect() const;
 
     std::vector<std::unique_ptr<Item>> items;

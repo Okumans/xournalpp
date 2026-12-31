@@ -38,6 +38,8 @@ public:
     /// Does nothing while it asks already. @param answer gets an empty path for what is not on this computer
     void ask(GtkWindow* parent, const Question& question, std::function<void(fs::path)> answer);
     void close();
+    /// Whether the window is open
+    bool isAsking() const;
 
 private:
     struct Asking;

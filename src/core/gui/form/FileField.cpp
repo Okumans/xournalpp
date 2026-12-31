@@ -79,23 +79,36 @@ GtkWidget* makeButton(const char* icon, const char* tooltip) {
     return button;
 }
 
+/// In a row of the Preferences, or alone: a button with the name of the file
 class FileRow final: public FieldRow {
 public:
-    FileRow(const Field& field, const FileOptions& options):
-            FieldRow(adw_action_row_new()),
+    FileRow(const Field& field, const FileOptions& options, bool alone):
+            FieldRow(alone ? gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4) : adw_action_row_new()),
+            alone(alone),
             options(options),
             label(field.getLabel()),
             description(field.getDescription()),
             defaultValue(field.getDefault()) {
-        describe(field);
         const bool folder = options.mode == PathMode::FOLDER;
+        const char* asked = folder ? _("Choose a folder") : _("Choose a file");
         reset = makeButton("edit-undo-symbolic", _("Restore the default"));
-        GtkWidget* choose = makeButton(folder ? "folder-open-symbolic" : "document-open-symbolic",
-                                       folder ? _("Choose a folder") : _("Choose a file"));
-        auto* row = ADW_ACTION_ROW(getWidget());
-        adw_action_row_add_suffix(row, reset);
-        adw_action_row_add_suffix(row, choose);
-        adw_action_row_set_activatable_widget(row, choose);
+        GtkWidget* choose = nullptr;
+        if (alone) {
+            choose = gtk_button_new();
+            chosen = gtk_label_new(nullptr);
+            gtk_label_set_ellipsize(GTK_LABEL(chosen), PANGO_ELLIPSIZE_MIDDLE);
+            gtk_button_set_child(GTK_BUTTON(choose), chosen);
+            gtk_widget_set_hexpand(choose, true);
+            gtk_box_append(GTK_BOX(getWidget()), choose);
+            gtk_box_append(GTK_BOX(getWidget()), reset);
+        } else {
+            describe(field);
+            choose = makeButton(folder ? "folder-open-symbolic" : "document-open-symbolic", asked);
+            auto* row = ADW_ACTION_ROW(getWidget());
+            adw_action_row_add_suffix(row, reset);
+            adw_action_row_add_suffix(row, choose);
+            adw_action_row_set_activatable_widget(row, choose);
+        }
         setControl(choose, label);
         listen(choose, +[](FileRow* self) { self->choose(); });
         listen(
@@ -106,6 +119,14 @@ public:
                     self->update();
                     self->onChanged();
                 });
+    }
+
+    bool isBusy() const override { return chooser.isAsking(); }
+    void adopt(const Field& field) override {
+        label = field.getLabel();
+        description = field.getDescription();
+        defaultValue = field.getDefault();
+        update();
     }
 
 private:
@@ -125,11 +146,15 @@ private:
     void update() {
         const std::string path = pathOf(current);
         const std::string name = nameOf(path, options.mode);
-        const std::string subtitle = description.empty() ? name : description + "\n" + name;
-        adw_action_row_set_subtitle(ADW_ACTION_ROW(getWidget()), subtitle.c_str());
+        if (alone) {
+            const char* asked = options.mode == PathMode::FOLDER ? _("Choose a folder") : _("Choose a file");
+            gtk_label_set_text(GTK_LABEL(chosen), path.empty() ? asked : name.c_str());
+        } else {
+            const std::string subtitle = description.empty() ? name : description + "\n" + name;
+            adw_action_row_set_subtitle(ADW_ACTION_ROW(getWidget()), subtitle.c_str());
+        }
         gtk_widget_set_tooltip_text(getWidget(), path.empty() ? nullptr : path.c_str());
-        gtk_accessible_update_property(GTK_ACCESSIBLE(getControl()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, name.c_str(),
-                                       -1);
+        sayValue(name);
         gtk_widget_set_visible(reset, !isSame(current, defaultValue));
     }
 
@@ -144,6 +169,8 @@ private:
                     [this](std::string why) { refuse(std::move(why)); }});
     }
 
+    bool alone;
+    GtkWidget* chosen = nullptr;  ///< The text on the button, if the row is alone
     FileOptions options;
     std::string label;
     std::string description;
@@ -224,7 +251,8 @@ public:
         return options.mode == PathMode::FOLDER ? _("Choose a folder") : _("Choose a file");
     }
     bool isFileToRead() const override { return options.mode == PathMode::OPEN; }
-    std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<FileRow>(*this, options); }
+    std::unique_ptr<FieldRow> makeRow() const override { return std::make_unique<FileRow>(*this, options, false); }
+    std::unique_ptr<FieldRow> makeCompact() const override { return std::make_unique<FileRow>(*this, options, true); }
     std::unique_ptr<BarControl> makeBarControl(BarHost& host) const override {
         return std::make_unique<FileInBar>(host, *this, options);
     }
