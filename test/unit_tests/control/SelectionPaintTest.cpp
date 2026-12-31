@@ -69,7 +69,8 @@ protected:
     xoj::util::CairoSurfaceSPtr elements() const {
         return picture([this](cairo_t* cr) {
             cairo_scale(cr, ZOOM, ZOOM);
-            xoj::view::ElementContainerView(&contents).draw(xoj::view::Context::createDefault(cr));
+            xoj::view::ElementContainerView(&contents).draw(
+                    xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY));
         });
     }
     xoj::util::CairoSurfaceSPtr selection(bool resizing = false) {

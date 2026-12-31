@@ -22,7 +22,8 @@ namespace xoj::interaction {
 
 Hit ElementInteraction::hitTest(const Element& e, double x, double y, const HitContext& ctx) const {
     if (ctx.purpose == HitPurpose::Bind) {
-        return Hit::none();
+        // Nothing for a kind which has no outline to bind to
+        return hitTestBindTarget(e, x, y, ctx, /*wholeInterior=*/true);
     }
     const double r = ctx.purpose == HitPurpose::Activate ? CLASSIC_ACTIVATE_RADIUS : CLASSIC_PICK_RADIUS;
     // Rough check first, to avoid expensive calls to Stroke::distanceTo()

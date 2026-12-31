@@ -8,31 +8,18 @@
 #include <cairo.h>    // for cairo_line_to, cairo_region_destroy
 #include <gdk/gdk.h>  // for GdkRGBA, gdk_cairo_set_source_rgba
 
-#include "control/Control.h"      // for Control
-#include "gui/PageView.h"         // for XojPageView
-#include "gui/XournalView.h"      // for XournalView
-#include "model/Document.h"       // for Document
-#include "model/PageRef.h"        // for PageRef
-#include "model/XojPage.h"        // for XojPage
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle, XojPdfPageSelectio...
 #include "util/Assert.h"          // for xoj_assert
 #include "util/safe_casts.h"      // for strict_cast, as_signed, as_si...
 #include "view/overlays/PdfElementSelectionView.h"
 
-PdfElemSelection::PdfElemSelection(double x, double y, Control* control):
-        pdf(nullptr),
+PdfElemSelection::PdfElemSelection(double x, double y, XojPdfPageSPtr pdf, size_t pdfPageNr):
+        pdf(std::move(pdf)),
+        selectionPageNr(pdfPageNr),
         bounds({x, y, x, y}),
         finalized(false),
         viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::PdfElementSelectionView>>()) {
-
-    if (auto pNr = control->getCurrentPage()->getPdfPageNr(); pNr != npos) {
-        Document* doc = control->getDocument();
-        doc->lock_shared();
-        this->pdf = doc->getPdfPage(pNr);
-        doc->unlock_shared();
-
-        this->selectionPageNr = pNr;
-    }
+    xoj_assert(this->pdf);
 }
 
 PdfElemSelection::~PdfElemSelection() {
@@ -83,10 +70,6 @@ Range PdfElemSelection::getRegionBbox() const {
 }
 
 void PdfElemSelection::currentPos(double x, double y, XojPdfPageSelectionStyle style) {
-    if (!this->pdf) {
-        return;
-    }
-
     // Update the end position
     this->bounds.x2 = x;
     this->bounds.y2 = y;

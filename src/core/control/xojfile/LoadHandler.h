@@ -146,6 +146,9 @@ private:
     void setLinkContent(std::string contents) override;
     void finalizeLink() override;
 
+    /// `length` if it can be one; else `instead`, and the user is told of the damage
+    double usableLength(double length, double instead);
+
     void logError(const std::string& error) override;
 
 private:

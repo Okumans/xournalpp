@@ -240,7 +240,7 @@ TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementT
     {
         xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64), xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
-        auto ctx = xoj::view::Context::createDefault(cr.get());
+        auto ctx = xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY);
 
         Stroke stroke;
         stroke.setToolType(StrokeTool::PEN);
@@ -257,7 +257,7 @@ TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementT
     {
         xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 128, 64), xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
-        auto ctx = xoj::view::Context::createDefault(cr.get());
+        auto ctx = xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY);
 
         Text text;
         text.setTransformation(xoj::util::Matrix::TRANSLATION(8.0, 8.0));
@@ -272,7 +272,7 @@ TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementT
     {
         xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64), xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
-        auto ctx = xoj::view::Context::createDefault(cr.get());
+        auto ctx = xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY);
 
         Image image;
         image.setTransformation(xoj::util::Matrix::TRANSLATION(4.0, 4.0));
@@ -287,7 +287,7 @@ TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementT
     {
         xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64), xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
-        auto ctx = xoj::view::Context::createDefault(cr.get());
+        auto ctx = xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY);
 
         TexImage tex;
         tex.setTransformation(xoj::util::Matrix::TRANSLATION(4.0, 4.0));
@@ -301,7 +301,7 @@ TEST(PhaseD2LayoutShadowViewTest, ElementViewZeroAllocDispatchRendersAllElementT
     {
         xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 128, 64), xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surf.get()), xoj::util::adopt);
-        auto ctx = xoj::view::Context::createDefault(cr.get());
+        auto ctx = xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_MULTIPLY);
 
         Link link;
         link.setTransformation(xoj::util::Matrix::TRANSLATION(6.0, 6.0));

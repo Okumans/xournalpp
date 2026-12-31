@@ -4,6 +4,7 @@
 
 #include "model/Font.h"                           // for XojFont
 #include "util/Color.h"                           // for Colors
+#include "util/Length.h"                          // for isUsableLength
 #include "util/Point.h"                           // for Point
 #include "util/Rectangle.h"                       // for Rectangle
 #include "util/ShippedFonts.h"                    // for fontMap
@@ -53,7 +54,7 @@ void Link::serialize(ObjectOutputStream& out) const {
 }
 
 auto Link::hasPlace() const -> bool {
-    return RectangularElement::hasPlace() && XojFont::canLayOut(this->font.getSize());
+    return RectangularElement::hasPlace() && xoj::util::isUsableLength(this->font.getSize());
 }
 
 void Link::readSerialized(ObjectInputStream& in) {

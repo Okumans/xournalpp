@@ -15,44 +15,45 @@
 
 #include <glib.h>  // for g_idle_add, g_sourc...
 
-#include "control/Control.h"                      // for Control
-#include "control/settings/Settings.h"            // for Settings
-#include "control/stylebar/StyleEditProperties.h"  // for StyleEditProperties
-#include "control/tools/CursorSelectionType.h"    // for CURSOR_SELECTION_TO...
-#include "control/tools/SelectionTransform.h"     // for SelectionTransform
-#include "gui/MediaAnimationController.h"         // for MediaAnimationController
-#include "gui/PageView.h"                         // for XojPageView
-#include "gui/XournalView.h"                      // for XournalView
-#include "model/Document.h"                       // for Document
-#include "model/DocumentWrite.h"                  // for DocumentWrite
-#include "model/Element.h"                        // for Element, Element::I...
-#include "model/Layer.h"                          // for Layer
-#include "model/LineStyle.h"                      // for LineStyle
-#include "model/Shape.h"                          // for Shape
-#include "model/ShapeBinding.h"                   // for bindTargetGeometry
-#include "model/ShapeIds.h"                       // for remapIds
-#include "model/Stroke.h"                         // for Stroke, StrokeTool...
-#include "model/Text.h"                           // for Text
-#include "model/XojPage.h"                        // for XojPage
-#include "model/kinds/ElementKind.h"              // for PropertyLookup, kindOf
-#include "undo/BoundArrows.h"                     // for ChangeInPlace
-#include "undo/EditRecorder.h"                    // for EditRecorder
-#include "undo/GeometryUndoAction.h"              // for GeometryUndoAction
-#include "undo/GroupUndoAction.h"                 // for GroupUndoAction
-#include "undo/LinkUndoAction.h"                  // for LinkUndoAction
-#include "undo/MoveUndoAction.h"                  // for MoveUndoAction
-#include "undo/PropertyUndoAction.h"              // for PropertyUndoAction
-#include "undo/ShapeBindingUndoAction.h"          // for ShapeBindingUndoAction
-#include "undo/ShapeLabelUndoAction.h"            // for ShapeLabelUndoAction
-#include "util/Assert.h"                          // for xoj_assert
-#include "util/glib_casts.h"                      // for wrap_v
-#include "util/i18n.h"                            // for _
-#include "util/safe_casts.h"                      // for as_signed, ceil_cast, floor_cast
+#include "control/Control.h"                        // for Control
+#include "control/settings/Settings.h"              // for Settings
+#include "control/stylebar/StyleEditProperties.h"   // for StyleEditProperties
+#include "control/tools/CursorSelectionType.h"      // for CURSOR_SELECTION_TO...
+#include "control/tools/SelectionTransform.h"       // for SelectionTransform
+#include "gui/MediaAnimationController.h"           // for MediaAnimationController
+#include "gui/PageView.h"                           // for XojPageView
+#include "gui/XournalView.h"                        // for XournalView
+#include "model/Document.h"                         // for Document
+#include "model/DocumentWrite.h"                    // for DocumentWrite
+#include "model/Element.h"                          // for Element, Element::I...
+#include "model/Layer.h"                            // for Layer
+#include "model/LineStyle.h"                        // for LineStyle
+#include "model/Shape.h"                            // for Shape
+#include "model/ShapeBinding.h"                     // for bindTargetGeometry
+#include "model/ShapeIds.h"                         // for remapIds
+#include "model/Stroke.h"                           // for Stroke, StrokeTool...
+#include "model/Text.h"                             // for Text
+#include "model/XojPage.h"                          // for XojPage
+#include "model/kinds/ElementKind.h"                // for PropertyLookup, kindOf
+#include "undo/BoundArrows.h"                       // for ChangeInPlace
+#include "undo/EditRecorder.h"                      // for EditRecorder
+#include "undo/GeometryUndoAction.h"                // for GeometryUndoAction
+#include "undo/GroupUndoAction.h"                   // for GroupUndoAction
+#include "undo/LinkUndoAction.h"                    // for LinkUndoAction
+#include "undo/MoveUndoAction.h"                    // for MoveUndoAction
+#include "undo/PropertyUndoAction.h"                // for PropertyUndoAction
+#include "undo/ShapeBindingUndoAction.h"            // for ShapeBindingUndoAction
+#include "undo/ShapeLabelUndoAction.h"              // for ShapeLabelUndoAction
+#include "util/Assert.h"                            // for xoj_assert
+#include "util/glib_casts.h"                        // for wrap_v
+#include "util/i18n.h"                              // for _
+#include "util/safe_casts.h"                        // for as_signed, ceil_cast, floor_cast
 #include "util/serializing/InputStreamException.h"  // for InputStreamException
-#include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
-#include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
-#include "view/ElementContainerView.h"            // for ElementContainerView
-#include "view/View.h"                            // for Context
+#include "util/serializing/ObjectInputStream.h"     // for ObjectInputStream
+#include "util/serializing/ObjectOutputStream.h"    // for ObjectOutputStream
+#include "view/ElementContainerView.h"              // for ElementContainerView
+#include "view/ElementPainter.h"                    // for findPainter
+#include "view/View.h"                              // for Context
 
 class XojFont;
 
@@ -741,8 +742,7 @@ void EditSelectionContents::paintShownCopies(cairo_t* cr, double zoom, const Sel
             }
         }
     }
-    auto ctx = xoj::view::Context::createDefault(cr);
-    ctx.highlighterOperator = this->sourcePage->getHighlighterOperator();
+    auto ctx = xoj::view::Context::createDefault(cr, this->sourcePage->getHighlighterOperator());
     ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
     xoj::view::ElementContainerView view(&preview);
     view.draw(ctx);
@@ -778,8 +778,7 @@ void EditSelectionContents::renderBuffer(const xoj::util::Matrix& matrix, double
             mediaOverrides = mc->snapshotSelectionOverrides(this->selected);
         }
     }
-    auto ctx = xoj::view::Context::createDefault(cr);
-    ctx.highlighterOperator = this->sourcePage->getHighlighterOperator();
+    auto ctx = xoj::view::Context::createDefault(cr, this->sourcePage->getHighlighterOperator());
     ctx.mediaOverrides = mediaOverrides.empty() ? nullptr : &mediaOverrides;
     xoj::view::ElementContainerView view(this);
     view.draw(ctx);
@@ -800,9 +799,11 @@ void EditSelectionContents::paint(cairo_t* cr, double zoom, const SelectionFrame
 
     // A resize never stretches the strokes, corners, arrow heads and labels of shapes: they are drawn as the release
     // will leave them. (Of too many, a stretched picture is shown until then.)
-    const bool hasShape = std::any_of(this->selected.begin(), this->selected.end(),
-                                      [](const Element* e) { return e->getType() == ELEMENT_SHAPE; });
-    if (isResizing && resizedBetween(this->frame, now) && hasShape && this->selected.size() <= PREVIEW_VECTOR_LIMIT) {
+    const bool drawnAnew = std::any_of(this->selected.begin(), this->selected.end(), [](const Element* e) {
+        const auto* painter = xoj::view::findPainter(*e);
+        return painter && painter->drawnAnewWhenResized(*e);
+    });
+    if (isResizing && resizedBetween(this->frame, now) && drawnAnew && this->selected.size() <= PREVIEW_VECTOR_LIMIT) {
         this->rescaleId.cancel();
         this->deleteViewBuffer();
         this->paintShownCopies(cr, zoom, now);

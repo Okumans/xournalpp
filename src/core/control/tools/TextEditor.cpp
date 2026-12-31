@@ -982,10 +982,13 @@ void TextEditor::applyTypingStyle(size_t start, size_t end) {
             gtk_text_buffer_remove_tag(this->buffer.get(), tag, &begin, &finish);
         }
     };
+    // Of two font tags the one made later wins, whatever was chosen last: only one may be on the new text
     if (this->typing.font) {
+        removeAll(this->fontTags);
         apply(this->getFontTag(*this->typing.font));
     }
     if (this->typing.color) {
+        removeAll(this->colorTags);
         apply(this->getColorTag(*this->typing.color));
     }
     if (this->typing.highlight) {
@@ -1253,7 +1256,9 @@ void TextEditor::setFontFamily(const std::string& family) {
     this->textElement->setFont(Text::withFamily(this->textElement->getFont(), family));
     this->textElement->setFontFamily(0, this->textElement->getText().size(), family);
     this->applyModelStylesToBuffer();
-    this->typing.font.reset();
+    if (this->typing.font) {  // What was chosen besides the family still holds
+        this->typing.font = Text::withFamily(*this->typing.font, family);
+    }
     this->updateFormattingActions();
     afterFontChange();
     this->recordTextEditHistory();
@@ -1271,7 +1276,7 @@ void TextEditor::setBold(bool bold) {
         return;
     }
 
-    this->typing.font = Text::withBold(this->getFontAtIterator(getIteratorAtCursor(this->buffer.get())), bold);
+    this->typing.font = Text::withBold(this->getTypingStyle().font, bold);
     this->updateFormattingActions();
     this->recordTextEditHistory();
 }
@@ -1288,7 +1293,7 @@ void TextEditor::setItalic(bool italic) {
         return;
     }
 
-    this->typing.font = Text::withItalic(this->getFontAtIterator(getIteratorAtCursor(this->buffer.get())), italic);
+    this->typing.font = Text::withItalic(this->getTypingStyle().font, italic);
     this->updateFormattingActions();
     this->recordTextEditHistory();
 }
@@ -1309,7 +1314,7 @@ void TextEditor::setFontSize(double size) {
         return;
     }
 
-    this->typing.font = Text::withSize(this->getFontAtIterator(getIteratorAtCursor(this->buffer.get())), size);
+    this->typing.font = Text::withSize(this->getTypingStyle().font, size);
     this->updateFormattingActions();
     this->recordTextEditHistory();
 }
@@ -1330,7 +1335,7 @@ void TextEditor::adjustFontSize(double delta) {
         return;
     }
 
-    const auto currentFont = this->getFontAtIterator(getIteratorAtCursor(this->buffer.get()));
+    const auto currentFont = this->getTypingStyle().font;
     this->typing.font = Text::withSize(currentFont, std::max(1.0, currentFont.getSize() + delta));
     this->updateFormattingActions();
     this->recordTextEditHistory();

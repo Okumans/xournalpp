@@ -26,14 +26,14 @@
 
 #include "control/xojfile/XmlParser.h"  // for XmlParser
 #include "model/AudioAttachment.h"
-#include "model/BackgroundImage.h"      // for BackgroundImage
-#include "model/Document.h"             // for Document
-#include "model/Font.h"                 // for XojFont
-#include "model/Image.h"                // for Image
-#include "model/Layer.h"                // for Layer
-#include "model/Link.h"                 // for Link
-#include "model/PageType.h"             // for PageType
-#include "model/Point.h"                // for Point
+#include "model/BackgroundImage.h"  // for BackgroundImage
+#include "model/Document.h"         // for Document
+#include "model/Font.h"             // for XojFont
+#include "model/Image.h"            // for Image
+#include "model/Layer.h"            // for Layer
+#include "model/Link.h"             // for Link
+#include "model/PageType.h"         // for PageType
+#include "model/Point.h"            // for Point
 #include "model/Shape.h"
 #include "model/ShapeBinding.h"        // for rerouteBindings, LayerBindingTargets
 #include "model/ShapeLabelLayout.h"    // for MAX_LABEL_FONT_SIZE
@@ -45,6 +45,7 @@
 #include "util/Color.h"                // for Color
 #include "util/FileFingerprint.h"      // for FileFingerprint
 #include "util/GzInputStream.h"        // for GzInputStream
+#include "util/Length.h"               // for isUsableLength
 #include "util/LoopUtil.h"             // for for_first_then_each
 #include "util/Matrix.h"               // for Matrix
 #include "util/PathUtil.h"             // for PathStorageMode
@@ -61,6 +62,10 @@
 namespace {
 constexpr size_t MAX_VERSION_LENGTH = 50;
 constexpr size_t MAX_MIMETYPE_LENGTH = 25;
+/// In place of sizes of a file which can not be used
+constexpr double A4_WIDTH = 595.275591;
+constexpr double A4_HEIGHT = 841.889764;
+constexpr double DEFAULT_FONT_SIZE = 12;
 
 struct zip_file_deleter {
     void operator()(zip_file_t* ptr) noexcept { zip_fclose(ptr); }
@@ -109,8 +114,19 @@ void LoadHandler::finalizeDocument() {
     this->parsingComplete = true;
 }
 
+double LoadHandler::usableLength(double length, double instead) {
+    if (xoj::util::isUsableLength(length)) {
+        return length;
+    }
+    logError(_("A damaged size was replaced by the standard one"));
+    return instead;
+}
+
 void LoadHandler::addPage(double width, double height) {
     xoj_assert(!this->page);
+
+    width = usableLength(width, A4_WIDTH);
+    height = usableLength(height, A4_HEIGHT);
 
     this->page = std::make_shared<XojPage>(width, height, /*suppressLayerCreation*/ true,
                                            *this->pagesInFile.pageAt(this->pages.size()));
@@ -427,7 +443,7 @@ void LoadHandler::addShapeLabel(std::string font, double size, Color color, std:
     if (!font.empty()) {
         f.setName(std::move(font));
     }
-    if (std::isfinite(size) && size > 0 && size <= xoj::shape::MAX_LABEL_FONT_SIZE) {
+    if (xoj::util::isUsableLength(size) && size <= xoj::shape::MAX_LABEL_FONT_SIZE) {
         f.setSize(size);
     }
     this->shapeLabel->setColor(color);
@@ -506,10 +522,11 @@ void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matri
 
     XojFont& f = this->text->getFont();
     f.setName(std::move(font));
-    f.setSize(size);
+    f.setSize(usableLength(size, DEFAULT_FONT_SIZE));
     this->text->setTransformation(matrix);
     this->text->setColor(color);
-    this->text->setWrap(wrap.value_or(Text::NO_WRAP));
+    const double width = wrap.value_or(Text::NO_WRAP);
+    this->text->setWrap(width == Text::NO_WRAP ? width : usableLength(width, Text::NO_WRAP));
     this->text->setAlignment(align.value_or(TextAlignment::LEFT));
     this->text->setJustify(justify);
     this->textStyles = std::move(styles);
@@ -685,7 +702,7 @@ void LoadHandler::addLink(TextAlignment align, std::string font, double size, xo
 
     XojFont& f = this->link->getFont();
     f.setName(std::move(font));
-    f.setSize(size);
+    f.setSize(usableLength(size, DEFAULT_FONT_SIZE));
     this->link->setColor(color);
 }
 
