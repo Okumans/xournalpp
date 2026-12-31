@@ -50,6 +50,10 @@ nothing special then. `panel:select` marks a row, given its id or its table: `pa
 
 `run` and `toggle` are actions of the user, as a command is: they may edit the document and open a dialog.
 
+Each panel has a command "Show …", for the palette and for an `accelerator`. It takes the keyboard into the panel.
+`panel:show()` does the same if the panel was not on screen; one which is already there leaves the keyboard where it
+is.
+
 `buttons` are commands of the plugin. The button goes when its command is removed, and does not come back when the
 command is added again.
 

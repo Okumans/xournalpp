@@ -450,7 +450,7 @@ std::string Plugin::addPanel(xoj::plugin::PanelDefinition definition) {
     command.label = FS(_F("Show {1}") % definition.label);
     command.icon = definition.icon;
     command.accelerator = definition.accelerator;
-    command.run = [this, panelId]() { showPanel(panelId, true); };
+    command.run = [this, panelId]() { showPanel(panelId, Keyboard::TAKE); };
 
     const auto panel = std::make_shared<xoj::plugin::ScriptPanel>(*this, std::move(definition));
     auto tab = control->getSidebarTabs().add(panel->makeTab(currentPlace()));
@@ -475,11 +475,12 @@ std::shared_ptr<xoj::plugin::ScriptPanel> Plugin::findPanel(const std::string& i
     return it == panels.end() ? nullptr : it->second.panel;
 }
 
-void Plugin::showPanel(const std::string& id, bool withKeyboard) {
+void Plugin::showPanel(const std::string& id, Keyboard keyboard) {
     if (Sidebar* sidebar = control->getSidebar(); sidebar && panels.contains(id)) {
+        const bool wasThere = sidebar->isShowing(id);
         control->setShowSidebar(true);
         sidebar->selectTab(id);
-        if (withKeyboard) {
+        if (keyboard == Keyboard::TAKE || !wasThere) {
             sidebar->focusTab();
         }
     }

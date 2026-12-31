@@ -342,6 +342,7 @@ static int applib_panelSelect(lua_State* L) {
 
 /**
  * Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
+ * The keyboard goes into the panel if it was not on screen before.
  *
  * Example: panel:show()
  */
@@ -351,7 +352,7 @@ static int applib_panelShow(lua_State* L) {
     if (!plugin->getControl()->getWindow() || !xoj::plugin::PluginCallScope::isUserCallActive(plugin->getControl())) {
         throw ScriptError("Panel:show: a panel is opened after an action of the user only");
     }
-    plugin->showPanel(panel->definition().id, false);
+    plugin->showPanel(panel->definition().id, Plugin::Keyboard::IF_NEW);
     return 0;
 }
 

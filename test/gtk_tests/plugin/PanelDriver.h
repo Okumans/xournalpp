@@ -76,6 +76,20 @@ protected:
         }
     }
 
+    /// As the user does it: opens the palette, types the name of the command, presses Return
+    void runFromPalette(const std::string& name) {
+        control->getWindow()->openCommandPalette();
+        xoj::test::runMainLoop(200);
+        GtkWidget* entry = findWidget(GTK_WIDGET(gtkWindow()),
+                                      [](GtkWidget* w) { return GTK_IS_SEARCH_ENTRY(w) && gtk_widget_get_mapped(w); });
+        ASSERT_TRUE(entry);
+        gtk_editable_set_text(GTK_EDITABLE(entry), name.c_str());
+        settle();
+        g_signal_emit_by_name(entry, "activate");
+        xoj::test::runMainLoop(600);
+        pump();
+    }
+
     /// The list which is on screen, or nullptr
     GtkWidget* list() const {
         return findWidget(GTK_WIDGET(gtkWindow()),

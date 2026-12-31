@@ -1491,6 +1491,7 @@ function Panel:setContent(content) end
 function Panel:setRows(rows) end
 
 --- Opens the sidebar with this panel. Only after an action of the user, such as in `run` of a command.
+--- The keyboard goes into the panel if it was not on screen before.
 --- 
 --- Example: panel:show()
 function Panel:show() end

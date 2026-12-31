@@ -297,8 +297,9 @@ public:
     void removePanel(const std::string& id);
     /// nullptr if there is none
     std::shared_ptr<xoj::plugin::ScriptPanel> findPanel(const std::string& id) const;
-    /// @param withKeyboard whether its list gets the keyboard
-    void showPanel(const std::string& id, bool withKeyboard);
+    /// Whether showing a panel moves the keyboard into it: always, or only if it was not on screen
+    enum class Keyboard { TAKE, IF_NEW };
+    void showPanel(const std::string& id, Keyboard keyboard);
 
     static constexpr size_t MAX_FIELD_GROUPS = 16;
     /// Gives the group its number. @return why it cannot be added, or an empty text

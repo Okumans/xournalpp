@@ -153,7 +153,7 @@ def cards_doc(t: T) -> Path:
 
 @scenario("blocks.flashcards", "plugins")
 def flashcards(t: T) -> None:
-    """The shipped plugin Flashcards: after one click, Space shows the answer and 1 and 2 rate. The same keys choose
+    """The shipped plugin Flashcards: after "Show Flashcards", Space shows the answer and 1 and 2 rate. The same keys choose
     colors and tools on the page, and must not while the keyboard is in the panel."""
     t.launch(cards_doc(t), plugins=["Flashcards"],
              settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
@@ -176,12 +176,11 @@ def flashcards(t: T) -> None:
         t.key(name)
         t.settle(timeout=3)
 
-    # The drawing has given the keyboard to the page. One click takes it into the panel, then the keys do it all
+    # The drawing has given the keyboard to the page. The command takes it into the panel, which is on screen already
     time.sleep(0.5)
-    at = where(t, PRIMARY)
-    assert at is not None
-    t.click(*at)
+    t.command("Show Flashcards")
     t.settle(timeout=3)
+    press_key("space")  # On "Show answer", which has the keyboard
     press_key("2")
     t.snap("second card")
     for name in ("space", "1"):

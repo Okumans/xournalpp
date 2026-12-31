@@ -210,6 +210,93 @@ TEST_F(PluginPanels, theCommandOpensItForTheKeyboard) {
     EXPECT_EQ(withKeyboard(), "A");
 }
 
+TEST_F(PluginPanels, theCommandPaletteOpensItForTheKeyboard) {
+    startWith(withPanel(ABC));
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    control->setShowSidebar(false);
+    gtk_widget_grab_focus(control->getWindow()->getXournal()->getWidget());
+    runMainLoop();
+    runFromPalette("Show Things");
+    ASSERT_TRUE(list());
+    EXPECT_EQ(withKeyboard(), "A");
+}
+
+/// A panel with blocks is like one with a list: each way to show it by a command takes the keyboard into it
+TEST_F(PluginPanels, aCommandMovesTheKeyboardIntoAPanelWithBlocks) {
+    startWith(R"LUA(
+local xoj = require('xoj')
+p = xoj.panels.add{ id = 'p', label = 'Things', icon = 'view-list-symbolic' }
+p:setContent{ { kind = 'label', text = 'A' }, { kind = 'button', id = 'b', label = 'Press', run = function() end } }
+)LUA");
+    const auto pressHasKeyboard = [this]() {
+        GtkWidget* focus = gtk_window_get_focus(gtkWindow());
+        return focus && GTK_IS_BUTTON(focus) && label("Press") && gtk_widget_is_ancestor(label("Press"), focus);
+    };
+    // Another tab in a hidden sidebar, another tab in a shown one, and the panel itself on screen already
+    struct Before {
+        const char* name;
+        bool sidebarOut;
+        bool onScreen;
+    };
+    for (const Before& before: {Before{"hidden", false, false}, Before{"another tab", true, false},
+                                Before{"on screen", true, true}}) {
+        const auto leaveIt = [&]() {
+            if (!before.onScreen) {
+                control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+            }
+            control->setShowSidebar(before.sidebarOut);
+            gtk_widget_grab_focus(control->getWindow()->getXournal()->getWidget());
+            runMainLoop(400);
+        };
+        leaveIt();
+        runFromPalette("Show Things");
+        EXPECT_TRUE(pressHasKeyboard()) << "palette, " << before.name;
+
+        leaveIt();
+        ASSERT_TRUE(control->getCommands().run("panel:calltest.p"));
+        runMainLoop(400);
+        EXPECT_TRUE(pressHasKeyboard()) << "the command, " << before.name;
+    }
+}
+
+/// GTK asks a text first, which must not say that the keyboard is there now
+TEST_F(PluginPanels, theKeyboardMovesPastTheTextOfAPanelWithBlocks) {
+    startWith(R"LUA(
+local xoj = require('xoj')
+p = xoj.panels.add{ id = 'p', label = 'Things', icon = 'view-list-symbolic' }
+p:setContent{ { kind = 'label', text = 'A' }, { kind = 'button', id = 'b', label = 'Press', run = function() end } }
+)LUA");
+    GtkWidget* view = label("A");
+    ASSERT_TRUE(view);
+    while (view && !GTK_IS_SCROLLED_WINDOW(view)) {
+        view = gtk_widget_get_parent(view);
+    }
+    ASSERT_TRUE(view);
+    ASSERT_TRUE(gtk_widget_child_focus(view, GTK_DIR_TAB_FORWARD));
+    GtkWidget* focus = gtk_window_get_focus(gtkWindow());
+    ASSERT_TRUE(focus);
+    EXPECT_TRUE(GTK_IS_BUTTON(focus)) << G_OBJECT_TYPE_NAME(focus);
+}
+
+/// panel:show() in a command of the plugin is such a command too. A panel which is there already takes nothing
+TEST_F(PluginPanels, showingItFromTheScriptMovesTheKeyboardOnlyIfItWasNotThere) {
+    startWith(withPanel(ABC + "cmd('show', function() p:show() end)"));
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    control->setShowSidebar(false);
+    GtkWidget* page = control->getWindow()->getXournal()->getWidget();
+    gtk_widget_grab_focus(page);
+    runMainLoop();
+    run("show");
+    runMainLoop(400);
+    ASSERT_TRUE(list());
+    EXPECT_EQ(withKeyboard(), "A");
+
+    gtk_widget_grab_focus(page);
+    run("show");
+    runMainLoop(400);
+    EXPECT_EQ(gtk_window_get_focus(gtkWindow()), page);
+}
+
 TEST_F(PluginPanels, theBoxShowsWhatTheRowSays) {
     startWith(withPanel(R"LUA(
 local done = false
