@@ -49,7 +49,8 @@ public:
     /// Whether the functions below work at all
     static bool isSupported();
 
-    /// Appends the given pages of a file. An empty base stands for a PDF without pages.
+    /// Appends the given pages of a file. An empty base stands for a PDF without pages. Nothing of the other pages of
+    /// the file comes with them, see leaveOutPages().
     static PdfEditResult appendPagesFromFile(const PdfBytes& base, const fs::path& source,
                                              const std::vector<size_t>& pages, const std::string& password = "");
 
@@ -64,7 +65,8 @@ public:
     /// Whether pruneToPages() can remove pages
     static bool canPrune();
     /**
-     * Removes all pages but the given ones, which keep their order.
+     * Removes all pages but the given ones, which keep their order, with everything only they had (see
+     * leaveOutPages()).
      * The rest of the PDF stays: bookmarks (those of removed pages lead nowhere), metadata, encryption.
      * @param pages Ascending, without duplicates
      * @return base itself if there is nothing to remove, nullptr upon failure

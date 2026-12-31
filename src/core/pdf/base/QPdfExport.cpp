@@ -32,6 +32,7 @@
 #include "util/i18n.h"        // for _
 #include "util/safe_casts.h"  // for strict_cast
 
+#include "QPdfLeftOutPages.h"  // for leaveOutPages
 #include "QPdfNamedTargets.h"  // for NamedTargets
 #include "config.h"            // for PROJECT_STRING
 #include "filesystem.h"        // for path
@@ -199,15 +200,6 @@ static void addLinks(QPDF& pdf, QPDFObjectHandle page, const std::vector<QPDFObj
     page.replaceKey("/Annots", annotations);
 }
 
-/// Takes everything off a page of the PDF which is seen or clicked. Its size and its place stay, so that links and
-/// bookmarks still lead to it.
-static void blank(QPDFObjectHandle page) {
-    page.replaceKey("/Resources", QPDFObjectHandle::newDictionary());
-    for (const char* key: {"/Contents", "/Annots", "/Thumb", "/Group", "/AA", "/B", "/PieceInfo"}) {
-        page.removeKey(key);
-    }
-}
-
 bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstream& overlaystream,
                                 const std::vector<OutputPageInfo>& outputPageInfos) {
     try {
@@ -228,12 +220,35 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
             background.processFile(char_cast(pdfFile.u8string().c_str()), pw);  // TODO: UTF8 is ok?
         }
 
-        std::set<QPDFObjGen> removedPages;  // All of them until the pages of the output are taken away
-        for (auto&& p: QPDFPageDocumentHelper(background).getAllPages()) {
-            removedPages.insert(p.getObjectHandle().getObjGen());
-        }
+        std::vector<QPDFObjectHandle> originalPages = background.getAllPages();
 
         reorderBackgrounds(background, outputPageInfos);
+
+        // What of the background is left out: before anything is put over its pages
+        std::vector<QPDFObjectHandle> shownPages;
+        std::vector<QPDFObjectHandle> hiddenPages;
+        std::set<QPDFObjGen> removedPages;
+        std::vector<QPDFObjectHandle> removed;
+        for (const auto& info: outputPageInfos) {
+            if (info.pdfBackgroundPageNumber != npos) {
+                auto page = background.getAllPages()[shownPages.size() + hiddenPages.size()];
+                (info.hiddenBackground ? hiddenPages : shownPages).push_back(page);
+            }
+        }
+        {
+            std::set<QPDFObjGen> present;
+            for (auto& page: background.getAllPages()) {
+                present.insert(page.getObjGen());
+            }
+            for (auto& page: originalPages) {
+                if (!present.count(page.getObjGen())) {
+                    removed.push_back(page);
+                    removedPages.insert(page.getObjGen());
+                }
+            }
+        }
+        removeBookmarks(background, removedPages);
+        xoj::pdf::leaveOutPages(background, shownPages, removed, hiddenPages);
 
         // Prepare xobjects representing the pages in the overlay document
         std::vector<QPDFObjectHandle> overlaysAsXObjects;
@@ -248,9 +263,6 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         for (size_t n = 0, overlayPagesConsumed = 0; n < outputPageInfos.size(); n++) {
             const bool hasOverlay = outputPageInfos[n].hasOverlay;
             const size_t bgIndex = outputPageInfos[n].pdfBackgroundPageNumber;
-            if (outputPageInfos[n].hiddenBackground && bgIndex != npos) {
-                blank(background.getAllPages()[n]);
-            }
             if (hasOverlay) {
                 if (bgIndex != npos) {
                     auto page = QPDFPageObjectHelper(background.getAllPages()[n]);
@@ -295,10 +307,6 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
 
         // Links lead to pages: they all have to be in place
         const auto outputPages = background.getAllPages();
-        for (auto page: outputPages) {
-            removedPages.erase(page.getObjGen());
-        }
-        removeBookmarks(background, removedPages);
         for (size_t n = 0; n < outputPageInfos.size(); n++) {
             addLinks(background, outputPages.at(n), outputPages, outputPageInfos[n], overlayToPage[n]);
         }
