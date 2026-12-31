@@ -59,6 +59,14 @@ struct LazyFlowBox::Class {
             self->allocate(width);
         }
     }
+    static void map(GtkWidget* widget) {
+        GTK_WIDGET_CLASS(xoj_lazy_flow_box_parent_class)->map(widget);
+        if (auto* self = ownerOf(widget)) {
+            // While it was hidden, the room for it may have changed. GTK allocates it only if that is so
+            self->laidOut = false;
+            gtk_widget_queue_allocate(widget);
+        }
+    }
     static gboolean focus(GtkWidget* widget, GtkDirectionType direction) {
         auto* self = ownerOf(widget);
         return self && self->focus(direction);
@@ -84,6 +92,7 @@ void xoj_lazy_flow_box_class_init(XojLazyFlowBoxClass* klass) {
     auto* widgetClass = GTK_WIDGET_CLASS(klass);
     widgetClass->measure = LazyFlowBox::Class::measure;
     widgetClass->size_allocate = LazyFlowBox::Class::allocate;
+    widgetClass->map = LazyFlowBox::Class::map;
     widgetClass->focus = LazyFlowBox::Class::focus;
     widgetClass->get_request_mode = +[](GtkWidget*) { return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; };
     gtk_widget_class_set_css_name(widgetClass, "flowbox");
