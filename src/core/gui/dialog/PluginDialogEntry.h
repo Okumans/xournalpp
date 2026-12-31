@@ -15,6 +15,7 @@
 
 #ifdef ENABLE_PLUGINS
 #include <functional>  // for function
+#include <map>     // for map
 #include <memory>  // for unique_ptr
 #include <string>  // for string
 #include <vector>  // for vector
@@ -22,7 +23,8 @@
 #include <adwaita.h>
 #include <gtk/gtk.h>
 
-#include "util/raii/AliveFlag.h"  // for AliveFlag
+#include "util/raii/AliveFlag.h"    // for AliveFlag
+#include "util/raii/GSourceURef.h"  // for GSourceURef
 
 class Builder;
 class GladeSearchpath;
@@ -56,6 +58,8 @@ public:
 
 private:
     void onSwitchToggled();
+    /// The rows of the programs which run now, with "Stop"
+    void showRunning();
     void askPermissionQuestion(const std::string& pluginName, const xoj::plugin::PermissionSet& requested);
 
     PluginController& controller;
@@ -67,6 +71,12 @@ private:
     AdwSwitchRow* buttonsSwitch = nullptr;
     std::function<void()> showSettings;
     bool showing = false;  ///< show() changes the switches, which is not the user
+    struct RunningRow {
+        AdwActionRow* row = nullptr;
+        GtkButton* stop = nullptr;
+    };
+    std::map<int, RunningRow> runningRows;  ///< By the number of the process
+    xoj::util::GSourceURef refresh;
     xoj::util::AliveFlag aliveFlag;
 };
 #endif

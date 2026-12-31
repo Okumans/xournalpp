@@ -14,6 +14,7 @@ constexpr const char* DATA = "plugins";
 constexpr const char* ON = "on";
 constexpr const char* HIDDEN = "buttonsHidden";
 constexpr const char* PERMISSIONS = "permissions";
+constexpr const char* PROGRAMS = "programs";
 constexpr const char* PERMISSIONS_ADOPTED = "permissionsAdopted";
 
 std::string utf8(const fs::path& path) { return std::string(char_cast(path.u8string())); }
@@ -75,6 +76,10 @@ PluginChoice PluginChoices::read(const PluginIdentity& plugin) const {
     if (settings.getCustomElement(DATA).child(PERMISSIONS).getString(plugin.id, allowed)) {
         choice.allowedPermissions = std::move(allowed);
     }
+    std::string programs;
+    if (settings.getCustomElement(DATA).child(PROGRAMS).getString(plugin.id, programs)) {
+        choice.allowedPrograms = std::move(programs);
+    }
     return choice;
 }
 
@@ -97,6 +102,7 @@ void PluginChoices::write(const std::vector<std::pair<PluginIdentity, PluginChoi
     std::string hidden;
     auto add = [](std::string& list, const fs::path& path) { list += (list.empty() ? "" : ",") + utf8(path); };
     SElement& allowedPerms = settings.getCustomElement(DATA).child(PERMISSIONS);
+    SElement& allowedPrograms = settings.getCustomElement(DATA).child(PROGRAMS);
     for (const auto& [plugin, choice]: installed) {
         store(ON, plugin.id, choice.on, plugin.copies.front().onByDefault);
         store(HIDDEN, plugin.id, choice.buttonsHidden, false);
@@ -105,6 +111,11 @@ void PluginChoices::write(const std::vector<std::pair<PluginIdentity, PluginChoi
                 allowedPerms.setString(plugin.id, *choice.allowedPermissions);
             } else {
                 allowedPerms.attributes().erase(plugin.id);
+            }
+            if (choice.allowedPrograms) {
+                allowedPrograms.setString(plugin.id, *choice.allowedPrograms);
+            } else {
+                allowedPrograms.attributes().erase(plugin.id);
             }
         }
         for (const PluginCopy& copy: plugin.copies) {

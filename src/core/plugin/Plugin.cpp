@@ -1,5 +1,7 @@
 #include "Plugin.h"
 
+#include "process/ProgramRules.h"  // for applyProgramRules
+
 #include <algorithm>  // for all_of, min
 #include <array>      // for array
 #include <chrono>     // for duration
@@ -627,8 +629,10 @@ void Plugin::loadIni() {
     // Permissions declared under [plugin]; missing key counts as everything
     const auto rawPermissions =
             xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "permissions", nullptr));
-    permissions = xoj::plugin::PermissionSet::parse(rawPermissions.get());
-    if (!permissions.unknownNames().empty()) {
+    const auto rawPrograms =
+            xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "programs", nullptr));
+    permissions = xoj::plugin::PermissionSet::parse(rawPermissions.get(), rawPrograms.get());
+    if (!permissions.describeUnknownWarning().empty()) {
         g_warning("Plugin \"%s\": %s", name.c_str(), permissions.describeUnknownWarning().c_str());
     }
 
@@ -983,6 +987,11 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin:
     if (closing || stoppedBackgroundWork) {
         return 0;
     }
+    BackgroundProcess::Request allowed = request;
+    if (const auto problem = checkProgram(allowed)) {
+        error = *problem;
+        return 0;
+    }
     const int id = ++lastProcess;
     // The processes are destroyed before this object: `this` is there for them
     xoj::plugin::ScriptProcess::Host host;
@@ -1013,12 +1022,31 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin:
         }
     };
     host.over = [this, id]() { processes.erase(id); };
-    auto process = xoj::plugin::ScriptProcess::start(request, std::move(functions), std::move(host), error);
+    auto process = xoj::plugin::ScriptProcess::start(allowed, std::move(functions), std::move(host), error);
     if (!process) {
         return 0;
     }
+    // Only the name of the file is shown: arguments may be long, and private
+    const fs::path file = Util::fromGFilename(request.argv.front().c_str());
+    process->setStarted(std::string(char_cast(file.filename().u8string().c_str())), g_get_monotonic_time());
     processes.emplace(id, std::move(process));
     return id;
+}
+
+std::optional<std::string> Plugin::checkProgram(BackgroundProcess::Request& request) const {
+    if (!permissions.limitsPrograms()) {
+        return std::nullopt;
+    }
+    return applyProgramRules(permissions.getPrograms(), request);
+}
+
+std::vector<Plugin::RunningProgram> Plugin::getRunningPrograms() const {
+    std::vector<RunningProgram> running;
+    for (const auto& [id, process]: processes) {
+        running.push_back({id, process->getName(), process->getStartTime(), process->isStopping()});
+    }
+    std::sort(running.begin(), running.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+    return running;
 }
 
 void Plugin::tellPicture(std::shared_ptr<const LuaFunction> run, bool readable) {

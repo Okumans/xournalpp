@@ -317,6 +317,9 @@ Changes of the Okumans/xournalpp fork:
   `keepInput` a plugin goes on writing to it with `process:write`, and `env`
   sets its variables. An option of
   `xoj.process.run` which does not exist is now an error
+* For plugin authors: `programs=` in plugin.ini names the programs a plugin may
+  start. The question when it is switched on names them, and it can start no
+  others. The plugin manager shows what runs, with "Stop"
 * The programs which plugins run end with Xournal++ also when its terminal is
   closed, and after a bus error the open document is saved for recovery
 * For plugin authors: `xoj.document` reads and changes the whole document, for

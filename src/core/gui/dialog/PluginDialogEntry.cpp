@@ -60,6 +60,19 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
     g_signal_connect(builder->get("btSettings"), "clicked",
                      G_CALLBACK(+[](GtkButton*, gpointer d) { static_cast<PluginDialogEntry*>(d)->showSettings(); }),
                      this);
+
+    // While the manager is open, so that what runs is what it shows. Ends with the row
+    g_signal_connect(row, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer d) {
+                         static_cast<PluginDialogEntry*>(d)->refresh.cancel();
+                     }),
+                     this);
+    refresh = g_timeout_add(
+            500,
+            +[](gpointer d) -> gboolean {
+                static_cast<PluginDialogEntry*>(d)->showRunning();
+                return G_SOURCE_CONTINUE;
+            },
+            this);
 }
 
 // The window destroys its widgets before the dialog is deleted: nothing to take back here
@@ -108,8 +121,12 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
             if (info.permission != xoj::plugin::Permission::EVERYTHING && requested.has(info.permission)) {
                 AdwActionRow* item = ADW_ACTION_ROW(adw_action_row_new());
                 adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(item), false);
-                adw_preferences_row_set_title(ADW_PREFERENCES_ROW(item), fetch_translation(info.questionLine));
+                adw_preferences_row_set_title(ADW_PREFERENCES_ROW(item), requested.questionLine(info).c_str());
                 adw_action_row_set_title_lines(item, 0);
+                if (const std::string note = requested.questionNote(info); !note.empty()) {
+                    adw_action_row_set_subtitle(item, note.c_str());
+                    adw_action_row_set_subtitle_lines(item, 0);
+                }
                 adw_action_row_add_prefix(item, gtk_image_new_from_icon_name(info.iconName));
                 gtk_list_box_append(GTK_LIST_BOX(list), GTK_WIDGET(item));
             }
@@ -229,11 +246,76 @@ void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
     setRowValue(*builder, "rowPath", char_cast(plugin->getPath().u8string().c_str()));
     // Keeps the wording of the former check button ("default enabled" / "default disabled")
     setRowValue(*builder, "rowDefault", plugin->isDefaultEnabled() ? _("Enabled") : _("Disabled"));
+    showRunning();
 
     gtk_switch_set_active(stateSwitch, on);
     gtk_widget_set_sensitive(GTK_WIDGET(stateSwitch), controller.canBeSwitchedOn(id));
     adw_switch_row_set_active(buttonsSwitch, !controller.areButtonsHidden(id));
     showing = false;
+}
+
+namespace {
+std::string describeSince(gint64 since) {
+    const auto minutes = static_cast<unsigned long>((g_get_monotonic_time() - since) / (60 * G_USEC_PER_SEC));
+    if (minutes == 0) {
+        return _("for less than a minute");
+    }
+    if (minutes < 60) {
+        return FS(PlaceholderString(ngettext("for {1} minute", "for {1} minutes", minutes)) % minutes);
+    }
+    const unsigned long hours = minutes / 60;
+    return FS(PlaceholderString(ngettext("for {1} hour", "for {1} hours", hours)) % hours);
+}
+}  // namespace
+
+void PluginDialogEntry::showRunning() {
+    const Plugin* plugin = controller.find(id);
+    const auto programs = plugin ? plugin->getRunningPrograms() : std::vector<Plugin::RunningProgram>();
+
+    // The rows of programs which still run stay: the keyboard may be on one of their buttons
+    for (auto it = runningRows.begin(); it != runningRows.end();) {
+        if (std::any_of(programs.begin(), programs.end(), [&](const auto& p) { return p.id == it->first; })) {
+            ++it;
+            continue;
+        }
+        GtkWidget* gone = GTK_WIDGET(it->second.row);
+        GtkWidget* focused = gtk_root_get_focus(gtk_widget_get_root(gone));
+        const bool hadFocus = focused && (focused == gone || gtk_widget_is_ancestor(focused, gone));
+        adw_expander_row_remove(row, gone);
+        it = runningRows.erase(it);
+        if (hadFocus) {
+            gtk_widget_grab_focus(GTK_WIDGET(stateSwitch));
+        }
+    }
+    for (const auto& program: programs) {
+        auto [it, added] = runningRows.try_emplace(program.id);
+        RunningRow& shown = it->second;
+        if (added) {
+            shown.row = ADW_ACTION_ROW(adw_action_row_new());
+            adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(shown.row), false);
+            const std::string title = FS(_F("Running: {1}") % program.name);
+            adw_preferences_row_set_title(ADW_PREFERENCES_ROW(shown.row), title.c_str());
+            shown.stop = GTK_BUTTON(gtk_button_new_with_label(_("Stop")));
+            gtk_widget_set_valign(GTK_WIDGET(shown.stop), GTK_ALIGN_CENTER);
+            // A screen reader says what it stops
+            const std::string label = FS(_F("Stop {1}") % program.name);
+            gtk_accessible_update_property(GTK_ACCESSIBLE(shown.stop), GTK_ACCESSIBLE_PROPERTY_LABEL, label.c_str(),
+                                           -1);
+            g_object_set_data(G_OBJECT(shown.stop), "program", GINT_TO_POINTER(program.id));
+            g_signal_connect(shown.stop, "clicked", G_CALLBACK(+[](GtkButton* button, gpointer d) {
+                                 auto* self = static_cast<PluginDialogEntry*>(d);
+                                 self->controller.stopProgram(
+                                         self->id, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "program")));
+                                 self->showRunning();
+                             }),
+                             this);
+            adw_action_row_add_suffix(shown.row, GTK_WIDGET(shown.stop));
+            adw_expander_row_add_row(row, GTK_WIDGET(shown.row));
+        }
+        const std::string since = program.stopping ? std::string(_("stopping")) : describeSince(program.since);
+        adw_action_row_set_subtitle(shown.row, since.c_str());
+        // Not made insensitive: the keyboard would lose its place. A second press does nothing
+    }
 }
 
 void PluginDialogEntry::focus() { gtk_widget_grab_focus(GTK_WIDGET(stateSwitch)); }

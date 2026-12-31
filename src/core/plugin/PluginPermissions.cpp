@@ -18,6 +18,7 @@
 #include "util/i18n.h"
 
 #include "Plugin.h"
+#include "process/ProgramRules.h"
 
 extern "C" {
 #include <lauxlib.h>
@@ -88,6 +89,14 @@ const char* permissionName(Permission perm) {
         }
     }
     return "everything";
+}
+
+std::string joined(const std::vector<std::string>& names) {
+    std::string out;
+    for (const auto& name: names) {
+        out += (out.empty() ? "" : ", ") + name;
+    }
+    return out;
 }
 
 bool isStrictlyInside(const fs::path& canonicalRoot, const fs::path& canonicalTarget) {
@@ -424,9 +433,26 @@ PermissionSet PermissionSet::fromMask(Permission m) {
     return set;
 }
 
-PermissionSet PermissionSet::parse(const char* raw) {
+PermissionSet PermissionSet::parse(const char* raw, const char* rawPrograms) {
+    std::optional<std::vector<std::string>> programs;
+    std::vector<std::string> badPrograms;
+    if (rawPrograms) {
+        programs.emplace();
+        for (const std::string& token: StringUtils::split(rawPrograms, ',')) {
+            const std::string name = StringUtils::trim(token);
+            if (name.empty()) {
+                continue;
+            }
+            auto& list = isProgramName(name) ? *programs : badPrograms;
+            if (std::find(list.begin(), list.end(), name) == list.end()) {
+                list.push_back(name);
+            }
+        }
+    }
     if (raw == nullptr) {
-        return unlisted();
+        PermissionSet set = unlisted();
+        set.programs = std::move(programs);
+        return set;
     }
     PermissionSet set;
     for (const std::string& token: StringUtils::split(raw, ',')) {
@@ -449,10 +475,21 @@ PermissionSet PermissionSet::parse(const char* raw) {
     if (hasAny(set.mask, Permission::EVERYTHING)) {
         set.mask = Permission::EVERYTHING;
     }
+    set.programs = std::move(programs);
+    set.badPrograms = std::move(badPrograms);
     return set;
 }
 
-PermissionSet PermissionSet::fromStored(const std::string& stored) { return parse(stored.c_str()); }
+PermissionSet PermissionSet::fromStored(const std::string& stored, const std::optional<std::string>& programs) {
+    return parse(stored.c_str(), programs ? programs->c_str() : nullptr);
+}
+
+std::optional<std::string> PermissionSet::serializePrograms() const {
+    if (!limitsPrograms() || !hasAny(mask, Permission::PROCESSES)) {
+        return std::nullopt;
+    }
+    return joined(*programs);
+}
 
 bool PermissionSet::has(Permission required) const {
     if (required == Permission::NONE) {
@@ -468,10 +505,15 @@ bool PermissionSet::isSubsetOf(const PermissionSet& allowed) const {
     if (allowed.isEverything()) {
         return true;
     }
-    if (isEverything()) {
+    if (isEverything() || (mask & allowed.mask) != mask) {
         return false;
     }
-    return (mask & allowed.mask) == mask;
+    if (!hasAny(mask, Permission::PROCESSES) || !allowed.limitsPrograms()) {
+        return true;
+    }
+    return limitsPrograms() && std::all_of(programs->begin(), programs->end(), [&](const std::string& name) {
+               return std::find(allowed.programs->begin(), allowed.programs->end(), name) != allowed.programs->end();
+           });
 }
 
 PermissionSet PermissionSet::addedOver(const PermissionSet& allowed) const {
@@ -489,6 +531,25 @@ PermissionSet PermissionSet::addedOver(const PermissionSet& allowed) const {
         if (info.permission != Permission::EVERYTHING && has(info.permission) && !allowed.has(info.permission)) {
             result.mask |= info.permission;
         }
+    }
+    // More programs than before
+    if (hasAny(mask, Permission::PROCESSES) && allowed.limitsPrograms()) {
+        result.mask |= PermissionSet::fromMask(Permission::PROCESSES).mask;
+        if (limitsPrograms()) {
+            result.programs.emplace();
+            for (const std::string& name: *programs) {
+                if (std::find(allowed.programs->begin(), allowed.programs->end(), name) == allowed.programs->end()) {
+                    result.programs->push_back(name);
+                }
+            }
+            if (result.programs->empty()) {
+                result.mask = static_cast<Permission>(static_cast<uint8_t>(result.mask) &
+                                                      ~static_cast<uint8_t>(Permission::PROCESSES));
+                result.programs.reset();
+            }
+        }
+    } else if (hasAny(result.mask, Permission::PROCESSES)) {
+        result.programs = programs;
     }
     return result;
 }
@@ -531,6 +592,28 @@ std::string PermissionSet::describeShort() const {
     return out;
 }
 
+std::string PermissionSet::questionLine(const PermissionInfo& info) const {
+    if (info.permission == Permission::PROCESSES && limitsPrograms()) {
+        return programs->empty() ? std::string(_("Run other programs: none is named")) :
+                                   FS(_F("Run other programs: {1}") % joined(*programs));
+    }
+    return fetch_translation(info.questionLine);
+}
+
+std::string PermissionSet::questionNote(const PermissionInfo& info) const {
+    if (info.permission == Permission::PROCESSES && limitsPrograms() && !programs->empty()) {
+        return _("A program can do everything you can do.");
+    }
+    return "";
+}
+
+std::string PermissionSet::describeAdded() const {
+    if (limitsPrograms() && !programs->empty()) {
+        return describeShort() + ": " + joined(*programs);
+    }
+    return describeShort();
+}
+
 std::vector<std::string> PermissionSet::describeLines() const {
     std::vector<std::string> lines;
     if (isUnlisted()) {
@@ -543,7 +626,7 @@ std::vector<std::string> PermissionSet::describeLines() const {
     }
     for (const auto& info: PERMISSION_TABLE) {
         if (info.permission != Permission::EVERYTHING && hasAny(mask, info.permission)) {
-            lines.emplace_back(fetch_translation(info.questionLine));
+            lines.emplace_back(questionLine(info));
         }
     }
     return lines;
@@ -565,17 +648,22 @@ std::string PermissionSet::describeDetails() const {
 }
 
 std::string PermissionSet::describeUnknownWarning() const {
-    if (unknown.empty()) {
-        return "";
+    std::vector<std::string> warnings;
+    if (!unknown.empty()) {
+        warnings.push_back(FS(_F("Unknown permissions in plugin.ini (ignored): {1}") % joined(unknown)));
     }
-    std::string names;
-    for (const auto& name: unknown) {
-        if (!names.empty()) {
-            names += ", ";
-        }
-        names += name;
+    if (!badPrograms.empty()) {
+        warnings.push_back(FS(_F("Not program names under programs= in plugin.ini (ignored): {1}") %
+                              joined(badPrograms)));
     }
-    return FS(_F("Unknown permissions in plugin.ini (ignored): {1}") % names);
+    if (programs && !has(Permission::PROCESSES)) {
+        warnings.emplace_back(_("programs= in plugin.ini does nothing without permissions=processes."));
+    }
+    std::string out;
+    for (const auto& warning: warnings) {
+        out += (out.empty() ? "" : "\n") + warning;
+    }
+    return out;
 }
 
 bool PermissionSet::sameGrant(const PermissionSet& other) const { return isSubsetOf(other) && other.isSubsetOf(*this); }
@@ -659,7 +747,8 @@ void openRestrictedLibraries(lua_State* L, const Plugin& plugin) {
 
     // 2. Remove forbidden functions from the opened libraries using the single STDLIB_MEMBER_RULES table
     for (const auto& rule: STDLIB_MEMBER_RULES) {
-        if (!perms.has(rule.required)) {
+        // os.execute and io.popen take any command: not there for who may only start some programs
+        if (!perms.has(rule.required) || (rule.required == Permission::PROCESSES && perms.limitsPrograms())) {
             lua_getglobal(L, rule.table);
             if (lua_istable(L, -1)) {
                 lua_pushnil(L);

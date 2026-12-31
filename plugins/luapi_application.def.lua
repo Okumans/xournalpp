@@ -1992,6 +1992,12 @@ function xoj.plugin.reload() end
 --- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program. If it reads lines, see that
 --- each write() ends with "\n": without it both wait for the other.
 --- 
+--- With programs=name1,name2 under [plugin] in plugin.ini, only these can be started: argv[1] is one of the names,
+--- without a path, and the program of this name in the PATH of Xournal++ is run. env cannot set PATH then, and
+--- os.execute and io.popen are not there. The user is asked with these names when the plugin is switched on, and again
+--- when a new version names another one. A name is not a cage: an interpreter or a shell, and many other programs, can
+--- do everything the user can.
+--- 
 --- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error. On Windows
 --- a .bat or .cmd file is run by cmd.exe, which reads the arguments again: one with " % ! ^ & | < > or a line break
 --- is an error for such a program. Give such text to it through its input. A batch file also splits an argument without

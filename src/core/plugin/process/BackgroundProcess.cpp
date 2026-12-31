@@ -11,7 +11,6 @@
 #endif
 
 #include "util/PathUtil.h"          // for toGFilename
-#include "util/Util.h"              // for isFlatpakInstallation
 #include "util/raii/GLibGuards.h"   // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
@@ -20,6 +19,7 @@
 #include "OutputSink.h"
 #include "Pipes.h"
 #include "ProcessTree.h"
+#include "ProgramRules.h"
 
 namespace {
 constexpr unsigned DRAIN_TICK_MS = 100;
@@ -160,9 +160,7 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                          xoj::util::adopt);
     if (!state->process) {
         error = failure ? failure->message : "";
-        if (Util::isFlatpakInstallation()) {
-            error += ". Xournal++ runs as a Flatpak and sees only the programs in it";
-        }
+        noteFlatpak(error);
         return nullptr;
     }
     state->tree.adopt(state->process.get());

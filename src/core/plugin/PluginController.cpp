@@ -31,6 +31,15 @@ namespace {
 
 constexpr unsigned PERMISSION_TOAST_SECONDS = 6;
 
+void allow(xoj::plugin::PluginChoice& choice, const xoj::plugin::PermissionSet& permissions) {
+    choice.allowedPermissions = permissions.serialize();
+    choice.allowedPrograms = permissions.serializePrograms();
+}
+
+xoj::plugin::PermissionSet allowedBy(const xoj::plugin::PluginChoice& choice) {
+    return xoj::plugin::PermissionSet::fromStored(*choice.allowedPermissions, choice.allowedPrograms);
+}
+
 std::string describeEscalation(const xoj::plugin::PermissionSet& requested, const xoj::plugin::PermissionSet& allowed,
                                bool wasRunning) {
     const auto added = requested.addedOver(allowed);
@@ -39,9 +48,9 @@ std::string describeEscalation(const xoj::plugin::PermissionSet& requested, cons
                             _("Not started: it now asks for all permissions. Switch it on to allow this.");
     }
     return wasRunning ? FS(_F("Stopped: it now asks for more permissions ({1}). Switch it on to allow this.") %
-                           added.describeShort()) :
+                           added.describeAdded()) :
                         FS(_F("Not started: it now asks for more permissions ({1}). Switch it on to allow this.") %
-                           added.describeShort());
+                           added.describeAdded());
 }
 
 /// The plugins of the folders in `path`, one for each, sorted by the name of the folder
@@ -147,7 +156,7 @@ PluginController::PluginController(Control* control): control(control) {
         if (slot.choice.on) {
             if (adoptingOlderVersion && !slot.shipped && !slot.choice.allowedPermissions.has_value()) {
                 // First start of this version with the plugin already on: take what it lists now as allowed
-                slot.choice.allowedPermissions = slot.plugin->getPermissions().serialize();
+                allow(slot.choice, slot.plugin->getPermissions());
                 needSave = true;
             }
             const auto check = checkStartPermissions(slot, false, needSave);
@@ -234,6 +243,12 @@ auto PluginController::slotOf(const Plugin& plugin) -> Slot* {
     return it == slots.end() ? nullptr : &*it;
 }
 
+void PluginController::stopProgram(const std::string& id, int program) {
+    if (Slot* slot = slotOf(id)) {
+        slot->plugin->stopProcess(program);
+    }
+}
+
 const Plugin* PluginController::find(const std::string& id) const {
     const Slot* slot = slotOf(id);
     return slot ? slot->plugin.get() : nullptr;
@@ -284,7 +299,7 @@ std::optional<xoj::plugin::PermissionSet> PluginController::permissionsNeedingAp
         return std::nullopt;
     }
     if (slot->choice.allowedPermissions.has_value()) {
-        const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot->choice.allowedPermissions);
+        const auto allowed = allowedBy(slot->choice);
         if (requested.isSubsetOf(allowed)) {
             return std::nullopt;
         }
@@ -297,7 +312,7 @@ void PluginController::approveAndSetOn(const std::string& id, const xoj::plugin:
     if (!slot) {
         return;
     }
-    slot->choice.allowedPermissions = approved.serialize();
+    allow(slot->choice, approved);
     slot->permissionProblem.clear();
     slot->choice.on = true;
     slot->reloadedByItself = false;
@@ -369,7 +384,7 @@ auto PluginController::checkStartPermissions(Slot& slot, bool wasRunning, bool& 
     const auto& requested = slot.plugin->getPermissions();
     if (!slot.choice.allowedPermissions.has_value()) {
         if (requested.isEmpty()) {
-            slot.choice.allowedPermissions = requested.serialize();
+            allow(slot.choice, requested);
             needSave = true;
             return StartPermission::ALLOWED;
         }
@@ -378,7 +393,7 @@ auto PluginController::checkStartPermissions(Slot& slot, bool wasRunning, bool& 
         needSave = true;
         return StartPermission::NEEDS_APPROVAL;
     }
-    const auto allowed = xoj::plugin::PermissionSet::fromStored(*slot.choice.allowedPermissions);
+    const auto allowed = allowedBy(slot.choice);
     if (!requested.isSubsetOf(allowed)) {
         slot.choice.on = false;
         slot.permissionProblem = describeEscalation(requested, allowed, wasRunning);
@@ -386,7 +401,7 @@ auto PluginController::checkStartPermissions(Slot& slot, bool wasRunning, bool& 
         return StartPermission::ESCALATED;
     }
     if (!requested.sameGrant(allowed)) {
-        slot.choice.allowedPermissions = requested.serialize();
+        allow(slot.choice, requested);
         needSave = true;
     }
     return StartPermission::ALLOWED;
