@@ -20,7 +20,7 @@ namespace xoj::blocks {
  * grow or come; who is not keeps the row which is first in sight where it is, whatever happens above it.
  *
  * A row which was measured keeps its height until it comes into sight. Rows which are not in sight and whose height
- * may be wrong (the width has changed) are measured again by measureStale(), a few at a time.
+ * may be wrong (the width or the font has changed) are measured again by measureStale(), a few at a time.
  */
 struct Row {
     GtkWidget* widget;
@@ -30,6 +30,8 @@ struct Row {
 GtkWidget* newScrollColumn();
 /// All rows, in their order. A widget which is not among them any more is taken out
 void setRows(GtkWidget* column, const std::vector<Row>& rows);
+/// From now on the end stays in sight, until the user scrolls up
+void goToEnd(GtkWidget* column);
 /// Where rows are, for what wants to measure some again
 void setStaleCallback(GtkWidget* column, std::function<void()> callback);
 /// The row has changed, and may not be in sight

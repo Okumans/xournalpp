@@ -186,6 +186,39 @@ def chat_scrolling(t: T) -> None:
     t.check(frame_diff(before, after) < 100, "who has scrolled up stays", str(frame_diff(before, after)))
 
 
+CHAT_WORDS = """
+local xoj = require('xoj')
+local panel = xoj.panels.add{ id = 'p', label = 'Chat', icon = 'view-list-symbolic', accelerator = '<Control><Shift>F9' }
+panel:setContent{ { kind = 'messages', id = 'log', items = {
+  { id = 1, markdown = true, text = 'photosynthesis photosynthesis\\n\\n```\\nchlorophyll chlorophyll\\n```' } } } }
+"""
+
+
+@scenario("blocks.chat_copy", "plugins")
+def chat_copy(t: T) -> None:
+    """A word marked in a message is copied with Ctrl+C: one of the text and one of a code block."""
+    add_plugin(t, "chat", CHAT_WORDS, ini="api=2\npermissions=files\n")
+    t.start(settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
+    press(t, "ctrl+shift+F9")
+    t.settle()
+    t.snap("chat")
+
+    def copied(word: str) -> bool:
+        # Downwards until a double click meets the word: the height of the lines is the font's
+        for y in range(BELOW_TABS + 4, BELOW_TABS + 200, 8):
+            t.sess.set_clipboard("before")
+            time.sleep(0.5)  # not a triple click
+            t.click(50, y, count=2)
+            t.combo("ctrl+c")
+            if t.wait_for(lambda: t.sess.clipboard() == word, 0.3):
+                t.snap(word)
+                return True
+        return False
+
+    t.check(copied("photosynthesis"), "a word of the text", t.sess.clipboard())
+    t.check(copied("chlorophyll"), "a word of the code", t.sess.clipboard())
+
+
 def cards_doc(t: T) -> Path:
     texts = ("Capital of Peru :: Lima", "Capital of Chile :: Santiago")
     lines = "".join(f'<text font="Sans" size="20" x="80" y="{80 + 90 * i}" color="#000000ff">{words}</text>'

@@ -224,3 +224,21 @@ TEST(Markdown, boundedTime) {
         }
     }
 }
+
+TEST(Markdown, aFenceWithMoreThanOneWordBehindItIsText) {
+    EXPECT_EQ(lines(read("~~~word~~~")), (Lines{"text: ~~~word~~~"}));
+    EXPECT_EQ(lines(read("``` a sentence")), (Lines{"text: ``` a sentence"}));
+    EXPECT_EQ(lines(read("~~~a~~~\nmore")), (Lines{"text: ~~~a~~~\nmore"}));
+    EXPECT_EQ(lines(read("``` python\nx\n```")), (Lines{"code: x"}));
+}
+
+TEST(Markdown, aLoneReturnEndsALine) {
+    EXPECT_EQ(lines(read("one\rtwo\r\nthree")), (Lines{"text: one\ntwo\nthree"}));
+    EXPECT_EQ(xoj::markdown::plain("one\rtwo").text, "one\ntwo");
+}
+
+TEST(Markdown, anAddressCannotBeTurnedAround) {
+    const auto parts = read("[bank.com](http://\u202Emoc.knab\u2066x\u2069)");
+    ASSERT_EQ(parts.size(), 1U);
+    EXPECT_EQ(shown(parts[0]), "bank.com (http://moc.knabx)");
+}

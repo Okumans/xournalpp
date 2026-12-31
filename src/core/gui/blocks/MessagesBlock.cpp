@@ -10,7 +10,7 @@
 
 #include "MessagesBlock.h"
 
-#include <algorithm>      // for max, min
+#include <algorithm>      // for max, min, any_of, all_of, reverse
 #include <memory>         // for unique_ptr, make_shared
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
@@ -49,6 +49,8 @@ constexpr int BUBBLE_Y[] = {8, 9}, BUBBLE_X[] = {12, 14}, BUBBLE_FREE[] = {12, 2
 constexpr int WORKING_GAP = 12, SPINNER_GAP = 8;
 /// What is made at once, before the first frame: the newest messages, up to so many letters and so many messages
 constexpr size_t FIRST_LETTERS = 2000, FIRST_MESSAGES = 30, FIRST_LEAST = 6;
+/// So many letters fill any panel: then no further message is made at once, however few they are
+constexpr size_t FIRST_MOST = 4 * FIRST_LETTERS;
 /// A step of the work which is left, in microseconds. The frame after it needs time too
 constexpr gint64 STEP = 3000;
 
@@ -58,6 +60,7 @@ double longestStep = 0;  ///< Of the work in idle time, in milliseconds
 struct Item {
     std::string id;
     std::string text;
+    std::string whole;  ///< The text as given, if `text` is cut; else empty
     std::string name;
     bool own = false;
     bool busy = false;
@@ -138,11 +141,18 @@ public:
         } else if (!item.busy && working) {
             gtk_box_remove(GTK_BOX(root.get()), std::exchange(working, nullptr));
         }
-        if (!item.own && !item.name.empty()) {
-            gtk_accessible_update_property(GTK_ACCESSIBLE(root.get()), GTK_ACCESSIBLE_PROPERTY_LABEL, item.name.c_str(),
-                                           -1);
+        // Who wrote it, and that it is an error, also for who does not see the bubble and the color
+        const std::string who = item.own && item.name.empty() ? _("You") : item.name;
+        if (!who.empty()) {
+            gtk_accessible_update_property(GTK_ACCESSIBLE(root.get()), GTK_ACCESSIBLE_PROPERTY_LABEL, who.c_str(), -1);
         } else {
             gtk_accessible_reset_property(GTK_ACCESSIBLE(root.get()), GTK_ACCESSIBLE_PROPERTY_LABEL);
+        }
+        if (item.error) {
+            gtk_accessible_update_property(GTK_ACCESSIBLE(root.get()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, _("Error"),
+                                           -1);
+        } else {
+            gtk_accessible_reset_property(GTK_ACCESSIBLE(root.get()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION);
         }
         shown = item;
         measuredFor = -1;
@@ -158,9 +168,11 @@ private:
         }
         const int at = narrow();
         const int room = std::max(0, width - BUBBLE_FREE[at] - 2 * BUBBLE_X[at]);
-        // As wide as the longest line. Measured once for each text and room
-        if (measuredFor != room) {
+        // As wide as the longest line. Measured once for each text, room and font
+        const guint font = pango_context_get_serial(gtk_widget_get_pango_context(rich.widget()));
+        if (measuredFor != room || measuredWith != font) {
             measuredFor = room;
+            measuredWith = font;
             // A label may want a pixel or two more than its letters
             int least = 0;
             gtk_widget_measure(rich.widget(), GTK_ORIENTATION_HORIZONTAL, -1, &least, nullptr, nullptr, nullptr);
@@ -234,8 +246,40 @@ private:
     RichText rich;
     Item shown;
     int measuredFor = -1;
+    guint measuredWith = 0;
     int longest = 0;
 };
+
+/// What is read of a message on screen, without marks
+std::string readText(const Item& item) {
+    if (!item.markdown) {
+        return item.text;
+    }
+    std::string all;
+    for (const xoj::markdown::Part& part: xoj::markdown::read(item.text, item.busy)) {
+        char* text = nullptr;
+        if (part.isMarkup() && !pango_parse_markup(part.text.c_str(), -1, 0, nullptr, &text, nullptr, nullptr)) {
+            continue;
+        }
+        all += all.empty() ? "" : "\n";
+        all += text ? text : part.text.c_str();
+        g_free(text);
+    }
+    return all;
+}
+
+/// What a screen reader says of a complete message of others, or nothing
+std::string newsOf(const Item& item) {
+    std::string said = readText(item);
+    if (said.empty()) {
+        return {};
+    }
+    if (g_utf8_strlen(said.c_str(), -1) > MAX_SAID) {
+        said.resize(static_cast<size_t>(g_utf8_offset_to_pointer(said.c_str(), MAX_SAID) - said.c_str()));
+    }
+    const std::string name = item.name.empty() ? "" : item.name + ": ";
+    return (item.error ? std::string(_("Error")) + ": " : "") + name + said;
+}
 
 // ------------------------------------------------------------------------------------------------- the view
 
@@ -333,9 +377,18 @@ void MessagesWidget::update(const Block& now) {
         std::string id = entry.item.id;
         before.emplace(std::move(id), std::move(entry));
     }
+    // Where the view goes: to the end at first, for another conversation, and for a new question of the user. (And if
+    // everything fits: the column sees to that.) Else it stays where the user reads
+    const bool another = std::none_of(spec.items.begin(), spec.items.end(),
+                                      [&](const Item& item) { return before.contains(item.id); });
+    const bool asked = !spec.items.empty() && spec.items.back().own && !before.contains(spec.items.back().id);
+    if (first || another || asked) {
+        goToEnd(column);
+    }
     entries.clear();
     entries.reserve(spec.items.size());
-    std::string newest;
+    std::vector<std::string> complete;  // Of others, not told yet
+    std::unordered_set<std::string> ids;
     for (const Item& item: spec.items) {
         Entry entry;
         if (const auto old = before.find(item.id); old != before.end() && old->second.item.own == item.own) {
@@ -343,19 +396,19 @@ void MessagesWidget::update(const Block& now) {
             before.erase(old);
         }
         entry.item = item;
+        ids.insert(item.id);
         // What a screen reader is to say: once, when it is complete
         if (!item.own) {
             if (item.busy) {
                 told.erase(item.id);
             } else if (told.insert(item.id).second && !first) {
-                newest = item.id;
+                complete.push_back(item.id);
             }
         }
         entries.push_back(std::move(entry));
     }
-    for (const auto& [id, gone]: before) {
-        told.erase(id);
-    }
+    // `before` holds those which are gone, and those whose sender has changed: these are not new for that
+    std::erase_if(told, [&](const std::string& id) { return !ids.contains(id); });
     older = spec.older;
     emptyText = spec.empty;
     first = false;
@@ -363,22 +416,21 @@ void MessagesWidget::update(const Block& now) {
     // The newest ones at once: they are in sight. The rest while there is nothing else to do
     size_t letters = 0, count = 0;
     for (size_t i = entries.size(); i-- > 0 && count < FIRST_MESSAGES; ++count) {
-        if (count >= FIRST_LEAST && letters >= FIRST_LETTERS) {
+        if ((count >= FIRST_LEAST && letters >= FIRST_LETTERS) || letters >= FIRST_MOST) {
             break;
         }
         letters += entries[i].item.text.size();
         build(entries[i]);
     }
-    for (Entry& entry: entries) {
-        if (entry.item.id == newest && !newest.empty()) {
-            build(entry);
-            const std::string said = entry.message->text().plainText();
-            if (!said.empty()) {
-                const auto* end = g_utf8_strlen(said.c_str(), -1) > MAX_SAID ?
-                                          g_utf8_offset_to_pointer(said.c_str(), MAX_SAID) :
-                                          said.c_str() + said.size();
-                news = (entry.item.name.empty() ? "" : entry.item.name + ": ") +
-                       std::string(said.c_str(), static_cast<size_t>(end - said.c_str()));
+    // All which are complete now, in their order, as far as one says so much at once
+    size_t next = 0;
+    glong said = 0;
+    for (const Entry& entry: entries) {
+        if (next < complete.size() && entry.item.id == complete[next] && said < MAX_SAID) {
+            ++next;
+            if (const std::string one = newsOf(entry.item); !one.empty()) {
+                news += (news.empty() ? "" : "\n") + one;
+                said += g_utf8_strlen(one.c_str(), -1);
             }
         }
     }
@@ -550,8 +602,8 @@ void MessagesWidget::copy() {
     for (const Entry& entry: entries) {
         if (entry.item.id == menuFor && entry.message) {
             const std::string marked = entry.message->text().markedText();
-            gdk_clipboard_set_text(gtk_widget_get_clipboard(column),
-                                   marked.empty() ? entry.item.text.c_str() : marked.c_str());
+            const std::string& all = entry.item.whole.empty() ? entry.item.text : entry.item.whole;
+            gdk_clipboard_set_text(gtk_widget_get_clipboard(column), marked.empty() ? all.c_str() : marked.c_str());
         }
     }
 }
@@ -562,7 +614,7 @@ struct From {
     const char* name;
     bool own;
 };
-constexpr From SENDERS[] = {{"user", true}};
+constexpr From SENDERS[] = {{"user", true}, {"assistant", false}};
 
 /// The options of a message. A further one is a line in this table
 struct MessageOption {
@@ -570,9 +622,17 @@ struct MessageOption {
 };
 const MessageOption OPTIONS[] = {
         {[](BlockReader& reader, Item& item) {
-            const auto text = reader.source.takeText("text", MAX_LETTERS, true);
+            // Read whole, for "Copy": only what is shown is cut
+            auto text = reader.source.takeText("text", G_MAXLONG, true);
             reader.require(text.has_value(), "a message needs \"text\"");
-            item.text = text.value_or("");
+            item.text = std::move(text).value_or("");
+            if (item.text.size() > MAX_LETTERS &&
+                g_utf8_strlen(item.text.c_str(), -1) > static_cast<glong>(MAX_LETTERS)) {
+                item.whole = item.text;
+                item.text.resize(static_cast<size_t>(g_utf8_offset_to_pointer(item.text.c_str(), MAX_LETTERS) -
+                                                     item.text.c_str()));
+                item.text += "\u2026";
+            }
         }},
         {[](BlockReader& reader, Item& item) {
             if (const From* from = reader.takeName("from", SENDERS)) {

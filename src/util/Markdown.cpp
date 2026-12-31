@@ -32,7 +32,9 @@ std::string clean(std::string_view given) {
     text.reserve(given.size());
     for (const char* c = valid.get(); *c; ++c) {
         const auto byte = static_cast<unsigned char>(*c);
-        if ((byte >= 0x20 && byte != 0x7F) || byte == '\n' || byte == '\t') {
+        if (byte == '\r' && c[1] != '\n') {
+            text += '\n';  // A line end of its own
+        } else if ((byte >= 0x20 && byte != 0x7F) || byte == '\n' || byte == '\t') {
             text += *c;
         }
     }
@@ -266,6 +268,22 @@ private:
         return end;
     }
 
+    /// The text without the marks which turn its direction (U+202A to 202E, U+2066 to 2069): an address could show
+    /// itself as another one
+    void inOrder(std::string_view address) {
+        size_t from = 0;
+        for (size_t i = 0; i + 2 < address.size(); ++i) {
+            const auto a = static_cast<unsigned char>(address[i]), b = static_cast<unsigned char>(address[i + 1]),
+                       c = static_cast<unsigned char>(address[i + 2]);
+            if (a == 0xE2 && ((b == 0x80 && c >= 0xAA && c <= 0xAE) || (b == 0x81 && c >= 0xA6 && c <= 0xA9))) {
+                tokens.push_back({Token::Type::TEXT, address.substr(from, i - from)});
+                from = i + 3;
+                i += 2;
+            }
+        }
+        tokens.push_back({Token::Type::TEXT, address.substr(from)});
+    }
+
     /// "[words](address)": the words, and the address behind them. @return where to go on, or npos if it is no link
     size_t link(size_t at, size_t to, size_t plain) {
         // Neither part holds a "[", so that no letter is searched twice
@@ -297,7 +315,7 @@ private:
         scan(at + 1, close, false);
         if (words != address && !address.empty()) {
             tokens.push_back({Token::Type::TEXT, " ("});
-            tokens.push_back({Token::Type::TEXT, address});
+            inOrder(address);
             if (closed) {
                 tokens.push_back({Token::Type::TEXT, ")"});
             }
@@ -329,8 +347,18 @@ size_t fenceLength(std::string_view rest) {
         return 0;
     }
     const size_t length = std::min(rest.find_first_not_of(rest[0]), rest.size());
-    // "```a```" is code in a line, not a fence
-    return length >= 3 && (rest[0] == '~' || rest.find('`', length) == npos) ? length : 0;
+    return length >= 3 ? length : 0;
+}
+
+/// Whether what follows an opening fence is at most one word, such as the language. Else the line is text: what is
+/// behind a fence is not shown. "```a```" is code in a line
+bool isFenceInfo(std::string_view info) {
+    const size_t start = info.find_first_not_of(" \t");
+    if (start == npos) {
+        return true;
+    }
+    info = info.substr(start, info.find_last_not_of(" \t") - start + 1);
+    return info.find_first_of(" \t`~") == npos;
 }
 
 struct Item {
@@ -407,7 +435,7 @@ private:
             }
             return;
         }
-        if (const size_t length = fenceLength(rest)) {
+        if (const size_t length = fenceLength(rest); length && isFenceInfo(rest.substr(length))) {
             finish(false);
             fence = length;
             fenceMark = rest[0];

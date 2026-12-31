@@ -218,8 +218,17 @@ the pointer. A held key runs one button or one row only, whatever comes under th
 ### Messages
 
 The block `messages` shows a chat. The script gives all messages each time, from the first to the last, and the panel
-changes what differs. It takes the room which is left and scrolls: who is at the end stays at the end while new text
-arrives, who has scrolled up stays there.
+changes what differs. It takes the room which is left and scrolls.
+
+The view goes to the end, and stays there while new text arrives, in these cases only:
+
+- when the content is first shown;
+- when none of the messages shown before is left, as with another conversation or "New chat";
+- when everything fits into the panel;
+- when a new last message with `from = "user"` appears.
+
+Else it stays where the user reads. A user who scrolls to the end is at the end again. With the keyboard on the chat,
+the arrow keys, Page Up, Page Down, Home and End scroll.
 
 ```lua
 local xoj = require("xoj")
@@ -238,10 +247,10 @@ panel:setContent{
 |---|---|---|
 | `id` | text or whole number, once in the list. The same id is the same message | an error |
 | `text` | text | an error |
-| `from` | `"user"`: the user's own words, shown in a bubble | written by another |
-| `name` | who wrote it. A screen reader reads it; it is not shown | none |
+| `from` | `"user"`: the user's own words, shown in a bubble. `"assistant"`: the same as leaving it out | written by another |
+| `name` | who wrote it. A screen reader reads it; it is not shown | "You" for the user's own, else none |
 | `busy` | `true`: more comes. A small sign "Working…" is shown below | `false` |
-| `error` | `true`: shown in red | `false` |
+| `error` | `true`: shown in red, and a screen reader says "Error" | `false` |
 | `markdown` | `true`: bold, italic, code, code blocks, lists and headings are shown formatted | as written |
 
 While an answer arrives, set the content again with the longer `text` and `busy = true`: only this message is laid out
@@ -250,10 +259,13 @@ it is no longer `busy`.
 
 In Markdown there are no links: the address is shown behind the words. Pictures are not loaded, and nothing in the text
 is run. The lines of a table are shown in a box as they are written, and what else is not of the part above is shown as
-it is. A right click or the menu key on a
-message copies it (what is marked, else the text as given).
+it is. A line which begins with three backticks or tildes opens a code block if at most one word follows, such as the
+language.
 
-The newest 500 messages are shown, a message has 50,000 letters at most and all of them together a million: what is
+A code block and a table have a button which copies them. A right click or the menu key on a message copies what is
+marked in it, else the whole text as given. Text is marked within one paragraph or box at a time.
+
+The newest 500 messages are shown, a message shows 50,000 letters at most and all of them together a million: what is
 older is left out, with a line which says so.
 
 ## Fields

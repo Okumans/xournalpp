@@ -904,6 +904,9 @@ button.blocks-button.destructive-action:focus-visible {
 .blocks-code { background-color: alpha(currentColor, 0.08); border-radius: 9px; padding: 10px 12px 7px 12px; }
 .blocks-code textview { font-family: monospace; font-size: 90%; background: none; }
 .blocks-code textview text { background: none; }
+.blocks-code button.blocks-copy { min-height: 24px; min-width: 24px; padding: 2px; margin: -7px -8px 0 0; }
+.blocks-code button.blocks-copy:dir(rtl) { margin: -7px 0 0 -8px; }
+textview.blocks-prose, textview.blocks-prose text { background: none; }
 /* The focus ring of the chat lies around its texts, in room which the scrolled window takes from its surroundings */
 /* At its end it reaches the edge of the panel already: see FOCUS_ROOM in gui/blocks/ScrollColumn.cpp */
 .blocks-messages { margin: -4px 0 -4px -4px; padding: 4px; }

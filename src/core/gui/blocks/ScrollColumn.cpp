@@ -40,6 +40,7 @@ struct Column {
     int anchorOffset = 0;
     bool configuring = false;
     int width = 0;  ///< Of the rows
+    guint font = 0;  ///< Of the text: the serial of its context, which changes with the font and its size
     std::function<void()> stale;
 
     int gapOf(size_t i) const { return i == 0 ? 0 : items[i].gap; }
@@ -105,10 +106,18 @@ struct Column {
 
     void allocate(int width_, int height) {
         const int newWidth = std::max(0, width_ - std::max(0, endRoomOf(gtk_widget_get_parent(self)) - FOCUS_ROOM));
-        if (newWidth != width && stale) {
+        const guint newFont = pango_context_get_serial(gtk_widget_get_pango_context(self));
+        if (newFont != font) {
+            // The heights which are known may be wrong
+            for (Item& item: items) {
+                item.width = -1;
+            }
+        }
+        if ((newWidth != width || newFont != font) && stale) {
             stale();
         }
         width = newWidth;
+        font = newFont;
         const int page = height;
         // Those which will be in sight are measured first, so that they are right in this frame
         size_t at = anchor ? indexOf(anchor) : items.size();
@@ -135,6 +144,8 @@ struct Column {
         gtk_adjustment_configure(v, value, 0, std::max(all, page), KEY_STEP, page * 0.9, page);
         gtk_adjustment_configure(h, 0, 0, width_, 0, 0, width_);
         configuring = false;
+        // Who sees all is at the end
+        atEnd = atEnd || all <= page;
         noteAnchor(value);
 
         const bool rtl = gtk_widget_get_direction(self) == GTK_TEXT_DIR_RTL;
@@ -285,6 +296,12 @@ gboolean keyPressed(GtkEventControllerKey*, guint key, guint, GdkModifierType st
         case GDK_KEY_Page_Down:
             step = gtk_adjustment_get_page_increment(v);
             break;
+        case GDK_KEY_Home:
+            step = -gtk_adjustment_get_upper(v);
+            break;
+        case GDK_KEY_End:
+            step = gtk_adjustment_get_upper(v);
+            break;
         default:
             return false;
     }
@@ -359,6 +376,11 @@ void setRows(GtkWidget* widget, const std::vector<Row>& rows) {
         gtk_widget_unparent(gone);
     }
     column.items = std::move(items);
+    gtk_widget_queue_allocate(widget);
+}
+
+void goToEnd(GtkWidget* widget) {
+    dataOf(widget).atEnd = true;
     gtk_widget_queue_allocate(widget);
 }
 

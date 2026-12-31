@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * The parts of a Markdown text as widgets: paragraphs, points of lists, code boxes
+ * The parts of a Markdown text as widgets: paragraphs, points of lists, code boxes. A long part is a text view
  *
  * @license GNU GPLv2 or later
  */
@@ -35,8 +35,6 @@ public:
     void setTextClass(const char* css, bool on);
     /// How wide the longest line is if the text is at most `most` wide
     int longestLine(int most) const;
-    /// What is read on screen, without marks
-    std::string plainText() const;
     /// The text marked by the user in one part, or empty
     std::string markedText() const;
 
@@ -46,8 +44,11 @@ private:
         GtkWidget* widget;  ///< In the box
         GtkWidget* text;    ///< A GtkLabel or a GtkTextView, in it or it
     };
-    Shown make(const xoj::markdown::Part& part) const;
+    /// @param view a text view, also for a part which could be a label
+    Shown make(const xoj::markdown::Part& part, bool view) const;
     void fill(Shown& shown) const;
+    /// Gives the text of a new widget the classes of all
+    void dress(const Shown& shown) const;
     void space();
 
     xoj::util::WidgetSPtr box;
