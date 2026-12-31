@@ -60,6 +60,6 @@ list.layers-list > row.layer-row:focus-visible,
 }
 
 .blocks-dimmed,
-.blocks-list .sidebar-list .dim-label {
+.blocks-list .dim-label {
 	opacity: 0.9;
 }

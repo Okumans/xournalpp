@@ -27,6 +27,13 @@ inline constexpr Step STEPS[] = {{"none", 0}, {"xs", 4}, {"sm", 6}, {"md", 12}, 
 enum StepPlace { NONE_STEP, XS, SM, MD, LG, XL, XXL };
 static_assert(std::size(STEPS) == XXL + 1);
 
+/// A panel which is narrower has less room at the edges, and no padding over MOST_PADDING_NARROW
+inline constexpr int NARROW = 220;
+inline constexpr int MOST_PADDING_NARROW = 16;
+/// From this width of the panel on there is more room at the edges
+inline constexpr int WIDE = 280;
+/// Widths of the panel with the same number have the same distances
+constexpr int widthClass(int panelWidth) { return panelWidth < NARROW ? 0 : panelWidth < WIDE ? 1 : 2; }
 /// The sidebar has a handle for its width which lies over the end of the panel
 inline constexpr int PANEL_HANDLE = 8;
 /// A list and a growing column are never lower than this
@@ -34,10 +41,11 @@ inline constexpr int MIN_SCROLLING_HEIGHT = 120;
 
 /// What a column or a row says about its look
 struct BoxLook {
-    int gap = MD;               ///< A place in STEPS
-    int padding = NONE_STEP;    ///< The same
-    Align align = Align::FILL;  ///< Where the blocks stand
-    bool isContent = false;     ///< The column which holds all of a panel
+    int gap = MD;                      ///< A place in STEPS
+    int padding = NONE_STEP;           ///< The same
+    Align align = Align::FILL;         ///< Where the blocks stand
+    const char* background = nullptr;  ///< The name of a hue, see Colors.h
+    bool isContent = false;            ///< The column which holds all of a panel
 };
 
 /// Lays a GtkBox out which has the blocks as children. The box owns it

@@ -97,10 +97,10 @@ show()
 
 | `kind` | Options |
 |---|---|
-| `label` | `text` (needed); `size`, `bold`, `style`: `heading`, `dimmed`, `success`, `warning`, `error` |
+| `label` | `text` (needed); `size`, `bold`, `style`: `heading`, `dimmed`, `success`, `warning`, `error`; `font`, `color`, `background`, `padding` |
 | `button` | `label`, `run` (needed); `icon`, `description`, `style`: `primary`, `danger`; `enabled` |
-| `row` | blocks side by side, at most 8, no list; `gap`, `padding`, `align` |
-| `column` | blocks below each other; `gap`, `padding`, `align`, `grow` |
+| `row` | blocks side by side, at most 8, no list; `gap`, `padding`, `align`, `background` |
+| `column` | blocks below each other; `gap`, `padding`, `align`, `grow`, `background` |
 | `space` | free room. One above and one below bring a block to the middle |
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
 | `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
@@ -111,6 +111,43 @@ An option or a name which does not exist is an error which names the place, such
 **Sizes** of a label are `xs`, `sm`, `md` (usual), `lg`, `xl`, `2xl` and `3xl`, in percent of the font of the system.
 A long text of `xl` and more takes the next smaller size, also if a word does not fit. Size is only size: add
 `bold = true` for bold.
+
+### Font and color
+
+**Fonts** of a label: `sans` (the font of the system, if nothing is said), `serif`, `mono` for formulas and columns of
+numbers, and `hand`, the font of the text tool. A font does not have every script: Thai in `hand` and in `mono` (as
+Arabic and Japanese in `hand`) is shown in the usual font, so it can be read, but looks as everywhere and does
+not stand in columns of equal width.
+
+**Colors** are `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink` and `accent`, the color of
+the system. `color` is for the text of a label, `background` for a label, a row or a column. The app picks the shade,
+so that it can be read in light, dark and high contrast. In light a yellow or orange text has to be brown, so hues are
+for backgrounds first.
+
+A `background` brings room of `md` (a label: two thirds of it above and below) and round corners; `padding = "sm"` makes
+a tag out of a label. A label can also have a background of your own, `"#rrggbb"`: the app takes black or white for the
+text.
+
+Use `style` if the text says how something went: error, warning, success. Use `color` and `background` for things which
+are only different: subjects, tags, pens. If both would do, take `style`. Two options which both set the color of the
+text are an error: `color` with a `style` other than `heading`, and a background of your own with either. Say the
+meaning in words too: not everyone can tell the colors apart.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "week", label = "This week", icon = "view-list-symbolic" }
+panel:setContent{
+  { kind = "column", background = "green", gap = "xs",
+    { kind = "label", bold = true, text = "Biology" },
+    { kind = "label", text = "Chapters 3 to 5" },
+    { kind = "label", style = "error", text = "Exam on Friday" } },
+  { kind = "row", align = "start",
+    { kind = "label", background = "orange", padding = "sm", size = "sm", text = "To repeat" },
+    { kind = "label", background = "#1a5fb4", padding = "sm", size = "sm", text = "Blue pen" } },
+}
+```
+
+### Distances and width
 
 **Distances** are chosen by name: `none`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`. `gap` is the room between blocks (usual:
 `md`, in a row `sm`), `padding` the room around them. `align` is `start`, `center`, `end` or `fill` (usual); start and

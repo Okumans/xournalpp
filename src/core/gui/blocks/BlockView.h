@@ -100,6 +100,8 @@ private:
     xoj::util::WidgetSPtr root;                      ///< Scrolls if the blocks are too high
     GtkWidget* holder;                               ///< In it, with the content
     int panelWidth = 240;                            ///< Until the first layout says
+    int laidOutFor;                                  ///< The widthClass() by which all blocks were measured
+    xoj::util::GSourceURef relayout;
     std::unordered_map<std::string, Shown> widgets;  ///< By key
     std::shared_ptr<const Block> shown;              ///< Held: the widgets refer to its blocks
     xoj::util::GSourceURef pending;
