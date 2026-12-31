@@ -75,6 +75,8 @@ public:
 private:
     GtkWidget* findItem(double x, double y) const;
     void setLine(std::optional<Line> line);
+    /// What the line takes of the overlay
+    GdkRectangle getLineArea() const;
     /// Asks the client for the line of a drop at (x, y) and shows it
     void updateLine(double x, double y);
     void updateAutoScroll(double x, double y);
@@ -85,7 +87,9 @@ private:
     GtkWidget* scroller;
     GtkWidget* list;
     GtkWidget* overlay;  ///< Fills the viewport: it takes the drops
-    GtkWidget* canvas;   ///< The drop line
+    /// The drop line, and no larger: an area as high as the list would be more than cairo can take (32767 pixels) in a
+    /// long one, and with GTK 4.14 the program ends there
+    GtkWidget* canvas;
     GtkDragSource* dragSource;
     GtkDropTarget* dropTarget;
     Client& client;

@@ -168,6 +168,57 @@ TEST(SidebarAutoScrollTest, dropLineIsRecomputedWhileTheListScrolls) {
     runMainLoop(30);
 }
 
+/// Shows a drop line across the list at the pointer
+struct LineClient: RecordingClient {
+    std::optional<SidebarReorderDnd::Line> getDropLine(const GValue*, double, double y) const override {
+        return SidebarReorderDnd::Line{10, y, 90, y};
+    }
+};
+
+/// Cairo takes no picture higher than 32767 pixels, and GTK 4.14 ends the program if one is asked for
+TEST(SidebarDropLineTest, theWidgetOfTheLineDoesNotGrowWithTheList) {
+    if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
+        GTEST_SKIP() << "Requires a GTK display";
+    }
+    GtkWidget* window = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(window), 200, 300);
+    GtkWidget* scroller = gtk_scrolled_window_new();
+    gtk_window_set_child(GTK_WINDOW(window), scroller);
+    GtkWidget* list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget* item = gtk_label_new("item");
+    gtk_widget_set_size_request(item, -1, 100000);
+    gtk_box_append(GTK_BOX(list), item);
+    LineClient client;
+    {
+        const SidebarReorderDnd dnd(GTK_SCROLLED_WINDOW(scroller), list, G_TYPE_INT, client);
+        GtkWidget* line = gtk_widget_get_next_sibling(list);
+        gtk_window_present(GTK_WINDOW(window));
+        runMainLoop();
+        EXPECT_FALSE(gtk_widget_get_mapped(line));
+
+        const Drag drag(item);
+        const FoundController target = findController(gtk_widget_get_parent(list), GTK_TYPE_DROP_TARGET);
+        ASSERT_TRUE(target);
+        for (const double y: {150.0, 200.0}) {
+            GdkDragAction action{};
+            g_signal_emit_by_name(target.controller, "motion", 20.0, y, &action);
+            runMainLoop(30);
+            EXPECT_TRUE(gtk_widget_get_mapped(line));
+            const auto bounds = boundsIn(line, gtk_widget_get_parent(list));
+            EXPECT_LE(bounds.origin.x, 7.5F);
+            EXPECT_GE(bounds.origin.x + bounds.size.width, 92.5F);
+            EXPECT_LE(bounds.origin.y, static_cast<float>(y) - 2.5F);
+            EXPECT_GE(bounds.origin.y + bounds.size.height, static_cast<float>(y) + 2.5F);
+            EXPECT_LE(bounds.size.height, 20);
+        }
+        g_signal_emit_by_name(target.controller, "leave");
+        runMainLoop(30);
+        EXPECT_FALSE(gtk_widget_get_mapped(line));
+    }
+    gtk_window_destroy(GTK_WINDOW(window));
+    runMainLoop(30);
+}
+
 class SidebarReorderGtkTest: public SidebarGtkFixture {
 protected:
     void ctrlSpace(int page) { pressKey(card(page), GDK_KEY_space, GDK_CONTROL_MASK); }

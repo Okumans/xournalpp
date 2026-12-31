@@ -1,7 +1,7 @@
 #include "SidebarReorderDnd.h"
 
 #include <algorithm>  // for clamp, max
-#include <cmath>      // for abs, M_PI
+#include <cmath>      // for abs, ceil, floor, M_PI
 
 namespace {
 constexpr double AUTOSCROLL_HOT_ZONE = 40.0;
@@ -9,6 +9,7 @@ constexpr double AUTOSCROLL_MIN_SPEED = 4.0;  ///< in pixels per frame
 constexpr double AUTOSCROLL_MAX_SPEED = 18.0;
 constexpr double EDGE_GAP = 3.0;  ///< from an item to a drop line with no other item behind it
 constexpr int DRAG_ICON_HOTSPOT = 12;
+constexpr double LINE_END_RADIUS = 2.5;
 }  // namespace
 
 SidebarReorderDnd::SidebarReorderDnd(GtkScrolledWindow* scroller, GtkWidget* list, GType payloadType, Client& client):
@@ -25,6 +26,14 @@ SidebarReorderDnd::SidebarReorderDnd(GtkScrolledWindow* scroller, GtkWidget* lis
     gtk_widget_add_css_class(this->canvas, "dnd-overlay-canvas");
     gtk_widget_set_can_target(this->canvas, FALSE);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(this->canvas), SidebarReorderDnd::draw, this, nullptr);
+    gtk_widget_set_visible(this->canvas, FALSE);
+    g_signal_connect(this->overlay, "get-child-position",
+                     G_CALLBACK((+[](GtkOverlay*, GtkWidget*, GdkRectangle* place, gpointer d) -> gboolean {
+                         auto* self = static_cast<SidebarReorderDnd*>(d);
+                         *place = self->getLineArea();
+                         return TRUE;
+                     })),
+                     this);
     gtk_overlay_add_overlay(GTK_OVERLAY(this->overlay), this->canvas);
 
     gtk_scrolled_window_set_child(scroller, this->overlay);
@@ -94,6 +103,7 @@ SidebarReorderDnd::~SidebarReorderDnd() {
     // A drag or drop that is under way keeps its controller alive
     g_signal_handlers_disconnect_by_data(this->dragSource, this);
     g_signal_handlers_disconnect_by_data(this->dropTarget, this);
+    g_signal_handlers_disconnect_by_data(this->overlay, this);
     g_object_unref(this->dragSource);
     g_object_unref(this->dropTarget);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(this->canvas), nullptr, nullptr, nullptr);
@@ -173,7 +183,23 @@ GtkWidget* SidebarReorderDnd::findItem(double x, double y) const {
 
 void SidebarReorderDnd::setLine(std::optional<Line> newLine) {
     this->line = newLine;
-    gtk_widget_queue_draw(this->canvas);
+    gtk_widget_set_visible(this->canvas, newLine.has_value());
+    if (newLine) {
+        gtk_widget_queue_allocate(this->overlay);
+        gtk_widget_queue_draw(this->canvas);
+    }
+}
+
+GdkRectangle SidebarReorderDnd::getLineArea() const {
+    if (!this->line) {
+        return {};
+    }
+    const auto [x1, y1, x2, y2] = *this->line;
+    const double margin = std::ceil(LINE_END_RADIUS) + 1;
+    const auto left = static_cast<int>(std::floor(std::min(x1, x2) - margin));
+    const auto top = static_cast<int>(std::floor(std::min(y1, y2) - margin));
+    return {left, top, static_cast<int>(std::ceil(std::max(x1, x2) + margin)) - left,
+            static_cast<int>(std::ceil(std::max(y1, y2) + margin)) - top};
 }
 
 void SidebarReorderDnd::updateLine(double x, double y) {
@@ -189,6 +215,8 @@ void SidebarReorderDnd::draw(GtkDrawingArea* area, cairo_t* cr, int, int, gpoint
         return;
     }
     const auto [x1, y1, x2, y2] = *self->line;
+    const GdkRectangle place = self->getLineArea();
+    cairo_translate(cr, -place.x, -place.y);
 
     GdkRGBA color{};
     gtk_widget_get_color(GTK_WIDGET(area), &color);
@@ -197,9 +225,9 @@ void SidebarReorderDnd::draw(GtkDrawingArea* area, cairo_t* cr, int, int, gpoint
     cairo_move_to(cr, x1, y1);
     cairo_line_to(cr, x2, y2);
     cairo_stroke(cr);
-    cairo_arc(cr, x1, y1, 2.5, 0, 2.0 * M_PI);
+    cairo_arc(cr, x1, y1, LINE_END_RADIUS, 0, 2.0 * M_PI);
     cairo_fill(cr);
-    cairo_arc(cr, x2, y2, 2.5, 0, 2.0 * M_PI);
+    cairo_arc(cr, x2, y2, LINE_END_RADIUS, 0, 2.0 * M_PI);
     cairo_fill(cr);
 }
 
