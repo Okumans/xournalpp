@@ -3,7 +3,7 @@ exports show of a hidden background."""
 import subprocess
 from pathlib import Path
 
-from e2elib import Point, Rect, T, count_color, parse_ppm, region, scenario
+from e2elib import Point, Rect, T, count_color, read_png, region, scenario
 
 from scenarios_pdfops import (BACKGROUND_ROW, GREEN, HIDE_BACKGROUND, ORANGE, SIDEBAR, SIDEBAR_AREA, TEAL, VIOLET, Page,
                               centre, click, click_with, export, find, linked_doc, open_export_dialog, pdf_pages, same_pages,
@@ -83,11 +83,9 @@ def selected_pages(t: T) -> None:
     t.check(same_pages(got, [VIOLET, ORANGE]), "the pages selected in the sidebar are printed", str(got))
 
 
-def png_pixel(t: T, png: Path) -> tuple[int, int, int]:
+def png_pixel(png: Path) -> tuple[int, int, int]:
     """A pixel near the bottom right corner, over white."""
-    ppm = t.work / "pixel.ppm"
-    subprocess.run(["convert", str(png), "-background", "white", "-flatten", str(ppm)], check=True, timeout=30)
-    img = parse_ppm(ppm.read_bytes())
+    img = read_png(png)
     r, g, b = (int(v) for v in img[img.shape[0] - 5, img.shape[1] - 5])
     return r, g, b
 
@@ -121,7 +119,8 @@ def hidden_background(t: T) -> None:
     t.check(t.wait_for(lambda: second.exists() and second.stat().st_size > 100, 15), "the images are written",
             str(sorted(p.name for p in t.work.iterdir())))
     if second.exists():
-        t.check(png_pixel(t, second) == (255, 255, 255), "PNG: the hidden page is white", str(png_pixel(t, second)))
+        pixel = png_pixel(second)
+        t.check(pixel == (255, 255, 255), "PNG: the hidden page is white", str(pixel))
 
     open_dialog(t, "print")
     choose_print_to_file(t)
