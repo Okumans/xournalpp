@@ -8,7 +8,9 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <future>
 #include <optional>
 #include <random>
 #include <string>
@@ -21,11 +23,16 @@
 #include "control/Control.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
+#include "control/jobs/Job.h"
 #include "control/pages/PageController.h"
 #include "gui/sidebar/Sidebar.h"
+#include "gui/sidebar/previews/page/SidebarPreviewPages.h"
 #include "model/Document.h"
 #include "model/DocumentWrite.h"
+#include "model/Layer.h"
 #include "model/PageType.h"
+#include "model/Point.h"
+#include "model/Stroke.h"
 #include "model/XojPage.h"
 #include "undo/UndoRedoHandler.h"
 
@@ -143,6 +150,47 @@ protected:
         EXPECT_TRUE(pages.front() == 0 || first.origin.y <= 8) << "nothing above page " << pages.front();
         EXPECT_TRUE(pages.back() + 1 == doc.getPageCount() || last.origin.y + last.size.height >= height - 8)
                 << "nothing below page " << pages.back();
+    }
+
+    void openALongDocumentAtPage41() {
+        showTab(PAGES_TAB);
+        ASSERT_EQ(control->getDocument()->getPageCount(), 1U);
+        runMainLoop(100);
+        edit([&](const DocumentWrite& write) {
+            control->getDocument()->getPage(0)->setSize(write, 300, 500);
+            while (control->getDocument()->getPageCount() < 80) {
+                control->getDocument()->addPage(write, std::make_shared<XojPage>(300, 500));
+            }
+        });
+        control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+        control->getScrollHandler()->jumpToPage(40);
+        control->firePageSelected(size_t{40});
+        runMainLoop(500);
+        ASSERT_EQ(control->getCurrentPageNo(), 40U);
+        EXPECT_TRUE(isWhollyInSight(40)) << "in sight: " << inSight().front() + 1 << " to " << inSight().back() + 1;
+    }
+
+    /// Until all which are ordered are drawn and on screen
+    void waitForPictures() {
+        /// Runs when no preview is left to be drawn
+        class LastJob final: public Job {
+        public:
+            explicit LastJob(std::promise<void>& reached): reached(reached) {}
+            JobType getType() override { return JOB_TYPE_BLOCKING; }
+
+        protected:
+            void run() override { this->reached.set_value(); }
+
+        private:
+            std::promise<void>& reached;
+        };
+        std::promise<void> reached;
+        auto* job = new LastJob(reached);
+        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
+        job->unref();
+        auto done = reached.get_future();
+        EXPECT_TRUE(waitFor([&] { return done.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }));
+        runMainLoop(10);
     }
 
     void ctrlSpace(int page) { pressKey(card(page), GDK_KEY_space, GDK_CONTROL_MASK); }
@@ -291,6 +339,20 @@ TEST_F(SidebarManyPagesGtkTest, screenReadersHearThePageOfACardFarDown) {
     };
     expectLabel(66, "Page 67, current page", true);
     expectLabel(67, "Page 68", false);
+    const auto expectPosition = [&](int page, int count) {
+        const auto check = [&](GtkAccessibleRelation relation, int value) {
+            char* wrong = gtk_test_accessible_check_relation(GTK_ACCESSIBLE(card(page)), relation, value);
+            EXPECT_EQ(wrong, nullptr) << wrong;
+            g_free(wrong);
+        };
+        check(GTK_ACCESSIBLE_RELATION_POS_IN_SET, page + 1);
+        check(GTK_ACCESSIBLE_RELATION_SET_SIZE, count);
+    };
+    expectPosition(66, 80);
+    expectPosition(67, 80);
+    control->getPageController().deletePages({2});
+    runMainLoop();
+    expectPosition(66, 79);
     EXPECT_EQ(gtk_accessible_get_accessible_role(GTK_ACCESSIBLE(flowBox())), GTK_ACCESSIBLE_ROLE_GRID);
 }
 
@@ -470,6 +532,29 @@ TEST_F(SidebarManyPagesGtkTest, cardsComeAndGoWhilePicturesAreDrawn) {
     expectRightCards();
 }
 
+/// The list was one column wide for a short document. The next document has more columns
+TEST_F(SidebarManyPagesGtkTest, theCurrentPageIsInSightWhenAWideListGetsMorePages) {
+    setWidth(500);
+    openALongDocumentAtPage41();
+}
+/// The same in a sidebar as wide as it is by default
+TEST_F(SidebarManyPagesGtkTest, theCurrentPageIsInSightWhenAListOfOnePageGetsMore) { openALongDocumentAtPage41(); }
+
+/// The same, with the sidebar made wider while another tab is shown
+TEST_F(SidebarManyPagesGtkTest, theCurrentPageIsInSightAfterTheWidthChangedBehindAnotherTab) {
+    setWidth(180);
+    makeDistinctPages(80);
+    runMainLoop(200);
+    showTab(LAYERS_TAB);
+    setWidth(500);
+    control->getScrollHandler()->jumpToPage(40);
+    control->firePageSelected(size_t{40});
+    runMainLoop(100);
+    showTab(PAGES_TAB);
+    runMainLoop(500);
+    EXPECT_TRUE(isWhollyInSight(40)) << "in sight: " << inSight().front() + 1 << " to " << inSight().back() + 1;
+}
+
 /// A page changes and then gets another size before the picture of the change is drawn
 TEST_F(SidebarManyPagesGtkTest, aPageResizedWhileItsPictureIsOrderedGetsARightPicture) {
     makeDistinctPages(3);
@@ -492,6 +577,181 @@ TEST_F(SidebarManyPagesGtkTest, aPageResizedWhileItsPictureIsOrderedGetsARightPi
     };
     EXPECT_EQ(at(0.2, 0.5), 0x2040c0U) << std::hex << at(0.2, 0.5);
     EXPECT_EQ(at(0.9, 0.5), 0x2040c0U) << std::hex << at(0.9, 0.5);
+}
+
+/// Cards of one column do not lie on each other and the numbers fit after a change of the font size and of the style
+TEST_F(SidebarManyPagesGtkTest, theRowsFollowTheFontSizeAndTheNumberingStyle) {
+    setWidth(180);
+    makeDistinctPages(120);
+    goTo(98);
+    const auto check = [&](const char* what) {
+        SCOPED_TRACE(what);
+        runMainLoop(400);
+        float below = -1;
+        for (const size_t page: inSight()) {
+            GtkWidget* c = card(static_cast<int>(page));
+            const auto bounds = boundsIn(c, flowBox());
+            int least = 0;
+            gtk_widget_measure(c, GTK_ORIENTATION_VERTICAL, -1, &least, nullptr, nullptr, nullptr);
+            EXPECT_EQ(static_cast<int>(bounds.size.height), least) << page;
+            EXPECT_TRUE(below < 0 || std::abs(bounds.origin.y - below - 8) < 1) << page;
+            below = bounds.origin.y + bounds.size.height;
+        }
+    };
+    check("before");
+    GtkSettings* settings = gtk_settings_get_default();
+    int dpi = 0;
+    g_object_get(settings, "gtk-xft-dpi", &dpi, nullptr);
+    g_object_set(settings, "gtk-xft-dpi", 2 * (dpi > 0 ? dpi : 96 * 1024), nullptr);
+    check("larger font");
+    g_object_set(settings, "gtk-xft-dpi", dpi, nullptr);
+    check("font as before");
+    for (const auto style: {SidebarNumberingStyle::NONE, SidebarNumberingStyle::NUMBER_WITH_CIRCULAR_BACKGROUND,
+                            SidebarNumberingStyle::NUMBER_BELOW_PREVIEW}) {
+        control->getSettings()->setSidebarNumberingStyle(style);
+        check("style");
+    }
+}
+
+/// The context menu of a card stays usable when its card goes away
+TEST_F(SidebarManyPagesGtkTest, theCardOfAnOpenContextMenuGoesAway) {
+    const PoisonFreedMemory poison;
+    makeDistinctPages(200);
+    for (int round = 0; round < 5; ++round) {
+        goTo(0);  // A page which is current already is not scrolled to
+        goTo(1);
+        SCOPED_TRACE(round);
+        ASSERT_NE(card(1), nullptr);
+        ASSERT_TRUE(gtk_widget_grab_focus(card(1)));
+        pressKey(card(1), GDK_KEY_Menu);
+        runMainLoop(100);
+        scrollListTo(gtk_adjustment_get_upper(position()));
+        if (round % 2 == 0) {
+            control->getPageController().deletePages({1});
+        }
+        runMainLoop(50);
+        GtkWidget* menu = findWidget(GTK_WIDGET(control->getGtkWindow()),
+                                     [](GtkWidget* w) { return GTK_IS_POPOVER_MENU(w) && gtk_widget_get_mapped(w); });
+        if (menu) {
+            gtk_popover_popdown(GTK_POPOVER(menu));
+        }
+        runMainLoop(200);
+        expectRightCards();
+    }
+}
+
+TEST_F(SidebarManyPagesGtkTest, theWindowGoesAwayWithPicturesOrdered) {
+    const PoisonFreedMemory poison;
+    makeDistinctPages(300);
+    for (int i = 0; i < 20; ++i) {
+        gtk_adjustment_set_value(position(), i * 700.0);
+        runMainLoop(5);
+    }
+    control->firePageSelected(size_t{200});  // Goes away with all of it ordered
+}
+
+/// What GTK gives the focus to when the focused card is gone must not take the list away from the current page
+TEST_F(SidebarManyPagesGtkTest, theListStaysAtTheCurrentPageWhenTheFocusedPageIsDeleted) {
+    makeDistinctPages(80);
+    goTo(40);
+    ASSERT_TRUE(gtk_widget_grab_focus(card(40)));
+    runMainLoop(30);
+    control->getPageController().deletePages({40});
+    runMainLoop(500);
+    EXPECT_TRUE(isWhollyInSight(control->getCurrentPageNo()))
+            << "current " << control->getCurrentPageNo() + 1 << ", in sight: " << inSight().front() + 1 << " to "
+            << inSight().back() + 1;
+}
+
+/// The picture of a change is still ordered when its card goes away. The old one must not pass for it afterwards
+TEST_F(SidebarManyPagesGtkTest, aPageChangedRightBeforeItGoesOutOfSightGetsItsPicture) {
+    makeDistinctPages(80);
+    const auto shows = [&](uint32_t rgb) { return waitFor([&] { return colorOf(0) == rgb; }); };
+    edit([&](const DocumentWrite& write) {
+        control->getDocument()->getPage(0)->setBackgroundColor(write, Color(0xffc04020U));
+    });
+    control->firePageChanged(0);
+    ASSERT_TRUE(shows(0xc04020)) << std::hex << colorOf(0);
+    waitForPictures();
+    control->getScheduler()->stop();
+    edit([&](const DocumentWrite& write) {
+        control->getDocument()->getPage(0)->setBackgroundColor(write, Color(0xff2040c0U));
+    });
+    control->firePageChanged(0);
+    scrollListTo(gtk_adjustment_get_upper(position()));
+    ASSERT_EQ(card(0), nullptr);
+    control->getScheduler()->start();
+    scrollListTo(0);
+    EXPECT_TRUE(shows(0x2040c0)) << std::hex << colorOf(0) << " for good";
+}
+
+/// The card, the page and at last the window go away while a page is drawn which takes long
+TEST_F(SidebarManyPagesGtkTest, cardsGoAwayWhileAHeavyPageIsDrawn) {
+    const PoisonFreedMemory poison;
+    makeDistinctPages(80);
+    edit([&](const DocumentWrite& write) {
+        for (int n = 0; n < 500; ++n) {
+            auto stroke = std::make_unique<Stroke>();
+            for (int i = 0; i < 200; ++i) {
+                stroke->addPoint(Point((n * 7 + i * 13) % 190, (n * 3 + i * 29) % 490));
+            }
+            stroke->setWidth(2);
+            control->getDocument()->getPage(2)->getSelectedLayer()->addElement(write, std::move(stroke));
+        }
+    });
+    const PageRef heavy = control->getDocument()->getPage(2);
+    const auto startDrawing = [&] {
+        scrollListTo(0);
+        ASSERT_NE(card(2), nullptr);
+        control->firePageChanged(2);
+        g_usleep(5000);
+    };
+    for (int round = 0; round < 4; ++round) {
+        startDrawing();
+        scrollListTo(gtk_adjustment_get_upper(position()));
+        ASSERT_EQ(card(2), nullptr);
+    }
+    startDrawing();
+    control->getPageController().deletePages({2});
+    runMainLoop();
+    control->getUndoRedoHandler()->undo();
+    runMainLoop();
+    ASSERT_EQ(control->getDocument()->getPage(2), heavy);
+    expectRightCards();
+    startDrawing();
+    control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+    runMainLoop();
+    expectRightCards();
+    startDrawing();
+}
+
+/// The pictures of pages which have gone out of sight take a limited amount of memory
+TEST_F(SidebarManyPagesGtkTest, thePicturesOutOfSightDoNotPileUp) {
+    makeDistinctPages(900);  // Their pictures take about twice what is allowed
+    showTab(LAYERS_TAB);
+    GtkWidget* own = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(own), 700, 900);
+    {
+        SidebarPreviewPages previews(control.get());
+        gtk_window_set_child(GTK_WINDOW(own), previews.getWidget());
+        gtk_window_present(GTK_WINDOW(own));
+        previews.enableSidebar();
+        GtkAdjustment* place = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(
+                findWidget(previews.getWidget(), [](GtkWidget* w) { return GTK_IS_SCROLLED_WINDOW(w); })));
+        EXPECT_TRUE(waitFor([&] { return gtk_adjustment_get_upper(place) > 2 * gtk_adjustment_get_page_size(place); }));
+        size_t most = 0;
+        for (double y = 0; y < gtk_adjustment_get_upper(place); y += gtk_adjustment_get_page_size(place)) {
+            gtk_adjustment_set_value(place, y);
+            runMainLoop(60);
+            waitForPictures();
+            most = std::max(most, previews.getKeptBytes());
+        }
+        EXPECT_LE(most, SidebarPreviewPages::MAX_KEPT_BYTES);
+        EXPECT_GE(most, SidebarPreviewPages::MAX_KEPT_BYTES / 2) << "too few pictures to show anything";
+        gtk_window_set_child(GTK_WINDOW(own), nullptr);
+    }
+    gtk_window_destroy(GTK_WINDOW(own));
+    runMainLoop(30);
 }
 
 /// Tab comes to the current page, wherever the list has been scrolled to
