@@ -24,8 +24,11 @@
 #include "util/raii/CairoWrappers.h"  // for CairoSurfaceSPtr
 
 class Document;
-class DocumentView;
 class Settings;
+
+namespace xoj::view {
+class PdfPart;
+}
 
 namespace xoj::popup {
 
@@ -58,7 +61,7 @@ private:
     struct WorkerState;
 
     void startWorker();
-    static Picture render(const ConstPageRef& page, DocumentView& view);
+    static Picture render(const ConstPageRef& page, const xoj::view::PdfPart& pdf);
     void draw(cairo_t* cr, int width, int height);
 
     GtkDrawingArea* area;

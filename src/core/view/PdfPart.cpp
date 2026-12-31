@@ -22,12 +22,14 @@ static void paintMissingPage(cairo_t* cr, double pageWidth, double pageHeight) {
     std::string strMissing = _("PDF background missing");
 
     cairo_text_extents(cr, strMissing.c_str(), &extents);
+    cairo_new_path(cr);
     cairo_move_to(cr, pageWidth / 2 - extents.width / 2, pageHeight / 2 - extents.height / 2);
     cairo_text_path(cr, strMissing.c_str());
+    cairo_fill(cr);
 }
 
-std::optional<PdfPartRequest> PdfPartRequest::of(const XojPage& page, cairo_t* cr, const BackgroundFlags& flags) {
-    if (!flags.showPDF || !page.getBackgroundType().isPdfPage() || (!flags.forceVisible && !page.isLayerVisible(0))) {
+std::optional<PdfPartRequest> PdfPartRequest::of(const XojPage& page, cairo_t* cr, VisibilityTreatment visibility) {
+    if (!page.getBackgroundType().isPdfPage() || (!visibility && !page.isLayerVisible(0))) {
         return std::nullopt;
     }
     cairo_matrix_t matrix = {0};

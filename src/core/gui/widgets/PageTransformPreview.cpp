@@ -50,9 +50,7 @@ std::optional<xoj::view::PdfPartRequest> neededPdf(const XojPage& page) {
     const auto surface = makeSurface(wholeOf(size), scale);
     const xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
     cairo_scale(cr.get(), scale, scale);
-    xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL;
-    flags.forceVisible = xoj::view::FORCE_VISIBLE;
-    return xoj::view::PdfPartRequest::of(page, cr.get(), flags);
+    return xoj::view::PdfPartRequest::of(page, cr.get(), xoj::view::FORCE_VISIBLE);
 }
 
 /// Paints a surface that covers an area of the old page, with so many pixels per point, to where the transform puts it
@@ -124,8 +122,9 @@ void PageTransformPreview::show(size_t newPage, const xoj::PageChange& newChange
     this->state->wakeUp.notify_one();
 }
 
-auto PageTransformPreview::render(const ConstPageRef& page, DocumentView& view) -> Picture {
+auto PageTransformPreview::render(const ConstPageRef& page, const xoj::view::PdfPart& pdf) -> Picture {
     using namespace xoj::view;
+    DocumentView view;
     Picture res;
     const PageSize size{page->getWidth(), page->getHeight()};
     const double scale = pictureScale(size);
@@ -144,10 +143,8 @@ auto PageTransformPreview::render(const ConstPageRef& page, DocumentView& view) 
         res.background = drawOn(wholeOf(size), [&](cairo_t* cr) {
             cairo_set_source_rgb(cr, 1, 1, 1);
             cairo_paint(cr);
-            BackgroundFlags flags = BACKGROUND_SHOW_ALL;
-            flags.forceVisible = FORCE_VISIBLE;
             view.initDrawing(page, cr, true);
-            view.drawBackground(flags);
+            view.drawBackground(backgroundWithPdf(pdf, FORCE_VISIBLE));
             view.finializeDrawing();
         });
     }
@@ -189,8 +186,6 @@ void PageTransformPreview::startWorker() {
             }
         }
         xoj::view::PdfPart pdf;
-        DocumentView view;
-        view.setPdfPart(&pdf);
 
         while (const auto number = state->next()) {
             Picture result;
@@ -201,7 +196,7 @@ void PageTransformPreview::startWorker() {
                         *doc, cache, pdf, [&] { return there() ? neededPdf(*doc->getPage(*number)) : std::nullopt; },
                         [&] {
                             if (there()) {
-                                result = render(doc->getPage(*number), view);
+                                result = render(doc->getPage(*number), pdf);
                                 drawn = true;
                             }
                         },

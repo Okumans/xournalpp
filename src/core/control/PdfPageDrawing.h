@@ -28,8 +28,10 @@ namespace xoj {
  *     given back during the render: what was drawn for may be deleted then
  *  2. the document
  *  3. the PDF library: the mutex of a PopplerGlibDocument. The UI thread asks it for small things (a page, its links)
- *     with the document locked, and waits then if a page of that PDF is being rendered. No other thread may do that:
- *     the UI thread would wait for the document. To copy or let go of a PDF or a page of it nobody needs this mutex
+ *     with the document locked, and waits then if a page of that PDF is being rendered. No other thread may do that, as
+ *     the UI thread would wait for the document, except for an export and a print: they keep the document locked for
+ *     each page, also while its PDF is drawn. An edit waits for that page. To copy, compare or let go of a PDF or a
+ *     page of it nobody needs this mutex, and neither to ask how many pages it has
  *  4. the mutexes of the caches and buffers: PdfCache, XournalView::cacheMutex, XojPageView::drawingMutex. Nobody waits
  *     for the document or the library with one of them
  *

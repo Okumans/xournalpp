@@ -102,7 +102,7 @@ xoj::util::CairoSurfaceSPtr render(const Picture& p, const fs::path& folder) {
         xoj::view::BackgroundView::drawRuled(cr.get(), PATTERN_PAGE_WIDTH, PATTERN_PAGE_HEIGHT, Colors::white,
                                              page->getBackgroundType(), p.lineWidthFactor);
     } else {
-        xoj::view::BackgroundView::drawForPage(cr.get(), page, xoj::view::BACKGROUND_SHOW_ALL);
+        xoj::view::BackgroundView::drawForPage(cr.get(), page, xoj::view::BACKGROUND_WITHOUT_PDF);
     }
     cairo_surface_flush(surface.get());
     return surface;

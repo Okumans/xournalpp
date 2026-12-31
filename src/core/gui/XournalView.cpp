@@ -436,14 +436,13 @@ xoj::util::CairoSurfaceSPtr XournalView::renderPixels(const xoj::util::Point<dou
         cairo_scale(cr.get(), zoom, zoom);
         DocumentView view;
         xoj::view::PdfPart pdf;
-        view.setPdfPart(&pdf);
         const auto hidden = page->hiddenElements();  // as the canvas shows it
         view.setHidden(hidden.get());
         Document& doc = *getDocument();
         // Always drawn: nobody else changes the page while the UI thread is here
         (void)xoj::drawWithPdf(
                 doc, getCache(), pdf, [&] { return xoj::view::PdfPartRequest::of(*page->getPage(), cr.get()); },
-                [&] { view.drawPage(page->getPage(), cr.get(), false); });
+                [&] { view.drawPage(page->getPage(), cr.get(), false, xoj::view::backgroundWithPdf(pdf)); });
     } else if (this->mediaAnimationController) {
         cairo_save(cr.get());
         cairo_translate(cr.get(), -relX, -relY);

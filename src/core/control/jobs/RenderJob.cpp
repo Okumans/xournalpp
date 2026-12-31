@@ -342,7 +342,6 @@ bool RenderJob::renderToBuffer(cairo_t* cr, const RenderInputs& inputs) {
     localView.setMarkAudioStroke(inputs.look.markAudioStroke);
     // Taken now and not with the job: a queued job stands for later requests too, also those for another PDF
     const std::shared_ptr<PdfCache> pdfCache = this->view->xournal->getCache();
-    localView.setPdfPart(&this->pdf);
     const xoj::view::LinkMarks linkMarks{&xoj::interaction::linkLooksOf, inputs.look.linkColor, inputs.linkZoom};
     localView.setLinkMarks(&linkMarks);
     localView.setHidden(inputs.look.hidden.get());
@@ -351,7 +350,7 @@ bool RenderJob::renderToBuffer(cairo_t* cr, const RenderInputs& inputs) {
     return xoj::drawWithPdf(
             *this->view->xournal->getDocument(), pdfCache, this->pdf,
             [&] { return xoj::view::PdfPartRequest::of(*this->view->page, cr); },
-            [&] { localView.drawPage(this->view->page, cr, false); },
+            [&] { localView.drawPage(this->view->page, cr, false, xoj::view::backgroundWithPdf(this->pdf)); },
             [this](const std::function<void()>& work) { return runOutsideLane(work); });
 }
 

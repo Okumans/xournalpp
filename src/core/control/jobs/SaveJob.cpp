@@ -225,12 +225,11 @@ void SaveJob::updatePreview(Control* control) {
                     return;
                 }
                 const PageRef page = doc->getPage(0);
-                xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL;
+                xoj::view::BackgroundFlags flags = xoj::view::backgroundWithPdf(pdf);
                 if (!page->getBackgroundType().isPdfPage()) {
                     flags.forceBackgroundColor = xoj::view::FORCE_AT_LEAST_BACKGROUND_COLOR;
                 }
                 DocumentView view;
-                view.setPdfPart(&pdf);
                 view.drawPage(page, cr.get(), true /* don't render erasable */, flags);
             });
     if (!finished) {

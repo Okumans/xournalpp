@@ -15,7 +15,7 @@
 #include <cairo.h>  // for cairo_t
 
 #include "util/Range.h"                       // for Range
-#include "view/background/BackgroundFlags.h"  // for BackgroundFlags
+#include "view/background/BackgroundFlags.h"  // for VisibilityTreatment
 
 class XojPage;
 
@@ -35,7 +35,7 @@ struct PdfPartRequest {
     /// What drawing the background of the page on this context needs. Nothing if no PDF is seen there. To be called
     /// with the document locked
     static std::optional<PdfPartRequest> of(const XojPage& page, cairo_t* cr,
-                                            const BackgroundFlags& flags = BACKGROUND_SHOW_ALL);
+                                            VisibilityTreatment visibility = USE_DOCUMENT_VISIBILITY);
 };
 
 /// The picture made for a request. It stays as long as somebody has it, whatever the cache drops

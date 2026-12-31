@@ -81,16 +81,16 @@ bool PreviewJob::drawPage() {
     const bool finished = xoj::drawWithPdf(
             doc, this->params.pdfCache, pdf,
             [&]() -> std::optional<xoj::view::PdfPartRequest> {
-                auto flags = xoj::view::BACKGROUND_SHOW_ALL;
+                auto visibility = xoj::view::USE_DOCUMENT_VISIBILITY;
                 if (this->params.type != RENDER_TYPE_PAGE_PREVIEW) {
                     if (this->params.type == RENDER_TYPE_PAGE_LAYER && this->params.layer != 0) {
                         return std::nullopt;
                     }
-                    flags.forceVisible = xoj::view::FORCE_VISIBLE;
+                    visibility = xoj::view::FORCE_VISIBLE;
                 }
                 xoj::util::CairoSaveGuard const saveGuard(cr.get());
                 clipToPage();
-                return xoj::view::PdfPartRequest::of(*this->sidebarPreview->page, cr.get(), flags);
+                return xoj::view::PdfPartRequest::of(*this->sidebarPreview->page, cr.get(), visibility);
             },
             [&] { drawn = drawLocked(pdf); },
             [this](const std::function<void()>& work) { return runOutsideLane(work); });
@@ -108,7 +108,6 @@ bool PreviewJob::drawPage() {
 bool PreviewJob::drawLocked(const xoj::view::PdfPart& pdf) {
     ConstPageRef page = this->sidebarPreview->page;
     DocumentView view;
-    view.setPdfPart(&pdf);
     const Layer::Index layer = this->params.layer;
 
     // The layer can have been deleted since the job was made. Its row is then about to be rebuilt.
@@ -123,16 +122,14 @@ bool PreviewJob::drawLocked(const xoj::view::PdfPart& pdf) {
     switch (this->params.type) {
         case RENDER_TYPE_PAGE_PREVIEW:
             // render all layers
-            view.drawPage(page, cr.get(), true);
+            view.drawPage(page, cr.get(), true, xoj::view::backgroundWithPdf(pdf));
             break;
 
         case RENDER_TYPE_PAGE_LAYER:
             // render single layer
             view.initDrawing(page, cr.get(), true);
             if (layer == 0) {
-                auto flags = xoj::view::BACKGROUND_SHOW_ALL;
-                flags.forceVisible = xoj::view::FORCE_VISIBLE;
-                view.drawBackground(flags);
+                view.drawBackground(xoj::view::backgroundWithPdf(pdf, xoj::view::FORCE_VISIBLE));
             } else {
                 view.drawBackground(xoj::view::BACKGROUND_FORCE_PAINT_BACKGROUND_COLOR_ONLY);
                 const Layer* drawLayer = page->getLayersView()[layer - 1];
@@ -145,9 +142,7 @@ bool PreviewJob::drawLocked(const xoj::view::PdfPart& pdf) {
         case RENDER_TYPE_PAGE_LAYERSTACK: {
             // render all layers up to layer
             view.initDrawing(page, cr.get(), true);
-            auto flags = xoj::view::BACKGROUND_SHOW_ALL;
-            flags.forceVisible = xoj::view::FORCE_VISIBLE;
-            view.drawBackground(flags);
+            view.drawBackground(xoj::view::backgroundWithPdf(pdf, xoj::view::FORCE_VISIBLE));
             const auto layers = page->getLayersView();
             for (Layer::Index i = 0; i < layer; i++) {
                 const Layer* drawLayer = layers[i];

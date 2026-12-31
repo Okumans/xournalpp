@@ -47,7 +47,6 @@ xoj::popup::PageThumbnailGrid::Renderer makeRenderer(Document* doc, Settings* se
         const auto page = [&]() -> ConstPageRef { return n < doc->getPageCount() ? doc->getPage(n) : nullptr; };
         xoj::view::PdfPart pdf;
         DocumentView view;
-        view.setPdfPart(&pdf);
         // A thumbnail which is not drawn stays empty: nobody edits the pages as long as the dialog is open
         (void)xoj::drawWithPdf(
                 *doc, cache, pdf,
@@ -57,7 +56,7 @@ xoj::popup::PageThumbnailGrid::Renderer makeRenderer(Document* doc, Settings* se
                 },
                 [&] {
                     if (const auto p = page()) {
-                        view.drawPage(p, cr, true);
+                        view.drawPage(p, cr, true, xoj::view::backgroundWithPdf(pdf));
                     }
                 },
                 [&owner](const std::function<void()>& work) { return owner.workWithout(work); });

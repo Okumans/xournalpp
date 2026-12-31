@@ -11,6 +11,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "../CanvasPicture.h"
@@ -20,6 +21,7 @@
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
 #include "control/ToolHandler.h"
+#include "control/jobs/Job.h"
 #include "control/jobs/SaveJob.h"
 #include "control/pages/PageController.h"
 #include "control/settings/RecolorParameters.h"
@@ -30,10 +32,24 @@
 #include "undo/UndoRedoHandler.h"
 
 #include "PdfLibraryHold.h"
+#include "SidebarGtkFixture.h"
 #include "WaitFor.h"
 
 namespace {
 using xoj::test::waitFor;
+
+/// Runs when no preview is left to be rendered
+class LastJob final: public Job {
+public:
+    explicit LastJob(std::promise<void>& reached): reached(reached) {}
+    JobType getType() override { return JOB_TYPE_BLOCKING; }
+
+protected:
+    void run() override { this->reached.set_value(); }
+
+private:
+    std::promise<void>& reached;
+};
 
 /// Who renders the page of the PDF meanwhile
 enum class Renders { CANVAS, PREVIEW };
@@ -72,6 +88,36 @@ protected:
                     return PageViewTestPeer::isIdle(view) && PageViewTestPeer::bufferZoom(view) == xournal->getZoom();
                 },
                 10));
+    }
+
+    /// The first page in the sidebar, after all previews which were asked for
+    Picture miniature() {
+        xoj::test::runMainLoop(100);  // The preview follows
+        std::promise<void> reached;
+        auto* last = new LastJob(reached);
+        control->getScheduler()->addJob(last, JOB_PRIORITY_NONE);
+        last->unref();
+        EXPECT_EQ(reached.get_future().wait_for(std::chrono::seconds(10)), std::future_status::ready);
+        pump();
+        using xoj::sidebar_test::findWidget;
+        GtkWidget* cards = findWidget(GTK_WIDGET(control->getGtkWindow()), [](GtkWidget* w) {
+            return g_strcmp0(gtk_widget_get_name(w), "pagesFlowBox") == 0;
+        });
+        GtkFlowBoxChild* first = cards ? gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(cards), 0) : nullptr;
+        GtkWidget* area =
+                first ? findWidget(GTK_WIDGET(first), [](GtkWidget* w) { return GTK_IS_DRAWING_AREA(w); }) : nullptr;
+        if (!area) {
+            ADD_FAILURE() << "no miniature of the page";
+            return {};
+        }
+        return canvasPicture(area);
+    }
+    /// The sidebar shows the page as it is now
+    void expectRightMiniature() {
+        const Picture shown = miniature();
+        EXPECT_GT(std::set(shown.pixels.begin(), shown.pixels.end()).size(), 1U) << "nothing is seen";
+        control->firePageChanged(0);
+        EXPECT_EQ(differingPixels(shown, miniature(), 17), 0U);
     }
 
     /// A job is at the PDF, and stays there until the library is let go
@@ -113,6 +159,9 @@ protected:
         view->rerenderPage();
         settle();
         EXPECT_EQ(differingPixels(shown, canvasPicture(canvas()), 17), 0U);
+        if (GetParam() == Renders::PREVIEW) {
+            expectRightMiniature();
+        }
     }
 
     void gesture(double x1, double y1, double x2, double y2) {
