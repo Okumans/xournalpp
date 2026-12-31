@@ -507,7 +507,7 @@ auto EditCommandsGtk::commands() -> std::vector<Command> {
             {"bring to front", arrange("dR", Order::BringToFront),
              "Undo: Arrange | dR dR dR | 2 2 2 | ab, cTWLFedR, gh | "},
             {"bring forward", arrange("dR", Order::BringForward),
-             "Undo: Bring forward | dR dR dR | 2 2 2 | ab, cTWLdRFe, gh | "},
+             "Undo: Bring forward | dR dR dR | 2 2 2 | ab, cTWdRLFe, gh | "},
             {"send backward", arrange("dR", Order::SendBackward),
              "Undo: Send backward | dR dR dR | 2 2 2 | ab, dRcTWLFe, gh | "},
             {"send to back", arrange("Re", Order::SendToBack),
