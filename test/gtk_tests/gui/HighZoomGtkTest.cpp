@@ -11,10 +11,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -38,9 +40,21 @@
 #include "view/DocumentView.h"
 #include "view/RenderPlan.h"
 
+#include "DrawWithPdf.h"
 #include "PdfLibraryHold.h"
 
 namespace {
+/// Whoever lets go of it last waits there
+class CacheWhichStopsItsLastUser final: public PdfCache {
+public:
+    CacheWhichStopsItsLastUser(const XojPdfDocument& doc, Settings* settings, std::future<void> goOn):
+            PdfCache(doc, settings), goOn(std::move(goOn)) {}
+    ~CacheWhichStopsItsLastUser() override { this->goOn.wait_for(std::chrono::seconds(10)); }
+
+private:
+    std::future<void> goOn;
+};
+
 /// 700 % on a screen of 96 dpi
 constexpr double HIGH_ZOOM = 7 * 4.0 / 3;
 
@@ -82,6 +96,25 @@ protected:
             }
         }
         return true;
+    }
+
+    /// For what another thread does by itself: no event is handled meanwhile, so the canvas stays as it is
+    static bool waitForThread(const std::function<bool()>& done) {
+        const gint64 end = g_get_monotonic_time() + 8000 * 1000;
+        while (!done()) {
+            if (g_get_monotonic_time() > end) {
+                return false;
+            }
+            g_usleep(500);
+        }
+        return true;
+    }
+
+    /// What was requested of the page is rendered by the thread which calls this
+    void renderNow() {
+        auto* job = new RenderJob(view);
+        job->run();
+        job->unref();
     }
 
     /// Everything the canvas needs is rendered
@@ -136,8 +169,7 @@ protected:
         const Document& doc = *control->getDocument();
         PdfCache cache(doc.getPdfDocument(), control->getSettings());
         DocumentView drawing;
-        drawing.setPdfCache(&cache);
-        drawing.drawPage(view->getPage(), cr, false);
+        xoj::test::drawWithPdf(drawing, cache, view->getPage(), cr);
         cairo_destroy(cr);
         cairo_surface_destroy(surface);
         return p;
@@ -313,7 +345,6 @@ TEST_F(HighZoomGtkTest, aStrokeWhichIsFinishedDuringARenderIsNotLost) {
     control->getScheduler()->stop();
     page = view->getPage();
     auto& doc = *control->getDocument();
-    const auto pdfPage = doc.getPdfPage(0);
 
     const double zoom = xournal->getZoom();
     const Range visible = view->getVisiblePart();
@@ -323,26 +354,28 @@ TEST_F(HighZoomGtkTest, aStrokeWhichIsFinishedDuringARenderIsNotLost) {
     canvasPicture(canvas());
 
     // The job has read the document, but not shown its render, when the stroke is finished. It is stopped there with
-    // the PDF cache: the job has the last hold on it, and lets go of it between the two, for which it needs the library
+    // the PDF cache: it has the last hold on it, and lets go of it between the two
     PageViewTestPeer::requestNewTarget(view);
-    const std::weak_ptr<PdfCache> cache = xournal->getCache();
+    std::promise<void> goOn;
+    std::weak_ptr<PdfCache> cache;
+    {
+        const auto held = std::make_shared<CacheWhichStopsItsLastUser>(doc.getPdfDocument(), control->getSettings(),
+                                                                       goOn.get_future());
+        cache = held;
+        PageViewTestPeer::setPdfCache(xournal, held);
+    }
     std::unique_lock hold(doc);  // The job stops at the first look at the document
-    std::thread worker([this] {
-        auto* job = new RenderJob(view);
-        job->run();
-        job->unref();
-    });
-    EXPECT_TRUE(waitFor([&] { return cache.use_count() == 2; }));
-    PageViewTestPeer::dropPdfCache(xournal);
-    xoj::test::PdfLibraryHold library(pdfPage);
+    std::thread worker([this] { renderNow(); });
+    EXPECT_TRUE(waitForThread([&] { return cache.use_count() == 2; }));
+    PageViewTestPeer::setPdfCache(xournal, nullptr);
     hold.unlock();
-    EXPECT_TRUE(waitFor([&] { return cache.expired(); }));
+    EXPECT_TRUE(waitForThread([&] { return cache.expired(); }));
 
     const size_t before = elementCount();
     view->onButtonReleaseEvent(end);
     EXPECT_EQ(elementCount(), before + 1);
-    EXPECT_TRUE(PageViewTestPeer::isRendering(view) && library.isHeld()) << "tests nothing";
-    library.release();
+    EXPECT_TRUE(PageViewTestPeer::isRendering(view)) << "tests nothing";
+    goOn.set_value();
     worker.join();
     xournal->recreatePdfCache();
     // The scheduler stands still: no later render brings the stroke back
@@ -466,9 +499,7 @@ TEST_F(HighZoomGtkTest, thePreviewOfAZoomStepIsAsSharpAsTheLastRender) {
     control->getZoomControl()->setZoom(HIGH_ZOOM * 0.9);
     canvasPicture(canvas());
     ASSERT_GT(fineTiles(), 0) << "without a render between the steps";
-    auto* job = new RenderJob(view);
-    job->run();
-    job->unref();
+    renderNow();
     ASSERT_EQ(PageViewTestPeer::bufferZoom(view), xournal->getZoom());
 
     control->getZoomControl()->setZoom(HIGH_ZOOM * 0.81);

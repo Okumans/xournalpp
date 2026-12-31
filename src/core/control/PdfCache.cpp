@@ -4,7 +4,6 @@
 #include <cmath>      // for ceil, abs
 #include <cstdio>     // for size_t
 #include <memory>     // for shared_ptr, __shared_ptr_access
-#include <string>     // for string
 #include <utility>    // for move
 
 #include <glib.h>  // for g_warning
@@ -13,7 +12,6 @@
 #include "pdf/base/XojPdfDocument.h"    // for XojPdfDocument
 #include "util/Assert.h"                // for xoj_assert
 #include "util/Range.h"                 // for Range
-#include "util/i18n.h"                  // for _
 #include "util/safe_casts.h"            // for as_unsigned
 #include "view/Mask.h"                  // for Mask
 #include "view/RenderPlan.h"            // for WHOLE_PAGE_PIXELS, coversArea, withMargin
@@ -172,94 +170,80 @@ auto PdfCache::cacheLocked(const EntryKey& key, const Range& pageRange, xoj::vie
     return entry;
 }
 
-void PdfCache::render(cairo_t* cr, size_t pdfPageNo, double zoom, double pageWidth, double pageHeight) {
-    std::shared_ptr<const PdfCacheEntry> cacheResult;
-    double desiredRenderZoom = zoom;
-    Range clip;
-    cairo_clip_extents(cr, &clip.minX, &clip.minY, &clip.maxX, &clip.maxY);
-    bool whole = true;
-    std::shared_ptr<const XojPdfDocument> document;
+static xoj::view::PdfPart partOf(const xoj::view::PdfPartRequest& request,
+                                 const std::shared_ptr<const PdfCacheEntry>& entry) {
+    return {request, std::shared_ptr<const xoj::view::Mask>(entry, &entry->buffer)};
+}
 
+bool PdfCache::isWholeLocked(const xoj::view::PdfPartRequest& r) const {
+    const double renderZoom = std::max(r.zoom, this->minimumRenderZoom);
+    return r.pageWidth * r.pageHeight * renderZoom * renderZoom <= xoj::view::WHOLE_PAGE_PIXELS ||
+           xoj::view::coversArea(r.clip, Range(0, 0, r.pageWidth, r.pageHeight));
+}
+
+auto PdfCache::findPart(const xoj::view::PdfPartRequest& request) -> xoj::view::PdfPart {
+    std::lock_guard lock(this->cacheMutex);
+    const double desiredRenderZoom = std::max(request.zoom, this->minimumRenderZoom);
+    // A whole page which is fine enough serves the part too
+    for (const bool wholeEntry: {isWholeLocked(request), true}) {
+        const auto entry = lookupLocked({request.pdfPageNo, wholeEntry});
+        if (!entry) {
+            continue;
+        }
+        // If we do have a cached result, check whether its resolution is too low (zoom-in) or bloated (zoom-out)
+        const double cachedZoom = entry->buffer.getZoom();
+        const size_t entryBytes = entry->buffer.getEstimatedMemoryBytes();
+        // Of a part, scaled borders would show; and it is no larger than what is shown of it
+        const bool upscaleNeeded = desiredRenderZoom > cachedZoom &&
+                                   getPercentZoomChange(cachedZoom, desiredRenderZoom) > this->zoomRefreshThreshold;
+        const bool downscaleNeeded = cachedZoom > desiredRenderZoom * 2.0 && entryBytes > this->maxBytes / 4;
+        const Range shown = xoj::view::withMargin(entry->buffer.getExtent(), 1, cachedZoom);
+        const bool usable = entry->whole ?
+                                    !upscaleNeeded && !downscaleNeeded :
+                                    cachedZoom == desiredRenderZoom &&
+                                            xoj::view::coversArea(shown, request.clip.intersect(entry->pageRange));
+        if (usable) {
+            return partOf(request, entry);
+        }
+    }
+    return {};
+}
+
+auto PdfCache::getPart(const xoj::view::PdfPartRequest& request) -> xoj::view::PdfPart {
+    if (auto cached = findPart(request); cached.fits(request)) {
+        return cached;
+    }
+    std::shared_ptr<const XojPdfDocument> document;
+    double renderZoom = 1.0;
+    bool whole = true;
     {
         std::lock_guard lock(this->cacheMutex);
         document = this->pdfDocument;
-        desiredRenderZoom = std::max(zoom, this->minimumRenderZoom);
-        whole = pageWidth * pageHeight * desiredRenderZoom * desiredRenderZoom <= xoj::view::WHOLE_PAGE_PIXELS ||
-                xoj::view::coversArea(clip, Range(0, 0, pageWidth, pageHeight));
-        // A whole page which is fine enough serves the part too
-        for (const bool wholeEntry: {whole, true}) {
-            cacheResult = lookupLocked({pdfPageNo, wholeEntry});
-            if (!cacheResult) {
-                continue;
-            }
-            // If we do have a cached result, check whether its resolution is too low (zoom-in) or bloated (zoom-out)
-            const double cachedZoom = cacheResult->buffer.getZoom();
-            const size_t entryBytes = cacheResult->buffer.getEstimatedMemoryBytes();
-            // Of a part, scaled borders would show; and it is no larger than what is shown of it
-            const bool upscaleNeeded = desiredRenderZoom > cachedZoom &&
-                                       getPercentZoomChange(cachedZoom, desiredRenderZoom) > this->zoomRefreshThreshold;
-            const bool downscaleNeeded = cachedZoom > desiredRenderZoom * 2.0 && entryBytes > this->maxBytes / 4;
-            const Range shown = xoj::view::withMargin(cacheResult->buffer.getExtent(), 1, cachedZoom);
-            const bool usable = cacheResult->whole ?
-                                        !upscaleNeeded && !downscaleNeeded :
-                                        cachedZoom == desiredRenderZoom &&
-                                                xoj::view::coversArea(shown, clip.intersect(cacheResult->pageRange));
-            if (usable) {
-                break;
-            }
-            cacheResult.reset();
-        }
-    }
-
-    if (cacheResult) {
-        cacheResult->buffer.paintTo(cr);
-        return;
+        renderZoom = std::max(request.zoom, this->minimumRenderZoom);
+        whole = isWholeLocked(request);
     }
 
     // Perform Poppler page fetch and rasterization completely outside cacheMutex
-    const XojPdfPageSPtr popplerPage = document->getPage(pdfPageNo);
+    const XojPdfPageSPtr popplerPage = document->getPage(request.pdfPageNo);
     if (!popplerPage) {
-        g_warning("PdfCache::render Could not get the pdf page %zu from the document", pdfPageNo);
-        renderMissingPdfPage(cr, pageWidth, pageHeight);
-        return;
+        g_warning("PdfCache::getPart Could not get the pdf page %zu from the document", request.pdfPageNo);
+        return {request, nullptr};
     }
 
-    // desiredRenderZoom already includes the target device scale. Inheriting it
+    // renderZoom already includes the target device scale. Inheriting it
     // again would allocate four times as many pixels on a 2x display.
     const Range pdfPageRange(0, 0, popplerPage->getWidth(), popplerPage->getHeight());
-    const Range rendered = whole ? pdfPageRange : clip.intersect(pdfPageRange);
+    const Range rendered = whole ? pdfPageRange : request.clip.intersect(pdfPageRange);
     if (!rendered.isValid()) {
-        return;  // The clip leaves nothing of the page
+        return {request, std::make_shared<const xoj::view::Mask>()};  // The clip leaves nothing of the page
     }
-    xoj::view::Mask buffer(1, rendered, desiredRenderZoom, CAIRO_CONTENT_COLOR_ALPHA);
+    xoj::view::Mask buffer(1, rendered, renderZoom, CAIRO_CONTENT_COLOR_ALPHA);
     popplerPage->render(buffer.get());
 
-    std::shared_ptr<const PdfCacheEntry> entryToPaint;
-    {
-        std::lock_guard lock(this->cacheMutex);
-        // Not kept if the document was replaced meanwhile: it would be shown as the page of the new one
-        if (this->maxSize > 0 && document == this->pdfDocument) {
-            entryToPaint = cacheLocked({pdfPageNo, whole}, pdfPageRange, std::move(buffer));
-        }
+    std::lock_guard lock(this->cacheMutex);
+    // Not kept if the document was replaced meanwhile: it would be shown as the page of the new one
+    if (this->maxSize > 0 && document == this->pdfDocument) {
+        return partOf(request, cacheLocked({request.pdfPageNo, whole}, pdfPageRange, std::move(buffer)));
     }
-
-    if (entryToPaint) {
-        entryToPaint->buffer.paintTo(cr);
-    } else {
-        buffer.paintTo(cr);
-    }
-}
-
-void PdfCache::renderMissingPdfPage(cairo_t* cr, double pageWidth, double pageHeight) {
-    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-    cairo_set_font_size(cr, 26);
-
-    cairo_set_source_rgb(cr, 0.8, 0.8, 0.8);
-
-    cairo_text_extents_t extents = {0};
-    std::string strMissing = _("PDF background missing");
-
-    cairo_text_extents(cr, strMissing.c_str(), &extents);
-    cairo_move_to(cr, pageWidth / 2 - extents.width / 2, pageHeight / 2 - extents.height / 2);
-    cairo_text_path(cr, strMissing.c_str());
+    return {request, std::make_shared<const xoj::view::Mask>(std::move(buffer))};
 }

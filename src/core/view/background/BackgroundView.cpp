@@ -5,11 +5,11 @@
 #include "model/BackgroundConfig.h"                  // for BackgroundConfig
 #include "model/PageType.h"                          // for PageType
 #include "model/XojPage.h"                           // for XojPage
+#include "view/PdfPart.h"                            // for PdfPart
 #include "view/background/OneColorBackgroundView.h"  // for OneColorBackgrou...
 
 #include "ImageBackgroundView.h"                    // for ImageBackgroundView
 #include "PagePattern.h"                            // for findPagePattern
-#include "PdfBackgroundView.h"                      // for PdfBackgroundView
 #include "PlainBackgroundView.h"                    // for PlainBackgroundView
 #include "TransparentCheckerboardBackgroundView.h"  // for TransparentCheck...
 
@@ -39,7 +39,7 @@ void BackgroundView::drawPaper(cairo_t* cr, ConstPageRef page, VisibilityTreatme
     }
 }
 
-void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags bgFlags, PdfCache* pdfCache) {
+void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags bgFlags, const PdfPart* pdfPart) {
     const double width = page->getWidth();
     const double height = page->getHeight();
     if (!bgFlags.forceVisible && !page->isLayerVisible(0)) {
@@ -55,7 +55,10 @@ void BackgroundView::drawForPage(cairo_t* cr, ConstPageRef page, BackgroundFlags
         }
     } else if (pt.isPdfPage()) {
         if (bgFlags.showPDF) {
-            PdfBackgroundView(width, height, page->getPdfPageNr(), pdfCache).draw(cr);
+            if (!pdfPart) {
+                g_warning("BackgroundView::drawForPage: nobody has rendered the PDF of the page");
+            }
+            (pdfPart ? *pdfPart : PdfPart()).paintTo(cr, width, height);
             return;
         }
     } else if (bgFlags.showRuling) {

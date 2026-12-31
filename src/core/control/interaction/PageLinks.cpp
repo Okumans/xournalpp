@@ -76,12 +76,15 @@ public:
         if (!areas) {
             areas.emplace();
             const size_t pdfPageNr = page.getPdfPageNr();
-            const XojPdfPageSPtr pdfPage = pdfPageNr == npos ? nullptr : doc.getPdfPage(pdfPageNr);
+            XojPdfPageSPtr pdfPage;  // Asked for only if needed: it may have to wait for a render
             for (const Layer* layer: page.getLayersView()) {
-                if (!pdfPage || !layer->isVisible()) {
+                if (pdfPageNr == npos || !layer->isVisible()) {
                     continue;
                 }
                 for (const Element* e: layer->getElementsView()) {
+                    if (e->getLink() && !pdfPage && !(pdfPage = doc.getPdfPage(pdfPageNr))) {
+                        return std::nullopt;
+                    }
                     if (const auto words = e->getLink() ? xoj::pdf::wordsAbove(*e, *pdfPage) : std::nullopt) {
                         areas->push_back({xoj::view::UnderlineLook::line(*words), e->getLink()});
                     }

@@ -5,6 +5,7 @@
 #include <utility>    // for move
 
 #include "control/PdfCache.h"        // for PdfCache
+#include "control/PdfPageDrawing.h"  // for drawWithPdf
 #include "model/Document.h"          // for Document
 #include "model/XojPage.h"           // for XojPage
 #include "util/ElementRange.h"       // for parseSelection, format
@@ -42,17 +43,23 @@ xoj::popup::PageThumbnailGrid::Renderer makeRenderer(Document* doc, Settings* se
     }
     doc->unlock_shared();
 
-    auto view = std::make_shared<DocumentView>();
-    view->setPdfCache(cache.get());
-
-    return [doc, cache, view](size_t n, cairo_t* cr) {
-        doc->lock_shared();
-        if (n < doc->getPageCount()) {
-            if (ConstPageRef page = doc->getPage(n)) {
-                view->drawPage(page, cr, true);
-            }
-        }
-        doc->unlock_shared();
+    return [doc, cache](size_t n, cairo_t* cr) {
+        const auto page = [&]() -> ConstPageRef { return n < doc->getPageCount() ? doc->getPage(n) : nullptr; };
+        xoj::view::PdfPart pdf;
+        DocumentView view;
+        view.setPdfPart(&pdf);
+        // A thumbnail which is not drawn stays empty: nobody edits the pages as long as the dialog is open
+        (void)xoj::drawWithPdf(
+                *doc, cache, pdf,
+                [&] {
+                    const auto p = page();
+                    return p ? xoj::view::PdfPartRequest::of(*p, cr) : std::nullopt;
+                },
+                [&] {
+                    if (const auto p = page()) {
+                        view.drawPage(p, cr, true);
+                    }
+                });
     };
 }
 }  // namespace
