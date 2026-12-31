@@ -1,6 +1,6 @@
 #include "util/Json.h"
 
-#include <algorithm>  // for adjacent_find, sort
+#include <algorithm>  // for adjacent_find, find_if, sort
 #include <cerrno>     // for errno
 #include <cmath>      // for isfinite
 #include <cstdlib>    // for strtod
@@ -431,6 +431,11 @@ std::optional<std::string> write(const Value& value) {
         return std::nullopt;
     }
     return out;
+}
+
+const Value* find(const Object& object, std::string_view name) {
+    const auto it = std::find_if(object.begin(), object.end(), [name](const auto& m) { return m.name == name; });
+    return it == object.end() ? nullptr : &it->value;
 }
 
 }  // namespace xoj::json

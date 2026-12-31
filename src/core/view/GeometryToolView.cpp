@@ -46,7 +46,8 @@ Range GeometryToolView::getOverlayBounds() const {
 
 void GeometryToolView::drawTemporaryStroke(cairo_t* cr) const {
     if (geometryTool->getStroke()) {
-        auto context = xoj::view::Context::createDefault(cr, this->parent->getDpiScaleFactor());
+        auto context =
+                xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY, this->parent->getDpiScaleFactor());
         xoj::view::StrokeView strokeView(geometryTool->getStroke());
         strokeView.draw(context);
     }
