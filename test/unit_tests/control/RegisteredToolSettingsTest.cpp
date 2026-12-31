@@ -175,6 +175,22 @@ TEST(RegisteredToolSettings, ofAToolWhichIsNotThereStayInTheFile) {
     fs::remove_all(path.parent_path());
 }
 
+/// Black would take the place of the colour of the tool although nobody chose it
+TEST(RegisteredToolSettings, aButtonHasNoColorOfItsOwnUntilOneIsChosen) {
+    const auto path = newSettingsFile();
+    Settings settings(path);
+    Listener listener;
+    ToolHandler tools(&listener, &settings);
+    auto plain = add(tools);
+    tools.findTool(ID)->setColor(Color(0xff00ff00U));
+    settings.getButtonConfig(BUTTON_STYLUS_ONE)->setTool(ID, "Plain");
+    tools.loadButtonSettings();
+    ASSERT_TRUE(tools.pointActiveToolToButtonTool(BUTTON_STYLUS_ONE));
+    settings.getButtonConfig(BUTTON_STYLUS_ONE)->applyNoChangeSettings(&tools, BUTTON_STYLUS_ONE);
+    EXPECT_EQ(tools.getColor(), Color(0xff00ff00U));
+    fs::remove_all(path.parent_path());
+}
+
 TEST(RegisteredToolSettings, theToolInUseIsRestoredIfItIsThereInTime) {
     const auto path = newSettingsFile();
     {
