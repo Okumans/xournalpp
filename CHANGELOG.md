@@ -355,6 +355,9 @@ Changes of the Okumans/xournalpp fork:
   unavailable, and an audio recording starts only when the user asked for it.
   Scripts can query what they hold with `xoj.plugin.permissions()`. All 11
   shipped plugins now declare their permissions
+* Long documents open faster and need less memory: the sidebar makes page previews
+  only for the pages in and near its visible part. With the Tab key the page list
+  is entered at the current page
 
 ## 1.3.8
 

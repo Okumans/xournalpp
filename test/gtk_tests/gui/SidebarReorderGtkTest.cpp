@@ -168,6 +168,57 @@ TEST(SidebarAutoScrollTest, dropLineIsRecomputedWhileTheListScrolls) {
     runMainLoop(30);
 }
 
+/// Shows a drop line across the list at the pointer
+struct LineClient: RecordingClient {
+    std::optional<SidebarReorderDnd::Line> getDropLine(const GValue*, double, double y) const override {
+        return SidebarReorderDnd::Line{10, y, 90, y};
+    }
+};
+
+/// Cairo takes no picture higher than 32767 pixels, and GTK 4.14 ends the program if one is asked for
+TEST(SidebarDropLineTest, theWidgetOfTheLineDoesNotGrowWithTheList) {
+    if (!gtk_init_check() || gdk_display_get_default() == nullptr) {
+        GTEST_SKIP() << "Requires a GTK display";
+    }
+    GtkWidget* window = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(window), 200, 300);
+    GtkWidget* scroller = gtk_scrolled_window_new();
+    gtk_window_set_child(GTK_WINDOW(window), scroller);
+    GtkWidget* list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget* item = gtk_label_new("item");
+    gtk_widget_set_size_request(item, -1, 100000);
+    gtk_box_append(GTK_BOX(list), item);
+    LineClient client;
+    {
+        const SidebarReorderDnd dnd(GTK_SCROLLED_WINDOW(scroller), list, G_TYPE_INT, client);
+        GtkWidget* line = gtk_widget_get_next_sibling(list);
+        gtk_window_present(GTK_WINDOW(window));
+        runMainLoop();
+        EXPECT_FALSE(gtk_widget_get_mapped(line));
+
+        const Drag drag(item);
+        const FoundController target = findController(gtk_widget_get_parent(list), GTK_TYPE_DROP_TARGET);
+        ASSERT_TRUE(target);
+        for (const double y: {150.0, 200.0}) {
+            GdkDragAction action{};
+            g_signal_emit_by_name(target.controller, "motion", 20.0, y, &action);
+            runMainLoop(30);
+            EXPECT_TRUE(gtk_widget_get_mapped(line));
+            const auto bounds = boundsIn(line, gtk_widget_get_parent(list));
+            EXPECT_LE(bounds.origin.x, 7.5F);
+            EXPECT_GE(bounds.origin.x + bounds.size.width, 92.5F);
+            EXPECT_LE(bounds.origin.y, static_cast<float>(y) - 2.5F);
+            EXPECT_GE(bounds.origin.y + bounds.size.height, static_cast<float>(y) + 2.5F);
+            EXPECT_LE(bounds.size.height, 20);
+        }
+        g_signal_emit_by_name(target.controller, "leave");
+        runMainLoop(30);
+        EXPECT_FALSE(gtk_widget_get_mapped(line));
+    }
+    gtk_window_destroy(GTK_WINDOW(window));
+    runMainLoop(30);
+}
+
 class SidebarReorderGtkTest: public SidebarGtkFixture {
 protected:
     void ctrlSpace(int page) { pressKey(card(page), GDK_KEY_space, GDK_CONTROL_MASK); }
@@ -178,8 +229,7 @@ protected:
     std::vector<size_t> marked(const char* cssClass) const {
         std::vector<size_t> res;
         for (size_t i = 0; i < control->getDocument()->getPageCount(); ++i) {
-            GtkWidget* box = gtk_flow_box_child_get_child(GTK_FLOW_BOX_CHILD(card(static_cast<int>(i))));
-            if (gtk_widget_has_css_class(box, cssClass)) {
+            if (gtk_widget_has_css_class(cardBox(card(static_cast<int>(i))), cssClass)) {
                 res.push_back(i);
             }
         }
@@ -323,6 +373,56 @@ TEST_F(SidebarReorderGtkTest, pageDragDoesNothingOnceThePagesWereRenumbered) {
     const auto first = boundsIn(card(0), scroller);
     EXPECT_TRUE(dragAndDrop(card(1), scroller, first.origin.x + 4, first.origin.y + 4));
     EXPECT_EQ(pages().front(), before[1]);
+}
+
+/// The dragged pages are dimmed. A drag goes on while the pages change
+TEST_F(SidebarReorderGtkTest, theDraggedPagesStayDimmedWhereverTheyGo) {
+    using Cards = std::vector<size_t>;
+    makeVisiblePages(5);
+    const auto insertAtTheFront = [this] {
+        control->getPageBackgroundChangeController()->insertNewPage(0, false);
+        runMainLoop();
+    };
+    {
+        const Drag drag(card(1));
+        ASSERT_TRUE(drag.content);
+        ASSERT_EQ(marked("dnd-dragging"), Cards{1});
+        insertAtTheFront();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{2});
+        control->getPageController().movePages({5}, 0);
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{3});
+        control->getPageController().deletePages({0});
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{2});
+        control->getPageController().deletePages({2});
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{}) << "the dragged page is gone";
+    }
+    ASSERT_EQ(control->getDocument()->getPageCount(), 4U);
+    control->getScrollHandler()->jumpToPage(1);
+    control->firePageSelected(size_t{1});
+    runMainLoop();
+    ctrlSpace(3);  // Beside the current page
+    ASSERT_EQ(selected(), (Cards{1, 3}));
+    {
+        const Drag drag(card(1));
+        ASSERT_TRUE(drag.content);
+        ASSERT_EQ(marked("dnd-dragging"), (Cards{1, 3}));
+        control->getPageController().movePages({3}, 0);
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), (Cards{0, 2})) << "the last one went before the other";
+        insertAtTheFront();
+        EXPECT_EQ(marked("dnd-dragging"), (Cards{1, 3}));
+    }
+    EXPECT_EQ(marked("dnd-dragging"), Cards{}) << "after the drag";
+    {
+        const Drag drag(card(1));
+        ASSERT_TRUE(drag.content);
+        control->fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+        runMainLoop();
+        EXPECT_EQ(marked("dnd-dragging"), Cards{}) << "another document";
+    }
 }
 
 /// A layer drag names a layer number of one page
@@ -481,7 +581,7 @@ TEST_F(SidebarReorderGtkTest, goingToAPageOutsideTheSelectionClearsIt) {
     EXPECT_EQ(selected(), (std::vector<size_t>{0, 1}));
     control->firePageSelected(size_t{3});
     EXPECT_TRUE(selected().empty());
-    EXPECT_FALSE(gtk_widget_has_css_class(gtk_flow_box_child_get_child(GTK_FLOW_BOX_CHILD(card(0))), "is-selected"));
+    EXPECT_FALSE(gtk_widget_has_css_class(cardBox(card(0)), "is-selected"));
 }
 
 TEST_F(SidebarReorderGtkTest, hiddenSelectionDoesNotCount) {
@@ -546,10 +646,14 @@ TEST_F(SidebarReorderGtkTest, theCurrentPageChangedWhileHiddenIsInViewOnceShown)
 
     GtkWidget* scroller = scrollerOf(flowBox());
     waitFor([&] {
+        if (!card(19)) {
+            return false;
+        }
         const graphene_rect_t card19 = boundsIn(card(19), scroller);
         return gtk_widget_get_height(scroller) > 0 && card19.size.height > 0 && card19.origin.y >= -1 &&
                card19.origin.y + card19.size.height <= gtk_widget_get_height(scroller) + 1;
     });
+    ASSERT_TRUE(card(19));
     const graphene_rect_t bounds = boundsIn(card(19), scroller);
     EXPECT_GE(bounds.origin.y, -1);
     EXPECT_LE(bounds.origin.y + bounds.size.height, gtk_widget_get_height(scroller) + 1);

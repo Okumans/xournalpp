@@ -29,10 +29,13 @@ public:
 
 public:
     /**
-     * Remove source, e.g. if a page is removed they don't need to repaint.
-     * Blocks until all jobs that could be using the source have finished.
+     * Remove source, e.g. if a page is removed they don't need to repaint. A job which is running already goes on,
+     * without its source: see PreviewJob. Nobody waits for it.
      */
     void removeSidebar(SidebarPreviewBaseEntry* preview);
+    /**
+     * The same, but blocks until all jobs that could be using the source have finished.
+     */
     void removePage(XojPageView* view);
 
     /**
@@ -57,7 +60,7 @@ private:
     /**
      * Remove source, e.g. if a page is removed they don't need to repaint
      */
-    void removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask = true);
+    void removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask);
 
     void removeQueuedPreloadPage(XojPageView* view);
 

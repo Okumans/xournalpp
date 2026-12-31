@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <tuple>  // for ignore
 
 #include "control/Control.h"
 #include "control/settings/Settings.h"
 #include "gui/sidebar/previews/page/SidebarPreviewPages.h"
+#include "gui/widgets/LazyFlowBox.h"
 #include "model/XojPage.h"
 #include "util/PlaceholderString.h"
 #include "util/i18n.h"
@@ -68,10 +70,8 @@ SidebarPreviewPageEntry::SidebarPreviewPageEntry(SidebarPreviewPages* sidebar, c
     gtk_widget_set_halign(this->numberLabel, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(this->cardBox), this->numberLabel);
 
-    this->flowChild = gtk_flow_box_child_new();
-    gtk_widget_add_css_class(this->flowChild, "page-preview-item");
-    gtk_widget_set_focusable(this->flowChild, TRUE);
-    gtk_flow_box_child_set_child(GTK_FLOW_BOX_CHILD(this->flowChild), this->cardBox);
+    this->item.reset(xoj::widgets::LazyFlowBox::newItem(this->cardBox), xoj::util::adopt);
+    gtk_widget_add_css_class(this->item.get(), "page-preview-item");
 
     // Size now that the subclass vtable is live
     updateSize();
@@ -79,31 +79,25 @@ SidebarPreviewPageEntry::SidebarPreviewPageEntry(SidebarPreviewPages* sidebar, c
     updateA11y();
 }
 
-SidebarPreviewPageEntry::~SidebarPreviewPageEntry() {
-    if (this->flowChild) {
-        if (GtkWidget* parent = gtk_widget_get_parent(this->flowChild); parent && GTK_IS_FLOW_BOX(parent)) {
-            gtk_flow_box_remove(GTK_FLOW_BOX(parent), this->flowChild);
-        }
-        this->flowChild = nullptr;
-    }
+namespace {
+double miniatureZoom(const XojPage& page, double maxZoom) {
+    return std::min({maxZoom, MAX_PAGE_THUMB_W / std::max(1.0, page.getWidth()),
+                     MAX_PAGE_THUMB_H / std::max(1.0, page.getHeight())});
 }
+}  // namespace
 
-double SidebarPreviewPageEntry::getPreviewZoom() const {
-    const double baseZoom = this->sidebar->getZoom();
-    const double w = std::max(1.0, this->page->getWidth());
-    const double h = std::max(1.0, this->page->getHeight());
-    return std::min({baseZoom, MAX_PAGE_THUMB_W / w, MAX_PAGE_THUMB_H / h});
+double SidebarPreviewPageEntry::getPreviewZoom() const { return miniatureZoom(*this->page, this->sidebar->getZoom()); }
+
+auto SidebarPreviewPageEntry::miniatureSize(const XojPage& page, double maxZoom) -> xoj::widgets::FlowLayout::Size {
+    return imageSize(page, miniatureZoom(page, maxZoom));
 }
 
 void SidebarPreviewPageEntry::updateSize() {
     SidebarPreviewBaseEntry::updateSize();
-    {
-        std::lock_guard lock(this->drawingMutex);
-        this->miniature = {};
-    }
+    std::ignore = this->picture->exchange({});
 }
 
-GtkWidget* SidebarPreviewPageEntry::getWidget() const { return this->flowChild; }
+GtkWidget* SidebarPreviewPageEntry::getWidget() const { return this->item.get(); }
 
 auto SidebarPreviewPageEntry::getRenderType() const -> PreviewRenderType { return RENDER_TYPE_PAGE_PREVIEW; }
 
@@ -168,13 +162,13 @@ void SidebarPreviewPageEntry::updateNumberingStyle() {
 }
 
 void SidebarPreviewPageEntry::updateA11y() {
-    if (!this->flowChild) {
+    if (!this->item) {
         return;
     }
     const std::string label = this->current ? FS(_F("Page {1}, current page") % (this->index + 1)) :
                                               FS(_F("Page {1}") % (this->index + 1));
-    gtk_accessible_update_property(GTK_ACCESSIBLE(this->flowChild), GTK_ACCESSIBLE_PROPERTY_LABEL, label.c_str(), -1);
-    gtk_accessible_update_state(GTK_ACCESSIBLE(this->flowChild), GTK_ACCESSIBLE_STATE_SELECTED,
+    gtk_accessible_update_property(GTK_ACCESSIBLE(this->item.get()), GTK_ACCESSIBLE_PROPERTY_LABEL, label.c_str(), -1);
+    gtk_accessible_update_state(GTK_ACCESSIBLE(this->item.get()), GTK_ACCESSIBLE_STATE_SELECTED,
                                 this->current || this->multiSelected, -1);
 }
 

@@ -8,8 +8,10 @@
  */
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -112,7 +114,7 @@ TEST_F(SidebarPreviewTeardownGtkTest, aReplacedPictureIsReleasedByTheUiThread) {
     EXPECT_EQ(release.by, std::this_thread::get_id());
 }
 
-// The destructor of the base class waits for the job, when what a subclass overrides is gone already
+// The entry may go away while its job runs
 TEST_F(SidebarPreviewTeardownGtkTest, jobsAskTheEntryOnTheUiThreadOnly) {
     SidebarPreviewPages sidebarPages(control.get());
     ProbeEntry entry(&sidebarPages, control->getDocument()->getPage(0));
@@ -150,6 +152,70 @@ TEST_F(SidebarPreviewTeardownGtkTest, theJobOfADeletedLayerLeavesTheMiniatureAlo
     control->getScheduler()->addRepaintSidebar(&entry);
     runMainLoop(300);  // The picture must not change: give the job the time to run
     EXPECT_EQ(centreOf(entry.getMiniature().surface.get()), 0xff0000U);
+}
+
+/// Holds the document, so that a job which draws a page of it does not come to its end
+class HeldDocument {
+public:
+    explicit HeldDocument(Document& doc):
+            thread([this, &doc] {
+                doc.lock();
+                held.set_value();
+                released = release.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+                doc.unlock();
+            }) {
+        held.get_future().wait();
+    }
+    ~HeldDocument() { letGo(); }
+    /// Returns false if whoever calls this has waited for the document
+    bool letGo() {
+        if (thread.joinable()) {
+            release.set_value();
+            thread.join();
+        }
+        return released;
+    }
+
+private:
+    std::promise<void> held;
+    std::promise<void> release;
+    bool released = false;
+    std::thread thread;
+};
+
+/// Scrolling drops cards whose pages are being drawn
+TEST_F(SidebarPreviewTeardownGtkTest, anEntryGoesAwayWithoutWaitingForItsJobAndTheNextOneGetsThePicture) {
+    const PoisonFreedMemory poison;
+    SidebarPreviewPages sidebarPages(control.get());
+    const PageRef page = control->getDocument()->getPage(0);
+    auto* scheduler = control->getScheduler();
+    const auto isTaken = [&](SidebarPreviewBaseEntry* entry) {
+        return waitFor([&] { return !scheduler->existsSource(entry, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH); });
+    };
+    runMainLoop();
+
+    HeldDocument hold(*control->getDocument());
+    auto entry = std::make_unique<ProbeEntry>(&sidebarPages, page);
+    scheduler->addRepaintSidebar(entry.get());
+    ASSERT_TRUE(isTaken(entry.get()));
+    const auto picture = entry->getPicture();
+    entry.reset();
+    ASSERT_TRUE(hold.letGo()) << "the entry has waited for its job";
+    EXPECT_TRUE(waitFor([&] { return picture->isUpToDate(picture->get()); }));
+
+    ProbeEntry next(&sidebarPages, page);
+    next.takePicture(picture);
+    EXPECT_EQ(next.getMiniature().surface.get(), picture->get().surface.get());
+
+    // The page changes while an older state of it is being drawn: that picture is an old one whenever it is finished
+    HeldDocument again(*control->getDocument());
+    scheduler->addRepaintSidebar(&next);
+    ASSERT_TRUE(isTaken(&next));
+    auto* before = picture->get().surface.get();
+    picture->contentChanged();
+    ASSERT_TRUE(again.letGo());
+    EXPECT_TRUE(waitFor([&] { return picture->get().surface.get() != before; }));
+    EXPECT_FALSE(picture->isUpToDate(picture->get()));
 }
 
 }  // namespace
