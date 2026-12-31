@@ -15,32 +15,41 @@
 #include <string>      // for string
 #include <vector>      // for vector
 
+#include "OutputSink.h"  // for OutputSink
 #include "filesystem.h"  // for path
 
 /**
- * Started without a shell. Its output is read while it runs, up to MAX_OUTPUT bytes of each stream; the rest is read
- * and thrown away, so that a program which writes a lot is not held up. It gets a process group of its own (a job
- * object on Windows), so that what it starts ends with it when it is killed.
+ * Started without a shell. Its output is read while it runs, up to CollectedOutput::MAX bytes of each stream; the rest
+ * is read and thrown away, so that a program which writes a lot is not held up. What it starts ends with it when it is
+ * killed (ProcessTree).
  */
 class BackgroundProcess final {
 public:
-    static constexpr size_t MAX_OUTPUT = 4 * 1024 * 1024;
-    /// How long what a program left behind may go on writing to its output, once the program itself has ended
+    /**
+     * How long what a program left behind may go on writing to its output, once the program itself has ended. Only time
+     * in which it is read counts
+     */
     static constexpr unsigned DRAIN_MS = 1000;
+    /// How long a program which was asked to end with stop() has for it
+    static constexpr unsigned STOP_MS = 2000;
 
     struct Request {
         std::vector<std::string> argv;     ///< The program and its arguments
         std::optional<std::string> input;  ///< Written to its input, which is closed then; without it, it is empty
         fs::path folder;                   ///< The working folder
+        /// Where the output and the errors go. nullptr: they are collected for the result
+        std::shared_ptr<OutputSink> out;
+        std::shared_ptr<OutputSink> err;
     };
 
     struct Result {
-        std::optional<int> code;    ///< The exit code, if it ended by itself
-        std::optional<int> signal;  ///< The signal which ended it, if one did
-        std::string out;
-        std::string err;
+        std::optional<int> code;         ///< The exit code, if it ended by itself
+        std::optional<int> signal;       ///< The signal which ended it, if one did
+        std::optional<std::string> out;  ///< Not there if it was given to a sink of the request
+        std::optional<std::string> err;
         bool outTruncated = false;
         bool errTruncated = false;
+        bool stopped = false;  ///< stop() was called before this: output may be missing
     };
 
     using Done = std::function<void(Result)>;
@@ -55,6 +64,15 @@ public:
     ~BackgroundProcess();
     BackgroundProcess(const BackgroundProcess&) = delete;
     BackgroundProcess& operator=(const BackgroundProcess&) = delete;
+
+    /**
+     * Asks the program and all it started to end, and kills after STOP_MS what is left of them. What they write from
+     * now on is thrown away. `done` is called as always, once nothing of them is left and nothing holds the output.
+     * Does nothing after the first call, or once `done` was called
+     */
+    void stop();
+    /// Reads on, where a sink wanted no more and wants more now
+    void resume();
 
 private:
     struct State;

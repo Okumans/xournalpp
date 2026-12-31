@@ -41,10 +41,10 @@
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
-#include "BackgroundProcess.h"  // for BackgroundProcess
 #include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
-#include "filesystem.h"  // for path
+#include "ScriptProcess.h"  // for ScriptProcess
+#include "filesystem.h"     // for path
 
 extern "C" {
 #include <lua.h>  // for lua_State, lua_close
@@ -340,14 +340,19 @@ public:
 
     bool isAtProcessLimit() const { return processes.size() >= MAX_PROCESSES; }
     /**
-     * @param onDone may be empty
      * @return the number of the process, for cancelProcess(). 0, with the reason in `error`, if it cannot be started,
      * or without one while the plugin is closing
      */
-    int startProcess(const BackgroundProcess::Request& request, std::shared_ptr<const LuaFunction> onDone,
+    int startProcess(const BackgroundProcess::Request& request, xoj::plugin::ScriptProcess::Functions functions,
                      std::string& error);
     /// Kills it. Does nothing for a process which is not there
     void cancelProcess(int process) { processes.erase(process); }
+    /// Asks it to end; its onDone is called. Does nothing for a process which is not there
+    void stopProcess(int process) {
+        if (const auto it = processes.find(process); it != processes.end()) {
+            it->second->stop();
+        }
+    }
 
     /// Shows a short message of this plugin
     void showToast(std::string text);
@@ -437,7 +442,6 @@ private:
     /// Runs `fn` from the main loop when that may be so again. `source` is what is waited with, if with any
     void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
     void fireTimer(int timer);
-    void deliverProcess(int process);
     /// runProtected() with the time which a callback has
     bool runCallback(int nargs, bool report);
     /**
@@ -487,13 +491,7 @@ private:
     };
     std::map<int, Timer> timers;  ///< By their number
     int lastTimer = 0;
-    struct Process {
-        std::shared_ptr<const LuaFunction> onDone;
-        std::unique_ptr<BackgroundProcess> running;       ///< Kills the program when destroyed
-        std::optional<BackgroundProcess::Result> result;  ///< Which waits to be told
-        xoj::util::GSourceURef retry;
-    };
-    std::map<int, Process> processes;  ///< By their number
+    std::map<int, std::unique_ptr<xoj::plugin::ScriptProcess>> processes;  ///< By their number
     int lastProcess = 0;
     std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
     int lastFieldGroup = 0;

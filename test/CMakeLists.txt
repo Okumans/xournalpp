@@ -104,6 +104,15 @@ foreach (test-target test-units test-gtk-integration)
             "$<$<AND:$<CONFIG:RelWithDebInfo>,$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>>:-O0>")
 endforeach ()
 
+# The program which the tests of plugins run, instead of programs of others
+pkg_check_modules(TalkerModules REQUIRED IMPORTED_TARGET "gio-2.0")
+add_executable (talker EXCLUDE_FROM_ALL helpers/talker.cpp)
+target_compile_features(talker PRIVATE cxx_std_20)
+target_link_libraries (talker PRIVATE PkgConfig::TalkerModules)
+set_target_properties(talker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_dependencies(test-units talker)
+add_dependencies(test-gtk-integration talker)
+
 ###############################################################################
 # Discover and Register Tests
 ###############################################################################

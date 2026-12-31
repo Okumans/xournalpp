@@ -309,6 +309,12 @@ Changes of the Okumans/xournalpp fork:
   `xoj.toast(text)` shows a short message of plain text. Like events, their
   callbacks have 200 ms, wait while a job or a gesture runs, and their changes
   carry the plugin's id as `origin`
+* For plugin authors: the output of a program can be read while it runs:
+  `onLine`, `onOutput` and `onErrorLine` of `xoj.process.run`, and
+  `process:stop()`, which ends the program and still calls `onDone`. An option of
+  `xoj.process.run` which does not exist is now an error
+* The programs which plugins run end with Xournal++ also when its terminal is
+  closed, and after a bus error the open document is saved for recovery
 * For plugin authors: `xoj.document` reads and changes the whole document, for
   plugins with `api=2` (it may still change). Pages, layers and elements are
   handles which stay right after undo and redo and say so when the thing is gone:
