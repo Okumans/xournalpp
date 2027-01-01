@@ -22,10 +22,13 @@
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "plugin/PluginPermissions.h"
+#include "plugin/ScriptFiles.h"
 #include "plugin/ScriptJob.h"
+#include "util/LeavableThread.h"
 
 #include "InstalledPluginFixture.h"
 #include "LuaApiFixture.h"
+#include "TempDir.h"
 #include "WaitFor.h"
 
 #ifdef ENABLE_PLUGINS
@@ -472,6 +475,50 @@ TEST_F(InstalledPluginJobTest, loadingThePluginAgainEndsItsJob) {
     EXPECT_EQ(job.end, End::CANCELLED);
     EXPECT_EQ(output(), (Lines{"loaded", "unloaded", "loaded"}));
     EXPECT_FALSE(plugin().hasJob());
+}
+
+/// Whoever starts the job owns its files, by what it is told when the job is over
+TEST_F(InstalledPluginJobTest, theFilesOfAJobGoWithIt) {
+    const xoj::test::TempDir temp;
+    const auto left = [&]() {
+        xoj::util::LeavableThread::joinLeft();
+        return std::distance(fs::directory_iterator(temp.path()), {});
+    };
+    size_t written = 0;
+    const auto work = [&]() {
+        std::string error;
+        auto files = xoj::plugin::ScriptFiles::create(temp.path(), {}, error);
+        ASSERT_TRUE(files) << error;
+        xoj::plugin::ScriptFiles::open(plugin().getLuaState());
+        PluginJob how;
+        how.arguments = [files](lua_State* L) {
+            lua_pushliteral(L, "a.txt");
+            files->pushFile(L, lua_gettop(L));
+            lua_remove(L, -2);
+            return 1;
+        };
+        how.done = [files](End, const std::string&) {};
+        files.reset();
+        job = {};
+        ASSERT_TRUE(job.start(plugin(), "work", std::move(how)));
+        ++written;
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == written; }));
+        EXPECT_EQ(left(), 2);  // The folder and its lock
+    };
+    install(R"LUA(
+        function work(file) file:write('x') report(file.size == 1 and 'written') while not stop do end end
+        function onUnload() report('unloaded') end)LUA");
+    work();
+    plugin().failJob("x");
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return job.end == End::FAILED; }));
+    EXPECT_EQ(left(), 0);
+    work();
+    plugin().cancelJob();
+    EXPECT_EQ(left(), 0);
+    work();
+    controller().setOn("calltest", false);
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return output().back() == "unloaded"; }));
+    EXPECT_EQ(left(), 0);
 }
 
 /// Without Control::quit(), which ends the background work first. The one who is told would find half a Control
