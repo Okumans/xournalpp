@@ -25,6 +25,7 @@
 #include "gui/MainWindow.h"
 #include "gui/blocks/AreaPaint.h"
 #include "gui/blocks/DrawingArea.h"
+#include "gui/widgets/HeldKeys.h"
 #include "model/Drawing.h"
 #include "plugin/Plugin.h"
 
@@ -1069,6 +1070,84 @@ TEST_F(PluginDrawingInput, overlaySurvivesResizeWhenDrawReturnsEmptyAndClearsOnT
             << "overlay must be cleared on theme change";
     g_signal_emit_by_name(click, "released", 1, 20.0, 20.0);
     settle();
+}
+
+/// Cancelling a drag whose press has not run yet or failed must still re-run hover when pointer is inside
+TEST_F(PluginDrawingInput, cancelBeforePressOrAfterFailedPressRestoresHover) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          hover = function(e)
+              report(('hover %.0f,%.0f'):format(e.x, e.y))
+              return { { kind = 'shape', shape = 'rectangle', x = 5, y = 5, width = 10, height = 10, fill = 'blue' } }
+          end,
+          press = function()
+              report('press-fail')
+              error('boom')
+          end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(motion && click);
+
+    // 1. Hover shows overlay
+    g_signal_emit_by_name(motion, "motion", 30.0, 40.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 1 && area::areaOverlayTexture(w); }, 3));
+
+    // 2. Press followed synchronously by Escape (before press runs): overlay was cleared on press, hover must come back
+    g_signal_emit_by_name(click, "pressed", 1, 30.0, 40.0);
+    EXPECT_EQ(area::areaOverlayTexture(w), nullptr);
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 2 && area::areaOverlayTexture(w); }, 3))
+            << "hover must re-run after cancelling a drag before press ran";
+
+    // 3. Press runs and fails, then Escape cancels drag: hover must come back too
+    g_signal_emit_by_name(click, "pressed", 1, 30.0, 40.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press-fail") == 1; }, 3));
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 3 && area::areaOverlayTexture(w); }, 3))
+            << "hover must re-run after cancelling a drag whose press failed";
+    destroyMessageDialogs();
+}
+
+/// HeldKeys tracks non-printable keys (arrows, F-keys) as well as Enter/space and letters
+TEST_F(PluginDrawingInput, heldKeysTracksAllKeys) {
+    GtkWidget* win = gtk_window_new();
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+    xoj::gui::HeldKeys::watch(box);
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(box); }, 3));
+
+    GtkEventController* heldCtrl = findController(win, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(heldCtrl);
+    gboolean handled = FALSE;
+    // First press of Left (keycode 113) is not a repeat; second press before release is a repeat
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_Left, 113U, GdkModifierType(0), &handled);
+    EXPECT_FALSE(xoj::gui::HeldKeys::isRepeat(box, GDK_KEY_Left, 113U));
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_Left, 113U, GdkModifierType(0), &handled);
+    EXPECT_TRUE(xoj::gui::HeldKeys::isRepeat(box, GDK_KEY_Left, 113U));
+    g_signal_emit_by_name(heldCtrl, "key-released", GDK_KEY_Left, 113U, GdkModifierType(0));
+    EXPECT_FALSE(xoj::gui::HeldKeys::isRepeat(box, GDK_KEY_Left, 113U));
+
+    // F5 and Shift-changed keyval on same hardware keycode are tracked too
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_F5, 71U, GdkModifierType(0), &handled);
+    EXPECT_FALSE(xoj::gui::HeldKeys::isRepeat(box, GDK_KEY_F5, 71U));
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_F5, 71U, GdkModifierType(0), &handled);
+    EXPECT_TRUE(xoj::gui::HeldKeys::isRepeat(box, GDK_KEY_F5, 71U));
+    g_signal_emit_by_name(heldCtrl, "key-released", GDK_KEY_F5, 71U, GdkModifierType(0));
+
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_a, 38U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_A, 38U, GDK_SHIFT_MASK, &handled);
+    EXPECT_TRUE(xoj::gui::HeldKeys::isRepeat(box, GDK_KEY_A, 38U));
+    g_signal_emit_by_name(heldCtrl, "key-released", GDK_KEY_A, 38U, GDK_SHIFT_MASK);
+    EXPECT_FALSE(xoj::gui::HeldKeys::isRepeat(box, GDK_KEY_a, 38U));
+
+    EXPECT_TRUE(xoj::gui::HeldKeys::isPress(GDK_KEY_Return));
+    EXPECT_TRUE(xoj::gui::HeldKeys::isPress(GDK_KEY_space));
+    EXPECT_FALSE(xoj::gui::HeldKeys::isPress(GDK_KEY_Left));
+    gtk_window_destroy(GTK_WINDOW(win));
 }
 
 #ifndef _WIN32

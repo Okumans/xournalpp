@@ -269,6 +269,9 @@ void AreaDrag::cancel(bool reset, std::shared_ptr<const AreaPainter> overridePai
     // If press itself has not run yet, drop it cleanly: cancel(g) is only for a drag whose press ran
     if (queue.eraseDrag(id) || failedDrags.erase(id) > 0 || !dragTables.contains(id)) {
         queue.flushPendingError(host.painter());
+        if (hooks.onDragEnded) {
+            hooks.onDragEnded();
+        }
         return;
     }
 
