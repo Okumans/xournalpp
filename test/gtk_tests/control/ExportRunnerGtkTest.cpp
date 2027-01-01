@@ -303,7 +303,9 @@ TEST_F(ExportRunnerGtk, theBarNamesTheExportShowsProgressTooltipAndCancelsIt) {
     pump();
     EXPECT_STREQ(barText(), "Exporting \"notes.txt\": Working");
 
-    // Clicking Cancel says "Cancelling…", returns focus to the canvas immediately (K3), and ignores late progress
+    // Clicking Cancel says "Cancelling…", returns focus to the canvas when sensitive (K3 / F-4b), and ignores late
+    // progress. While Control::block() is active in F-4a, XournalppCursor keeps the canvas insensitive until unblock().
+    gtk_widget_set_sensitive(window->getXournal()->getWidget(), true);
     gtk_widget_grab_focus(byId("btCancelExport"));
     g_signal_emit_by_name(byId("btCancelExport"), "clicked");
     EXPECT_EQ(format->cancels, 1);
@@ -479,8 +481,8 @@ TEST_F(ExportRunnerGtk, aCancelledExportOfABuiltInFormatLeavesTheOldFilesAsTheyW
                 continue;
             }
             const bool pages = builtin->getCapabilities().pageRanges;
-            // At once, and after the first page
-            for (const size_t steps: pages ? std::vector<size_t>{0, 1} : std::vector<size_t>{0}) {
+            // At once, and after the first page (exercises beforeReplace() on XML formats too)
+            for (const size_t steps: {size_t(0), size_t(1)}) {
                 SCOPED_TRACE(std::string(builtin->getId()) + " after " + std::to_string(steps));
                 auto parameters = xoj::test::exportParameters(control.get(), builtin->getId());
                 parameters->pdfExportBackend = backend;
@@ -497,7 +499,7 @@ TEST_F(ExportRunnerGtk, aCancelledExportOfABuiltInFormatLeavesTheOldFilesAsTheyW
                 for (const auto& name: before) {
                     EXPECT_EQ(content(dir / name), "old") << name;
                 }
-                if (steps == 1) {
+                if (steps == 1 && pages) {
                     EXPECT_EQ(listener.told, 1U) << "it went on after it was cancelled";
                     EXPECT_EQ(listener.lastDetail, "page 1 of 3") << "built-in page formats tell the page count";
                 }
@@ -594,7 +596,7 @@ TEST_F(ExportRunnerGtk, aFormatWhichAsksForItSuggestsANameOfNoFile) {
 TEST_F(ExportRunnerGtk, exportDialogPassesSuggestedNameToTheFileChooser) {
     addFormat();
     control->getDocument()->setFilepath(dir / "lab.xopp");
-    std::ofstream(dir / "lab.txt") << "existing";
+    std::ofstream(dir / "lab_annotated.txt") << "existing";
 
     control->exportAs();
     pump();
@@ -614,7 +616,7 @@ TEST_F(ExportRunnerGtk, exportDialogPassesSuggestedNameToTheFileChooser) {
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     char* name = gtk_file_chooser_get_current_name(GTK_FILE_CHOOSER(chooser));
     ASSERT_NE(name, nullptr);
-    EXPECT_STREQ(name, "lab-2.txt") << "the export dialog did not pass the suggested unused name";
+    EXPECT_STREQ(name, "lab_annotated-2.txt") << "the export dialog did not pass the suggested unused name";
     g_free(name);
     gtk_dialog_response(GTK_DIALOG(chooser), GTK_RESPONSE_CANCEL);
     G_GNUC_END_IGNORE_DEPRECATIONS
@@ -635,6 +637,7 @@ TEST_F(ExportRunnerGtk, theDialogShowsTheFieldsOfAFormatAndRemembersThemInSettin
         });
     };
     const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
+    control->getSettings()->save();  // Start clean so flush() below only writes if ExportDialog marks settings dirty
 
     std::unique_ptr<ExportParameters> result;
     {
@@ -671,8 +674,7 @@ TEST_F(ExportRunnerGtk, theDialogShowsTheFieldsOfAFormatAndRemembersThemInSettin
     ASSERT_NE(value, nullptr);
     EXPECT_EQ(std::get<bool>(value->data), true);
 
-    // Must be persisted to settings.xml (not only in memory) (Fault 11)
-    control->getSettings()->save();
+    // Must be persisted to settings.xml by ExportDialog marking settings dirty (Fault 11)
     control->getSettings()->flush();
     Settings reloaded(Util::getConfigFile("settings.xml"));
     reloaded.load();
@@ -691,6 +693,7 @@ TEST_F(ExportRunnerGtk, enterInAFieldOfAFormatExports) {
     format->customOptions = {field("text", "prefix", "Prefix")};
     addFormat();
     const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
+    control->getSettings()->save();  // Start clean so flush() below only writes if ExportDialog marks settings dirty
 
     std::unique_ptr<ExportParameters> result;
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(
@@ -846,6 +849,7 @@ TEST_F(ExportRunnerGtk, theDialogRefusesInvalidFormatOptions) {
     format->customOptions = {std::move(checked)};
     addFormat();
     const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
+    control->getSettings()->save();  // Start clean so flush() below only writes if ExportDialog marks settings dirty
 
     std::unique_ptr<ExportParameters> result;
     {
