@@ -420,8 +420,12 @@ show()
 TEST_F(PluginMessages, aNarrowerPanelKeepsTheEndAndAllInside) {
     startChat("fill(80)");
     ASSERT_TRUE(waitForAll(80));
+    setWidth(320);
+    settle();
+    const int wide = gtk_widget_get_width(column());
     setWidth(180);
     settle();
+    ASSERT_LT(gtk_widget_get_width(column()), wide);
     EXPECT_EQ(distanceToEnd(), 0);
     const float width = static_cast<float>(gtk_widget_get_width(column()));
     for (GtkWidget* m: messages()) {
@@ -698,9 +702,11 @@ TEST_F(PluginMessages, afterANewWidthTheRowsOutOfSightAreMeasuredAgain) {
     startChat("fill(60)");
     ASSERT_TRUE(waitForAll(60));
     settle();
-    setWidth(180);
+    const int before = gtk_widget_get_width(column());
+    setWidth(320);
     settle();
     runMainLoop(200);
+    ASSERT_GT(gtk_widget_get_width(column()), before + 50);
     const double upper = gtk_adjustment_get_upper(scroll());
     EXPECT_NEAR(heightAfterSeeingAll(), upper, 2);
 }
