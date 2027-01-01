@@ -9,6 +9,7 @@
 #include <poppler.h>
 
 #include "pdf/popplerapi/PopplerGlibPage.h"
+#include "pdf/popplerapi/PopplerRelease.h"
 
 // Compare the pre-cache algorithm against the current helper on identical
 // coordinates. This is a microbenchmark, not an end-to-end UI speedup claim.
@@ -22,7 +23,8 @@ TEST(PdfTextHitBenchmark, repeatedPointerQueries) {
     auto* page = poppler_document_get_page(document, 0);
     ASSERT_NE(page, nullptr);
     {
-        PopplerGlibPage cached(page, document, std::make_shared<std::mutex>());
+        auto mutex = std::make_shared<std::mutex>();
+        PopplerGlibPage cached(xoj::popplerapi::adoptObject(page, mutex), document, mutex);
         auto original = [&](double x, double y) {
             PopplerRectangle* rects = nullptr;
             guint count = 0;
@@ -62,6 +64,6 @@ TEST(PdfTextHitBenchmark, repeatedPointerQueries) {
                       << ",\"cached_us_per_query\":" << cachedUs << "}\n";
         }
     }
-    g_object_unref(page);
+    xoj::popplerapi::finishReleases();
     g_object_unref(document);
 }
