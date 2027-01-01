@@ -1224,9 +1224,7 @@ void Control::exportAsPdf() {
 
     auto callback = aliveFlag.bind([ctrl = this](std::optional<fs::path> out) {
         if (out) {
-            auto* job = new PdfExportJob(ctrl, std::move(*out));
-            ctrl->scheduler->addJob(job, JOB_PRIORITY_NONE);
-            job->unref();
+            PdfExportJob::start(ctrl, std::move(*out));
         }
     });
 

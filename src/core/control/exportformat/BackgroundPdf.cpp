@@ -1,5 +1,7 @@
 #include "BackgroundPdf.h"
 
+#include <system_error>  // for error_code
+
 #include <glib.h>  // for g_warning
 
 #include "model/Document.h"  // for Document
@@ -27,6 +29,56 @@ std::string refusalToWrite(const Document& doc, const fs::path& target) {
         return std::string(_("The check for overwriting the background failed with:\n")) + fe.what();
     }
     return {};
+}
+
+std::string refusalToExport(const Document& doc, const fs::path& target) {
+    const fs::path own = doc.getFilepath();
+    if (!own.empty()) {
+        const std::string itself = _("This is the notebook itself. Choose another name.");
+        std::error_code ec;
+        // By name too: the notebook's file may be gone, or out of reach
+        const auto plain = [&ec](const fs::path& path) { return fs::absolute(path, ec).lexically_normal(); };
+        if (plain(target) == plain(own)) {
+            return itself;
+        }
+        if (fs::exists(target, ec)) {
+            // And by file: through a link, or a name which is written differently
+            const bool there = fs::exists(own, ec);
+            if (!ec && there && fs::equivalent(target, own, ec)) {
+                return itself;
+            }
+            if (ec) {
+                return _("Could not check whether this is the notebook itself. Choose a new name.");
+            }
+        }
+    }
+    return refusalToWrite(doc, target);
+}
+
+std::optional<ExportSource> sourceAmong(const Document& doc, const std::vector<fs::path>& targets) {
+    const ExportSource sources[] = {
+            {doc.getMadeFrom()}, {doc.getReadFrom(), false, doc.wasReadPartly()}, {doc.getPdfFilepath(), true}};
+    for (const auto& target: targets) {
+        for (const ExportSource& source: sources) {
+            std::error_code ec;
+            if (!source.file.empty() && fs::equivalent(target, source.file, ec) && !ec &&
+                refusalToExport(doc, target).empty()) {
+                return ExportSource{target, source.isOriginalPdf, source.readPartly};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::string refusalToReplaceSource(const ExportSource& source) {
+    const std::string name = Util::toDisplayName(source.file.filename());
+    return source.isOriginalPdf ?
+                   FS(_F("\"{1}\" is the original PDF which you opened. It is not replaced without asking: choose "
+                         "another name.") %
+                      name) :
+                   FS(_F("\"{1}\" is the file this notebook was made from. It is not replaced without asking: choose "
+                         "another name.") %
+                      name);
 }
 
 }  // namespace xoj::exporting

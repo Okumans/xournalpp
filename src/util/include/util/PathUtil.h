@@ -137,6 +137,9 @@ private:
  */
 [[nodiscard]] fs::path siblingFile(fs::path const& file, std::string_view prefix, std::string_view suffix);
 
+/// The file a chain of symbolic links leads to (which need not exist), or `path` itself
+[[nodiscard]] fs::path followLinks(fs::path path);
+
 /**
  * Puts the freshly written file `replacement` in place of `target`, in one rename: at every moment `target` holds its
  * previous or its new content. A symbolic link stays one, and the permissions of the previous file stay.
