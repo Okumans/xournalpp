@@ -47,6 +47,8 @@ public:
 };
 
 class Area;
+/// Where an area is. One which is NEAR is not seen yet, but has its picture for when it is
+enum class Sight { NONE, NEAR, SEEN };
 /// All there are, for what frees pixels when a plugin has too many. Only the main thread
 std::vector<Area*>& areas() {
     static std::vector<Area*> all;
@@ -100,7 +102,8 @@ public:
      */
     void poke() {
         pending = true;
-        if (!tick && gtk_widget_get_mapped(widget)) {
+        // No frame for one which is not in sight and was not: what brings it into sight lays out a frame
+        if (!tick && gtk_widget_get_mapped(widget) && (lastSight != Sight::NONE || sight() != Sight::NONE)) {
             tick = gtk_widget_add_tick_callback(
                     widget,
                     +[](GtkWidget*, GdkFrameClock* clock, gpointer d) -> gboolean {
@@ -189,6 +192,11 @@ private:
             surface = xoj::util::GObjectSPtr<GdkSurface>(s, xoj::util::ref);
             scaleSignal =
                     g_signal_connect_swapped(s, "notify::scale", G_CALLBACK(+[](Area* self) { self->poke(); }), this);
+            // A window which comes back may do so without a layout
+            if (GDK_IS_TOPLEVEL(s)) {
+                stateSignal = g_signal_connect_swapped(s, "notify::state",
+                                                       G_CALLBACK(+[](Area* self) { self->poke(); }), this);
+            }
         }
     }
     void unwatch() {
@@ -204,18 +212,23 @@ private:
         if (scaleSignal) {
             g_signal_handler_disconnect(surface.get(), scaleSignal);
             scaleSignal = 0;
+            if (stateSignal) {
+                g_signal_handler_disconnect(surface.get(), stateSignal);
+                stateSignal = 0;
+            }
             surface.reset();
         }
-        wasInSight = false;
+        lastSight = Sight::NONE;
     }
 
     void afterLayout() {
         const gint64 frame = gdk_frame_clock_get_frame_counter(frameClock.get());
-        if (frame == ranInFrame) {
-            if (pending) {
-                poke();
-            }
-        } else if (pending || isInSight() != wasInSight) {
+        if (!pending && sight() == lastSight) {
+            return;
+        }
+        if (frame == ranInFrame) {  // a second pass of the layout: that is for the next frame
+            poke();
+        } else {
             ranInFrame = frame;
             pending = false;
             run();  // The area may be gone afterwards
@@ -236,24 +249,29 @@ private:
         return (gdk_toplevel_get_state(GDK_TOPLEVEL(s)) | stateForTests) & away;
     }
 
-    bool isInSight() const {
+    Sight sight() const {
         if (!gtk_widget_get_mapped(widget) || gtk_widget_get_width(widget) <= 0 || gtk_widget_get_height(widget) <= 0 ||
             isWindowAway()) {
-            return false;
+            return Sight::NONE;
         }
+        Sight result = Sight::SEEN;
         for (GtkWidget* w = gtk_widget_get_parent(widget); w; w = gtk_widget_get_parent(w)) {
             graphene_rect_t bounds;
             if (GTK_IS_SCROLLED_WINDOW(w) && gtk_widget_compute_bounds(widget, w, &bounds)) {
-                // Half a view before it comes, so that it has its picture when it does
+                const auto wide = static_cast<float>(gtk_widget_get_width(w));
                 const auto high = static_cast<float>(gtk_widget_get_height(w));
-                const graphene_rect_t view =
-                        GRAPHENE_RECT_INIT(0, -high / 2, static_cast<float>(gtk_widget_get_width(w)), 2 * high);
+                // Half a view before it comes, so that it has its picture when it does
+                const graphene_rect_t near = GRAPHENE_RECT_INIT(0, -high / 2, wide, 2 * high);
+                if (!graphene_rect_intersection(&bounds, &near, nullptr)) {
+                    return Sight::NONE;
+                }
+                const graphene_rect_t view = GRAPHENE_RECT_INIT(0, 0, wide, high);
                 if (!graphene_rect_intersection(&bounds, &view, nullptr)) {
-                    return false;
+                    result = Sight::NEAR;
                 }
             }
         }
-        return true;
+        return result;
     }
 
     double screenScale() const {
@@ -301,8 +319,8 @@ private:
     }
 
     void run() {
-        wasInSight = isInSight();
-        if (!wasInSight) {
+        lastSight = sight();
+        if (lastSight == Sight::NONE) {
             unseen();
             return;
         }
@@ -342,8 +360,14 @@ private:
             return false;
         }
         if (!drawn) {
-            if (!painter->whenFree(alive.bind([this]() { poke(); }))) {
-                later(ASK_AGAIN);
+            if (!waitingForFree) {  // once, however often it is looked at until then
+                waitingForFree = painter->whenFree(alive.bind([this]() {
+                    waitingForFree = false;
+                    poke();
+                }));
+                if (!waitingForFree) {
+                    later(ASK_AGAIN);
+                }
             }
             return true;
         }
@@ -359,7 +383,7 @@ private:
         }
         if (kept->failed) {
             noteProblem(kept->error);
-        } else {
+        } else if (!kept->drawing) {  // with a picture to paint, it is over only when that is there: see show()
             kept->noted.clear();
         }
         if (!kept->failed && kept->words.empty() && !kept->notedNoWords) {
@@ -415,10 +439,14 @@ private:
         gtk_widget_queue_draw(widget);
     }
 
-    /// Pixels of the plugin which nobody sees go before something in sight does not get its own
+    /**
+     * Pixels of the plugin which nobody sees go before something in sight does not get its own. One which is itself
+     * only near takes none from others which are near
+     */
     void freeUnseen(const std::shared_ptr<std::atomic<size_t>>& total) {
+        const Sight keep = sight() == Sight::SEEN ? Sight::SEEN : Sight::NEAR;
         for (Area* area: areas()) {
-            if (area != this && area->claim && area->claim->total == total && !area->isInSight()) {
+            if (area != this && area->claim && area->claim->total == total && area->sight() < keep) {
                 area->dropTexture();
             }
         }
@@ -559,9 +587,9 @@ private:
         paintedHeight = job.height;
         paintedColors = colors;
         state->lastPaint = job.took;
+        state->noted.clear();
         if (std::exchange(state->noRoom, false)) {
             state->error.clear();
-            state->noted.clear();
             describe();
         }
         if (job.took > SLOW && !state->notedSlow) {
@@ -661,11 +689,13 @@ private:
     gulong layoutSignal = 0;
     xoj::util::GObjectSPtr<GdkSurface> surface;
     gulong scaleSignal = 0;
+    gulong stateSignal = 0;
     guint tick = 0;
     gint64 ranInFrame = -1;
     bool pending = true;
-    bool wasInSight = false;
+    Sight lastSight = Sight::NONE;
     bool waitingForPlace = false;
+    bool waitingForFree = false;  ///< The painter will say when it may be asked again
     std::string paintedColors;
     xoj::util::AliveFlag alive;
 };

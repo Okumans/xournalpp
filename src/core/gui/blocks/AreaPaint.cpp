@@ -34,6 +34,8 @@ size_t weight(const Drawing& drawing) {
 
 /// A long filled path is painted as a whole: Cairo cannot be stopped inside of it
 constexpr size_t STEPS_IN_ONE_PIECE = 100;
+/// About a megapixel
+constexpr size_t PICTURE_PIXELS_AT_ONCE = size_t{1} << 20;
 
 struct Task {
     std::shared_ptr<PaintJob> job;
@@ -127,11 +129,22 @@ void paint(PaintJob& job) {
 }
 
 bool isCheap(const Drawing& drawing) {
-    for (const auto& item: drawing.items()) {
-        // A line without a filling is stroked in pieces, between which the painting can stop
+    size_t picturePixels = 0;
+    const auto& items = drawing.items();
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& item = items[i];
+        // A line is stroked in pieces, between which the painting can stop; a filling is painted as a whole
         if (item.gradient || (item.fill && item.path.size() > STEPS_IN_ONE_PIECE)) {
             return false;
         }
+        // The time for a picture goes with its own size, however small it is shown
+        if (cairo_surface_t* picture = drawing.imageOf(i)) {
+            picturePixels += static_cast<size_t>(cairo_image_surface_get_width(picture)) *
+                             static_cast<size_t>(cairo_image_surface_get_height(picture));
+        }
+    }
+    if (picturePixels > PICTURE_PIXELS_AT_ONCE) {
+        return false;
     }
     return weight(drawing) <= STEPS_AT_ONCE;
 }
