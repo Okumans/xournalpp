@@ -172,4 +172,9 @@ TEST(ManyPagesBenchmark, oneAfterTheOther) {
     });
 }
 
+TEST(ManyPagesBenchmark, together) {
+    measurePages("together",
+                 [](xoj::edit::Transaction& t, const std::vector<PageRef>& pages) { t.insertPages(pages, 0); });
+}
+
 }  // namespace

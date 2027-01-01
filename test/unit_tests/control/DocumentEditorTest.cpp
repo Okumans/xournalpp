@@ -986,3 +986,141 @@ TEST_F(DocumentEditorTest, aPageOfAnotherDocumentIsRefused) {
     EXPECT_EQ(page->getDocument(), &doc);
     expectOneStep();
 }
+
+TEST_F(DocumentEditorTest, manyPagesTogetherAreOneStep) {
+    std::vector<PageRef> made;
+    for (size_t i = 0; i < MANY; ++i) {
+        made.push_back(newPage(10 + static_cast<double>(i), stroke()));
+    }
+    PageList list(doc, handler, undoRedo, editor);
+    list.expected = 2 + MANY;
+    EXPECT_EQ(edit([&](Transaction& t) {
+                  EXPECT_TRUE(t.insertPages(made, 1));
+                  EXPECT_EQ(t.getPages()[1], made.front()->getId());
+                  EXPECT_EQ(t.getPages()[MANY], made.back()->getId());
+                  // They are like any other page of the edit
+                  const ElementId first = made[0]->getLayers()[0]->getElements()[0]->getElementId();
+                  t.change(first)->setColor(RED);
+                  EXPECT_TRUE(t.move(first, layer->getId()));
+                  return t.setPageSize(made[1]->getId(), {7, 7});
+              }),
+              EditResult::DONE);
+    EXPECT_EQ(list.inserted, static_cast<int>(MANY));
+    EXPECT_EQ(list.changed, 1);
+    EXPECT_EQ(doc.getPage(2)->getWidth(), 7);
+    EXPECT_EQ(layer->getElementsView().size(), 4U);
+    list.unregisterListener();
+    expectOneStep();
+}
+
+/// What is done to pages between two insertions stays in the order in which it was asked for
+TEST_F(DocumentEditorTest, pagesAreWhereTheEditHasSeenThem) {
+    std::vector<PageId> seen;
+    edit([&](Transaction& t) {
+        const PageId a = t.insertPage(newPage(1, stroke()), 2);
+        const PageId b = t.insertPage(newPage(2, stroke()), 3);          // follows
+        t.insertPages({newPage(3, stroke()), newPage(4, stroke())}, 3);  // does not
+        t.insertPage(newPage(5, stroke()), 5);                           // follows
+        t.movePages({a}, 0);
+        t.insertPage(newPage(6, stroke()), 6);  // would follow, but for the move
+        t.insertPage(newPage(7, stroke()), 99);
+        t.removePages({b, pages[0]->getId()});
+        t.insertPage(newPage(8, stroke()), 99);
+        seen = t.getPages();
+        return true;
+    });
+    ASSERT_EQ(doc.getPageCount(), 8U);
+    for (size_t i = 0; i < seen.size(); ++i) {
+        EXPECT_EQ(doc.getPage(i)->getId(), seen[i]) << i;
+    }
+    expectOneStep();
+}
+
+TEST_F(DocumentEditorTest, allOfThePagesOrNone) {
+    const PageRef good = newPage(1, stroke());
+    const auto refused = [&](Transaction& t, const std::vector<PageRef>& some) {
+        return !t.insertPages(some, 0) && t.whyNot() == Refusal::NOT_POSSIBLE && t.getPages().size() == 2;
+    };
+    edit([&](Transaction& t) {
+        EXPECT_TRUE(refused(t, {good, nullptr}));
+        EXPECT_TRUE(refused(t, {good, pages[1]}));
+        EXPECT_TRUE(refused(t, {good, good}));
+        EXPECT_TRUE(refused(t, {good, std::make_shared<XojPage>(1, 1, true)})) << "without a layer";
+        EXPECT_TRUE(t.insertPages({}, 0));
+        EXPECT_TRUE(t.insertPages({good}, 99)) << "a refusal leaves no traces";
+        EXPECT_TRUE(t.removePages({good->getId()}));
+        EXPECT_FALSE(t.insertPages({good}, 0)) << "it is known already";
+        return true;
+    });
+    expectNothingHappened();
+}
+
+// ---- An edit which stays open for a while
+
+TEST_F(DocumentEditorTest, anOpenEditIsFinishedLater) {
+    auto result = EditResult::NOTHING;
+    auto open = editor.begin("Edit", result);
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(result, EditResult::DONE);
+    open->getTransaction().change(ids[0])->setColor(RED);
+    EXPECT_EQ(saved(doc), before);
+
+    EXPECT_EQ(edit([](Transaction&) { return true; }), EditResult::NESTED);
+    EXPECT_EQ(editor.begin("Another", result), nullptr);
+    EXPECT_EQ(result, EditResult::NESTED);
+
+    EXPECT_TRUE(open->getTransaction().remove(ids[1]));
+    EXPECT_EQ(editor.finish(std::move(open)), EditResult::DONE);
+    EXPECT_EQ(onLayer(*layer), (std::vector{ids[0], ids[2]}));
+    expectOneStep();
+    EXPECT_EQ(edit([](Transaction&) { return true; }), EditResult::NOTHING) << "the next one may begin";
+}
+
+TEST_F(DocumentEditorTest, anOpenEditWhichIsGivenUpHasDoneNothing) {
+    auto result = EditResult::NOTHING;
+    {
+        const auto open = editor.begin("Edit", result);
+        ASSERT_NE(open, nullptr);
+        changeALot(open->getTransaction(), pages, ids, stroke(), stroke());
+    }
+    expectNothingHappened();
+    EXPECT_EQ(edit([](Transaction&) { return true; }), EditResult::NOTHING);
+}
+
+TEST_F(DocumentEditorTest, anOpenEditDoesNotBeginOrEndAtTheWrongMoment) {
+    auto result = EditResult::NOTHING;
+    work.gesture = true;
+    EXPECT_EQ(editor.begin("Edit", result), nullptr);
+    EXPECT_EQ(result, EditResult::BUSY);
+    work.gesture = false;
+
+    // A gesture has begun meanwhile
+    auto open = editor.begin("Edit", result);
+    open->getTransaction().change(ids[0])->setColor(RED);
+    work.gesture = true;
+    EXPECT_EQ(editor.finish(std::move(open)), EditResult::BUSY);
+    work.gesture = false;
+
+    // Listeners are being told of pages
+    open = editor.begin("Edit", result);
+    open->getTransaction().change(ids[0])->setColor(RED);
+    handler.announceTogether([&] { EXPECT_EQ(editor.finish(std::move(open)), EditResult::BUSY); });
+    expectNothingHappened();
+}
+
+TEST_F(DocumentEditorTest, theDocumentIsClosedWhileAnEditIsOpen) {
+    auto result = EditResult::NOTHING;
+    auto open = editor.begin("Edit", result);
+    open->getTransaction().change(ids[0])->setColor(RED);
+    const PageRef added = newPage(1, stroke());
+    EXPECT_TRUE(open->getTransaction().insertPages({added}, 0));
+    doc.clear(DocumentWrite(doc));  // the lock changes its version
+    EXPECT_EQ(open->getTransaction().change(ids[1]), nullptr);
+    EXPECT_FALSE(open->getTransaction().insertPages({newPage(1, stroke())}, 0));
+    EXPECT_EQ(open->getTransaction().whyNot(), Refusal::DOCUMENT_CHANGED);
+    EXPECT_EQ(editor.finish(std::move(open)), EditResult::DOCUMENT_CHANGED);
+    EXPECT_EQ(doc.getPageCount(), 0U);
+    EXPECT_EQ(added->getDocument(), nullptr);
+    EXPECT_FALSE(undoRedo.canUndo());
+    EXPECT_EQ(events, 0);
+}
