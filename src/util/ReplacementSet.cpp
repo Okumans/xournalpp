@@ -21,7 +21,8 @@
 #define W_OK 2
 #endif
 #else
-#include <unistd.h>  // for W_OK
+#include <sys/stat.h>  // for stat
+#include <unistd.h>    // for W_OK
 #endif
 
 namespace {
@@ -87,6 +88,29 @@ auto ReplacementSet::Operations::standard() -> Operations {
 #endif
         return false;
     };
+    operations.identify = [](const fs::path& file) -> std::optional<FileId> {
+#ifdef _WIN32
+        const HANDLE handle = CreateFileW(file.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) {
+            return std::nullopt;
+        }
+        BY_HANDLE_FILE_INFORMATION info;
+        const bool read = GetFileInformationByHandle(handle, &info);
+        CloseHandle(handle);
+        const std::uint64_t index = read ? (std::uint64_t{info.nFileIndexHigh} << 32) | info.nFileIndexLow : 0;
+        if (index == 0) {
+            return std::nullopt;
+        }
+        return FileId{info.dwVolumeSerialNumber, index};
+#else
+        struct stat info {};
+        if (stat(file.c_str(), &info) != 0) {
+            return std::nullopt;
+        }
+        return FileId{static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
+#endif
+    };
     return operations;
 }
 
@@ -148,7 +172,7 @@ std::string ReplacementSet::couldNotKeep(const fs::path& target) const {
                    FS(_F("Could not keep a copy of \"{1}\".") % Util::toDisplayName(target));
 }
 
-auto ReplacementSet::stampOf(const fs::path& file) -> std::optional<Stamp> {
+auto ReplacementSet::stampOf(const fs::path& file) const -> std::optional<Stamp> {
     std::error_code ec;
     const auto time = fs::last_write_time(file, ec);
     if (ec) {
@@ -158,7 +182,11 @@ auto ReplacementSet::stampOf(const fs::path& file) -> std::optional<Stamp> {
     if (ec) {
         return std::nullopt;
     }
-    return Stamp{time, size};
+    return Stamp{operations.identify(file), time, size};
+}
+
+bool ReplacementSet::isFile(const fs::path& file, const std::optional<Stamp>& stamp) const {
+    return stamp && stamp->id && stampOf(file) == stamp;
 }
 
 std::string ReplacementSet::replaceAll() {
@@ -203,21 +231,29 @@ std::string ReplacementSet::replaceAll() {
                 return couldNotKeep(entry.target) + goBack(i);
             }
         }
+        entry.before = stampOf(file);
         entry.written = stampOf(entry.temp);
         const fs::path temp = std::exchange(entry.temp, {});  // Moved or removed by replaceFile()
         std::string error = Util::replaceFile(temp, entry.target, {}, operations.rename);
         if (error.empty()) {
+            // Where the file could only be copied into place, or the file system numbers a moved file anew, what is
+            // there now is what was put there
+            if (const auto now = stampOf(file); now && entry.written && now->size == entry.written->size) {
+                entry.written = now;
+            }
             continue;
         }
         // A network folder may do what it says it did not do
-        if (entry.written && stampOf(file) == entry.written) {
+        if (isFile(file, entry.written)) {
             g_warning("%s was replaced, although that was reported as failed", Util::toDisplayName(file).c_str());
             continue;
         }
         if (operations.openElsewhere(file)) {
             error = openElsewhereMessage(entry.target);
         }
-        return error + goBack(i);
+        // If the old file is certainly still there, this one needs nothing
+        entry.uncertain = entry.existed ? !isFile(file, entry.before) : fs::exists(file, ec);
+        return error + goBack(entry.uncertain ? i + 1 : i);
     }
 
     for (const Entry& entry: entries) {
@@ -226,6 +262,16 @@ std::string ReplacementSet::replaceAll() {
         }
     }
     return {};
+}
+
+bool ReplacementSet::isForeign(const Entry& entry, const fs::path& file) const {
+    std::error_code ec;
+    if (!fs::exists(file, ec)) {
+        return false;
+    }
+    const auto now = stampOf(file);
+    return !(now && ((entry.before && now->looksLike(*entry.before)) ||
+                     (entry.written && now->looksLike(*entry.written))));
 }
 
 std::string ReplacementSet::goBack(size_t count) {
@@ -239,9 +285,13 @@ std::string ReplacementSet::goBack(size_t count) {
         std::error_code ec;
         if (!entry.existed && entry.kept.empty()) {
             // Only what this export put there: not what another program has made of it since
-            if (fs::exists(file, ec) && (stampOf(file) != entry.written || !operations.remove(file))) {
+            if (fs::exists(file, ec) && (!isFile(file, entry.written) || !operations.remove(file))) {
                 stillThere.push_back(file);
             }
+        } else if (entry.kept.empty()) {
+            // The last one, of which nothing was kept
+        } else if (entry.uncertain && isForeign(entry, file)) {
+            stillKept.push_back(std::exchange(entry.kept, {}));  // Somebody else's file is there: it is not written over
         } else if (operations.rename(entry.kept, file)) {
             // Still there if both were names of the same content, which a rename leaves as they are
             operations.remove(entry.kept);

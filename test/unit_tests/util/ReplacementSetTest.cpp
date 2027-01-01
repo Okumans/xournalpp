@@ -61,6 +61,11 @@ protected:
 
     void old(const std::string& name) { std::ofstream(dir / name) << "old " << name; }
 
+    /// As a coarse clock does for files which are written shortly after each other
+    static void sameTime(const fs::path& file) {
+        fs::last_write_time(file, fs::file_time_type{std::chrono::hours(1)});
+    }
+
     /// For file systems without hard links, and for the tests to run on one
     static bool noHardLinks(const fs::path&, const fs::path&) { return false; }
 
@@ -457,6 +462,117 @@ TEST_F(ReplacementSetTest, aReplacementWhichWasDoneThoughReportedAsFailedLosesNo
         }
         EXPECT_EQ(files(), (std::set<std::string>{"a", "b", "c"}));
     }
+}
+
+// Old and new content of the same size, written in the same step of the clock: the old file must not pass for the new
+TEST_F(ReplacementSetTest, aFailedReplacementIsNoSuccessThoughTheOldFileHasTheSameSizeAndTime) {
+    for (const std::vector<std::string>& names: {std::vector<std::string>{"a"}, {"b", "a"}, {"a", "b"}}) {
+        SCOPED_TRACE(names.front() + std::to_string(names.size()));
+        old("a");
+        old("b");
+        sameTime(dir / "a");
+        sameTime(dir / "b");
+        ReplacementSet set(failingAt("a"));
+        for (const auto& name: names) {
+            ASSERT_EQ(set.add(dir / name), "");
+            std::ofstream(set.lastPath()) << "new " << name;
+            sameTime(set.lastPath());
+        }
+        EXPECT_NE(set.commit(), "");
+        EXPECT_EQ(content(dir / "a"), "old a");
+        EXPECT_EQ(content(dir / "b"), "old b");
+        EXPECT_EQ(files(), (std::set<std::string>{"a", "b"}));
+    }
+}
+
+TEST_F(ReplacementSetTest, aFileWhichAnotherProgramPutThereIsNotRemovedThoughItHasTheSameSizeAndTime) {
+    old("c");
+    auto operations = failingAt("c");
+    operations.rename = [this, rename = operations.rename](const fs::path& from, const fs::path& to) {
+        if (to.filename() == "c") {
+            std::ofstream(dir / "theirs") << "its a";  // As long as "new a"
+            sameTime(dir / "theirs");
+            fs::rename(dir / "theirs", dir / "a");
+        }
+        return rename(from, to);
+    };
+    ReplacementSet set(operations);
+    ASSERT_EQ(set.add(dir / "a"), "");
+    std::ofstream(set.lastPath()) << "new a";
+    sameTime(set.lastPath());
+    ASSERT_EQ(set.add(dir / "c"), "");
+    std::ofstream(set.lastPath()) << "longer than the old c";
+    const std::string error = set.commit();
+    EXPECT_EQ(content(dir / "a"), "its a");
+    EXPECT_NE(error.find((dir / "a").string()), std::string::npos) << error;
+}
+
+// A network folder may have done what it reports as failed. If the file system does not tell which file is where, that
+// cannot be told apart from a failure: all goes back, this file too
+TEST_F(ReplacementSetTest, whereFilesCannotBeToldApartAReportedFailureGoesBack) {
+    for (const bool done: {true, false}) {
+        SCOPED_TRACE(done);
+        old("a");
+        old("b");
+        auto operations = ReplacementSet::Operations::standard();
+        operations.identify = [](const fs::path&) { return std::nullopt; };
+        operations.rename = [done, rename = operations.rename](const fs::path& from, const fs::path& to) {
+            const bool fails = to.filename() == "a" && from.string().find(".previous-") == std::string::npos;
+            if (!fails) {
+                return rename(from, to);
+            }
+            if (done) {
+                EXPECT_TRUE(rename(from, to));
+            }
+            return false;
+        };
+        ReplacementSet set(operations);
+        fill(set, {"a", "b"});
+        EXPECT_NE(set.commit(), "");
+        EXPECT_EQ(content(dir / "a"), "old a");
+        EXPECT_EQ(content(dir / "b"), "old b");
+        EXPECT_EQ(files(), (std::set<std::string>{"a", "b"}));
+    }
+}
+
+TEST_F(ReplacementSetTest, whatAnotherProgramWroteDuringAFailedReplacementStaysAndTheOldContentToo) {
+    old("a");
+    old("b");
+    auto operations = failingAt("a");
+    operations.rename = [this, rename = operations.rename](const fs::path& from, const fs::path& to) {
+        if (to.filename() == "a") {
+            std::ofstream(dir / "theirs") << "written by another program";
+            fs::rename(dir / "theirs", dir / "a");
+        }
+        return rename(from, to);
+    };
+    ReplacementSet set(operations);
+    fill(set, {"a", "b"});
+    const std::string error = set.commit();
+    EXPECT_EQ(content(dir / "a"), "written by another program");
+    ASSERT_EQ(keptFiles().size(), 1U) << error;
+    EXPECT_EQ(content(dir / keptFiles().front()), "old a");
+    EXPECT_NE(error.find((dir / keptFiles().front()).string()), std::string::npos) << error;
+}
+
+// A file which has another number once it is in place (copied there, or a file system which numbers by place) is still
+// the one which this export put there
+TEST_F(ReplacementSetTest, aNewFileWhichGotANewNumberWhenMovedIsRemovedWhenGoingBack) {
+    old("c");
+    auto operations = failingAt("c");
+    operations.rename = [rename = operations.rename](const fs::path& from, const fs::path& to) {
+        if (to.filename() != "a") {
+            return rename(from, to);
+        }
+        const auto time = fs::last_write_time(from);
+        fs::copy_file(from, to);
+        fs::last_write_time(to, time);
+        return fs::remove(from);
+    };
+    ReplacementSet set(operations);
+    fill(set, {"a", "c"});
+    EXPECT_NE(set.commit(), "");
+    EXPECT_EQ(files(), (std::set<std::string>{"c"}));
 }
 
 TEST_F(ReplacementSetTest, whatCannotBeRemovedIsNamed) {

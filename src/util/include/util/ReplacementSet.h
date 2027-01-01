@@ -24,6 +24,11 @@ namespace xoj::util {
  * into place, in the order of add(): the main file of a set goes last. Until then the targets are untouched, and
  * without commit() the temporary files are removed.
  *
+ * A replacement which is reported as failed counts as done only if the name certainly leads to the new file (a network
+ * folder may report what did not happen). Otherwise it is a failure. A new file is only removed when going back if it
+ * is certainly the one which was put there; one which another program has written into since, without changing its
+ * size, within the same step of the clock, cannot be told apart.
+ *
  * If one replacement fails, the files which were replaced already get their old content back, and those which were not
  * there before are removed. For this, what a target held is kept as "<name>.previous-<six letters>" until all are in
  * place (a hard link, or where the file system has none a copy, which has the content and the date but not the extended
@@ -38,6 +43,13 @@ namespace xoj::util {
  */
 class ReplacementSet {
 public:
+    /// Which file a name leads to: device and inode, on Windows the volume and the file index
+    struct FileId {
+        std::uint64_t volume;
+        std::uint64_t index;
+        bool operator==(const FileId&) const = default;
+    };
+
     /// What is done to the file system, for tests to stand in for what cannot be had there
     struct Operations {
         /// Moves a file over another one, like Util::safeRenameFile
@@ -50,6 +62,8 @@ public:
         std::function<bool(const fs::path& file)> remove;
         /// Whether another program holds the file open so that it cannot be replaced: on Windows only
         std::function<bool(const fs::path& file)> openElsewhere;
+        /// Nothing if the file system does not tell
+        std::function<std::optional<FileId>(const fs::path& file)> identify;
 
         static Operations standard();
     };
@@ -78,24 +92,35 @@ public:
     static std::string openElsewhereMessage(const fs::path& target);
 
 private:
-    /// What tells a written file from another one, without reading it: a rename keeps both
+    /**
+     * What tells a written file from another one, without reading it: a rename keeps all three. Size and time alone do
+     * not: an old and a new file can easily have the same, as clocks of file systems step in up to 2 seconds.
+     */
     struct Stamp {
+        std::optional<FileId> id;
         fs::file_time_type time;
         std::uintmax_t size;
         bool operator==(const Stamp&) const = default;
+        bool looksLike(const Stamp& other) const { return time == other.time && size == other.size; }
     };
-    static std::optional<Stamp> stampOf(const fs::path& file);
+    std::optional<Stamp> stampOf(const fs::path& file) const;
 
     struct Entry {
         fs::path target;
         fs::path temp;                 ///< The target itself if it cannot be replaced; empty once it is moved
         fs::path kept;                 ///< What the target held before, while others are replaced
         bool existed = false;          ///< Right before it was replaced
+        std::optional<Stamp> before;   ///< Of what was there then
         std::optional<Stamp> written;  ///< Of what was put there
+        bool uncertain = false;        ///< Its replacement failed, and what is there now may not be the old file
     };
 
     std::string replaceAll();
     std::string couldNotKeep(const fs::path& target) const;
+    /// Whether the name certainly leads to the file with this stamp
+    bool isFile(const fs::path& file, const std::optional<Stamp>& stamp) const;
+    /// Whether what is there is neither the old file nor what was to take its place
+    bool isForeign(const Entry& entry, const fs::path& file) const;
     /// Puts back what the first `count` entries held. @return What the user has to know if that fails
     std::string goBack(size_t count);
     fs::path keep(const fs::path& file) const;
