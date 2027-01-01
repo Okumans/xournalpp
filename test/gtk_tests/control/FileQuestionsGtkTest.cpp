@@ -1282,6 +1282,34 @@ TEST_F(NewestRequest, askingAgainForTheEndOfTheProgramAddsNoQuestion) {
     expectOnly("not saved yet");
 }
 
+TEST_F(NewestRequest, askingAgainForTheEndDuringAnExportAsksAgain) {
+    startExport();
+    control->quit();
+    ASSERT_NO_FATAL_FAILURE(answer(question(STILL_WRITTEN), CLOSE_WHEN_DONE));
+    runMainLoop();
+    ASSERT_TRUE(questions().empty());
+    control->quit();
+    expectOnly(STILL_WRITTEN);
+    ASSERT_NO_FATAL_FAILURE(answer(question(STILL_WRITTEN), KEEP_OPEN));
+    exported->end(ExportOutcome::Done);
+    runMainLoop(100);
+    EXPECT_TRUE(isWindowShown());
+    EXPECT_EQ(pageCount(), 1U);
+}
+
+/// The notebook is empty by then
+TEST_F(NewestRequest, askingAgainAfterTheEndLeavesTheEmergencySave) {
+    const fs::path emergency = Util::getConfigFile("emergencysave.xopp");
+    writeText(emergency, "the only copy");
+    control->quit();
+    runMainLoop();
+    ASSERT_FALSE(isWindowShown());
+    control->quit(false);
+    runMainLoop();
+    EXPECT_EQ(Util::readString(emergency), "the only copy");
+    fs::remove(emergency);
+}
+
 /// Between the end of the save and what is to follow
 TEST_F(NewestRequest, anExportWhichFailsRightAfterTheSaveKeepsTheNotebook) {
     writeNotebook(dir / "own.xopp", 1);
