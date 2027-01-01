@@ -224,9 +224,14 @@ TEST_F(PluginProgramsTest, theManagerShowsWhatRunsAndStopEndsItAndWhatItStarted)
         return GTK_IS_BUTTON(w) && g_strcmp0(gtk_button_get_label(GTK_BUTTON(w)), "Stop") == 0;
     });
     ASSERT_TRUE(stop);
-    pump();
+    // The details are still opening: a button which is not on the screen takes no press
+    ASSERT_TRUE(waitFor([&] { return gtk_widget_get_mapped(stop); }));
     EXPECT_TRUE(gtk_widget_grab_focus(stop)) << "the keyboard reaches it";
     gtk_widget_activate(stop);  // As Enter does
+    EXPECT_TRUE(waitFor([&] {
+        const auto running = plugins().find("Chat")->getRunningPrograms();
+        return running.empty() || running.front().stopping;
+    })) << "the button did nothing";
     ASSERT_TRUE(waitFor([&] { return !isAlive(own) && !isAlive(child); }, 10));
     ASSERT_TRUE(waitFor([&] { return !output().empty(); }, 10));
     EXPECT_EQ(output(), Lines{"done true"});
