@@ -1213,6 +1213,13 @@ local Process = {}
 
 xoj.process = {}
 
+---Reads and writes JSON
+xoj.json = {}
+
+---Stands for null: written as null, and read where a list or the text itself says null.
+---@type userdata
+xoj.json.NULL = nil
+
 ---What the plugin keeps between starts of Xournal++
 xoj.settings = {}
 
@@ -1804,6 +1811,51 @@ function xoj.events.on(event, run) end
 --- 
 --- Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, why) print(ok, why) end })
 function xoj.image(name, opts?) end
+
+--- The value of a JSON text. Never an error for what is wrong with the text, as it comes from others: nil and what is
+--- wrong, with the place (the bytes are counted from 1).
+--- 
+--- An object gives a table, a list a table which xoj.json.list() has marked. null in an object is not there (so
+--- {"result":null} looks like {}); null in a list, or by itself, is xoj.json.NULL, which counts as true in an `if`:
+--- compare with it. Half of a surrogate pair, which JavaScript writes when it cuts a text, becomes U+FFFD. A number
+--- without fraction and exponent which fits into 64 bits is an integer, any other one a float, which keeps about 17
+--- digits. Refused are what JSON does not allow (also NaN and Infinity), text which is no UTF-8 (also one which begins
+--- with a byte order mark), two members of the same name, a number too large for a float, more than 128 levels, more
+--- than 32 MiB and more than 1,000,000 values.
+--- 
+--- @param text string
+--- @return any value, string|nil problem
+--- 
+--- Example:
+--- local message, problem = xoj.json.decode(line)
+--- if message == nil then xoj.toast(problem) end
+function xoj.json.decode(text) end
+
+--- The value as JSON, without line breaks: so one message is one line.
+--- 
+--- Possible are texts of valid UTF-8, finite numbers, true, false, xoj.json.NULL and tables of these. A table with the
+--- keys 1 to n is a list, one with texts as keys an object. An empty table is an object, {}; mark it with
+--- xoj.json.list() to write []. Metatables are not asked. A whole number stays one; a float is written with a fraction
+--- (7 / 1 gives 7.0). The members of an object come in the order of their names. A member which is nil is not there:
+--- to write "id":null, set it to xoj.json.NULL.
+--- 
+--- An error for anything else: a function, a text which is no UTF-8, NaN or infinity, a list with gaps, a table which
+--- contains itself, more than 128 levels, more than 32 MiB, more than 1,000,000 values. What it writes, decode() reads.
+--- 
+--- @param value any
+--- @return string
+--- 
+--- Example: process:write(xoj.json.encode{ type = "question", text = "Why?" } .. "\n")
+function xoj.json.encode(value) end
+
+--- Marks the table as a list and gives it back: so an empty one is written as [] and not as {}. A table with another
+--- metatable is an error.
+--- 
+--- @param list table|nil a new one if none is given
+--- @return table
+--- 
+--- Example: xoj.json.encode{ tools = xoj.json.list{} }  -- {"tools":[]}
+function xoj.json.list(list) end
 
 --- Adds a panel: a tab of the sidebar. What it shows is given with panel:setContent(), or for a
 --- list alone with panel:setRows(), as often as something changes. A plugin has at most 4 panels.
