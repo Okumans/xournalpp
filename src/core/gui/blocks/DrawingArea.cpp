@@ -366,8 +366,11 @@ private:
         }
         const AreaLook look = lookNow();
         // A picture in the colors of before does not stay while another one is on its way
-        if ((texture || overlayTexture) && colorsOf(look) != paintedColors) {
+        if (texture && colorsOf(look) != paintedColors) {
             dropTexture();
+            gtk_widget_queue_draw(widget);
+        }
+        if (overlayTexture && colorsOf(look) != overlayColors) {
             clearOverlay();
             gtk_widget_queue_draw(widget);
         }
@@ -717,6 +720,7 @@ private:
         overlayAreaWidth = width;
         overlayAreaHeight = height;
         overlayScale = scale;
+        overlayColors = colorsOf(lookNow());
         const size_t before = overlayClaim ? overlayClaim->bytes : 0;
         overlayClaim.reset();
         overlayClaim = std::make_unique<Claim>(total, bytes);
@@ -815,6 +819,7 @@ private:
     int overlayAreaWidth = 0;
     int overlayAreaHeight = 0;
     double overlayScale = 0;
+    std::string overlayColors;
     std::unique_ptr<Claim> overlayClaim;
     std::unique_ptr<AreaInput> input;
 

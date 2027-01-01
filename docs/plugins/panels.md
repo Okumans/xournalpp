@@ -470,7 +470,8 @@ after `label`. `a` has `width`, `height`, `font` (`{name, size}`, that of the pa
   at the pointer's place unless `hover` itself asked for that drawing.
 - `zoom(e)`: Ctrl with the wheel, or a pinch on a touchpad or touchscreen. `e` has `x`, `y` (the pointer or the middle
   of the pinch), `width`, `height`, `factor` (since the last call), `dx` and `dy` (how the fingers moved together). The
-  plain wheel and two-finger scroll always scroll the panel.
+  plain wheel and two-finger scroll always scroll the panel; Ctrl with the wheel over an area without `zoom` goes to the
+  panel as well.
 - **Layer over the drawing.** What `press`, `move` and `hover` return is painted over the drawing without calling `draw`
   again: a list of items (up to the limits of a tool preview, with color names), `nil` to keep what is there, or `false`
   or `{}` to remove it. It is removed automatically on `press`, `release`, `cancel` and when the pointer leaves.

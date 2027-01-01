@@ -16,10 +16,12 @@
 #include <utility>
 #include <vector>
 
+#include <adwaita.h>
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
 #include "control/Control.h"
+#include "control/settings/Settings.h"
 #include "gui/MainWindow.h"
 #include "gui/blocks/AreaPaint.h"
 #include "gui/blocks/DrawingArea.h"
@@ -43,7 +45,13 @@ protected:
         xoj::test::waitFor([]() { return xoj::blocks::countPaintingsBeside() == 0; }, 10);
         area::setAreaScale(0);
         area::setPaintBudget(xoj::blocks::PAINT_BUDGET);
+        adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_DEFAULT);
         xoj::test::runMainLoop(20);
+    }
+
+    void theme(bool dark) const {
+        control->getSettings()->setThemeVariant(dark ? THEME_VARIANT_FORCE_DARK : THEME_VARIANT_FORCE_LIGHT);
+        control->getWindow()->updateColorscheme();
     }
 
     void startDrawing(const std::string& content, const std::string& more = "", const std::string& ini = "") {
@@ -70,7 +78,17 @@ protected:
     }
 
     bool waitDrawn(int n = 0) const {
-        return xoj::test::waitFor([&]() { return drawing(n) && area::areaTexture(drawing(n)) != nullptr; }, 5);
+        const bool ok = xoj::test::waitFor([&]() { return drawing(n) && area::areaTexture(drawing(n)) != nullptr; }, 5);
+        if (!ok) {
+            GtkWidget* w = drawing(n);
+            ADD_FAILURE() << "waitDrawn(" << n << ") timed out: widget=" << static_cast<void*>(w)
+                          << " mapped=" << (w ? gtk_widget_get_mapped(w) : 0)
+                          << " size=" << (w ? gtk_widget_get_width(w) : -1) << "x"
+                          << (w ? gtk_widget_get_height(w) : -1)
+                          << " painting=" << (w ? area::areaIsPainting(w) : false)
+                          << " error=" << (w ? area::areaError(w) : "(none)");
+        }
+        return ok;
     }
 
     static guint controllerCount(GtkWidget* widget) {
@@ -359,6 +377,7 @@ TEST_F(PluginDrawingInput, hoverOverlayIsBoundedAndDoesNotRedrawBase) {
                   return { { kind = 'shape', shape = 'rectangle', x = 10, y = 20, width = 12, height = 14,
                              fill = 'blue', color = 'text' } }
               elseif e.x < 80 then
+                  report('hover-nil')
                   return nil  -- keep previous overlay
               elseif e.x < 120 then
                   return false  -- remove overlay
@@ -418,7 +437,7 @@ TEST_F(PluginDrawingInput, hoverOverlayIsBoundedAndDoesNotRedrawBase) {
 
     // nil keeps overlay
     g_signal_emit_by_name(motion, "motion", 60.0, 25.0);
-    settle();
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover-nil") == 1; }, 3));
     EXPECT_NE(area::areaOverlayTexture(w), nullptr);
 
     // false removes overlay
@@ -751,7 +770,10 @@ TEST_F(PluginDrawingInput, failedPressGetsNoMoveOrReleaseAndReportsAfterPointerU
     startDrawing(R"LUA(
         { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
           press = function()
-              if FAIL then error('boom-press') end
+              if FAIL then
+                  report('press-fail')
+                  error('boom-press')
+              end
               report('press-ok')
           end,
           move = function() report('move') end,
@@ -767,33 +789,35 @@ TEST_F(PluginDrawingInput, failedPressGetsNoMoveOrReleaseAndReportsAfterPointerU
 
     // Press fails while pointer is down: no dialog yet, no move, no release
     g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
-    xoj::test::runMainLoop(80);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press-fail") == 1; }, 5));
     g_signal_emit_by_name(drag, "drag-update", 10.0, 10.0);
-    xoj::test::runMainLoop(80);
+    settle();
     EXPECT_TRUE(messageDialogs().empty()) << "error must wait until pointer is up";
-    EXPECT_TRUE(output().empty()) << "failed press must get no move";
+    EXPECT_EQ(countLinesWith("move"), 0U) << "failed press must get no move";
 
     // Release shows the error dialog once, and still does not call release
     g_signal_emit_by_name(click, "released", 1, 25.0, 25.0);
-    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 3));
-    EXPECT_TRUE(output().empty()) << "failed press must get no release";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 5));
+    EXPECT_EQ(countLinesWith("release"), 0U) << "failed press must get no release";
     destroyMessageDialogs();
 
     // Same error a second time is NOT shown again until a success happens in between
     g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
     g_signal_emit_by_name(click, "released", 1, 15.0, 15.0);
-    xoj::test::runMainLoop(150);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press-fail") == 2; }, 5));
+    settle();
     EXPECT_TRUE(messageDialogs().empty()) << "duplicate error must be suppressed until a success";
 
     // A success resets deduplication, so failing again reports again
     run("fix");
     g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
     g_signal_emit_by_name(click, "released", 1, 15.0, 15.0);
-    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 2; }, 3));
+    ASSERT_TRUE(
+            xoj::test::waitFor([&]() { return countLinesWith("press-ok") == 1 && countLinesWith("release") == 1; }, 5));
     run("break");
     g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
     g_signal_emit_by_name(click, "released", 1, 15.0, 15.0);
-    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 3));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 5));
     destroyMessageDialogs();
 }
 
@@ -857,6 +881,194 @@ TEST_F(PluginDrawingInput, areaDestroyedInsideCallbackDoesNotCrash) {
     g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return win == nullptr; }, 3));
     EXPECT_EQ(painter->calls, 1);
+}
+
+/// Review #1(a): while the plugin is busy (!isFree()), the last move flushed before release must not be dropped
+TEST_F(PluginDrawingInput, busyPluginPreservesFinalMoveBeforeRelease) {
+    struct BusyPainter final: xoj::blocks::AreaPainter {
+        mutable bool busy = false;
+        mutable std::vector<std::function<void()>> waiting;
+        mutable std::vector<std::string> log;
+        std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
+
+        std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
+            return xoj::blocks::AreaDrawn{};
+        }
+        bool has(xoj::blocks::AreaHandler h) const override {
+            return h == xoj::blocks::AreaHandler::PRESS || h == xoj::blocks::AreaHandler::MOVE ||
+                   h == xoj::blocks::AreaHandler::RELEASE;
+        }
+        bool isFree() const override { return !busy; }
+        bool whenFree(std::function<void()> fn) const override {
+            if (!busy) {
+                return false;
+            }
+            waiting.push_back(std::move(fn));
+            return true;
+        }
+        void becomeFree() {
+            busy = false;
+            auto callbacks = std::move(waiting);
+            waiting.clear();
+            for (auto& cb: callbacks) {
+                Util::execInUiThread(std::move(cb));
+            }
+        }
+        xoj::blocks::AreaCallResult call(xoj::blocks::AreaHandler h, const xoj::blocks::AreaEvent& e,
+                                         const std::shared_ptr<const void>&,
+                                         const xoj::blocks::AreaLook&) const override {
+            const char* name = h == xoj::blocks::AreaHandler::PRESS   ? "press" :
+                               h == xoj::blocks::AreaHandler::MOVE    ? "move" :
+                               h == xoj::blocks::AreaHandler::RELEASE ? "release" :
+                                                                        "other";
+            log.push_back(std::string(name) + " " + std::to_string(static_cast<int>(e.x)) + "," +
+                          std::to_string(static_cast<int>(e.y)));
+            return {};
+        }
+        std::shared_ptr<std::atomic<size_t>> textureBytes() const override { return bytes; }
+        void note(const std::string&) const override {}
+    };
+
+    startDrawing("{kind = 'label', text = 'x'}");
+    auto painter = std::make_shared<BusyPainter>();
+    auto state = std::make_shared<xoj::blocks::AreaState>();
+    state->painter = painter;
+    GtkWidget* areaWidget = xoj::blocks::newDrawingArea(state);
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(win), 200, 200);
+    gtk_window_set_child(GTK_WINDOW(win), areaWidget);
+    xoj::blocks::updateDrawingArea(areaWidget, "x", {100, std::nullopt}, "");
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(areaWidget); }, 3));
+
+    GtkEventController* click = findController(areaWidget, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(areaWidget, GTK_TYPE_GESTURE_DRAG);
+    ASSERT_TRUE(click && drag);
+
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() == 1; }, 3));
+
+    // Plugin becomes busy mid-drag; user moves and releases before plugin is free again
+    painter->busy = true;
+    g_signal_emit_by_name(drag, "drag-update", 15.0, 20.0);
+    g_signal_emit_by_name(drag, "drag-update", 30.0, 40.0);
+    g_signal_emit_by_name(click, "released", 1, 40.0, 50.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !painter->waiting.empty(); }, 3));
+    EXPECT_EQ(painter->log, (std::vector<std::string>{"press 10,10"}));
+
+    painter->becomeFree();
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() == 3; }, 3))
+            << "got " << painter->log.size() << " events";
+    EXPECT_EQ(painter->log, (std::vector<std::string>{"press 10,10", "move 40,50", "release 40,50"}));
+    gtk_window_destroy(GTK_WINDOW(win));
+}
+
+/// Review #1(b): a waiting release of drag 1 must run before the press of drag 2
+TEST_F(PluginDrawingInput, waitingReleaseRunsBeforeNextDragPress) {
+    struct BusyPainter final: xoj::blocks::AreaPainter {
+        mutable bool busy = false;
+        mutable std::vector<std::function<void()>> waiting;
+        mutable std::vector<std::string> log;
+        std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
+
+        std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
+            return xoj::blocks::AreaDrawn{};
+        }
+        bool has(xoj::blocks::AreaHandler h) const override {
+            return h == xoj::blocks::AreaHandler::PRESS || h == xoj::blocks::AreaHandler::RELEASE;
+        }
+        bool isFree() const override { return !busy; }
+        bool whenFree(std::function<void()> fn) const override {
+            if (!busy) {
+                return false;
+            }
+            waiting.push_back(std::move(fn));
+            return true;
+        }
+        void becomeFreeAsync() {
+            busy = false;
+            auto callbacks = std::move(waiting);
+            waiting.clear();
+            for (auto& cb: callbacks) {
+                Util::execInUiThread(std::move(cb));
+            }
+        }
+        xoj::blocks::AreaCallResult call(xoj::blocks::AreaHandler h, const xoj::blocks::AreaEvent& e,
+                                         const std::shared_ptr<const void>&,
+                                         const xoj::blocks::AreaLook&) const override {
+            const char* name = h == xoj::blocks::AreaHandler::PRESS ? "press" : "release";
+            log.push_back(std::string(name) + " " + std::to_string(static_cast<int>(e.x)) + "," +
+                          std::to_string(static_cast<int>(e.y)));
+            return {};
+        }
+        std::shared_ptr<std::atomic<size_t>> textureBytes() const override { return bytes; }
+        void note(const std::string&) const override {}
+    };
+
+    startDrawing("{kind = 'label', text = 'x'}");
+    auto painter = std::make_shared<BusyPainter>();
+    auto state = std::make_shared<xoj::blocks::AreaState>();
+    state->painter = painter;
+    GtkWidget* areaWidget = xoj::blocks::newDrawingArea(state);
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(win), 200, 200);
+    gtk_window_set_child(GTK_WINDOW(win), areaWidget);
+    xoj::blocks::updateDrawingArea(areaWidget, "x", {100, std::nullopt}, "");
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(areaWidget); }, 3));
+
+    GtkEventController* click = findController(areaWidget, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+
+    // Drag 1 press runs; plugin becomes busy; drag 1 release waits via whenFree
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() == 1; }, 3));
+    painter->busy = true;
+    g_signal_emit_by_name(click, "released", 1, 30.0, 30.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !painter->waiting.empty(); }, 3));
+
+    // Plugin becomes free (posting whenFree at G_PRIORITY_DEFAULT_IDLE) and drag 2 starts right away
+    painter->becomeFreeAsync();
+    g_signal_emit_by_name(click, "pressed", 1, 60.0, 60.0);
+    g_signal_emit_by_name(click, "released", 1, 70.0, 70.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() == 4; }, 3));
+    EXPECT_EQ(painter->log, (std::vector<std::string>{"press 10,10", "release 30,30", "press 60,60", "release 70,70"}));
+    gtk_window_destroy(GTK_WINDOW(win));
+}
+
+/// Review #2: when draw() returns no picture, an overlay survives resize/poke and is cleared only on theme change
+TEST_F(PluginDrawingInput, overlaySurvivesResizeWhenDrawReturnsEmptyAndClearsOnThemeChange) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100,
+          draw = function() report('draw'); return {}, 'empty' end,
+          press = function()
+              return { { kind = 'shape', shape = 'rectangle', x = 10, y = 10, width = 20, height = 20, fill = 'blue' } }
+          end }
+    )LUA");
+    theme(false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() && countLinesWith("draw") >= 1; }, 5));
+    GtkWidget* w = drawing();
+    ASSERT_EQ(area::areaTexture(w), nullptr) << "base drawing must have no picture";
+
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) != nullptr; }, 3));
+
+    // Resize and poke with the same theme: overlay must remain
+    const size_t drawsBefore = countLinesWith("draw");
+    gtk_widget_set_size_request(w, -1, 130);
+    xoj::blocks::pokeDrawingArea(w);
+    ASSERT_TRUE(xoj::test::waitFor(
+            [&]() { return gtk_widget_get_height(w) == 130 && countLinesWith("draw") > drawsBefore; }, 3));
+    EXPECT_NE(area::areaOverlayTexture(w), nullptr) << "overlay must survive resize/poke when draw returns no picture";
+
+    // Theme change: overlay painted with old theme colors must be cleared
+    theme(true);
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) == nullptr; }, 3))
+            << "overlay must be cleared on theme change";
+    g_signal_emit_by_name(click, "released", 1, 20.0, 20.0);
+    settle();
 }
 
 #ifndef _WIN32

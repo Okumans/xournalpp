@@ -101,6 +101,7 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost host): widget(widget), hos
 
 AreaInput::~AreaInput() {
     cancelDrag(false);
+    drainUnfinishedDrags();
     detachDragGuards();
     if (frameTick) {
         gtk_widget_remove_tick_callback(widget, frameTick);
@@ -159,33 +160,11 @@ void AreaInput::afterDraw(bool fromHover) {
 
 void AreaInput::cancelActiveDrag() { cancelDrag(true); }
 
-void AreaInput::simulatePinchBegin(double cx, double cy) {
-    if (dragging) {
-        cancelDrag(false);
-    }
-    const auto p = host.painter();
-    if (!p || !p->has(AreaHandler::ZOOM)) {
-        return;
-    }
-    zoomActive = true;
-    lastZoomScale = 1.0;
-    lastZoomCenter = {cx, cy};
-}
+void AreaInput::simulatePinchBegin(double cx, double cy) { beginPinch(cx, cy); }
 
-void AreaInput::simulatePinchChange(double scale, double cx, double cy) {
-    if (!zoomActive) {
-        return;
-    }
-    const auto p = host.painter();
-    if (!p || !p->has(AreaHandler::ZOOM)) {
-        return;
-    }
-    const double dx = cx - lastZoomCenter.x;
-    const double dy = cy - lastZoomCenter.y;
-    applyZoomDelta(scale, cx, cy, dx, dy);
-}
+void AreaInput::simulatePinchChange(double scale, double cx, double cy) { updatePinch(scale, cx, cy); }
 
-void AreaInput::simulatePinchEnd() { zoomActive = false; }
+void AreaInput::simulatePinchEnd() { endPinch(); }
 
 bool AreaInput::simulateWheel(double dy, bool ctrl, double x, double y) { return handleWheel(dy, ctrl, x, y, false); }
 
@@ -259,7 +238,7 @@ void AreaInput::ensureZoomController(bool need) {
                          }),
                          this);
         g_signal_connect(zoom, "cancel", G_CALLBACK(+[](GtkGesture*, GdkEventSequence*, gpointer d) {
-                             static_cast<AreaInput*>(d)->zoomActive = false;
+                             static_cast<AreaInput*>(d)->endPinch();
                          }),
                          this);
         gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(zoom));
@@ -437,7 +416,7 @@ void AreaInput::onPressed(GtkGestureClick* gesture, gint nPress, gdouble x, gdou
     attachDragGuards();
     host.clearOverlay();
 
-    queue.push_back({AreaHandler::PRESS, liveDragId, e});
+    queue.push_back({AreaHandler::PRESS, liveDragId, e, nullptr});
     scheduleQueue();
 }
 
@@ -456,6 +435,10 @@ void AreaInput::onDragUpdate(GtkGestureDrag* gesture, gdouble offsetX, gdouble o
     e.startX = dragStart.x;
     e.startY = dragStart.y;
     e.clicks = dragClicks;
+    if (!queue.empty() && queue.back().handler == AreaHandler::MOVE && queue.back().dragId == liveDragId) {
+        queue.back().event = e;
+        return;
+    }
     pendingMove = PendingMove{liveDragId, e};
     requestFrame();
 }
@@ -489,14 +472,14 @@ void AreaInput::onReleased(GtkEventController* ctrl, double x, double y) {
 
     // Never lose the final move before release (plugins with press+move and no release rely on it)
     if (pendingMove && pendingMove->dragId == id) {
-        queue.push_back({AreaHandler::MOVE, id, pendingMove->event});
+        enqueueMove(id, pendingMove->event);
         pendingMove.reset();
     }
     AreaEvent e = makePointerEvent(ctrl, x, y, device);
     e.startX = start.x;
     e.startY = start.y;
     e.clicks = clicks;
-    queue.push_back({AreaHandler::RELEASE, id, e});
+    queue.push_back({AreaHandler::RELEASE, id, e, nullptr});
     scheduleQueue();
 }
 
@@ -536,19 +519,39 @@ void AreaInput::cancelDrag(bool resetControllers, std::shared_ptr<const AreaPain
         return;
     }
 
-    auto tableIt = dragTables.find(id);
-    if (tableIt == dragTables.end()) {
+    if (!dragTables.contains(id)) {
         flushPendingError(host.painter());
         return;
     }
-    auto dragData = std::move(tableIt->second);
-    dragTables.erase(tableIt);
 
     auto p = overridePainter ? std::move(overridePainter) : host.painter();
     if (!p) {
         p = std::move(fallback);
     }
-    queueCancelStandalone(std::move(p), std::move(dragData), host.look());
+    queue.push_back({AreaHandler::CANCEL, id, {}, std::move(p)});
+    scheduleQueue();
+}
+
+void AreaInput::drainUnfinishedDrags() {
+    const AreaLook look = host.look();
+    const auto currentPainter = host.painter();
+    std::unordered_map<uint64_t, std::shared_ptr<const AreaPainter>> cancelPainters;
+    for (const auto& item: queue) {
+        if (item.cancelPainter) {
+            cancelPainters[item.dragId] = item.cancelPainter;
+        }
+    }
+    queue.clear();
+    for (auto& [id, dragData]: dragTables) {
+        auto it = cancelPainters.find(id);
+        auto p = (it != cancelPainters.end() && it->second) ? it->second : currentPainter;
+        if (p) {
+            queueCancelStandalone(std::move(p), std::move(dragData), look);
+        }
+    }
+    dragTables.clear();
+    failedDrags.clear();
+    pendingMove.reset();
 }
 
 void AreaInput::queueCancelStandalone(std::shared_ptr<const AreaPainter> painter, std::shared_ptr<const void> dragData,
@@ -645,29 +648,50 @@ gboolean AreaInput::onScroll(GtkEventControllerScroll* ctrl, gdouble, gdouble dy
     return handleWheel(dy, ctrlOnly, pos.x, pos.y, surfaceUnits) ? GDK_EVENT_STOP : GDK_EVENT_PROPAGATE;
 }
 
-void AreaInput::onZoomBegin(GtkGesture* gesture) {
-    if (!gtk_gesture_is_active(gesture)) {
-        return;
-    }
+bool AreaInput::beginPinch(double cx, double cy, double initialScale) {
     // A second finger cancels an ongoing drag before starting zoom
     if (dragging) {
         cancelDrag(false);
     }
     const auto p = host.painter();
     if (!p || !p->has(AreaHandler::ZOOM)) {
-        gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_DENIED);
+        return false;
+    }
+    zoomActive = true;
+    lastZoomScale = initialScale > 0.0 && std::isfinite(initialScale) ? initialScale : 1.0;
+    lastZoomCenter = {cx, cy};
+    return true;
+}
+
+void AreaInput::updatePinch(double scale, double cx, double cy, std::optional<xoj::util::Point<double>> explicitDelta) {
+    if (!zoomActive) {
         return;
     }
-    gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_CLAIMED);
-    zoomActive = true;
-    lastZoomScale = gtk_gesture_zoom_get_scale_delta(GTK_GESTURE_ZOOM(gesture));
+    const auto p = host.painter();
+    if (!p || !p->has(AreaHandler::ZOOM)) {
+        return;
+    }
+    const double dx = explicitDelta ? explicitDelta->x : (cx - lastZoomCenter.x);
+    const double dy = explicitDelta ? explicitDelta->y : (cy - lastZoomCenter.y);
+    applyZoomDelta(scale, cx, cy, dx, dy);
+}
+
+void AreaInput::endPinch() { zoomActive = false; }
+
+void AreaInput::onZoomBegin(GtkGesture* gesture) {
+    if (!gtk_gesture_is_active(gesture)) {
+        return;
+    }
     double cx = 0;
     double cy = 0;
-    if (gtk_gesture_get_bounding_box_center(gesture, &cx, &cy)) {
-        lastZoomCenter = {cx, cy};
-    } else {
-        lastZoomCenter = eventPosition(gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(gesture)));
+    if (!gtk_gesture_get_bounding_box_center(gesture, &cx, &cy)) {
+        const auto pos = eventPosition(gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(gesture)));
+        cx = pos.x;
+        cy = pos.y;
     }
+    const double initialScale = gtk_gesture_zoom_get_scale_delta(GTK_GESTURE_ZOOM(gesture));
+    const bool claimed = beginPinch(cx, cy, initialScale);
+    gtk_gesture_set_state(gesture, claimed ? GTK_EVENT_SEQUENCE_CLAIMED : GTK_EVENT_SEQUENCE_DENIED);
 }
 
 void AreaInput::applyZoomDelta(double scale, double cx, double cy, double dx, double dy) {
@@ -698,35 +722,39 @@ void AreaInput::applyZoomDelta(double scale, double cx, double cy, double dx, do
 }
 
 void AreaInput::onZoomChange(GtkGestureZoom* gesture, gdouble scale) {
-    if (!zoomActive) {
-        return;
-    }
-    const auto p = host.painter();
-    if (!p || !p->has(AreaHandler::ZOOM)) {
-        return;
-    }
     double cx = lastZoomCenter.x;
     double cy = lastZoomCenter.y;
-    double dx = 0;
-    double dy = 0;
-    if (gtk_gesture_get_bounding_box_center(GTK_GESTURE(gesture), &cx, &cy)) {
-        dx = cx - lastZoomCenter.x;
-        dy = cy - lastZoomCenter.y;
-    } else if (GdkEvent* ev = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(gesture))) {
-        const auto pos = eventPosition(ev);
-        cx = pos.x;
-        cy = pos.y;
-        if (gdk_event_get_event_type(ev) == GDK_TOUCHPAD_PINCH) {
-            gdk_touchpad_event_get_deltas(ev, &dx, &dy);
+    std::optional<xoj::util::Point<double>> explicitDelta;
+    if (!gtk_gesture_get_bounding_box_center(GTK_GESTURE(gesture), &cx, &cy)) {
+        if (GdkEvent* ev = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(gesture))) {
+            const auto pos = eventPosition(ev);
+            cx = pos.x;
+            cy = pos.y;
+            if (gdk_event_get_event_type(ev) == GDK_TOUCHPAD_PINCH) {
+                double dx = 0;
+                double dy = 0;
+                gdk_touchpad_event_get_deltas(ev, &dx, &dy);
+                explicitDelta = xoj::util::Point<double>{dx, dy};
+            } else {
+                explicitDelta = xoj::util::Point<double>{0.0, 0.0};
+            }
         }
     }
-    applyZoomDelta(scale, cx, cy, dx, dy);
+    updatePinch(scale, cx, cy, explicitDelta);
 }
 
 void AreaInput::onZoomEnd(GtkGesture* gesture) {
     if (!gtk_gesture_is_active(gesture)) {
-        zoomActive = false;
+        endPinch();
     }
+}
+
+void AreaInput::enqueueMove(uint64_t dragId, const AreaEvent& event) {
+    if (!queue.empty() && queue.back().handler == AreaHandler::MOVE && queue.back().dragId == dragId) {
+        queue.back().event = event;
+        return;
+    }
+    queue.push_back({AreaHandler::MOVE, dragId, event, nullptr});
 }
 
 void AreaInput::scheduleQueue() {
@@ -744,27 +772,109 @@ void AreaInput::scheduleQueue() {
             this, nullptr);
 }
 
+void AreaInput::dispatchQueued(const Queued& item) {
+    if (item.handler == AreaHandler::PRESS) {
+        dispatchPress(item.dragId, item.event);
+    } else if (item.handler == AreaHandler::MOVE) {
+        dispatchMove(item.dragId, item.event);
+    } else if (item.handler == AreaHandler::RELEASE) {
+        dispatchRelease(item.dragId, item.event);
+    } else if (item.handler == AreaHandler::CANCEL) {
+        dispatchCancel(item.dragId, item.cancelPainter);
+    }
+}
+
 void AreaInput::runNextQueued() {
     if (queue.empty()) {
+        if (pendingMove || pendingHover || pendingZoom) {
+            requestFrame();
+        }
         return;
     }
+
+    const auto peekPainter = [this](const Queued& item) {
+        return item.cancelPainter ? item.cancelPainter : host.painter();
+    };
+
+    const Queued& head = queue.front();
+    const auto headPainter = peekPainter(head);
+    if (!headPainter) {
+        queue.pop_front();
+        if (!queue.empty()) {
+            scheduleQueue();
+        }
+        return;
+    }
+
+    // If the app was locked during an active drag, replace its remaining move/release with one cancel at the head
+    if (headPainter->isBlocked() && (head.handler == AreaHandler::MOVE || head.handler == AreaHandler::RELEASE) &&
+        dragTables.contains(head.dragId)) {
+        const uint64_t blockedId = head.dragId;
+        if (dragging && liveDragId == blockedId) {
+            dragging = false;
+            detachDragGuards();
+            dragSequence = nullptr;
+            dragPainter.reset();
+            pendingMove.reset();
+            if (drag) {
+                gtk_event_controller_reset(GTK_EVENT_CONTROLLER(drag));
+            }
+            if (click) {
+                gtk_event_controller_reset(GTK_EVENT_CONTROLLER(click));
+            }
+        }
+        host.clearOverlay();
+        std::erase_if(queue, [blockedId](const Queued& q) {
+            return q.dragId == blockedId && (q.handler == AreaHandler::MOVE || q.handler == AreaHandler::RELEASE);
+        });
+        queue.push_front({AreaHandler::CANCEL, blockedId, {}, nullptr});
+    }
+
+    const Queued& current = queue.front();
+    const auto p = peekPainter(current);
+    if (!p) {
+        queue.pop_front();
+        if (!queue.empty()) {
+            scheduleQueue();
+        }
+        return;
+    }
+
+    // Peek without popping while busy so later events stay strictly behind the head
+    if (!p->isFree()) {
+        if (!waitingForFree) {
+            waitingForFree = true;
+            if (!p->whenFree(alive.bind([this]() {
+                    waitingForFree = false;
+                    scheduleQueue();
+                }))) {
+                waitingForFree = false;
+                queue.clear();
+                dragTables.clear();
+                failedDrags.clear();
+                pendingMove.reset();
+                pendingHover.reset();
+                pendingZoom.reset();
+                flushPendingError(p);
+            }
+        }
+        return;
+    }
+
+    waitingForFree = false;
     const Queued next = queue.front();
     queue.pop_front();
 
     const auto stillHere = alive.token();
-    if (next.handler == AreaHandler::PRESS) {
-        dispatchPress(next.dragId, next.event);
-    } else if (next.handler == AreaHandler::MOVE) {
-        dispatchMove(next.dragId, next.event);
-    } else if (next.handler == AreaHandler::RELEASE) {
-        dispatchRelease(next.dragId, next.event);
-    }
+    dispatchQueued(next);
     if (!stillHere) {
         return;
     }
     // One discrete event per turn so BlockView::update (priority 100) runs between setContent and the next event
     if (!queue.empty()) {
         scheduleQueue();
+    } else if (pendingMove || pendingHover || pendingZoom) {
+        requestFrame();
     }
 }
 
@@ -784,15 +894,22 @@ void AreaInput::requestFrame() {
 
 void AreaInput::onFrame() {
     if (!queue.empty()) {
-        // Keep press ahead of move
-        scheduleQueue();
-        requestFrame();
+        // Keep queued events ahead of frame-bundled work without spinning frames while waiting
+        if (!waitingForFree) {
+            scheduleQueue();
+        }
         return;
     }
     const auto stillHere = alive.token();
     if (pendingMove) {
         const PendingMove m = *pendingMove;
         pendingMove.reset();
+        const auto p = host.painter();
+        if (p && !p->isFree()) {
+            enqueueMove(m.dragId, m.event);
+            scheduleQueue();
+            return;
+        }
         dispatchMove(m.dragId, m.event);
         if (!stillHere) {
             return;
@@ -822,7 +939,7 @@ void AreaInput::onFrame() {
 
 void AreaInput::dispatchPress(uint64_t dragId, const AreaEvent& event) {
     const auto p = host.painter();
-    if (!p || !p->has(AreaHandler::PRESS) || !p->isFree()) {
+    if (!p || !p->has(AreaHandler::PRESS)) {
         failedDrags.insert(dragId);
         return;
     }
@@ -857,14 +974,7 @@ void AreaInput::dispatchMove(uint64_t dragId, const AreaEvent& event) {
         return;
     }
     const auto p = host.painter();
-    if (!p) {
-        return;
-    }
-    if (p->isBlocked()) {
-        cancelDrag(true);
-        return;
-    }
-    if (!p->has(AreaHandler::MOVE) || !p->isFree()) {
+    if (!p || !p->has(AreaHandler::MOVE)) {
         return;
     }
     const auto stillHere = alive.token();
@@ -903,26 +1013,41 @@ void AreaInput::dispatchRelease(uint64_t dragId, const AreaEvent& event) {
         }
         return;
     }
-    if (p->isBlocked()) {
-        // The app was locked during the drag: cancel instead of release
-        queueCancelStandalone(p, std::move(dragData), host.look());
-        return;
-    }
     const auto stillHere = alive.token();
     if (p->has(AreaHandler::RELEASE)) {
-        if (!p->isFree()) {
-            // Wait for a plugin job or transient block without polling
-            if (p->whenFree(alive.bind([this, dragId, event, dragData]() {
-                    dragTables[dragId] = dragData;
-                    queue.push_front({AreaHandler::RELEASE, dragId, event});
-                    scheduleQueue();
-                }))) {
-                return;
-            }
-            flushPendingError(p);
+        const AreaCallResult res = p->call(AreaHandler::RELEASE, event, dragData, host.look());
+        if (!stillHere) {
             return;
         }
-        const AreaCallResult res = p->call(AreaHandler::RELEASE, event, dragData, host.look());
+        noteCallResult(p, res, false);
+    }
+    flushPendingError(p);
+    if (!dragging && pointerInside) {
+        scheduleRehover();
+    }
+}
+
+void AreaInput::dispatchCancel(uint64_t dragId, const std::shared_ptr<const AreaPainter>& overridePainter) {
+    host.clearOverlay();
+    failedDrags.erase(dragId);
+    auto tableIt = dragTables.find(dragId);
+    const auto p = overridePainter ? overridePainter : host.painter();
+    if (tableIt == dragTables.end() || !p) {
+        if (tableIt != dragTables.end()) {
+            dragTables.erase(tableIt);
+        }
+        flushPendingError(p);
+        if (!dragging && pointerInside) {
+            scheduleRehover();
+        }
+        return;
+    }
+    auto dragData = std::move(tableIt->second);
+    dragTables.erase(tableIt);
+
+    const auto stillHere = alive.token();
+    if (p->has(AreaHandler::CANCEL)) {
+        const AreaCallResult res = p->call(AreaHandler::CANCEL, {}, dragData, host.look());
         if (!stillHere) {
             return;
         }

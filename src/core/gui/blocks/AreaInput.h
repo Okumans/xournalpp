@@ -75,6 +75,7 @@ private:
         AreaHandler handler;
         uint64_t dragId = 0;
         AreaEvent event;
+        std::shared_ptr<const AreaPainter> cancelPainter;  ///< Set when cancel outlives the current painter
     };
     struct PendingMove {
         uint64_t dragId = 0;
@@ -100,24 +101,31 @@ private:
     bool handleWheel(double dy, bool ctrl, double x, double y, bool surfaceUnits);
     gboolean onScroll(GtkEventControllerScroll* scroll, gdouble dx, gdouble dy);
     void applyZoomDelta(double scale, double cx, double cy, double dx, double dy);
+    bool beginPinch(double cx, double cy, double initialScale = 1.0);
+    void updatePinch(double scale, double cx, double cy, std::optional<xoj::util::Point<double>> explicitDelta = {});
+    void endPinch();
     void onZoomBegin(GtkGesture* gesture);
     void onZoomChange(GtkGestureZoom* zoom, gdouble scale);
     void onZoomEnd(GtkGesture* gesture);
 
+    void enqueueMove(uint64_t dragId, const AreaEvent& event);
     void scheduleQueue();
     void runNextQueued();
+    void dispatchQueued(const Queued& item);
     void requestFrame();
     void onFrame();
 
     void dispatchPress(uint64_t dragId, const AreaEvent& event);
     void dispatchMove(uint64_t dragId, const AreaEvent& event);
     void dispatchRelease(uint64_t dragId, const AreaEvent& event);
+    void dispatchCancel(uint64_t dragId, const std::shared_ptr<const AreaPainter>& overridePainter);
     void dispatchHover(const AreaEvent& event);
     void dispatchZoom(const AreaEvent& event);
 
     void noteCallResult(const std::shared_ptr<const AreaPainter>& painter, const AreaCallResult& res, bool pointerDown);
     void flushPendingError(const std::shared_ptr<const AreaPainter>& painter);
     void scheduleRehover();
+    void drainUnfinishedDrags();
     void queueCancelStandalone(std::shared_ptr<const AreaPainter> painter, std::shared_ptr<const void> dragData,
                                AreaLook look);
 
@@ -167,6 +175,7 @@ private:
 
     xoj::util::GSourceURef queueSource;
     guint frameTick = 0;
+    bool waitingForFree = false;
     xoj::util::AliveFlag alive;
 };
 
