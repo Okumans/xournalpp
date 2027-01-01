@@ -1,6 +1,6 @@
 #include "Transaction.h"
 
-#include <algorithm>      // for all_of, any_of, count_if, equal, find, min
+#include <algorithm>      // for all_of, any_of, count_if, equal, find, min, none_of
 #include <cstddef>        // for ptrdiff_t
 #include <string>         // for string
 #include <unordered_set>  // for unordered_set
@@ -441,18 +441,44 @@ auto Transaction::getPageSize(PageId id) const -> std::optional<xoj::PageSize> {
 }
 
 auto Transaction::insertPage(PageRef page, size_t number) -> PageId {
-    if (!allows(document())) {
-        return PageId::NONE;
+    const XojPage* raw = page.get();
+    return insertPages({std::move(page)}, number) ? raw->getId() : PageId::NONE;
+}
+
+bool Transaction::areNew(const std::vector<PageRef>& pages) const {
+    std::unordered_set<PageId> seen;
+    return std::all_of(pages.begin(), pages.end(), [&](const PageRef& page) {
+        return page && !page->getDocument() && page->getLayerCount() != 0 && !this->pagesById.contains(page->getId()) &&
+               seen.insert(page->getId()).second &&
+               std::none_of(page->getLayers().begin(), page->getLayers().end(),
+                            [this](const Layer* l) { return this->layers.contains(l->getId()); });
+    });
+}
+
+bool Transaction::insertPages(const std::vector<PageRef>& pages, size_t number) {
+    if (!allows(document()) || !allows(areNew(pages) ? Refusal::NONE : Refusal::NOT_POSSIBLE)) {
+        return false;
     }
-    if (!allows(!page || page->getDocument() || page->getLayerCount() == 0 || this->pagesById.contains(page->getId()) ?
-                        Refusal::NOT_POSSIBLE :
-                        Refusal::NONE)) {
-        return PageId::NONE;
+    if (pages.empty()) {
+        return true;
     }
     number = std::min(number, this->pages.size());
-    this->pages.insert(this->pages.begin() + static_cast<std::ptrdiff_t>(number), &stage(page, true));
-    this->structure.emplace_back([page, number](EditRecorder& edit) { edit.insertPages({page}, number); });
-    return page->getId();
+    std::vector<StagedPage*> staged;
+    staged.reserve(pages.size());
+    for (const PageRef& page: pages) {
+        staged.push_back(&stage(page, true));
+    }
+    this->pages.insert(this->pages.begin() + static_cast<std::ptrdiff_t>(number), staged.begin(), staged.end());
+    // One after the other, as a script does it: they come and go in one pass too
+    if (auto& last = this->newPages;
+        last && last->steps == this->structure.size() && number == last->number + last->pages->size()) {
+        last->pages->insert(last->pages->end(), pages.begin(), pages.end());
+        return true;
+    }
+    auto all = std::make_shared<std::vector<PageRef>>(pages);
+    this->structure.emplace_back([all, number](EditRecorder& edit) { edit.insertPages(*all, number); });
+    this->newPages = NewPages{std::move(all), number, this->structure.size()};
+    return true;
 }
 
 bool Transaction::allOfThem(const std::vector<PageId>& ids) {

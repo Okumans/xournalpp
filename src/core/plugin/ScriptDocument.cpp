@@ -7,15 +7,21 @@
 #include <algorithm>  // for find, find_if
 #include <utility>    // for move
 
-#include "control/edit/DocumentEditor.h"  // for DocumentEditor, EditResult
-#include "model/Layer.h"                  // for Layer
-#include "model/XojPage.h"                // for XojPage
-#include "model/kinds/ElementKind.h"      // for kindOf
+#include "model/Layer.h"              // for Layer
+#include "model/XojPage.h"            // for XojPage
+#include "model/kinds/ElementKind.h"  // for kindOf
+#include "util/Assert.h"              // for xoj_assert
+
+#include "ScriptDocuments.h"  // for ScriptDocuments
 
 namespace xoj::plugin {
 
 namespace {
-constexpr const char* REGISTRY_KEY = "Xournalpp_Document";
+/// For the main thread, where scripts run
+DocumentNumber nextNumber() {
+    static uint64_t last = 0;
+    return DocumentNumber{++last};
+}
 
 void listOf(const auto& all, const ScriptDocument::Wanted& wanted, const PluginData& data,
             std::vector<ElementId>& ids) {
@@ -37,24 +43,14 @@ ScriptDocument::ScriptDocument(Document& doc, xoj::edit::DocumentEditor& editor,
         doc(doc),
         editor(editor),
         window(window),
+        number(nextNumber()),
         data(plugin),
         // PluginController gives the path as id to the second plugin of a name: it says who the user is
         idIsPath(plugin.find_first_of("/\\") != std::string::npos) {}
 
 ScriptDocument* ScriptDocument::of(lua_State* L) {
-    lua_getfield(L, LUA_REGISTRYINDEX, REGISTRY_KEY);
-    auto* self = static_cast<ScriptDocument*>(lua_touserdata(L, -1));
-    lua_pop(L, 1);
-    return self;
-}
-
-void ScriptDocument::setFor(lua_State* L, ScriptDocument* document) {
-    if (document) {
-        lua_pushlightuserdata(L, document);
-    } else {
-        lua_pushnil(L);
-    }
-    lua_setfield(L, LUA_REGISTRYINDEX, REGISTRY_KEY);
+    const ScriptDocuments* all = ScriptDocuments::of(L);
+    return all ? &all->getOpen() : nullptr;
 }
 
 ScriptDocument::Reading::Reading(ScriptDocument& self): lock(self.doc) { self.refresh(); }
@@ -106,20 +102,39 @@ auto ScriptDocument::find(ElementId id) -> Place {
 }
 
 auto ScriptDocument::edit(std::string text, const std::function<bool()>& fn) -> xoj::edit::EditResult {
-    struct Running {
-        explicit Running(ScriptDocument& self): self(self) {}
-        ~Running() { self.transaction = nullptr; }
+    if (const auto result = begin(std::move(text)); result != xoj::edit::EditResult::DONE) {
+        return result;
+    }
+    struct Cancelling {
+        ~Cancelling() { self.cancel(); }
         ScriptDocument& self;
-    };
+    } const unlessFinished{*this};
+    return fn() ? finish() : xoj::edit::EditResult::CANCELLED;
+}
+
+auto ScriptDocument::begin(std::string text) -> xoj::edit::EditResult {
     if (window) {
         window->settle();
     }
-    return editor.edit(std::move(text), [&](xoj::edit::Transaction& t) {
-        const Running running(*this);
-        transaction = &t;
+    auto result = xoj::edit::EditResult::DONE;
+    if (auto begun = editor.begin(std::move(text), result)) {
+        openEdit = std::move(begun);
+        transaction = &openEdit->getTransaction();
         dataBytes.reset();
-        return fn();
-    });
+    }
+    return result;
+}
+
+auto ScriptDocument::finish() -> xoj::edit::EditResult {
+    xoj_assert(openEdit);
+    // Whoever is told of the edit reads the document itself
+    transaction = nullptr;
+    return editor.finish(std::move(openEdit));
+}
+
+void ScriptDocument::cancel() {
+    transaction = nullptr;
+    openEdit.reset();
 }
 
 std::vector<PageId> ScriptDocument::getPages() {

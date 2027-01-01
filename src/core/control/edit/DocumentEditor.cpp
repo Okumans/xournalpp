@@ -15,27 +15,33 @@ namespace xoj::edit {
 DocumentEditor::DocumentEditor(Document& doc, UndoRedoHandler& undoRedo, WorkInProgress& work):
         doc(doc), undoRedo(undoRedo), work(work) {}
 
-auto DocumentEditor::edit(std::string undoText, const Edit& fn) -> EditResult {
-    if (this->running) {
-        return EditResult::NESTED;
-    }
-    // Listeners who know the numbers of the pages from before may be asked while a page comes or goes
-    const DocumentHandler* events = this->doc.getHandler();
-    if (this->work.isGestureHoldingElements() || (events && events->isAnnouncingPages())) {
-        return EditResult::BUSY;
-    }
-    // Until all is told: a listener does not begin another edit in the middle of this one
-    struct Running {
-        explicit Running(bool& flag): flag(flag) { flag = true; }
-        ~Running() { flag = false; }
-        bool& flag;
-    } const running(this->running);
+DocumentEditor::OpenEdit::OpenEdit(DocumentEditor& editor, std::string undoText):
+        running(editor.running), transaction(editor.doc, editor.work, std::move(undoText)) {}
 
-    Transaction transaction(this->doc, this->work, std::move(undoText));
-    if (!fn(transaction)) {
+auto DocumentEditor::edit(std::string undoText, const Edit& fn) -> EditResult {
+    EditResult result = EditResult::DONE;
+    auto open = begin(std::move(undoText), result);
+    if (!open) {
+        return result;
+    }
+    if (!fn(open->transaction)) {
         return EditResult::CANCELLED;
     }
-    return commit(transaction);
+    return finish(std::move(open));
+}
+
+auto DocumentEditor::begin(std::string undoText, EditResult& result) -> std::unique_ptr<OpenEdit> {
+    result = this->running ? EditResult::NESTED : isBusy() ? EditResult::BUSY : EditResult::DONE;
+    return result == EditResult::DONE ? std::unique_ptr<OpenEdit>(new OpenEdit(*this, std::move(undoText))) : nullptr;
+}
+
+// `open` goes when all is told: a listener does not begin another edit in the middle of this one
+auto DocumentEditor::finish(std::unique_ptr<OpenEdit> open) -> EditResult { return commit(open->transaction); }
+
+bool DocumentEditor::isBusy() const {
+    // Listeners who know the numbers of the pages from before may be asked while a page comes or goes
+    const DocumentHandler* events = this->doc.getHandler();
+    return this->work.isGestureHoldingElements() || (events && events->isAnnouncingPages());
 }
 
 auto DocumentEditor::commit(Transaction& transaction) -> EditResult {
@@ -46,7 +52,7 @@ auto DocumentEditor::commit(Transaction& transaction) -> EditResult {
     if (!transaction.reduce()) {
         return EditResult::NOTHING;
     }
-    if (this->work.isGestureHoldingElements() || transaction.concernsOpenText(this->work)) {
+    if (isBusy() || transaction.concernsOpenText(this->work)) {
         return EditResult::BUSY;
     }
 

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <functional>  // for function
+#include <memory>      // for unique_ptr
 #include <string>      // for string
 
 #include "Transaction.h"  // for Transaction
@@ -46,7 +47,40 @@ public:
      */
     EditResult edit(std::string undoText, const Edit& fn);
 
+    /// An edit which has begun. Whoever lets go of it without finish() gives it up: then nothing has happened. Not to
+    /// be kept longer than the document and its editor
+    class OpenEdit {
+    public:
+        Transaction& getTransaction() { return transaction; }
+
+    private:
+        friend class DocumentEditor;
+        OpenEdit(DocumentEditor& editor, std::string undoText);
+
+        struct Running {
+            explicit Running(bool& flag): flag(flag) { flag = true; }
+            ~Running() { flag = false; }
+            Running(const Running&) = delete;
+            Running& operator=(const Running&) = delete;
+            bool& flag;
+        } running;  ///< The last thing to go
+        Transaction transaction;
+    };
+
+    /**
+     * edit() in two halves, for who cannot do it in one function, as the import of a file which works in slices. Until
+     * it is finished or given up, every other edit is NESTED. So it is for a document which nobody else has: in the
+     * one of the window the user changes something meanwhile, and it ends as DOCUMENT_CHANGED.
+     * @param result DONE if it has begun, else why not
+     * @return nullptr if it could not begin
+     */
+    [[nodiscard]] std::unique_ptr<OpenEdit> begin(std::string undoText, EditResult& result);
+    /// As when the function of edit() has returned true
+    EditResult finish(std::unique_ptr<OpenEdit> open);
+
 private:
+    /// The document cannot be changed now
+    bool isBusy() const;
     EditResult commit(Transaction& transaction);
 
     Document& doc;
