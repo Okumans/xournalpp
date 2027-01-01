@@ -32,6 +32,7 @@
 #include "gui/XournalView.h"
 #include "gui/scroll/ScrollHandling.h"
 #include "model/Document.h"
+#include "model/XojPage.h"
 
 #include "WaitFor.h"
 #include "filesystem.h"
@@ -233,6 +234,33 @@ TEST_F(LayoutScrollClampGtkTest, updateZoomFitValueForPageZeroUsesPageZero) {
     // Without an argument, it uses the current page (page 1)
     ASSERT_TRUE(zoom->updateZoomFitValue());
     EXPECT_DOUBLE_EQ(zoom->getZoomFitValue(), fitPage1);
+}
+
+/// Another page gets a new size: the zoom still fits the page the user is on
+TEST_F(LayoutScrollClampGtkTest, aNewSizeOfAnotherPageLeavesTheFitZoom) {
+    XournalView* xournal = window->getXournal();
+    ZoomControl* zoom = control->getZoomControl();
+    zoom->setZoom100Value(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1, true);
+    control->getPageBackgroundChangeController()->insertNewPage(2, true);
+    auto* doc = control->getDocument();
+    ASSERT_EQ(doc->getPageCount(), 3U);
+    zoom->setZoomFitMode(true);
+    xournal->scrollTo(1);
+    pump();
+    ASSERT_EQ(xournal->getCurrentPage(), 1U);
+    const double before = zoom->getZoom();
+
+    // As high as before and not wider than the others, so that no page moves
+    const double height = doc->getPage(1)->getHeight();
+    for (const size_t other: {size_t{0}, size_t{2}}) {
+        control->getPageController().setPageSize({doc->getPage(other)}, {300, height});
+        ASSERT_EQ(xournal->getCurrentPage(), 1U);
+        EXPECT_DOUBLE_EQ(zoom->getZoomFitValue(), before) << "page " << other;
+        EXPECT_DOUBLE_EQ(zoom->getZoom(), before) << "page " << other;
+    }
+    control->getPageController().setPageSize({doc->getPage(1)}, {300, height});
+    EXPECT_GT(zoom->getZoom(), before * 1.5) << "its own new size counts";
 }
 
 /// With fit-width zoom on and pages of different widths, scrollTo() fits the target page before computing where to

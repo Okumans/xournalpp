@@ -492,9 +492,10 @@ void ZoomControl::setZoomPresentationMode(bool isZoomPresentationMode) {
 
 auto ZoomControl::isZoomPresentationMode() const -> bool { return this->zoomPresentationMode; }
 
-void ZoomControl::pageSizeChanged(size_t page) {
-    updateZoomPresentationValue(page);
-    updateZoomFitValue(page);
+void ZoomControl::pageSizeChanged(size_t) {
+    // The zoom fits the page the user is on, whichever page has changed
+    updateZoomPresentationValue();
+    updateZoomFitValue();
 }
 
 void ZoomControl::pageSelected(size_t page) {
