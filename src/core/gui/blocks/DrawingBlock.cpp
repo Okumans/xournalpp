@@ -47,6 +47,7 @@ public:
     GtkWidget* widget() const override { return area.get(); }
     void update(const Block& now) override;
     void refresh() override { pokeDrawingArea(area.get()); }
+    bool takesKeyboard() const override { return gtk_widget_get_focusable(area.get()); }
 
 private:
     xoj::util::WidgetSPtr area;

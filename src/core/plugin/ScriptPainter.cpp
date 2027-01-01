@@ -135,6 +135,25 @@ int pushZoomArgs(lua_State* L, const Plugin&, const blocks::AreaEvent& e, const 
     return 1;
 }
 
+int pushKeyArgs(lua_State* L, const Plugin&, const blocks::AreaEvent& e, const ScriptDrag*) {
+    lua_createtable(L, 0, 5);
+    lua_pushlstring(L, e.key.data(), e.key.size());
+    lua_setfield(L, -2, "key");
+    setFlag(L, "shift", e.shift);
+    setFlag(L, "repeated", e.repeated);
+    setInt(L, "width", e.width);
+    setInt(L, "height", e.height);
+    return 1;
+}
+
+int pushTickArgs(lua_State* L, const Plugin&, const blocks::AreaEvent& e, const ScriptDrag*) {
+    lua_pushnumber(L, e.dt);
+    lua_createtable(L, 0, 2);
+    setInt(L, "width", e.width);
+    setInt(L, "height", e.height);
+    return 2;
+}
+
 /// Table indexed by AreaHandler: one place for all input callbacks
 struct HandlerSpec {
     std::shared_ptr<const LuaFunction> AreaFunctions::* fn;
@@ -151,6 +170,9 @@ constexpr HandlerSpec HANDLERS[] = {
         {&AreaFunctions::cancel, PluginCall::GESTURE, true, false, pushCancelArgs},
         {&AreaFunctions::hover, PluginCall::GESTURE, true, true, pushHoverArgs},
         {&AreaFunctions::zoom, PluginCall::GESTURE, true, false, pushZoomArgs},
+        {&AreaFunctions::key, PluginCall::COMMAND, false, false, pushKeyArgs},
+        {&AreaFunctions::keyUp, PluginCall::GESTURE, true, false, pushKeyArgs},
+        {&AreaFunctions::tick, PluginCall::GESTURE, true, false, pushTickArgs},
 };
 
 }  // namespace

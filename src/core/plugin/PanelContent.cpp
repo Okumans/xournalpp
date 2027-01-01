@@ -266,6 +266,9 @@ public:
         functions.cancel = takeFunction("cancel");
         functions.hover = takeFunction("hover");
         functions.zoom = takeFunction("zoom");
+        functions.key = takeFunction("key");
+        functions.keyUp = takeFunction("keyUp");
+        functions.tick = takeFunction("tick");
         return functions.draw ? std::make_shared<xoj::plugin::ScriptPainter>(plugin, owner, std::move(functions)) :
                                 nullptr;
     }

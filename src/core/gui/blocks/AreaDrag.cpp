@@ -143,6 +143,9 @@ void AreaDrag::resetControllers() {
 }
 
 void AreaDrag::onPressed(GtkGestureClick* gesture, gint nPress, gdouble x, gdouble y) {
+    if (hooks.onPrimaryPressed) {
+        hooks.onPrimaryPressed();
+    }
     const auto p = host.painter();
     if (!p || !p->has(AreaHandler::PRESS) || !p->isFree()) {
         gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_DENIED);
@@ -306,10 +309,15 @@ void AreaDrag::clearOnStopped() {
     pendingMove.reset();
 }
 
-void AreaDrag::drainUnfinishedDrags() {
+void AreaDrag::drainUnfinishedDrags(const std::deque<QueuedAreaEvent>& remaining) {
     const AreaLook look = host.look();
     const auto currentPainter = host.painter();
-    const auto overridePainters = queue.takeOverridePaintersAndClear();
+    std::unordered_map<uint64_t, std::shared_ptr<const AreaPainter>> overridePainters;
+    for (const auto& item: remaining) {
+        if (item.handler == AreaHandler::CANCEL && item.overridePainter) {
+            overridePainters[item.dragId] = item.overridePainter;
+        }
+    }
     for (auto& [id, dragData]: dragTables) {
         auto it = overridePainters.find(id);
         auto p = (it != overridePainters.end() && it->second) ? it->second : currentPainter;

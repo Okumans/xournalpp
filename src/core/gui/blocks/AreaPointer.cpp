@@ -41,6 +41,22 @@ void runCancelWhenFree(std::shared_ptr<const AreaPainter> painter, std::shared_p
     }
 }
 
+void runKeyUpWhenFree(std::shared_ptr<const AreaPainter> painter, AreaEvent event, AreaLook look) {
+    if (!painter || !painter->has(AreaHandler::KEY_UP)) {
+        return;
+    }
+    if (!painter->isFree()) {
+        painter->whenFree([painter, event = std::move(event), look]() mutable {
+            runKeyUpWhenFree(std::move(painter), std::move(event), look);
+        });
+        return;
+    }
+    const AreaCallResult res = painter->call(AreaHandler::KEY_UP, event, nullptr, look);
+    if (!res.ok && !res.error.empty()) {
+        painter->reportError(res.error);
+    }
+}
+
 }  // namespace
 
 AreaDevice areaDeviceOf(GdkEvent* ev, GdkDevice* dev, AreaDevice fallback) {
@@ -143,6 +159,23 @@ void scheduleStandaloneAreaCancel(std::shared_ptr<const AreaPainter> painter, st
                 return G_SOURCE_REMOVE;
             },
             task, +[](gpointer d) { delete static_cast<CancelTask*>(d); });
+}
+
+void scheduleStandaloneAreaKeyUp(std::shared_ptr<const AreaPainter> painter, AreaEvent event, AreaLook look) {
+    struct KeyUpTask {
+        std::shared_ptr<const AreaPainter> painter;
+        AreaEvent event;
+        AreaLook look;
+    };
+    auto* task = new KeyUpTask{std::move(painter), std::move(event), std::move(look)};
+    g_idle_add_full(
+            AREA_QUEUE_PRIORITY,
+            +[](gpointer d) -> gboolean {
+                auto* t = static_cast<KeyUpTask*>(d);
+                runKeyUpWhenFree(std::move(t->painter), std::move(t->event), t->look);
+                return G_SOURCE_REMOVE;
+            },
+            task, +[](gpointer d) { delete static_cast<KeyUpTask*>(d); });
 }
 
 }  // namespace xoj::blocks

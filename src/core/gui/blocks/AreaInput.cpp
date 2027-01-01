@@ -16,10 +16,15 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
         host(std::move(hostIn)),
         queue(widget, host,
               AreaQueue::Hooks{
-                      .onBlockedHead = [this](const QueuedAreaEvent& head) { drag.handleBlockedHead(head); },
+                      .onBlockedHead =
+                              [this](const QueuedAreaEvent& head) {
+                                  drag.handleBlockedHead(head);
+                                  keys.handleBlockedHead(head);
+                              },
                       .onPluginStopped =
                               [this]() {
                                   drag.clearOnStopped();
+                                  keys.clearOnStopped();
                                   hover.clearPending();
                                   zoom.clearPending();
                               },
@@ -30,6 +35,7 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
         hover(widget, host, queue, [this]() { return drag.isDragging(); }),
         drag(widget, host, queue,
              AreaDrag::Hooks{
+                     .onPrimaryPressed = [this]() { keys.grabFocus(); },
                      .onPointerSeen = [this](xoj::util::Point<double> pos, AreaDevice dev,
                                              bool updateDev) { hover.notePointer(pos, dev, updateDev); },
                      .onDragStarted = [this]() { hover.clearPending(); },
@@ -51,16 +57,23 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
                                      gtk_gesture_group(click, z);
                                  }
                              },
-             }) {
+             }),
+        keys(widget, host, queue) {
     queue.setHandler(AreaHandler::PRESS, [this](const QueuedAreaEvent& item) { drag.dispatchPress(item); });
     queue.setHandler(AreaHandler::MOVE, [this](const QueuedAreaEvent& item) { drag.dispatchMove(item); });
     queue.setHandler(AreaHandler::RELEASE, [this](const QueuedAreaEvent& item) { drag.dispatchRelease(item); });
     queue.setHandler(AreaHandler::CANCEL, [this](const QueuedAreaEvent& item) { drag.dispatchCancel(item); });
+    queue.setHandler(AreaHandler::KEY, [this](const QueuedAreaEvent& item) { keys.dispatchKey(item); });
+    queue.setHandler(AreaHandler::KEY_UP, [this](const QueuedAreaEvent& item) { keys.dispatchKeyUp(item); });
 }
 
 AreaInput::~AreaInput() {
     drag.cancel(false);
-    drag.drainUnfinishedDrags();
+    keys.releaseAllLive();
+    const auto remaining = queue.takeAll();
+    drag.drainUnfinishedDrags(remaining);
+    keys.drainUnfinishedKeys(remaining);
+    keys.detach();
     zoom.detach();
     drag.detach();
     hover.detach();
@@ -72,16 +85,19 @@ void AreaInput::sync() {
     const bool wantPress = p && p->has(AreaHandler::PRESS);
     const bool wantHover = p && p->has(AreaHandler::HOVER);
     const bool wantZoom = p && p->has(AreaHandler::ZOOM);
+    const bool wantKey = p && p->has(AreaHandler::KEY);
 
     drag.sync(wantPress);
     zoom.sync(wantZoom, wantPress || wantZoom);
     hover.sync(wantHover, drag.isDragging());
+    keys.sync(wantKey, wantPress);
 }
 
 void AreaInput::unmapped() {
     queue.stopFrame();
     hover.unmapped();
     zoom.unmapped();
+    keys.unmapped();
     drag.cancel(true);
     host.clearOverlay();
 }

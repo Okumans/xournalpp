@@ -30,6 +30,9 @@ struct AreaFunctions {
     std::shared_ptr<const LuaFunction> cancel;
     std::shared_ptr<const LuaFunction> hover;
     std::shared_ptr<const LuaFunction> zoom;
+    std::shared_ptr<const LuaFunction> key;
+    std::shared_ptr<const LuaFunction> keyUp;
+    std::shared_ptr<const LuaFunction> tick;
 };
 
 class ScriptPainter final: public blocks::AreaPainter {

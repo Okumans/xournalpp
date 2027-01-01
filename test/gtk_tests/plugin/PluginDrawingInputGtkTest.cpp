@@ -67,6 +67,11 @@ protected:
                   ini);
     }
 
+    GtkWidget* blockButton(const std::string& text) const {
+        GtkWidget* lbl = label(text);
+        return lbl ? gtk_widget_get_ancestor(lbl, GTK_TYPE_BUTTON) : nullptr;
+    }
+
     GtkWidget* drawing(int n = 0) const {
         std::vector<GtkWidget*> all;
         findWidget(GTK_WIDGET(gtkWindow()), [&](GtkWidget* w) {
@@ -1148,6 +1153,294 @@ TEST_F(PluginDrawingInput, heldKeysTracksAllKeys) {
     EXPECT_TRUE(xoj::gui::HeldKeys::isPress(GDK_KEY_space));
     EXPECT_FALSE(xoj::gui::HeldKeys::isPress(GDK_KEY_Left));
     gtk_window_destroy(GTK_WINDOW(win));
+}
+
+TEST_F(PluginDrawingInput, keysFocusByClickAndPanelFocusAndCarrySizeAndNames) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, a.height }, color = 'blue' } }, 'line'
+        end
+        panel:setContent{
+            { kind = 'drawing', id = 'plain', label = 'Plain', height = 60, draw = base },
+            { kind = 'drawing', id = 'k', label = 'Keys', height = 100, draw = base,
+              key = function(e)
+                  report(('key %s shift=%s rep=%s size=%dx%d'):format(
+                      e.key, tostring(e.shift), tostring(e.repeated), e.width, e.height))
+              end,
+              keyUp = function(e)
+                  report(('up %s shift=%s rep=%s size=%dx%d'):format(
+                      e.key, tostring(e.shift), tostring(e.repeated), e.width, e.height))
+              end },
+            { kind = 'button', id = 'btn', label = 'Focus', run = function() panel:focus('k') end },
+        }
+    )LUA");
+    ASSERT_TRUE(waitDrawn(1));
+    GtkWidget* plain = drawing(0);
+    GtkWidget* keyed = drawing(1);
+    ASSERT_TRUE(plain && keyed);
+
+    EXPECT_FALSE(gtk_widget_get_focusable(plain));
+    EXPECT_TRUE(gtk_widget_get_focusable(keyed));
+    EXPECT_TRUE(gtk_widget_has_css_class(keyed, "blocks-drawing"));
+
+    // Focus by click (area has key without press)
+    GtkEventController* click = findController(keyed, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    EXPECT_EQ(gtk_window_get_focus(gtkWindow()), keyed);
+
+    // Focus by panel:focus(id) from button run
+    gtk_window_set_focus(gtkWindow(), nullptr);
+    EXPECT_NE(gtk_window_get_focus(gtkWindow()), keyed);
+    GtkWidget* btn = blockButton("Focus");
+    ASSERT_TRUE(btn);
+    gtk_widget_activate(btn);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_window_get_focus(gtkWindow()) == keyed; }, 3));
+
+    GtkEventController* keyCtrl = findController(keyed, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(keyCtrl);
+    const std::string sz = std::to_string(gtk_widget_get_width(keyed)) + "x100";
+    auto sendPress = [&](guint kv, guint code, GdkModifierType mods) {
+        gboolean handled = FALSE;
+        g_signal_emit_by_name(keyCtrl, "key-pressed", kv, code, mods, &handled);
+        return handled != FALSE;
+    };
+    auto sendRelease = [&](guint kv, guint code, GdkModifierType mods) {
+        g_signal_emit_by_name(keyCtrl, "key-released", kv, code, mods);
+    };
+
+    // Lowercase letter with Shift, digit, plus, Left, space, Return, F5
+    EXPECT_TRUE(sendPress(GDK_KEY_A, 38, GDK_SHIFT_MASK));
+    EXPECT_TRUE(output().empty()) << "key callback must not run synchronously inside GTK event";
+    sendRelease(GDK_KEY_A, 38, GDK_SHIFT_MASK);
+    EXPECT_TRUE(sendPress(GDK_KEY_7, 16, GdkModifierType(0)));
+    sendRelease(GDK_KEY_7, 16, GdkModifierType(0));
+    EXPECT_TRUE(sendPress(GDK_KEY_plus, 21, GDK_SHIFT_MASK));
+    sendRelease(GDK_KEY_plus, 21, GDK_SHIFT_MASK);
+    EXPECT_TRUE(sendPress(GDK_KEY_Left, 113, GdkModifierType(0)));
+    EXPECT_TRUE(sendPress(GDK_KEY_Left, 113, GdkModifierType(0)));  // repeat
+    sendRelease(GDK_KEY_Left, 113, GdkModifierType(0));
+    EXPECT_TRUE(sendPress(GDK_KEY_space, 65, GdkModifierType(0)));
+    sendRelease(GDK_KEY_space, 65, GdkModifierType(0));
+    EXPECT_TRUE(sendPress(GDK_KEY_Return, 36, GdkModifierType(0)));
+    sendRelease(GDK_KEY_Return, 36, GdkModifierType(0));
+    EXPECT_TRUE(sendPress(GDK_KEY_F5, 71, GdkModifierType(0)));
+    sendRelease(GDK_KEY_F5, 71, GdkModifierType(0));
+
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 15; }, 5));
+    EXPECT_EQ(output()[0], "key a shift=true rep=false size=" + sz);
+    EXPECT_EQ(output()[1], "up a shift=true rep=false size=" + sz);
+    EXPECT_EQ(output()[2], "key 7 shift=false rep=false size=" + sz);
+    EXPECT_EQ(output()[4], "key plus shift=true rep=false size=" + sz);
+    EXPECT_EQ(output()[6], "key Left shift=false rep=false size=" + sz);
+    EXPECT_EQ(output()[7], "key Left shift=false rep=true size=" + sz);
+    EXPECT_EQ(output()[8], "up Left shift=false rep=false size=" + sz);
+    EXPECT_EQ(output()[9], "key space shift=false rep=false size=" + sz);
+    EXPECT_EQ(output()[11], "key Return shift=false rep=false size=" + sz);
+    EXPECT_EQ(output()[13], "key F5 shift=false rep=false size=" + sz);
+}
+
+TEST_F(PluginDrawingInput, keysPropagateTabEscapeModifiersAndEscapeCancelsDragFirst) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, a.height }, color = 'blue' } }, 'line'
+        end
+        panel:setContent{
+            { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+              press = function() report('press') end,
+              cancel = function() report('cancel') end,
+              key = function(e) report('key ' .. e.key) end },
+            { kind = 'button', id = 'b', label = 'Run', key = 'b', run = function() report('button-b') end },
+        }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    ASSERT_EQ(gtk_window_get_focus(gtkWindow()), w);
+
+    GtkEventController* keyCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(keyCtrl);
+    auto emitOnArea = [&](guint kv, GdkModifierType mods) {
+        gboolean handled = FALSE;
+        g_signal_emit_by_name(keyCtrl, "key-pressed", kv, 0U, mods, &handled);
+        return handled != FALSE;
+    };
+
+    // Never taken: Tab, Shift+Tab, Escape, Ctrl/Alt/Super, bare modifiers
+    EXPECT_FALSE(emitOnArea(GDK_KEY_Tab, GdkModifierType(0)));
+    EXPECT_FALSE(emitOnArea(GDK_KEY_ISO_Left_Tab, GDK_SHIFT_MASK));
+    EXPECT_FALSE(emitOnArea(GDK_KEY_Escape, GdkModifierType(0)));
+    EXPECT_FALSE(emitOnArea(GDK_KEY_s, GDK_CONTROL_MASK));
+    EXPECT_FALSE(emitOnArea(GDK_KEY_a, GDK_ALT_MASK));
+    EXPECT_FALSE(emitOnArea(GDK_KEY_x, GDK_SUPER_MASK));
+    EXPECT_FALSE(emitOnArea(GDK_KEY_Shift_L, GdkModifierType(0)));
+    xoj::test::runMainLoop(80);
+    EXPECT_TRUE(output().empty());
+
+    // Bare key 'b' goes to the focused area, NOT the button with key = 'b'
+    EXPECT_TRUE(keyDown(GDK_KEY_b));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1; }, 3));
+    EXPECT_EQ(output()[0], "key b");
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("button-b"), 0U);
+
+    // Escape during active drag cancels drag first and keeps focus in the area
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 1; }, 3));
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel") == 1; }, 3));
+    EXPECT_EQ(gtk_window_get_focus(gtkWindow()), w)
+            << "first Escape during drag must cancel drag without leaving panel";
+
+    // Second Escape (no drag active) leaves the panel back to the page
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    EXPECT_NE(gtk_window_get_focus(gtkWindow()), w) << "Escape with no active drag must leave the panel";
+}
+
+TEST_F(PluginDrawingInput, keyUpFiresOnceOnFocusLossWindowInactiveBlockRemovedAndAppBlocked) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          key = function(e) report('key ' .. e.key) end,
+          keyUp = function(e) report(('up %s %dx%d'):format(e.key, e.width, e.height)) end }
+    )LUA",
+                 "xoj.commands.add{ id = 'drop', label = 'Drop', run = function() panel:setContent{} end }");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    GtkEventController* keyCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    GtkEventController* focusCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_FOCUS);
+    ASSERT_TRUE(keyCtrl && focusCtrl);
+
+    auto pressKey = [&](guint kv, guint code) {
+        gboolean handled = FALSE;
+        g_signal_emit_by_name(keyCtrl, "key-pressed", kv, code, GdkModifierType(0), &handled);
+        EXPECT_TRUE(handled);
+    };
+
+    // 1. Focus leave while 'a' is held fires keyUp once
+    pressKey(GDK_KEY_a, 38);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key a") == 1; }, 3));
+    g_signal_emit_by_name(focusCtrl, "leave");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("up a ") == 1; }, 3));
+    // Releasing afterwards must not fire a second keyUp
+    g_signal_emit_by_name(keyCtrl, "key-released", GDK_KEY_a, 38U, GdkModifierType(0));
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("up a "), 1U);
+
+    // 2. Window deactivated while 'd' is held fires keyUp once
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    g_signal_emit_by_name(focusCtrl, "enter");
+    pressKey(GDK_KEY_d, 40);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key d") == 1; }, 3));
+    if (!gtk_window_is_active(gtkWindow())) {
+        g_object_notify(G_OBJECT(gtkWindow()), "is-active");
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("up d ") == 1; }, 3));
+    } else {
+        g_signal_emit_by_name(focusCtrl, "leave");
+        ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("up d ") == 1; }, 3));
+    }
+
+    // 3. App blocked while 'b' is held fires keyUp once unblocked
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    pressKey(GDK_KEY_b, 56);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key b") == 1; }, 3));
+    control->block("busy");
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("up b "), 0U) << "keyUp must wait while app is blocked";
+    control->unblock("busy");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("up b ") == 1; }, 3));
+
+    // 3. Block removed while 'c' is held fires keyUp once without crashing
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    pressKey(GDK_KEY_c, 54);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key c") == 1; }, 3));
+    run("drop");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() == nullptr && countLinesWith("up c ") == 1; }, 3));
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("up c "), 1U);
+}
+
+TEST_F(PluginDrawingInput, preFocusHeldKeyDoesNotArriveAsRepeated) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, a.height }, color = 'blue' } }, 'line'
+        end
+        panel:setContent{
+            { kind = 'drawing', id = 'board', label = 'Board', height = 100, draw = base,
+              key = function(e) report(('key %s rep=%s'):format(e.key, tostring(e.repeated))) end,
+              keyUp = function(e) report('up ' .. e.key) end },
+            { kind = 'button', id = 'play', label = 'Play', run = function() panel:focus('board') end },
+        }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkWidget* play = blockButton("Play");
+    ASSERT_TRUE(w && play);
+    ASSERT_TRUE(gtk_widget_grab_focus(play));
+
+    // Simulate Return pressed while Play has focus (HeldKeys on window records Return down)
+    GtkEventController* heldCtrl = findController(GTK_WIDGET(gtkWindow()), GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(heldCtrl);
+    gboolean handled = FALSE;
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_Return, 36U, GdkModifierType(0), &handled);
+
+    // Focus moves to the board while Return is still held
+    gtk_widget_activate(play);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_window_get_focus(gtkWindow()) == w; }, 3));
+
+    // Return repeats while board has focus: HeldKeys marks it as repeated; board must ignore it
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_Return, 36U, GdkModifierType(0), &handled);
+    GtkEventController* areaKeyCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(areaKeyCtrl);
+    g_signal_emit_by_name(areaKeyCtrl, "key-pressed", GDK_KEY_Return, 36U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(heldCtrl, "key-released", GDK_KEY_Return, 36U, GdkModifierType(0));
+    g_signal_emit_by_name(areaKeyCtrl, "key-released", GDK_KEY_Return, 36U, GdkModifierType(0));
+    xoj::test::runMainLoop(80);
+    EXPECT_TRUE(output().empty()) << "a key pressed before focus arrived must not fire key(repeated=true) or keyUp";
+
+    // A fresh press after release arrives normally
+    g_signal_emit_by_name(heldCtrl, "key-pressed", GDK_KEY_Return, 36U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(areaKeyCtrl, "key-pressed", GDK_KEY_Return, 36U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(heldCtrl, "key-released", GDK_KEY_Return, 36U, GdkModifierType(0));
+    g_signal_emit_by_name(areaKeyCtrl, "key-released", GDK_KEY_Return, 36U, GdkModifierType(0));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 2; }, 3));
+    EXPECT_EQ(output(), (Lines{"key Return rep=false", "up Return"}));
+}
+
+TEST_F(PluginDrawingInput, keysAndPointerShareOrderedQueueAndPermissions) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() report('press') end,
+          release = function() report('release') end,
+          key = function(e)
+              local ok = pcall(xoj.document.edit, 'key-edit', function() end)
+              report('key ' .. e.key .. ' edit=' .. tostring(ok))
+          end,
+          keyUp = function(e)
+              local ok = pcall(xoj.document.edit, 'up-edit', function() end)
+              report('up ' .. e.key .. ' edit=' .. tostring(ok))
+          end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* keyCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(click && keyCtrl);
+
+    gboolean handled = FALSE;
+    g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
+    g_signal_emit_by_name(keyCtrl, "key-pressed", GDK_KEY_a, 38U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(keyCtrl, "key-released", GDK_KEY_a, 38U, GdkModifierType(0));
+    g_signal_emit_by_name(click, "released", 1, 20.0, 20.0);
+
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 4; }, 3));
+    EXPECT_EQ(output(), (Lines{"press", "key a edit=true", "up a edit=false", "release"}));
 }
 
 #ifndef _WIN32

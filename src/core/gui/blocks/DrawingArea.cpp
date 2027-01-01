@@ -60,6 +60,7 @@ class Area {
 public:
     Area(GtkWidget* widget, std::shared_ptr<AreaState> state): widget(widget), state(std::move(state)) {
         areas().push_back(this);
+        gtk_widget_add_css_class(widget, "blocks-drawing");
         AdwStyleManager* style = adw_style_manager_get_default();
         GtkSettings* settings = gtk_widget_get_settings(widget);
         listen(G_OBJECT(style), "notify::dark");

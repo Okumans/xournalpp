@@ -54,14 +54,18 @@ public:
     void setHandler(AreaHandler kind, HandlerFn fn);
 
     void push(QueuedAreaEvent item);
+    void pushFront(QueuedAreaEvent item);
     void enqueueMove(uint64_t dragId, const AreaEvent& event);
     bool mergeTrailingMove(uint64_t dragId, const AreaEvent& event);
-    /// Removes all queued events for `dragId`. @return true if PRESS itself had not run yet
+    /// Removes all queued drag events for `dragId`. @return true if PRESS itself had not run yet
     bool eraseDrag(uint64_t dragId);
     /// Replaces remaining MOVE/RELEASE entries for `dragId` with one CANCEL at the front
     void replaceDragWithCancel(uint64_t dragId);
-    /// Returns any per-drag override painters and clears the queue
-    std::unordered_map<uint64_t, std::shared_ptr<const AreaPainter>> takeOverridePaintersAndClear();
+    /// Removes queued KEY (and when !onlyRepeats, KEY_UP) events for `keyId`.
+    /// @return true if the initial non-repeated KEY was still queued and removed
+    bool eraseQueuedKey(uint64_t keyId, bool onlyRepeats);
+    /// Moves all queued items out and clears the queue (used during destruction)
+    std::deque<QueuedAreaEvent> takeAll();
 
     void requestFrame();
     void stopFrame();
@@ -73,7 +77,7 @@ public:
     xoj::util::AliveToken aliveToken() const { return alive.token(); }
 
 private:
-    static constexpr size_t HANDLER_COUNT = static_cast<size_t>(AreaHandler::ZOOM) + 1;
+    static constexpr size_t HANDLER_COUNT = static_cast<size_t>(AreaHandler::TICK) + 1;
 
     std::shared_ptr<const AreaPainter> painterFor(const QueuedAreaEvent& item) const;
     void schedule();

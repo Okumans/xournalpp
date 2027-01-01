@@ -25,6 +25,11 @@ void AreaQueue::push(QueuedAreaEvent item) {
     schedule();
 }
 
+void AreaQueue::pushFront(QueuedAreaEvent item) {
+    queue.push_front(std::move(item));
+    schedule();
+}
+
 void AreaQueue::enqueueMove(uint64_t dragId, const AreaEvent& event) {
     if (!mergeTrailingMove(dragId, event)) {
         queue.push_back({AreaHandler::MOVE, dragId, event, nullptr});
@@ -41,10 +46,14 @@ bool AreaQueue::mergeTrailingMove(uint64_t dragId, const AreaEvent& event) {
 }
 
 bool AreaQueue::eraseDrag(uint64_t dragId) {
+    const auto isDragHandler = [](AreaHandler h) {
+        return h == AreaHandler::PRESS || h == AreaHandler::MOVE || h == AreaHandler::RELEASE ||
+               h == AreaHandler::CANCEL;
+    };
     const size_t removedPress = std::erase_if(queue, [dragId](const QueuedAreaEvent& q) {
         return q.dragId == dragId && q.handler == AreaHandler::PRESS;
     });
-    std::erase_if(queue, [dragId](const QueuedAreaEvent& q) { return q.dragId == dragId; });
+    std::erase_if(queue, [&](const QueuedAreaEvent& q) { return q.dragId == dragId && isDragHandler(q.handler); });
     return removedPress > 0;
 }
 
@@ -55,15 +64,26 @@ void AreaQueue::replaceDragWithCancel(uint64_t dragId) {
     queue.push_front({AreaHandler::CANCEL, dragId, {}, nullptr});
 }
 
-std::unordered_map<uint64_t, std::shared_ptr<const AreaPainter>> AreaQueue::takeOverridePaintersAndClear() {
-    std::unordered_map<uint64_t, std::shared_ptr<const AreaPainter>> result;
-    for (const auto& item: queue) {
-        if (item.overridePainter) {
-            result[item.dragId] = item.overridePainter;
-        }
+bool AreaQueue::eraseQueuedKey(uint64_t keyId, bool onlyRepeats) {
+    if (onlyRepeats) {
+        std::erase_if(queue, [keyId](const QueuedAreaEvent& q) {
+            return q.dragId == keyId && q.handler == AreaHandler::KEY && q.event.repeated;
+        });
+        return false;
     }
-    queue.clear();
-    return result;
+    const size_t removedInitial = std::erase_if(queue, [keyId](const QueuedAreaEvent& q) {
+        return q.dragId == keyId && q.handler == AreaHandler::KEY && !q.event.repeated;
+    });
+    std::erase_if(queue, [keyId](const QueuedAreaEvent& q) {
+        return q.dragId == keyId && (q.handler == AreaHandler::KEY || q.handler == AreaHandler::KEY_UP);
+    });
+    return removedInitial > 0;
+}
+
+std::deque<QueuedAreaEvent> AreaQueue::takeAll() {
+    std::deque<QueuedAreaEvent> taken;
+    taken.swap(queue);
+    return taken;
 }
 
 void AreaQueue::requestFrame() {
@@ -158,6 +178,9 @@ void AreaQueue::runNext() {
 
     if (headPainter->isBlocked() && hooks.onBlockedHead) {
         hooks.onBlockedHead(queue.front());
+        if (queue.empty()) {
+            return;
+        }
     }
 
     const auto p = painterFor(queue.front());

@@ -23,7 +23,7 @@ class Drawing;
 namespace xoj::blocks {
 
 /// Which input callbacks an area can have
-enum class AreaHandler : uint8_t { PRESS, MOVE, RELEASE, CANCEL, HOVER, ZOOM };
+enum class AreaHandler : uint8_t { PRESS, MOVE, RELEASE, CANCEL, HOVER, ZOOM, KEY, KEY_UP, TICK };
 
 /// What pointed at the area
 enum class AreaDevice : uint8_t { MOUSE, PEN, ERASER, TOUCH };
@@ -45,6 +45,9 @@ struct AreaEvent {
     double factor = 1.0;
     double dx = 0;
     double dy = 0;
+    std::string key;
+    bool repeated = false;
+    double dt = 0;
 };
 
 /// What an input callback of an area returns

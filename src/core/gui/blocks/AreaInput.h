@@ -12,6 +12,7 @@
 
 #include "AreaDrag.h"     // for AreaDrag
 #include "AreaHover.h"    // for AreaHover
+#include "AreaKeys.h"     // for AreaKeys
 #include "AreaPointer.h"  // for AreaInputHost
 #include "AreaQueue.h"    // for AreaQueue
 #include "AreaZoom.h"     // for AreaZoom
@@ -56,6 +57,7 @@ private:
     AreaHover hover;
     AreaDrag drag;
     AreaZoom zoom;
+    AreaKeys keys;
 };
 
 }  // namespace xoj::blocks

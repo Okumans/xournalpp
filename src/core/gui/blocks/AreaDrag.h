@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>     // for uint64_t
+#include <deque>       // for deque
 #include <functional>  // for function
 #include <memory>      // for shared_ptr
 #include <optional>    // for optional
@@ -28,6 +29,7 @@ namespace xoj::blocks {
 class AreaDrag final {
 public:
     struct Hooks {
+        std::function<void()> onPrimaryPressed;
         std::function<void(xoj::util::Point<double>, AreaDevice, bool)> onPointerSeen;
         std::function<void()> onDragStarted;
         std::function<void()> onDragEnded;
@@ -45,7 +47,7 @@ public:
     void cancel(bool resetControllers, std::shared_ptr<const AreaPainter> overridePainter = nullptr);
     void handleBlockedHead(const QueuedAreaEvent& head);
     void clearOnStopped();
-    void drainUnfinishedDrags();
+    void drainUnfinishedDrags(const std::deque<QueuedAreaEvent>& remaining);
 
     /// Flushes a frame-bundled move. @return false if the widget died or the move was queued while busy
     bool flushFrameMove();

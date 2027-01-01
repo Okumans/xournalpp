@@ -49,5 +49,7 @@ xoj::util::Point<double> areaEventPosition(GtkWidget* widget, GdkEvent* ev,
 /// Runs cancel(g) when the plugin is free; captures no widget pointers so it works after the block is removed
 void scheduleStandaloneAreaCancel(std::shared_ptr<const AreaPainter> painter, std::shared_ptr<const void> dragData,
                                   AreaLook look);
+/// Runs keyUp(e) when the plugin is free; captures no widget pointers so it works after the block is removed
+void scheduleStandaloneAreaKeyUp(std::shared_ptr<const AreaPainter> painter, AreaEvent event, AreaLook look);
 
 }  // namespace xoj::blocks
