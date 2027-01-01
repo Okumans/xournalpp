@@ -11,6 +11,7 @@
 #include <cmath>
 #include <fstream>
 #include <memory>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -69,6 +70,13 @@ bool sameButForRounding(const std::string& a, const std::string& b) {
     return *p == *q;
 }
 
+/// The kept files of turned and mirrored pictures are of a version which wrote no sides beside `matrix`. They stay,
+/// for later versions have to read them; what is written now is compared without the sides
+std::string withoutSidesBesideAMatrix(const std::string& xml) {
+    return std::regex_replace(
+            xml, std::regex(" left=\"[^\"]*\" top=\"[^\"]*\" right=\"[^\"]*\" bottom=\"[^\"]*\"(?= matrix=)"), "");
+}
+
 const Image& pictureIn(const Element* e) { return *static_cast<const Image*>(e); }
 
 class PictureAttributesGtk: public ::testing::Test, protected xoj::test::PlainPagesFixture {
@@ -125,7 +133,11 @@ protected:
     std::string expectSavedAs(const std::string& name) {
         const std::string xml = savedXml();
         const std::string wanted = read(fileOfToday(name));
-        if (!sameButForRounding(xml, wanted)) {
+        const bool keptWithoutSides = wanted.find(" matrix=") != std::string::npos;
+        if (keptWithoutSides) {
+            EXPECT_NE(xml, withoutSidesBesideAMatrix(xml)) << "1.3.8 needs the sides";
+        }
+        if (!sameButForRounding(keptWithoutSides ? withoutSidesBesideAMatrix(xml) : xml, wanted)) {
             const fs::path copy = fs::path(PROJECT_BINARY_DIR) / name;
             std::ofstream(copy, std::ios::binary) << xml;
             ADD_FAILURE() << "differs from " << fileOfToday(name) << ", written to " << copy;
@@ -166,23 +178,30 @@ TEST_F(PictureAttributesGtk, asMade) {
 TEST_F(PictureAttributesGtk, moved) { dragged("picture-moved.xopp", xoj::test::MOVED); }
 TEST_F(PictureAttributesGtk, stretched) { dragged("picture-stretched.xopp", xoj::test::STRETCHED); }
 
-/// Written with `matrix` only, which upstream 1.3.8 refuses (see OpenableBy138.h)
 TEST_F(PictureAttributesGtk, turned) { dragged("picture-turned.xopp", xoj::test::TURNED); }
 
 TEST_F(PictureAttributesGtk, mirrored) { dragged("picture-mirrored.xopp", xoj::test::MIRRORED); }
 
-/// Present state, a known bug of upstream too: a picture mirrored top to bottom is saved as if it were upright, so it
-/// is no longer mirrored when the file is opened again (TagTransformation.h looks at `xx` only)
-TEST_F(PictureAttributesGtk, mirroredTopToBottomIsSavedUpright) {
+/// Saved with its matrix. The kept file is of a version which saved it as an upright picture: it still reads as that
+TEST_F(PictureAttributesGtk, mirroredTopToBottomStaysMirrored) {
     Element* e = putPicture();
     select({e});
     drag(xoj::test::UPSIDE_DOWN);
     control->clearSelectionEndText();
     pump();
-    ASSERT_LT(pictureIn(elementsOf(page).front()).getTransformation().yy, 0);
-    const std::string xml = expectSavedAs("picture-upside-down.xopp");
-    EXPECT_EQ(xml.find("matrix="), std::string::npos);
+    const Image& made = pictureIn(elementsOf(page).front());
+    ASSERT_LT(made.getTransformation().yy, 0);
+    const std::string xml = savedXml();
+    expectReadsAs(xml, made);
     EXPECT_NE(xml.find("element.kind=\"sticky/note\""), std::string::npos);
+    const std::string kept = read(fileOfToday("picture-upside-down.xopp"));
+    const std::string asKept = std::regex_replace(xml, std::regex(" matrix=\"[^\"]*\""), "");
+    EXPECT_TRUE(sameButForRounding(asKept, kept));
+    auto doc = LoadHandler().loadDocument(fileOfToday("picture-upside-down.xopp"));
+    ASSERT_TRUE(doc);
+    const auto elements = doc->getPage(0)->getLayersView()[0]->getElementsView().clone();
+    ASSERT_EQ(elements.size(), 1U);
+    EXPECT_GT(pictureIn(*elements.begin()).getTransformation().yy, 0);
 }
 
 TEST_F(PictureAttributesGtk, pasted) {

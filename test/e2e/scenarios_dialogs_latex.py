@@ -205,8 +205,9 @@ def latex_external_escape(t: T) -> None:
     t.snap("waiting-for-editor")
     t.key("Escape")
     t.park_pointer()
-    after = t.settle(timeout=4, quiet=0.5)
-    t.check(frame_diff(canvas(page), canvas(after)) < 400, "Escape closes the dialog while the editor is still running")
+    # Waited for, not looked at once: a busy machine shows the same picture for a while before the dialog goes
+    closed = t.wait_for(lambda: frame_diff(canvas(page), canvas(t.frame())) < 400, 20, what="dialog gone")
+    t.check(closed, "Escape closes the dialog while the editor is still running")
     t.combo("ctrl+s")
     time.sleep(1.0)
     t.check(len(teximages(t)) == 0, "nothing was inserted")

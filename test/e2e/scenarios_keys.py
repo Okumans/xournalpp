@@ -369,15 +369,20 @@ def escape_after_font_dialog(t: T) -> None:
     t.type("alpha")
     t.key("Home", ["shift"])         # select the typed word: the font then applies to the selection
     seps = separators(t.frame())
+    before = t.settle(timeout=2, quiet=0.3)
     t.click(seps[0] - 156, 75)       # the font family button in the contextual style bar
-    time.sleep(1.5)
-    t.settle(timeout=3, quiet=0.4)
+    # The font window takes its time on a busy machine: wait until it is there, and then until its list stands
+    opened = t.wait_for(lambda: frame_diff(before, t.frame()) > 50_000, 30, what="font window")
+    t.check(opened, "the font window opens")
+    with_dialog = t.settle(timeout=10, quiet=0.8)
+    dialog_size = frame_diff(before, with_dialog)
     t.snap("dialog")
     t.click(580, 248)                # Adwaita Mono Regular
     t.settle(timeout=2, quiet=0.3)
     t.click(815, 158)                # Select
-    time.sleep(1.0)
-    t.settle(timeout=3, quiet=0.4)
+    closed = t.wait_for(lambda: frame_diff(before, t.frame()) < dialog_size // 3, 30, what="font window gone")
+    t.check(closed, "Select closes the font window")
+    t.settle(timeout=10, quiet=0.4)
     t.snap("after-dialog")
     t.key("Escape")
     t.key("p")                       # Pen if the text was left; a typed "p" if the keyboard is still in the text
