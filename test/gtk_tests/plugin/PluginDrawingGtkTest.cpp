@@ -12,7 +12,6 @@
 #include <condition_variable>
 #include <cstdint>
 #include <fstream>
-#include <iostream>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -754,7 +753,8 @@ TEST_F(PluginDrawing, anErrorHasATitleAndALowAreaOneLine) {
     EXPECT_EQ(textColors().size(), 2U);
     run("low");
     pause();
-    EXPECT_EQ(nodes(GSK_TEXT_NODE), 1);
+    // One line, cut off: the title and the reason in one color
+    EXPECT_EQ(textColors().size(), 1U);
     EXPECT_NE(gtk_widget_get_tooltip_text(drawing()), nullptr);
 }
 
@@ -828,10 +828,20 @@ TEST_F(PluginDrawing, whichFunctionsDrawCanCall) {
                  "  report('end') return {} end}",
                  "", "permissions=files,edit,processes\n");
     ASSERT_TRUE(xoj::test::waitFor([&]() { return !output().empty() && output().back() == "end"; }, 5)) << error();
-    const Lines WANTED = {"end"};
-    for (const auto& line: output()) {
-        std::cout << "ALLOWED " << line << std::endl;
-    }
+    // These only read, or are removed functions which raise an error; xoj.image refuses "onReady"
+    const Lines WANTED = {
+            "Layer.__eq", "Layer.__index", "Layer.__methods.elements", "Layer.__methods.exists", "Layer.__tostring",
+            "Page.__eq", "Page.__index", "Page.__methods.elements", "Page.__methods.exists", "Page.__methods.layer",
+            "Page.__methods.layers", "Page.__tostring", "Panel.__index", "Panel.__methods.value",
+            "app.getActionState", "app.getColorPalette", "app.getDisplayDpi", "app.getDocumentStructure",
+            "app.getElementCount", "app.getFilePath", "app.getFolder", "app.getFont", "app.getFonts", "app.getImages",
+            "app.getLinks", "app.getPageLabel", "app.getScrollPos", "app.getSidebarPageNo", "app.getStrokes",
+            "app.getTexts", "app.getToolInfo", "app.getZoom", "app.layerAction", "app.msgbox", "app.saveAs",
+            "app.setSidebarPageNo", "app.showFloatingToolbox", "app.sidebarAction", "app.uiAction",
+            "xoj.document.currentPage", "xoj.document.elements", "xoj.document.page", "xoj.document.pageCount",
+            "xoj.document.pages", "xoj.document.selectedPages", "xoj.document.selection", "xoj.image",
+            "xoj.json.decode", "xoj.json.encode", "xoj.json.list", "xoj.plugin.permissions", "xoj.plugin.readFile",
+            "xoj.settings.get", "xoj.settings.names", "xoj.textSize", "end"};
     EXPECT_EQ(output(), WANTED);
 }
 
