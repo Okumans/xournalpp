@@ -1468,6 +1468,9 @@ function Panel:select(row) end
 ---  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
 ---  - space: free room. One above and one below bring a block to the middle
 ---  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
+---  - messages: the view of a chat. id (needed), label (for screen readers), empty (a text while there is nothing),
+---    items: { id, text (both needed), from: "user" for the user's own, "assistant" or none for others, name, busy,
+--- error, markdown }. A message with the id of an earlier one is that message. The last 500 are shown
 ---  - picture: image from xoj.image() and label (both needed; the label is what a screen reader says). Never larger than
 ---    it is, as wide as the panel at most, at most 400 pixels high. 50 megapixels for all of a panel, beyond that the
 ---    label is shown

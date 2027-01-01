@@ -41,7 +41,7 @@ protected:
     }
     void startWindow() {
         start();
-        gtk_window_set_default_size(gtkWindow(), 1000, 700);
+        // No size for the window, which is shown already: on X11 that may stop its frames for good
         control->setShowSidebar(true);
         xoj::test::runMainLoop();
         pump();
