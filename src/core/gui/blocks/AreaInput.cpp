@@ -58,7 +58,8 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
                                  }
                              },
              }),
-        keys(widget, host, queue) {
+        keys(widget, host, queue),
+        ticker(widget, host, queue) {
     queue.setHandler(AreaHandler::PRESS, [this](const QueuedAreaEvent& item) { drag.dispatchPress(item); });
     queue.setHandler(AreaHandler::MOVE, [this](const QueuedAreaEvent& item) { drag.dispatchMove(item); });
     queue.setHandler(AreaHandler::RELEASE, [this](const QueuedAreaEvent& item) { drag.dispatchRelease(item); });
@@ -68,6 +69,7 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
 }
 
 AreaInput::~AreaInput() {
+    ticker.detach();
     drag.cancel(false);
     keys.releaseAllLive();
     const auto remaining = queue.takeAll();
@@ -91,9 +93,13 @@ void AreaInput::sync() {
     zoom.sync(wantZoom, wantPress || wantZoom);
     hover.sync(wantHover, drag.isDragging());
     keys.sync(wantKey, wantPress);
+    ticker.sync();
 }
 
+void AreaInput::setSeen(bool seen) { ticker.setSeen(seen); }
+
 void AreaInput::unmapped() {
+    ticker.unmapped();
     queue.stopFrame();
     hover.unmapped();
     zoom.unmapped();

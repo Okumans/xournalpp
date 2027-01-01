@@ -36,6 +36,8 @@ struct AreaInputHost {
     std::function<void()> clearOverlay;
     std::function<uint64_t()> redrawSerial;
     std::function<void()> markHoverRedraw;
+    std::function<bool()> isDrawFailed;
+    std::function<bool&()> tickFailed;
 };
 
 AreaDevice areaDeviceOf(GdkEvent* ev, GdkDevice* dev, AreaDevice fallback = AreaDevice::MOUSE);

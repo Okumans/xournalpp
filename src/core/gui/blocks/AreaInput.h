@@ -10,6 +10,7 @@
 
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "AreaClock.h"    // for AreaTicker
 #include "AreaDrag.h"     // for AreaDrag
 #include "AreaHover.h"    // for AreaHover
 #include "AreaKeys.h"     // for AreaKeys
@@ -34,6 +35,8 @@ public:
 
     /// Attaches or detaches controllers to match the current painter's handlers
     void sync();
+    /// Called when the area's visibility on screen changes (ticks only run while seen)
+    void setSeen(bool seen);
     /// Called when the widget leaves the screen: cancels an active drag and stops pending frame work
     void unmapped();
     /// Called after a drawing succeeds: re-runs hover if the pointer is inside and hover did not ask for this draw
@@ -58,6 +61,7 @@ private:
     AreaDrag drag;
     AreaZoom zoom;
     AreaKeys keys;
+    AreaTicker ticker;
 };
 
 }  // namespace xoj::blocks

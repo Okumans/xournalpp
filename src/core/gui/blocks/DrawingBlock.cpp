@@ -70,6 +70,7 @@ public:
         area.painter = painter;
         area.wanted = true;
         area.drawnForHover = false;
+        area.tickFailed = false;
         ++area.redrawSerial;
     }
     Traits traits() const override {

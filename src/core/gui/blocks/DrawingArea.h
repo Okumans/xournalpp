@@ -48,6 +48,7 @@ public:
     bool notedSlow = false;
     uint64_t redrawSerial = 0;
     bool drawnForHover = false;  ///< True if hover itself asked for the pending draw
+    bool tickFailed = false;     ///< Tick failed once: stays off until setContent replaces the block
 
     bool redraw() override {
         wanted = true;

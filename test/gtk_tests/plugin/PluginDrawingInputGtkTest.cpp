@@ -1443,6 +1443,255 @@ TEST_F(PluginDrawingInput, keysAndPointerShareOrderedQueueAndPermissions) {
     EXPECT_EQ(output(), (Lines{"press", "key a edit=true", "up a edit=false", "release"}));
 }
 
+TEST_F(PluginDrawingInput, tickCarriesDtAndSizeAndStopsWhenRemovedOrUnseen) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, a.height }, color = 'blue' } }, 'line'
+        end
+        TICKS = 0
+        MAX_DT = 0
+        LAST_SIZE = ''
+        local running = true
+        local function show()
+            panel:setContent{
+                { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+                  tick = running and function(dt, a)
+                      TICKS = TICKS + 1
+                      if dt > MAX_DT then MAX_DT = dt end
+                      LAST_SIZE = ('%dx%d'):format(a.width, a.height)
+                  end or nil },
+                { kind = 'label', text = ('pad\n'):rep(120) },
+            }
+        end
+        xoj.commands.add{ id = 'stop', label = 'Stop', run = function() running = false show() end }
+        xoj.commands.add{ id = 'start', label = 'Start', run = function() running = true show() end }
+        show()
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    ASSERT_TRUE(w);
+
+    auto readTicks = [this]() {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "TICKS");
+        const int n = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return n;
+    };
+    auto readMaxDt = [this]() {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "MAX_DT");
+        const double v = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+        return v;
+    };
+    auto readLastSize = [this]() {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "LAST_SIZE");
+        const std::string s = lua_tostring(L, -1);
+        lua_pop(L, 1);
+        return s;
+    };
+
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return readTicks() >= 3; }, 3));
+    EXPECT_LE(readMaxDt(), 0.1 + 1e-6);
+    EXPECT_EQ(readLastSize(), std::to_string(gtk_widget_get_width(w)) + "x100");
+
+    // Scroll the area far out of sight: ticks must stop and produce 0 frames
+    GtkWidget* scroller = gtk_widget_get_ancestor(w, GTK_TYPE_SCROLLED_WINDOW);
+    ASSERT_TRUE(scroller);
+    GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+    gtk_adjustment_set_value(vadj, gtk_adjustment_get_upper(vadj));
+    settle();
+    const int ticksOutOfSight = readTicks();
+    g_object_set(gtk_settings_get_default(), "gtk-overlay-scrolling", FALSE, nullptr);
+    GdkFrameClock* clock = gtk_widget_get_frame_clock(GTK_WIDGET(gtkWindow()));
+    bool quietOutOfSight = false;
+    for (int i = 0; i < 10 && !quietOutOfSight; ++i) {
+        const gint64 before = gdk_frame_clock_get_frame_counter(clock);
+        xoj::test::runMainLoop(200);
+        quietOutOfSight = gdk_frame_clock_get_frame_counter(clock) == before;
+    }
+    EXPECT_TRUE(quietOutOfSight) << "ticking area scrolled out of sight must produce 0 frames";
+    EXPECT_EQ(readTicks(), ticksOutOfSight);
+
+    // Scroll back into sight: ticks resume with dt <= 0.1
+    gtk_adjustment_set_value(vadj, 0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return readTicks() >= ticksOutOfSight + 3; }, 3));
+    EXPECT_LE(readMaxDt(), 0.1 + 1e-6);
+
+    // Removing tick via setContent stops ticks and produces 0 frames
+    run("stop");
+    const int ticksStopped = readTicks();
+    bool quietStopped = false;
+    for (int i = 0; i < 10 && !quietStopped; ++i) {
+        const gint64 before = gdk_frame_clock_get_frame_counter(clock);
+        xoj::test::runMainLoop(200);
+        quietStopped = gdk_frame_clock_get_frame_counter(clock) == before;
+    }
+    EXPECT_TRUE(quietStopped) << "area without tick must produce 0 frames";
+    EXPECT_EQ(readTicks(), ticksStopped);
+    gtk_settings_reset_property(gtk_settings_get_default(), "gtk-overlay-scrolling");
+}
+
+TEST_F(PluginDrawingInput, tickStopsWhenAppBlockedAndResumesWithoutJump) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          tick = function(dt)
+              TICKS = (TICKS or 0) + 1
+              MAX_DT = math.max(MAX_DT or 0, dt)
+          end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    auto readTicks = [this]() {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "TICKS");
+        const int n = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return n;
+    };
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return readTicks() >= 2; }, 3));
+
+    control->block("busy");
+    settle();
+    const int frozen = readTicks();
+    xoj::test::runMainLoop(200);
+    EXPECT_EQ(readTicks(), frozen) << "tick must not run while app is blocked";
+
+    control->unblock("busy");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return readTicks() >= frozen + 2; }, 3));
+    Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+    lua_State* L = p->getLuaState();
+    lua_getglobal(L, "MAX_DT");
+    EXPECT_LE(lua_tonumber(L, -1), 0.1 + 1e-6);
+    lua_pop(L, 1);
+}
+
+TEST_F(PluginDrawingInput, tickFailureAndDrawFailureStopTickUntilSetContent) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local mode = 'fail-tick'
+        local function show()
+            panel:setContent{
+                { kind = 'drawing', id = 'g', label = 'G', height = 100,
+                  draw = function(a)
+                      report('draw ' .. mode)
+                      if mode == 'fail-draw' then error('draw-boom') end
+                      return { { kind = 'path', points = { 0, 0, a.width, a.height }, color = 'blue' } }, 'line'
+                  end,
+                  tick = function()
+                      report('tick ' .. mode)
+                      if mode == 'fail-tick' then
+                          error('tick-boom')
+                      elseif mode == 'loop-tick' then
+                          while true do end
+                      elseif mode == 'fail-draw' then
+                          panel:redraw('g')
+                      end
+                  end },
+            }
+        end
+        xoj.commands.add{ id = 'redraw', label = 'Redraw', run = function() panel:redraw('g') end }
+        xoj.commands.add{ id = 'loop', label = 'Loop', run = function() mode = 'loop-tick' show() end }
+        xoj.commands.add{ id = 'faildraw', label = 'FailDraw', run = function() mode = 'fail-draw' show() end }
+        xoj.commands.add{ id = 'ok', label = 'Ok', run = function() mode = 'ok' show() end }
+        show()
+    )LUA");
+    // 1. Failing tick runs once, reports error, and stays off even after redraw
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("tick fail-tick") == 1 && !messageDialogs().empty(); },
+                                   5));
+    destroyMessageDialogs();
+    run("redraw");
+    xoj::test::runMainLoop(150);
+    EXPECT_EQ(countLinesWith("tick fail-tick"), 1U) << "failed tick must stay off until setContent";
+
+    // 2. Endless loop in tick is stopped at 50 ms and stays off
+    run("loop");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("tick loop-tick") == 1 && !messageDialogs().empty(); },
+                                   5));
+    destroyMessageDialogs();
+    xoj::test::runMainLoop(150);
+    EXPECT_EQ(countLinesWith("tick loop-tick"), 1U);
+
+    // 3. Failed draw stops tick too so tick calling redraw cannot loop a broken draw
+    run("faildraw");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("draw fail-draw") == 1; }, 3));
+    const size_t ticksAtDrawFail = countLinesWith("tick fail-draw");
+    xoj::test::runMainLoop(150);
+    EXPECT_EQ(countLinesWith("draw fail-draw"), 1U) << "failed draw must stop tick from re-triggering redraw";
+    EXPECT_EQ(countLinesWith("tick fail-draw"), ticksAtDrawFail) << "tick must not run again after draw failed";
+
+    // 4. setContent with working draw and tick resumes cleanly
+    run("ok");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("tick ok") >= 2; }, 3));
+}
+
+TEST_F(PluginDrawingInput, areaClockSharesOneThirdBudgetInRoundRobin) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, a.height }, color = 'blue' } }, 'line'
+        end
+        local function burn(ms)
+            local stop = os.clock() + ms / 1000.0
+            while os.clock() < stop do end
+        end
+        COUNT_A, COUNT_B = 0, 0
+        ORDER = ''
+        panel:setContent{
+            { kind = 'drawing', id = 'a', label = 'A', height = 80, draw = base,
+              tick = function()
+                  COUNT_A = COUNT_A + 1
+                  ORDER = ORDER .. 'A'
+                  burn(15)
+              end },
+            { kind = 'drawing', id = 'b', label = 'B', height = 80, draw = base,
+              tick = function()
+                  COUNT_B = COUNT_B + 1
+                  ORDER = ORDER .. 'B'
+                  burn(15)
+              end },
+        }
+    )LUA");
+    ASSERT_TRUE(waitDrawn(1));
+
+    const auto t0 = std::chrono::steady_clock::now();
+    // Wait until both slow areas have run at least 4 times each
+    auto readCounts = [this]() -> std::pair<int, int> {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "COUNT_A");
+        const int a = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        lua_getglobal(L, "COUNT_B");
+        const int b = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return {a, b};
+    };
+    ASSERT_TRUE(xoj::test::waitFor(
+            [&]() {
+                const auto [a, b] = readCounts();
+                return a >= 4 && b >= 4;
+            },
+            5));
+    const double elapsedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const auto [a, b] = readCounts();
+
+    // Round-robin fairness: neither area starves the other
+    EXPECT_LE(std::abs(a - b), 2) << "counts A=" << a << " B=" << b;
+    // Shared 1/3 budget: (a + b) * 15ms of work requires at least ~2x quiet time between calls
+    // With 8+ calls of 15ms each (120ms+ work), elapsed wall time must be well above 2 * work (at least ~300ms)
+    const double totalWorkMs = (a + b) * 15.0;
+    EXPECT_GT(elapsedMs, totalWorkMs * 1.8)
+            << "AreaClock must hold total work of all areas near 1/3 of wall time: work=" << totalWorkMs
+            << "ms elapsed=" << elapsedMs << "ms (A=" << a << ", B=" << b << ")";
+}
+
 #ifndef _WIN32
 /// Real X11 events through XTest: hover, drag across setContent, double click, Escape cancel, plain wheel vs Ctrl+wheel
 TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {

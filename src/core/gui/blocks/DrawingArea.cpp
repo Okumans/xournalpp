@@ -13,6 +13,7 @@
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
 
+#include "AreaClock.h"  // for AreaClock
 #include "AreaInput.h"  // for AreaInput
 #include "AreaPaint.h"  // for PaintJob, paint, paintBeside, paintOverlay
 #include "Colors.h"     // for namedColor
@@ -82,6 +83,8 @@ public:
         inputHost.clearOverlay = [this]() { clearOverlay(); };
         inputHost.redrawSerial = [this]() { return this->state->redrawSerial; };
         inputHost.markHoverRedraw = [this]() { this->state->drawnForHover = true; };
+        inputHost.isDrawFailed = [this]() { return this->state->failed; };
+        inputHost.tickFailed = [this]() -> bool& { return this->state->tickFailed; };
         input = std::make_unique<AreaInput>(widget, std::move(inputHost));
     }
 
@@ -357,6 +360,7 @@ private:
         if (before == Sight::SEEN && lastSight != Sight::SEEN && claim) {
             wakeWithoutRoom();
         }
+        input->setSeen(lastSight == Sight::SEEN);
         if (lastSight == Sight::NONE) {
             unseen();
             return;
@@ -380,6 +384,9 @@ private:
         }
         // A failed drawing is not tried again for another size or theme: only when it is wanted
         if (state->wanted || (!state->failed && state->look != look)) {
+            if (AreaClock::deferIfQuiet(widget, alive.bind([this]() { poke(); }))) {
+                return;
+            }
             if (!draw(look)) {
                 return;
             }
@@ -403,9 +410,14 @@ private:
         const auto kept = state;
         const auto stillHere = alive.token();
         const bool fromHover = std::exchange(kept->drawnForHover, false);
+        const auto t0 = std::chrono::steady_clock::now();
         std::optional<AreaDrawn> drawn = painter->draw(look);
+        const auto elapsed = std::chrono::steady_clock::now() - t0;
         if (!stillHere) {
             return false;
+        }
+        if (drawn) {
+            AreaClock::recordWork(widget, elapsed);
         }
         if (!drawn) {
             if (fromHover) {
@@ -443,6 +455,7 @@ private:
         }
         describe();
         gtk_widget_queue_draw(widget);
+        input->sync();
         if (!kept->failed) {
             input->afterDraw(fromHover);
         }
@@ -478,6 +491,7 @@ private:
         dropTexture();
         noteProblem(state->error);
         describe();
+        input->sync();
         gtk_widget_queue_draw(widget);
     }
 
@@ -568,6 +582,7 @@ private:
         if (isCheap(*state->drawing) && state->lastPaint <= PAINT_AT_ONCE) {
             job->budget = PAINT_AT_ONCE;
             paint(*job);
+            AreaClock::recordWork(widget, job->took);
             if (job->pixels) {
                 claimFor(total, bytes);
                 show(*job, colors);
