@@ -76,9 +76,11 @@ PluginChoice PluginChoices::read(const PluginIdentity& plugin) const {
     if (settings.getCustomElement(DATA).child(PERMISSIONS).getString(plugin.id, allowed)) {
         choice.allowedPermissions = std::move(allowed);
     }
-    std::string programs;
-    if (settings.getCustomElement(DATA).child(PROGRAMS).getString(plugin.id, programs)) {
-        choice.allowedPrograms = std::move(programs);
+    SElement& named = settings.getCustomElement(DATA).child(PROGRAMS);
+    if (named.attributes().count(plugin.id)) {
+        // Something else than a text, written by hand, allows no program: nothing here would allow every one
+        std::string programs;
+        choice.allowedPrograms = named.getString(plugin.id, programs) ? std::move(programs) : std::string();
     }
     return choice;
 }

@@ -91,10 +91,10 @@ const char* permissionName(Permission perm) {
     return "everything";
 }
 
-std::string joined(const std::vector<std::string>& names) {
+std::string joined(const std::vector<std::string>& names, const char* separator = ", ") {
     std::string out;
     for (const auto& name: names) {
-        out += (out.empty() ? "" : ", ") + name;
+        out += (out.empty() ? "" : separator) + name;
     }
     return out;
 }
@@ -433,33 +433,33 @@ PermissionSet PermissionSet::fromMask(Permission m) {
     return set;
 }
 
-PermissionSet PermissionSet::parse(const char* raw, const char* rawPrograms) {
-    std::optional<std::vector<std::string>> programs;
-    std::vector<std::string> badPrograms;
-    if (rawPrograms) {
-        programs.emplace();
-        for (const std::string& token: StringUtils::split(rawPrograms, ',')) {
-            const std::string name = StringUtils::trim(token);
-            if (name.empty()) {
-                continue;
-            }
-            auto& list = isProgramName(name) ? *programs : badPrograms;
-            if (std::find(list.begin(), list.end(), name) == list.end()) {
-                list.push_back(name);
+PermissionSet PermissionSet::parse(const char* raw, const char* rawPrograms, const char* rawEnvironment) {
+    PermissionSet set;
+    auto entries = [](const char* text) {
+        std::vector<std::string> result;
+        for (const std::string& token: StringUtils::split(text ? text : "", ',')) {
+            const std::string entry = StringUtils::trim(token);
+            if (!entry.empty() && std::find(result.begin(), result.end(), entry) == result.end()) {
+                result.push_back(entry);
             }
         }
+        return result;
+    };
+    if (rawPrograms) {
+        set.programs.emplace();
+        for (const std::string& name: entries(rawPrograms)) {
+            set.tooLongName = set.tooLongName || name.size() > MAX_PROGRAM_NAME;
+            (isProgramName(name) ? *set.programs : set.badPrograms).push_back(name);
+        }
+        set.tooManyPrograms = set.programs->size() > MAX_PROGRAMS;
     }
+    set.environment = entries(rawEnvironment);
     if (raw == nullptr) {
-        PermissionSet set = unlisted();
-        set.programs = std::move(programs);
+        set.mask = Permission::EVERYTHING;
+        set.unlistedFlag = true;
         return set;
     }
-    PermissionSet set;
-    for (const std::string& token: StringUtils::split(raw, ',')) {
-        const std::string trimmed = StringUtils::trim(token);
-        if (trimmed.empty()) {
-            continue;
-        }
+    for (const std::string& trimmed: entries(raw)) {
         bool matched = false;
         for (const auto& info: PERMISSION_TABLE) {
             if (trimmed == info.name) {
@@ -468,16 +468,24 @@ PermissionSet PermissionSet::parse(const char* raw, const char* rawPrograms) {
                 break;
             }
         }
-        if (!matched && std::find(set.unknown.begin(), set.unknown.end(), trimmed) == set.unknown.end()) {
+        if (!matched) {
             set.unknown.push_back(trimmed);
         }
     }
     if (hasAny(set.mask, Permission::EVERYTHING)) {
         set.mask = Permission::EVERYTHING;
     }
-    set.programs = std::move(programs);
-    set.badPrograms = std::move(badPrograms);
     return set;
+}
+
+std::string PermissionSet::programsProblem() const {
+    if (tooManyPrograms) {
+        return FS(_F("programs= in plugin.ini names more than {1} programs.") % MAX_PROGRAMS);
+    }
+    if (tooLongName) {
+        return FS(_F("A name under programs= in plugin.ini has more than {1} characters.") % MAX_PROGRAM_NAME);
+    }
+    return "";
 }
 
 PermissionSet PermissionSet::fromStored(const std::string& stored, const std::optional<std::string>& programs) {
@@ -535,6 +543,7 @@ PermissionSet PermissionSet::addedOver(const PermissionSet& allowed) const {
     // More programs than before
     if (hasAny(mask, Permission::PROCESSES) && allowed.limitsPrograms()) {
         result.mask |= PermissionSet::fromMask(Permission::PROCESSES).mask;
+        result.nowAnyProgram = !limitsPrograms();
         if (limitsPrograms()) {
             result.programs.emplace();
             for (const std::string& name: *programs) {
@@ -593,41 +602,62 @@ std::string PermissionSet::describeShort() const {
 }
 
 std::string PermissionSet::questionLine(const PermissionInfo& info) const {
-    if (info.permission == Permission::PROCESSES && limitsPrograms()) {
-        return programs->empty() ? std::string(_("Run other programs: none is named")) :
-                                   FS(_F("Run other programs: {1}") % joined(*programs));
+    if (info.permission != Permission::PROCESSES) {
+        return fetch_translation(info.questionLine);
     }
-    return fetch_translation(info.questionLine);
+    if (!limitsPrograms()) {
+        return _("Run any program");
+    }
+    if (programs->empty()) {
+        return _("Run other programs: none is named");
+    }
+    return std::string(_("Run other programs:")) + "\n" + joined(*programs, "\n");
 }
 
 std::string PermissionSet::questionNote(const PermissionInfo& info) const {
-    if (info.permission == Permission::PROCESSES && limitsPrograms() && !programs->empty()) {
-        return _("A program can do everything you can do.");
+    if (info.permission != Permission::PROCESSES || (limitsPrograms() && programs->empty())) {
+        return "";
     }
-    return "";
+    return _("A program can do everything you can do.");
 }
 
 std::string PermissionSet::describeAdded() const {
-    if (limitsPrograms() && !programs->empty()) {
-        return describeShort() + ": " + joined(*programs);
+    if (isEverything()) {
+        return describeShort();
     }
-    return describeShort();
+    std::string out;
+    for (const auto& info: PERMISSION_TABLE) {
+        if (!hasAny(mask, info.permission)) {
+            continue;
+        }
+        const bool any = info.permission == Permission::PROCESSES && nowAnyProgram;
+        out += (out.empty() ? "" : ", ") + std::string(any ? _("any program") : fetch_translation(info.shortLabel));
+    }
+    if (limitsPrograms() && !programs->empty()) {
+        out += ": " + joined(*programs);
+    }
+    return out;
 }
 
 std::vector<std::string> PermissionSet::describeLines() const {
     std::vector<std::string> lines;
-    if (isUnlisted()) {
-        lines.emplace_back(_("This plugin does not say what it needs. It can do everything you can do."));
-        return lines;
-    }
     if (isEverything()) {
-        lines.emplace_back(_("This plugin asks for everything. It can do everything you can do."));
+        lines.emplace_back(isUnlisted() ?
+                                   _("This plugin does not say what it needs. It can do everything you can do.") :
+                                   _("This plugin asks for everything. It can do everything you can do."));
+        // programs= limits nothing here. It still tells who reads it what to expect
+        if (programs && !programs->empty()) {
+            lines.emplace_back(std::string(_("It names these programs:")) + "\n" + joined(*programs, "\n"));
+        }
         return lines;
     }
     for (const auto& info: PERMISSION_TABLE) {
         if (info.permission != Permission::EVERYTHING && hasAny(mask, info.permission)) {
             lines.emplace_back(questionLine(info));
         }
+    }
+    if (limitsPrograms() && hasAny(mask, Permission::PROCESSES) && !environment.empty()) {
+        lines.emplace_back(std::string(_("Sets for these programs:")) + "\n" + joined(environment, "\n"));
     }
     return lines;
 }

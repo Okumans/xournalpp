@@ -534,6 +534,32 @@ TEST(PluginPermissionsTest, binaryMainfileRejectedWithoutEverythingAllowedWithEv
     EXPECT_TRUE(unrestricted.getGlobalBool("ran_binary"));
 }
 
+TEST(PluginPermissionsTest, pluginChoicesKeepTheNamesOfThePrograms) {
+    xoj::test::TempDir dir;
+    const fs::path settingsFile = dir / "settings.xml";
+    const xoj::plugin::PluginIdentity named{"named", {{dir / "named", false}}};
+    const xoj::plugin::PluginIdentity none{"none", {{dir / "none", false}}};
+    const xoj::plugin::PluginIdentity any{"any", {{dir / "any", false}}};
+    const xoj::plugin::PluginIdentity edited{"edited", {{dir / "edited", false}}};
+    {
+        Settings s(settingsFile);
+        xoj::plugin::PluginChoices choices(s);
+        choices.write({{named, {true, false, std::string("processes"), std::string("talker, git")}},
+                       {none, {true, false, std::string("processes"), std::string("")}},
+                       {any, {true, false, std::string("processes"), std::nullopt}}});
+        s.getCustomElement("plugins").child("programs").setBool("edited", true);  // By hand
+        s.save();
+        s.flush();
+    }
+    Settings reread(settingsFile);
+    ASSERT_TRUE(reread.load());
+    xoj::plugin::PluginChoices choices(reread);
+    EXPECT_EQ(choices.read(named).allowedPrograms, std::optional<std::string>("talker, git"));
+    EXPECT_EQ(choices.read(none).allowedPrograms, std::optional<std::string>(""));
+    EXPECT_EQ(choices.read(any).allowedPrograms, std::nullopt);
+    EXPECT_EQ(choices.read(edited).allowedPrograms, std::optional<std::string>("")) << "no program, not any";
+}
+
 TEST(PluginPermissionsTest, pluginChoicesRoundTripsAllowedPermissionsIncludingEmpty) {
     xoj::test::TempDir dir;
     const fs::path settingsFile = dir / "settings.xml";

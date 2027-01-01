@@ -75,6 +75,8 @@ public:
     const std::string& getName() const { return name; }
     int64_t getStartTime() const { return since; }
     bool isStopping() const { return stopping; }
+    /// The program is gone, and only the telling is left
+    bool hasEnded() const { return result.has_value(); }
 
 private:
     ScriptProcess(Functions functions, Host host);

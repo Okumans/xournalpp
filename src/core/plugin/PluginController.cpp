@@ -154,7 +154,8 @@ PluginController::PluginController(Control* control): control(control) {
         slot.choice = choices->read(slot.identity);
 
         if (slot.choice.on) {
-            if (adoptingOlderVersion && !slot.shipped && !slot.choice.allowedPermissions.has_value()) {
+            if (adoptingOlderVersion && !slot.shipped && !slot.choice.allowedPermissions.has_value() &&
+                slot.plugin->getPermissions().programsProblem().empty()) {
                 // First start of this version with the plugin already on: take what it lists now as allowed
                 allow(slot.choice, slot.plugin->getPermissions());
                 needSave = true;
@@ -295,7 +296,8 @@ std::optional<xoj::plugin::PermissionSet> PluginController::permissionsNeedingAp
         slot->plugin = makePlugin(*slot, rank);
     }
     const auto& requested = slot->plugin->getPermissions();
-    if (requested.isEmpty()) {
+    // Of a plugin which will not be loaded there is nothing to ask: the manager says why
+    if (requested.isEmpty() || !requested.programsProblem().empty()) {
         return std::nullopt;
     }
     if (slot->choice.allowedPermissions.has_value()) {
@@ -382,6 +384,9 @@ auto PluginController::checkStartPermissions(Slot& slot, bool wasRunning, bool& 
         return StartPermission::ALLOWED;
     }
     const auto& requested = slot.plugin->getPermissions();
+    if (!requested.programsProblem().empty()) {
+        return StartPermission::ALLOWED;  // loadScript() refuses it. Nothing is kept as allowed
+    }
     if (!slot.choice.allowedPermissions.has_value()) {
         if (requested.isEmpty()) {
             allow(slot.choice, requested);

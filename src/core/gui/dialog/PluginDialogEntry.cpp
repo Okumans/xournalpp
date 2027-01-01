@@ -18,6 +18,8 @@
 
 constexpr auto UI_FILE = "pluginEntry.ui";
 constexpr auto UI_WIDGET_NAME = "pluginRow";
+/// Of the list of the question: more of it scrolls
+constexpr int QUESTION_LIST_HEIGHT = 140;
 
 /// Sets the value of a "property" row, hides the row if there is nothing to show
 static void setRowValue(Builder& builder, const char* id, const std::string& value) {
@@ -60,16 +62,6 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
     g_signal_connect(builder->get("btSettings"), "clicked",
                      G_CALLBACK(+[](GtkButton*, gpointer d) { static_cast<PluginDialogEntry*>(d)->showSettings(); }),
                      this);
-
-    // While the manager is open, so that what runs is what it shows. The dialog is deleted as soon as its window goes,
-    // and the timer with this object. No handler on the row: the builder lets it go after that
-    refresh = g_timeout_add(
-            500,
-            +[](gpointer d) -> gboolean {
-                static_cast<PluginDialogEntry*>(d)->showRunning();
-                return G_SOURCE_CONTINUE;
-            },
-            this);
 }
 
 // The window destroys its widgets before the dialog is deleted: nothing to take back here
@@ -110,6 +102,7 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
     adw_message_dialog_set_body_use_markup(dialog, false);
 
     if (listLines) {
+        std::string note;
         GtkWidget* list = gtk_list_box_new();
         gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
         gtk_widget_set_can_focus(list, false);  // Nothing to press: the keyboard starts at "Cancel"
@@ -120,15 +113,30 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
                 adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(item), false);
                 adw_preferences_row_set_title(ADW_PREFERENCES_ROW(item), requested.questionLine(info).c_str());
                 adw_action_row_set_title_lines(item, 0);
-                if (const std::string note = requested.questionNote(info); !note.empty()) {
-                    adw_action_row_set_subtitle(item, note.c_str());
-                    adw_action_row_set_subtitle_lines(item, 0);
-                }
+                note += requested.questionNote(info);
                 adw_action_row_add_prefix(item, gtk_image_new_from_icon_name(info.iconName));
                 gtk_list_box_append(GTK_LIST_BOX(list), GTK_WIDGET(item));
             }
         }
-        adw_message_dialog_set_extra_child(dialog, list);
+        // Many programs scroll: the warning below and the buttons stay in sight, also on a small screen
+        GtkWidget* scroller = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), QUESTION_LIST_HEIGHT);
+        gtk_widget_set_focusable(scroller, true);  // The keyboard scrolls it
+        gtk_widget_set_valign(list, GTK_ALIGN_START);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
+
+        GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+        gtk_box_append(GTK_BOX(box), scroller);
+        if (!note.empty()) {
+            GtkWidget* label = gtk_label_new(note.c_str());
+            gtk_label_set_wrap(GTK_LABEL(label), true);
+            gtk_label_set_justify(GTK_LABEL(label), GTK_JUSTIFY_CENTER);
+            gtk_widget_add_css_class(label, "caption");
+            gtk_box_append(GTK_BOX(box), label);
+        }
+        adw_message_dialog_set_extra_child(dialog, box);
     }
 
     adw_message_dialog_add_response(dialog, "cancel", _("Cancel"));
@@ -213,7 +221,7 @@ void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
         subtitleLines = 0;
     }
     adw_expander_row_set_subtitle_lines(row, subtitleLines);
-    adw_expander_row_set_subtitle(row, subtitle.c_str());
+    description = subtitle;  // Shown by showRunning()
     gtk_widget_set_visible(builder->get("imgFailed"), !problem.empty());
     gtk_widget_set_visible(builder->get("btReload"), on);
     gtk_widget_set_visible(builder->get("btSettings"), on && plugin->hasPreferences());
@@ -251,9 +259,8 @@ void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
     showing = false;
 }
 
-namespace {
-std::string describeSince(gint64 since) {
-    const auto minutes = static_cast<unsigned long>((g_get_monotonic_time() - since) / (60 * G_USEC_PER_SEC));
+std::string PluginDialogEntry::describeSince(gint64 since, gint64 now) {
+    const auto minutes = static_cast<unsigned long>((now - since) / (60 * G_USEC_PER_SEC));
     if (minutes == 0) {
         return _("for less than a minute");
     }
@@ -263,11 +270,20 @@ std::string describeSince(gint64 since) {
     const unsigned long hours = minutes / 60;
     return FS(PlaceholderString(ngettext("for {1} hour", "for {1} hours", hours)) % hours);
 }
-}  // namespace
 
 void PluginDialogEntry::showRunning() {
     const Plugin* plugin = controller.find(id);
     const auto programs = plugin ? plugin->getRunningPrograms() : std::vector<Plugin::RunningProgram>();
+
+    // Said in the closed row, so that one does not have to open every plugin to find what is at work
+    std::string subtitle = description;
+    if (!programs.empty()) {
+        const auto count = static_cast<unsigned long>(programs.size());
+        const std::string runs =
+                FS(PlaceholderString(ngettext("{1} program runs", "{1} programs run", count)) % count);
+        subtitle = subtitle.empty() ? runs : runs + " \u00B7 " + subtitle;
+    }
+    adw_expander_row_set_subtitle(row, subtitle.c_str());
 
     // The rows of programs which still run stay: the keyboard may be on one of their buttons
     for (auto it = runningRows.begin(); it != runningRows.end();) {
@@ -307,9 +323,16 @@ void PluginDialogEntry::showRunning() {
                              }),
                              this);
             adw_action_row_add_suffix(shown.row, GTK_WIDGET(shown.stop));
-            adw_expander_row_add_row(row, GTK_WIDGET(shown.row));
+            // The first of the details, in the order of their start. AdwExpanderRow only adds at the end: the list which
+            // holds its rows is that of the switch for the toolbar buttons
+            if (GtkWidget* list = gtk_widget_get_ancestor(GTK_WIDGET(buttonsSwitch), GTK_TYPE_LIST_BOX)) {
+                gtk_list_box_insert(GTK_LIST_BOX(list), GTK_WIDGET(shown.row), static_cast<int>(runningRows.size()) - 1);
+            } else {
+                adw_expander_row_add_row(row, GTK_WIDGET(shown.row));
+            }
         }
-        const std::string since = program.stopping ? std::string(_("stopping")) : describeSince(program.since);
+        const std::string since = program.stopping ? std::string(_("stopping")) :
+                                                     describeSince(program.since, g_get_monotonic_time());
         adw_action_row_set_subtitle(shown.row, since.c_str());
         // Not made insensitive: the keyboard would lose its place. A second press does nothing
     }

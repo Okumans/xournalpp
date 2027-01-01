@@ -71,8 +71,13 @@ const std::array<PermissionInfo, 4>& permissionTable();
 class PermissionSet final {
 public:
     /// Parses the raw value of permissions= from plugin.ini. nullptr (key missing) counts as everything (unlisted).
-    /// And of programs=, which limits what `processes` allows. nullptr (key missing) is no limit
-    static PermissionSet parse(const char* raw, const char* rawPrograms = nullptr);
+    /// And of programs=, which limits what `processes` allows. nullptr (key missing) is no limit. environment= names the
+    /// variables which a plugin with programs= may set for them; it is shown, and never asked about
+    static PermissionSet parse(const char* raw, const char* rawPrograms = nullptr,
+                               const char* rawEnvironment = nullptr);
+    /// With more names, or longer ones, the question could not show what is allowed
+    static constexpr size_t MAX_PROGRAMS = 12;
+    static constexpr size_t MAX_PROGRAM_NAME = 64;
     static PermissionSet unlisted();
     static PermissionSet empty();
     static PermissionSet fromMask(Permission mask);
@@ -93,6 +98,11 @@ public:
 
     const std::vector<std::string>& unknownNames() const { return unknown; }
 
+    /// Why a plugin with this programs= line must not start, translated, or empty
+    std::string programsProblem() const;
+    /// What environment= names
+    const std::vector<std::string>& getEnvironment() const { return environment; }
+
     /// Whether only the programs of getPrograms() can be started. With `everything` programs= only informs
     bool limitsPrograms() const { return programs.has_value() && !isEverything(); }
     /// What programs= names. Only if limitsPrograms()
@@ -105,11 +115,11 @@ public:
 
     /// Compact summary for the collapsed plugin manager row
     std::string describeShort() const;
-    /// The line of the question for this permission, which for `processes` names the programs
+    /// The line of the question for this permission, which for `processes` names the programs, one on each line
     std::string questionLine(const PermissionInfo& info) const;
     /// A warning which belongs to this line, or empty
     std::string questionNote(const PermissionInfo& info) const;
-    /// describeShort() with the names of the programs, for what a plugin asks for in addition
+    /// For what a plugin asks for in addition: describeShort() with the names of the programs, or "any program"
     std::string describeAdded() const;
     /// One plain-English line per granted specific permission (files, processes, edit)
     std::vector<std::string> describeLines() const;
@@ -126,6 +136,10 @@ private:
     std::vector<std::string> unknown;
     std::optional<std::vector<std::string>> programs;  ///< Nothing: programs= is not there
     std::vector<std::string> badPrograms;              ///< Entries of programs= which are no names
+    std::vector<std::string> environment;
+    bool tooManyPrograms = false;
+    bool tooLongName = false;
+    bool nowAnyProgram = false;  ///< Of addedOver(): the names were a limit which is gone
 };
 
 /// Result of checking a path against the plugin's own folder

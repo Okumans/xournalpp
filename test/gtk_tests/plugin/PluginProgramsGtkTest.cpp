@@ -16,6 +16,7 @@
 
 #include "control/Control.h"
 #include "control/settings/Settings.h"
+#include "gui/dialog/PluginDialogEntry.h"
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "util/PathUtil.h"
@@ -96,7 +97,7 @@ TEST_F(PluginProgramsTest, theQuestionNamesTheProgramsAndNothingRunsBeforeTheAns
     auto manager = PluginManagerDriver(control.get());
 
     manager.setOn("Chat", true);
-    EXPECT_TRUE(asks("Run other programs: talker, pdftoppm"));
+    EXPECT_TRUE(asks("Run other programs:\ntalker\npdftoppm"));
     EXPECT_TRUE(asks("A program can do everything you can do."));
     EXPECT_TRUE(output().empty());
     adw_message_dialog_response(question(), "cancel");
@@ -138,6 +139,9 @@ TEST_F(PluginProgramsTest, theNameIsLookedForInThePathOfTheApplicationNotInTheFo
     const fs::path other = folderOf("Chat") / "talker";
     std::ofstream(other) << "#!/bin/sh\necho the one of the plugin\n";
     fs::permissions(other, fs::perms::owner_all);
+    fs::create_directories(folderOf("Chat") / "relative");
+    fs::copy_file(other, folderOf("Chat") / "relative" / "talker");
+    g_setenv("PATH", (std::string("relative" G_SEARCHPATH_SEPARATOR_S) + g_getenv("PATH")).c_str(), true);
     start();
     auto manager = PluginManagerDriver(control.get());
     switchOn(manager, "Chat");
@@ -168,7 +172,7 @@ TEST_F(PluginProgramsTest, anUpdateWithAnotherProgramIsAskedAboutAndOneWithFewer
     EXPECT_NE(plugins().getPermissionProblem("Chat").find("Programs: git"), std::string::npos)
             << plugins().getPermissionProblem("Chat");
     manager.setOn("Chat", true);
-    EXPECT_TRUE(asks("Run other programs: talker, git"));
+    EXPECT_TRUE(asks("Run other programs:\ntalker\ngit"));
 }
 
 TEST_F(PluginProgramsTest, takingTheLineAwayIsAskedAbout) {
@@ -188,7 +192,7 @@ TEST_F(PluginProgramsTest, aPluginWhichWasAllowedBeforeGoesOnWithoutAQuestion) {
     start();
     auto manager = PluginManagerDriver(control.get());
     manager.setOn("Old", true);
-    EXPECT_TRUE(asks("Run other programs"));
+    EXPECT_TRUE(asks("Run any program"));
     adw_message_dialog_response(question(), "enable");
     pump();
     EXPECT_EQ(output(), (Lines{"true", "started"}));
@@ -224,6 +228,20 @@ TEST_F(PluginProgramsTest, theManagerShowsWhatRunsAndStopEndsItAndWhatItStarted)
         return GTK_IS_BUTTON(w) && g_strcmp0(gtk_button_get_label(GTK_BUTTON(w)), "Stop") == 0;
     });
     ASSERT_TRUE(stop);
+    EXPECT_EQ(std::string(adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("Chat")))).rfind("1 program runs", 0),
+              0U)
+            << "the closed row says it";
+    char* wrong = gtk_test_accessible_check_property(GTK_ACCESSIBLE(stop), GTK_ACCESSIBLE_PROPERTY_LABEL, "Stop talker");
+    EXPECT_FALSE(wrong) << wrong;
+    g_free(wrong);
+    GtkWidget* permissions = findWidget(manager.row("Chat"), [](GtkWidget* w) {
+        return ADW_IS_ACTION_ROW(w) &&
+               g_strcmp0(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w)), "Permissions") == 0;
+    });
+    ASSERT_TRUE(permissions);
+    EXPECT_LT(gtk_list_box_row_get_index(GTK_LIST_BOX_ROW(gtk_widget_get_ancestor(stop, ADW_TYPE_ACTION_ROW))),
+              gtk_list_box_row_get_index(GTK_LIST_BOX_ROW(permissions)))
+            << "what runs is the first of the details";
     // The details are still opening: a button which is not on the screen takes no press
     ASSERT_TRUE(waitFor([&] { return gtk_widget_get_mapped(stop); }));
     EXPECT_TRUE(gtk_widget_grab_focus(stop)) << "the keyboard reaches it";
@@ -236,8 +254,190 @@ TEST_F(PluginProgramsTest, theManagerShowsWhatRunsAndStopEndsItAndWhatItStarted)
     ASSERT_TRUE(waitFor([&] { return !output().empty(); }, 10));
     EXPECT_EQ(output(), Lines{"done true"});
     ASSERT_TRUE(waitFor([&] { return !withText(manager.row("Chat"), "Running: talker"); }, 5));
-    GtkWidget* focus = gtk_window_get_focus(manager.getWindow());
-    EXPECT_TRUE(focus && gtk_widget_is_ancestor(focus, manager.row("Chat"))) << "the keyboard stays at the plugin";
+    EXPECT_EQ(gtk_window_get_focus(manager.getWindow()), GTK_WIDGET(manager.stateSwitch("Chat")))
+            << "the keyboard goes to the switch of the plugin";
+    EXPECT_EQ(std::string(adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("Chat")))).find("runs"),
+              std::string::npos);
+}
+
+TEST_F(PluginProgramsTest, aPressOnStopSaysAtOnceThatTheProgramIsStopping) {
+    addUserPlugin("Chat", "xoj.process.run{ argv = {'talker', 'sleep', '600000'} }\n",
+                  "permissions=processes,files\nprograms=talker");
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    switchOn(manager, "Chat");
+    ASSERT_TRUE(waitFor([&] { return withText(manager.row("Chat"), "Running: talker") != nullptr; }));
+    GtkWidget* stop = findWidget(manager.row("Chat"), [](GtkWidget* w) {
+        return GTK_IS_BUTTON(w) && g_strcmp0(gtk_button_get_label(GTK_BUTTON(w)), "Stop") == 0;
+    });
+    ASSERT_TRUE(stop);
+    g_signal_emit_by_name(stop, "clicked");
+    EXPECT_TRUE(withText(manager.row("Chat"), "stopping"));
+}
+
+TEST_F(PluginProgramsTest, howLongAProgramHasRun) {
+    const auto since = [](int seconds) { return PluginDialogEntry::describeSince(1, 1 + seconds * G_USEC_PER_SEC); };
+    EXPECT_EQ(since(59), "for less than a minute");
+    EXPECT_EQ(since(60), "for 1 minute");
+    EXPECT_EQ(since(5 * 60 + 59), "for 5 minutes");
+    EXPECT_EQ(since(3600), "for 1 hour");
+    EXPECT_EQ(since(2 * 3600), "for 2 hours");
+}
+
+TEST_F(PluginProgramsTest, afterAReloadTheRowNamesTheProgramWhichRunsNow) {
+    const fs::path bin = Util::getConfigSubfolder("plugins") / "bin";
+    fs::create_directories(bin);
+    files.push_back(bin);
+    fs::copy_file(xoj::test::talkerPath(), bin / "talker-two", fs::copy_options::overwrite_existing);
+    g_setenv("PATH", (bin.string() + G_SEARCHPATH_SEPARATOR_S + g_getenv("PATH")).c_str(), true);
+    const auto runs = [](const std::string& name) {
+        return "xoj.process.run{ argv = {'" + name + "', 'sleep', '600000'} }\n";
+    };
+    addUserPlugin("Chat", runs("talker"), "permissions=processes,files\nprograms=talker,talker-two");
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    switchOn(manager, "Chat");
+    ASSERT_TRUE(waitFor([&] { return withText(manager.row("Chat"), "Running: talker") != nullptr; }));
+
+    std::ofstream(folderOf("Chat") / "main.lua") << runs("talker-two");
+    plugins().reload("Chat");
+    EXPECT_TRUE(waitFor([&] { return withText(manager.row("Chat"), "Running: talker-two") != nullptr; }));
+    EXPECT_FALSE(withText(manager.row("Chat"), "Running: talker"));
+}
+
+TEST_F(PluginProgramsTest, aNameWhichIsNotUtf8IsShownAsText) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no such names";
+#endif
+    const fs::path bin = Util::getConfigSubfolder("plugins") / "bin";
+    fs::create_directories(bin);
+    files.push_back(bin);
+    fs::copy_file(xoj::test::talkerPath(), bin / "tal\xffker", fs::copy_options::overwrite_existing);
+    addUserPlugin("Chat", "xoj.process.run{ argv = {[==[" + bin.string() + "/]==] .. 'tal\\255ker', 'sleep', '600000'} }",
+                  "permissions=processes,files");
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    switchOn(manager, "Chat");
+    const auto running = plugins().find("Chat")->getRunningPrograms();
+    ASSERT_EQ(running.size(), 1U);
+    EXPECT_TRUE(g_utf8_validate(running.front().name.c_str(), -1, nullptr));
+}
+
+TEST_F(PluginProgramsTest, aProgramWhichHasEndedDoesNotRunWhileAJobKeepsItsPluginWaiting) {
+    addUserPlugin("Chat",
+                  "function work() while true do end end\n"
+                  "xoj.process.run{ argv = {'talker', 'sleep', '300'}, onDone = function() report('done') end }\n",
+                  "permissions=processes,files\nprograms=talker");
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    switchOn(manager, "Chat");
+    auto* plugin = const_cast<Plugin*>(plugins().find("Chat"));
+    ASSERT_EQ(plugin->getRunningPrograms().size(), 1U);
+    PluginJob job;
+    lua_State* L = plugin->getLuaState();
+    lua_getglobal(L, "work");
+    job.run = std::make_shared<LuaFunction>(*plugin, L);
+    job.done = [](xoj::plugin::ScriptJob::End, const std::string&) {};
+    ASSERT_TRUE(plugin->startJob(std::move(job)));
+    EXPECT_TRUE(waitFor([&] { return plugin->getRunningPrograms().empty(); }, 5));
+    EXPECT_TRUE(plugin->hasJob());
+    EXPECT_TRUE(output().empty()) << "not told yet";
+    plugin->cancelJob();
+}
+
+TEST_F(PluginProgramsTest, moreThanTwelveProgramsAreNotAskedAboutAndThePluginDoesNotStart) {
+    addUserPlugin("Chat", "report('ran')",
+                  "permissions=processes,files\nprograms=p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13");
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    manager.setOn("Chat", true);
+    pump();
+    EXPECT_TRUE(messageDialogs().empty());
+    EXPECT_TRUE(output().empty()) << "nothing of it ran";
+    const std::string subtitle = adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("Chat")));
+    EXPECT_NE(subtitle.find("more than 12 programs"), std::string::npos) << subtitle;
+
+    // Nothing was kept as allowed: with fewer names the user is asked
+    writeIni("Chat", "permissions=processes,files\nprograms=p1", false);
+    plugins().reload("Chat");
+    pump();
+    EXPECT_FALSE(plugins().isOn("Chat"));
+    EXPECT_TRUE(output().empty());
+}
+
+TEST_F(PluginProgramsTest, inASmallWindowTheNamesScrollAndTheWarningAndTheButtonsStayInSight) {
+    std::string programs;
+    for (char c = 'a'; c < 'a' + 12; ++c) {
+        programs += (programs.empty() ? "" : ",") + std::string(64, c);
+    }
+    addUserPlugin("Chat", "", "permissions=processes,files,edit\nprograms=" + programs);
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    manager.setOn("Chat", true);
+    GtkWidget* dialog = GTK_WIDGET(question());
+    ASSERT_TRUE(dialog);
+    int minimum = 0;
+    gtk_widget_measure(dialog, GTK_ORIENTATION_VERTICAL, 360, &minimum, nullptr, nullptr, nullptr);
+    EXPECT_LE(minimum, 400);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 360, 400);
+    ASSERT_TRUE(waitFor([&] { return gtk_widget_get_height(dialog) == 400 && gtk_widget_get_width(dialog) == 360; }));
+    runMainLoop(500);
+
+    const auto inSight = [&](GtkWidget* w, const char* what) {
+        ASSERT_TRUE(w) << what;
+        graphene_rect_t at{};
+        ASSERT_TRUE(gtk_widget_compute_bounds(w, dialog, &at)) << what;
+        EXPECT_GE(at.origin.y, 0) << what;
+        EXPECT_LE(at.origin.y + at.size.height, 400) << what;
+        // Nothing around it has to be scrolled to see it
+        for (GtkWidget* outer = gtk_widget_get_ancestor(w, GTK_TYPE_SCROLLED_WINDOW); outer;
+             outer = gtk_widget_get_ancestor(gtk_widget_get_parent(outer), GTK_TYPE_SCROLLED_WINDOW)) {
+            GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(outer));
+            EXPECT_LE(gtk_adjustment_get_upper(v), gtk_adjustment_get_page_size(v) + 0.5) << what;
+        }
+    };
+    inSight(findWidget(dialog,
+                       [](GtkWidget* w) {
+                           return GTK_IS_LABEL(w) && std::string(gtk_label_get_text(GTK_LABEL(w))) ==
+                                                             "A program can do everything you can do.";
+                       }),
+            "the warning");
+    for (const char* label: {"Cancel", "Switch on"}) {
+        inSight(findWidget(dialog,
+                           [&](GtkWidget* w) {
+                               return GTK_IS_BUTTON(w) && g_strcmp0(gtk_button_get_label(GTK_BUTTON(w)), label) == 0;
+                           }),
+                label);
+    }
+    GtkWidget* list = findWidget(dialog, [](GtkWidget* w) { return GTK_IS_LIST_BOX(w); });
+    ASSERT_TRUE(list);
+    GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(
+            GTK_SCROLLED_WINDOW(gtk_widget_get_ancestor(list, GTK_TYPE_SCROLLED_WINDOW)));
+    EXPECT_GT(gtk_adjustment_get_upper(v), gtk_adjustment_get_page_size(v)) << "the names scroll";
+}
+
+TEST_F(PluginProgramsTest, aListWhichChangedWhileTheQuestionWasOpenIsNotWhatWasAllowed) {
+    addUserPlugin("Chat", "report('ran')", "permissions=processes,files\nprograms=talker");
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    manager.setOn("Chat", true);
+    ASSERT_TRUE(question());
+    writeIni("Chat", "permissions=processes,files\nprograms=talker,git", false);
+    adw_message_dialog_response(question(), "enable");
+    pump();
+    EXPECT_TRUE(output().empty());
+    EXPECT_FALSE(plugins().isOn("Chat"));
+}
+
+TEST_F(PluginProgramsTest, theNamesOfAPluginWhichAnOlderVersionHadOnAreKept) {
+    addUserPlugin("Old", "report('ran')", "permissions=processes,files\nprograms=talker");
+    start([&](Settings& settings) { settings.setPluginEnabled(folderOf("Old").string()); });
+    ASSERT_EQ(output(), Lines{"ran"});
+    writeIni("Old", "permissions=processes,files\nprograms=talker,git", false);
+    plugins().reload("Old");
+    pump();
+    EXPECT_FALSE(plugins().isOn("Old"));
+    EXPECT_EQ(output(), Lines{"ran"});
 }
 
 }  // namespace

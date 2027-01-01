@@ -627,7 +627,12 @@ void Plugin::loadIni() {
             xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "permissions", nullptr));
     const auto rawPrograms =
             xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "programs", nullptr));
-    permissions = xoj::plugin::PermissionSet::parse(rawPermissions.get(), rawPrograms.get());
+    const auto rawEnvironment =
+            xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "environment", nullptr));
+    permissions = xoj::plugin::PermissionSet::parse(rawPermissions.get(), rawPrograms.get(), rawEnvironment.get());
+    if (const std::string problem = permissions.programsProblem(); !problem.empty() && loadProblem.empty()) {
+        loadProblem = FS(_F("The plugin \"{1}\" was not loaded: {2}") % name % problem);
+    }
     if (!permissions.describeUnknownWarning().empty()) {
         g_warning("Plugin \"%s\": %s", name.c_str(), permissions.describeUnknownWarning().c_str());
     }
@@ -1024,8 +1029,9 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin:
         return 0;
     }
     // Only the name of the file is shown: arguments may be long, and private
-    const fs::path file = Util::fromGFilename(request.argv.front().c_str());
-    process->setStarted(std::string(char_cast(file.filename().u8string().c_str())), g_get_monotonic_time());
+    // As text for a label: the name of a file need not be UTF-8
+    const auto file = xoj::util::OwnedCString::assumeOwnership(g_filename_display_basename(request.argv.front().c_str()));
+    process->setStarted(file.get(), g_get_monotonic_time());
     processes.emplace(id, std::move(process));
     return id;
 }
@@ -1034,12 +1040,16 @@ std::optional<std::string> Plugin::checkProgram(BackgroundProcess::Request& requ
     if (!permissions.limitsPrograms()) {
         return std::nullopt;
     }
-    return applyProgramRules(permissions.getPrograms(), request);
+    return applyProgramRules(permissions.getPrograms(), permissions.getEnvironment(), request);
 }
 
 std::vector<Plugin::RunningProgram> Plugin::getRunningPrograms() const {
     std::vector<RunningProgram> running;
     for (const auto& [id, process]: processes) {
+        // One which has ended stays until its plugin is told, which a job can keep waiting for minutes
+        if (process->hasEnded()) {
+            continue;
+        }
         running.push_back({id, process->getName(), process->getStartTime(), process->isStopping()});
     }
     std::sort(running.begin(), running.end(), [](const auto& a, const auto& b) { return a.id < b.id; });

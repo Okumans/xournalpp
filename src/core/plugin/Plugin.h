@@ -570,7 +570,8 @@ private:
     std::map<int, Timer> timers;  ///< By their number
     int lastTimer = 0;
     std::map<int, std::unique_ptr<xoj::plugin::ScriptProcess>> processes;  ///< By their number
-    int lastProcess = 0;
+    /// Unique in the application: a reload makes a new plugin, and the manager tells programs apart by their number
+    static inline int lastProcess = 0;
     struct PictureAnswer {
         std::shared_ptr<const LuaFunction> run;
         bool readable = false;

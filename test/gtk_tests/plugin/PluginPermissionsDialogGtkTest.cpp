@@ -127,7 +127,7 @@ TEST_F(PluginPermissionsDialogTest, cancelEscapeAndDefaultCancelKeepPluginOff) {
     const std::string text = dialogAllText(dlg);
     EXPECT_NE(text.find("TwoPerms"), std::string::npos) << text;
     EXPECT_NE(text.find("Read and write your files"), std::string::npos) << text;
-    EXPECT_NE(text.find("Run other programs"), std::string::npos) << text;
+    EXPECT_NE(text.find("Run any program"), std::string::npos) << text;
     EXPECT_EQ(text.find("Change the document by itself"), std::string::npos) << text;
 
     // Default response and close (Escape) response are both Cancel; Switch on is not destructive (no red button)
@@ -242,7 +242,7 @@ TEST_F(PluginPermissionsDialogTest, firstStartWithPluginsAlreadyOnRunsWithoutQue
     AdwMessageDialog* dlg = singleQuestionDialog();
     ASSERT_TRUE(dlg);
     const std::string text = dialogAllText(dlg);
-    EXPECT_NE(text.find("Run other programs"), std::string::npos) << text;
+    EXPECT_NE(text.find("Run any program"), std::string::npos) << text;
     adw_message_dialog_response(dlg, "enable");
     pump();
     EXPECT_TRUE(plugins().isOn("AlreadyOn"));

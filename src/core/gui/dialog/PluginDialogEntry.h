@@ -23,8 +23,7 @@
 #include <adwaita.h>
 #include <gtk/gtk.h>
 
-#include "util/raii/AliveFlag.h"    // for AliveFlag
-#include "util/raii/GSourceURef.h"  // for GSourceURef
+#include "util/raii/AliveFlag.h"  // for AliveFlag
 
 class Builder;
 class GladeSearchpath;
@@ -56,10 +55,13 @@ public:
 
     const std::string& getId() const { return id; }
 
+    /// The rows of the programs which run now, with "Stop". The dialog calls it again and again while it is open
+    void showRunning();
+    /// How long a program has run, both in the time of g_get_monotonic_time()
+    static std::string describeSince(gint64 since, gint64 now);
+
 private:
     void onSwitchToggled();
-    /// The rows of the programs which run now, with "Stop"
-    void showRunning();
     void askPermissionQuestion(const std::string& pluginName, const xoj::plugin::PermissionSet& requested);
 
     PluginController& controller;
@@ -76,7 +78,7 @@ private:
         GtkButton* stop = nullptr;
     };
     std::map<int, RunningRow> runningRows;  ///< By the number of the process
-    xoj::util::GSourceURef refresh;
+    std::string description;                ///< Subtitle of the row, before what runs
     xoj::util::AliveFlag aliveFlag;
 };
 #endif

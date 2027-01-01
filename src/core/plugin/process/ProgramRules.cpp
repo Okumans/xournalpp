@@ -47,14 +47,6 @@ std::optional<std::string> findInPath(const std::string& name) {
     return std::nullopt;
 }
 
-bool isPathVariable(const std::string& name) {
-#ifdef G_OS_WIN32
-    return !g_ascii_strcasecmp(name.c_str(), "PATH");
-#else
-    return name == "PATH";
-#endif
-}
-
 }  // namespace
 
 bool isProgramName(const std::string& name) {
@@ -64,15 +56,45 @@ bool isProgramName(const std::string& name) {
                        [](char c) { return g_ascii_isalnum(c) || c == '.' || c == '_' || c == '-' || c == '+'; });
 }
 
+bool isForbiddenVariable(const std::string& name, bool capitalsCount) {
+    auto upper = [capitalsCount](std::string text) {
+        if (!capitalsCount) {
+            std::transform(text.begin(), text.end(), text.begin(), [](char c) { return g_ascii_toupper(c); });
+        }
+        return text;
+    };
+    const std::string own = upper(name);
+    for (const char* exact: {"PATH", "PATHEXT", "ComSpec", "NoDefaultCurrentDirectoryInExePath"}) {
+        if (own == upper(exact)) {
+            return true;
+        }
+    }
+    return own.starts_with("LD_") || own.starts_with("DYLD_");
+}
+
 std::optional<std::string> applyProgramRules(const std::vector<std::string>& programs,
+                                             const std::vector<std::string>& environment,
                                              BackgroundProcess::Request& request) {
     const std::string name = request.argv.front();
     if (std::find(programs.begin(), programs.end(), name) == programs.end()) {
         return "it is not listed under programs= in plugin.ini";
     }
-    if (std::any_of(request.env.begin(), request.env.end(),
-                    [](const auto& variable) { return isPathVariable(variable.first); })) {
-        return "env.PATH cannot be set with programs= in plugin.ini: it decides which other programs these run";
+#ifdef G_OS_WIN32
+    constexpr bool capitalsCount = false;
+#else
+    constexpr bool capitalsCount = true;
+#endif
+    for (const auto& [variable, value]: request.env) {
+        if (isForbiddenVariable(variable, capitalsCount)) {
+            return "env." + variable +
+                   " cannot be set with programs= in plugin.ini: it decides which program runs, or what it loads";
+        }
+        const bool listed = std::any_of(environment.begin(), environment.end(), [&](const std::string& other) {
+            return capitalsCount ? other == variable : g_ascii_strcasecmp(other.c_str(), variable.c_str()) == 0;
+        });
+        if (!listed) {
+            return "env." + variable + " is not listed under environment= in plugin.ini";
+        }
     }
 #ifdef G_OS_WIN32
     // Else cmd.exe, which runs batch files, looks for what they call in the working folder first
