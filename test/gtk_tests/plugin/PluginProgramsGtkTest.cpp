@@ -121,8 +121,8 @@ TEST_F(PluginProgramsTest, theIconsOfTheQuestionStandBesideTheFirstLine) {
         EXPECT_TRUE(gtk_widget_compute_bounds(w, in, &bounds));
         return bounds.origin.y + bounds.size.height / 2;
     };
-    for (const auto& [text, lines]: {std::pair{"Read and write your files", 1},
-                                     std::pair{"Run other programs:\ntalker\npdftoppm\ngit", 4}}) {
+    for (const auto& [text, lines]:
+         {std::pair{"Read and write your files", 1}, std::pair{"Run other programs:\ntalker\npdftoppm\ngit", 4}}) {
         GtkWidget* label = withText(extra, text);
         ASSERT_TRUE(label) << text;
         GtkWidget* row = gtk_widget_get_ancestor(label, GTK_TYPE_LIST_BOX_ROW);
@@ -137,7 +137,8 @@ TEST_F(PluginProgramsTest, theIconsOfTheQuestionStandBesideTheFirstLine) {
         int x = 0, y = 0;
         gtk_label_get_layout_offsets(GTK_LABEL(label), &x, &y);
         graphene_point_t inRow;
-        const graphene_point_t inLabel = GRAPHENE_POINT_INIT(0, static_cast<float>(y + PANGO_PIXELS(first.height) / 2.));
+        const graphene_point_t inLabel =
+                GRAPHENE_POINT_INIT(0, static_cast<float>(y + PANGO_PIXELS(first.height) / 2.));
         ASSERT_TRUE(gtk_widget_compute_point(label, row, &inLabel, &inRow));
         EXPECT_NEAR(middle(icon, row), inRow.y, 2) << text;
         if (lines == 1) {
