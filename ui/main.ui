@@ -399,6 +399,7 @@
                     <property name="name">lbState</property>
                     <property name="margin-start">5</property>
                     <property name="margin-end">5</property>
+                    <property name="ellipsize">middle</property>
                     <property name="label">State PLACEHOLDER</property>
                   </object>
                 </child>
@@ -406,6 +407,15 @@
                   <object class="GtkProgressBar" id="pgState">
                     <property name="name">pgState</property>
                     <property name="valign">center</property>
+                    <property name="hexpand">True</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="btCancelExport">
+                    <property name="visible">False</property>
+                    <property name="label" translatable="yes">Cancel</property>
+                    <property name="margin-top">4</property>
+                    <property name="margin-bottom">4</property>
                   </object>
                 </child>
               </object>

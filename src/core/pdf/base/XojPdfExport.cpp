@@ -22,14 +22,29 @@ bool XojPdfExport::createPdf(fs::path const& file, const PageRangeVector& range,
 }
 
 bool XojPdfExport::replacing(fs::path const& target, const std::function<bool(fs::path const&)>& write) {
+    if (isCancelled()) {
+        lastError.clear();
+        return false;
+    }
     xoj::exporting::ReplacementFile file(target);
     if (!file.error().empty()) {
-        lastError = file.error();
+        lastError = isCancelled() ? std::string{} : file.error();
         return false;
     }
     if (!write(file.path())) {
+        if (isCancelled()) {
+            lastError.clear();
+        }
+        return false;
+    }
+    if (isCancelled()) {
+        lastError.clear();
         return false;
     }
     lastError = file.commit();
-    return lastError.empty();
+    if (lastError.empty()) {
+        markWritten();
+        return true;
+    }
+    return false;
 }

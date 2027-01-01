@@ -32,6 +32,8 @@ public:
         std::function<void()> beforeClear;
         /// There is no document any more
         std::function<void()> afterClear;
+        /// A close has to wait. An export may take long: the user is told, and may stop it
+        std::function<void()> askWhileBlocked{};
     };
 
     DocumentCloser(Document& doc, UndoRedoHandler& undoRedo, DocumentSaver& saver, Autosave& autosave,

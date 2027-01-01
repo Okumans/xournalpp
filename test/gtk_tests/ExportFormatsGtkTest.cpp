@@ -22,11 +22,10 @@
 #include <zlib.h>
 
 #include "control/Control.h"
+#include "control/ExportStart.h"
 #include "control/exportformat/ExportFormatRegistry.h"
 #include "control/files/DocumentOpener.h"
-#include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
-#include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "control/xojfile/SaveHandler.h"
@@ -208,7 +207,7 @@ protected:
     template <class Setup>
     std::unique_ptr<ExportParameters> parametersFor(Row row, Setup setup, bool hasPdfBackground = false) {
         std::unique_ptr<ExportParameters> result;
-        xoj::popup::ExportDialog dialog(&paths, 2, 3, hasPdfBackground,
+        xoj::popup::ExportDialog dialog(&paths, control->getExports().getFormats(), 2, 3, hasPdfBackground,
                                         [&](std::unique_ptr<ExportParameters> p) { result = std::move(p); });
         adw_combo_row_set_selected(ADW_COMBO_ROW(byId(dialog.getWindow(), "cbtExportFormat")), row);
         setup(dialog.getWindow());
@@ -222,17 +221,17 @@ protected:
         return parametersFor(row, [](GtkWindow*) {});
     }
 
-    /// Runs the job as the scheduler would and returns the message shown to the user
-    std::string runJob(Job* job) {
-        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-        job->unref();
-        EXPECT_TRUE(waitFor([&] { return !gtk_widget_get_visible(window->get("statusbar")); }));
+    /// Runs the export and returns the message shown to the user
+    std::string exportTo(const fs::path& path, std::unique_ptr<ExportParameters> parameters) {
+        xoj::test::startExport(control.get(), path, std::move(parameters));
+        EXPECT_TRUE(waitFor([&] { return !control->getExports().isRunning(); }));
         runMainLoop(50);
         return takeMessage();
     }
 
-    std::string exportTo(const fs::path& path, std::unique_ptr<ExportParameters> parameters) {
-        return runJob(new CustomExportJob(control.get(), path, std::move(parameters)));
+    /// As "Export as PDF" does
+    std::string exportPdf(const fs::path& path) {
+        return exportTo(path, xoj::test::exportParameters(control.get(), "pdf"));
     }
 
     /// Makes `path` a two page PDF and makes it the background of the document
@@ -265,7 +264,8 @@ protected:
 using Names = std::vector<std::string>;
 
 TEST_F(ExportFormatsGtkTest, DialogOffersTheFiveFormatsAndStartsWithPdf) {
-    xoj::popup::ExportDialog dialog(&paths, 1, 3, true, [](std::unique_ptr<ExportParameters>) {});
+    xoj::popup::ExportDialog dialog(&paths, control->getExports().getFormats(), 1, 3, true,
+                                    [](std::unique_ptr<ExportParameters>) {});
     GtkWindow* win = dialog.getWindow();
     EXPECT_EQ(formatNames(win), (Names{"PDF", "PNG", "SVG", "XOJ", "Xournal++ legacy (shapes as strokes)"}));
     EXPECT_EQ(adw_combo_row_get_selected(ADW_COMBO_ROW(byId(win, "cbtExportFormat"))), 0U);
@@ -278,7 +278,8 @@ TEST_F(ExportFormatsGtkTest, DialogShowsTheOptionsOfTheFormat) {
         bool quality, progressive, backend, ranges;
     };
     for (const bool hasPdf: {false, true}) {
-        xoj::popup::ExportDialog dialog(&paths, 1, 3, hasPdf, [](std::unique_ptr<ExportParameters>) {});
+        xoj::popup::ExportDialog dialog(&paths, control->getExports().getFormats(), 1, 3, hasPdf,
+                                        [](std::unique_ptr<ExportParameters>) {});
         GtkWindow* win = dialog.getWindow();
         // PDF last: selecting the row that is already selected notifies nothing
         for (const auto& e: {Expected{PNG, true, false, false, true}, Expected{SVG, false, false, false, true},
@@ -308,7 +309,8 @@ TEST_F(ExportFormatsGtkTest, DialogDefaultsAndCancel) {
     EXPECT_EQ(parameters->pageRanges[0].last, 2U);
 
     bool called = false;
-    xoj::popup::ExportDialog dialog(&paths, 1, 3, false, [&](std::unique_ptr<ExportParameters>) { called = true; });
+    xoj::popup::ExportDialog dialog(&paths, control->getExports().getFormats(), 1, 3, false,
+                                    [&](std::unique_ptr<ExportParameters>) { called = true; });
     gtk_window_present(dialog.getWindow());
     gtk_window_close(dialog.getWindow());
     runMainLoop(50);
@@ -388,7 +390,7 @@ TEST_F(ExportFormatsGtkTest, PdfExportDoesNotOverwriteTheBackgroundPdf) {
         useBackgroundPdf(dir / name, attach);
         const auto before = fs::file_size(dir / name);
         EXPECT_EQ(exportTo(dir / name, parametersFor(PDF)), refusal);
-        EXPECT_EQ(runJob(new PdfExportJob(control.get(), dir / name)), refusal);
+        EXPECT_EQ(exportPdf(dir / name), refusal);
         EXPECT_EQ(fs::file_size(dir / name), before);
     }
 
@@ -411,7 +413,7 @@ TEST_F(ExportFormatsGtkTest, PdfExportReplacesTheOriginalOfAnEmbeddedPdf) {
 
     // By "Export as PDF" and by "Export as..."
     std::ofstream(dir / "source.pdf") << "the original";
-    EXPECT_EQ(runJob(new PdfExportJob(control.get(), dir / "source.pdf")), "");
+    EXPECT_EQ(exportPdf(dir / "source.pdf"), "");
     EXPECT_EQ(head(dir / "source.pdf", 5), "%PDF-");
     std::ofstream(dir / "source.pdf") << "the original";
     EXPECT_EQ(exportTo(dir / "source.pdf", parametersFor(PDF)), "");
@@ -439,7 +441,7 @@ public:
         return {.pageRanges = true, .imageQuality = true};
     }
     std::string run(Control* control, const OutputSource& source, const fs::path& target,
-                    const ExportParameters& parameters) const override {
+                    const ExportParameters& parameters, ProgressListener&) const override {
         size_t pages = 0;
         for (const auto& range: parameters.pageRanges) {
             pages += range.last - range.first + 1;
@@ -450,17 +452,15 @@ public:
 };
 
 TEST_F(ExportFormatsGtkTest, ARegisteredFormatIsOfferedAndRun) {
-    auto formats = xoj::exporting::ExportFormatRegistry::makeBuiltin();
-    formats.add(std::make_unique<PageCountFormat>());
+    auto& formats = control->getExports().getFormats();
+    const auto registration = formats.add(std::make_shared<PageCountFormat>());
     ASSERT_NE(formats.find("page-count"), nullptr);
     EXPECT_EQ(formats.find("no-such-format"), nullptr);
-    EXPECT_EQ(xoj::exporting::ExportFormatRegistry::builtin().find("page-count"), nullptr);
 
     std::unique_ptr<ExportParameters> parameters;
     {
-        xoj::popup::ExportDialog dialog(
-                &paths, 2, 3, true, [&](std::unique_ptr<ExportParameters> p) { parameters = std::move(p); }, nullptr,
-                nullptr, std::nullopt, &formats);
+        xoj::popup::ExportDialog dialog(&paths, formats, 2, 3, true,
+                                        [&](std::unique_ptr<ExportParameters> p) { parameters = std::move(p); });
         GtkWindow* win = dialog.getWindow();
         ASSERT_EQ(formatNames(win).size(), 6U);
         adw_combo_row_set_selected(ADW_COMBO_ROW(byId(win, "cbtExportFormat")), 5);
