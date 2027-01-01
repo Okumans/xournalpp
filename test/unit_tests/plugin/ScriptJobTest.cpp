@@ -4,8 +4,9 @@
  * A job of a plugin's script, with a bare Lua state: how it is cut, waits and ends
  *
  * Time is what the test says: it goes on by one step in each look at the clock, and in work(). So nothing here depends
- * on how fast the computer is. The file needs nothing but Lua and src/core/plugin/Script{Job,Clock,Memory,Error}, so
- * that it can also be compiled with another version of Lua than the one of the program.
+ * on how fast the computer is. The file needs nothing but Lua and
+ * src/core/plugin/Script{Job,Clock,Memory,Error,Collector}, so that it can also be compiled with another version of Lua
+ * than the one of the program.
  *
  * @license GNU GPLv2 or later
  */
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -26,6 +28,7 @@
 #include <gtest/gtest.h>
 
 #include "plugin/ScriptClock.h"
+#include "plugin/ScriptCollector.h"
 #include "plugin/ScriptError.h"
 #include "plugin/ScriptJob.h"
 #include "plugin/ScriptMemory.h"
@@ -39,6 +42,7 @@ extern "C" {
 namespace {
 
 using namespace std::chrono_literals;
+using xoj::plugin::ScriptCollector;
 using xoj::plugin::ScriptError;
 using xoj::plugin::ScriptJob;
 using xoj::plugin::ScriptMemory;
@@ -160,6 +164,11 @@ public:  // The functions of the script use it
             self->lines.emplace_back(luaL_tolstring(L, 1, nullptr));
             return 0;
         });
+        // As a callback which comes while a function of the job waits in a main loop of its own
+        add("nested", [](lua_State* L) {
+            self->lines.push_back(self->call(luaL_checkstring(L, 1)));
+            return 0;
+        });
         // A function of the application which takes 1 ms
         add("work", [](lua_State*) {
             time += 1ms;
@@ -207,20 +216,18 @@ public:  // The functions of the script use it
 
     /// A call of the script which is no job. Its result or its error, as a text
     std::string call(const std::string& code) {
+        const int top = lua_gettop(L);
         clock.enter();
         if (luaL_loadbuffer(L, code.data(), code.size(), "=script") == LUA_OK) {
             lua_pcall(L, 0, 1, 0);
         }
         clock.leave();
         std::string result = luaL_tolstring(L, -1, nullptr);
-        lua_settop(L, 0);
+        lua_settop(L, top);
         return result;
     }
 
-    void start(std::string code, ScriptJob::Limits limits = {}) {
-        ended.reset();
-        asked = false;
-        code = "local function run() " + code + "\nend\nresult = run()";
+    ScriptJob::Host makeHost() {
         ScriptJob::Host host;
         host.run = [this](const std::function<void()>& piece) {
             const Time before = time;
@@ -238,8 +245,15 @@ public:  // The functions of the script use it
             ended = how;
             message = text;
         };
+        return host;
+    }
+    void start(std::string code, ScriptJob::Limits limits = {}) {
+        ended.reset();
+        asked = false;
+        code = "local function run() " + code + "\nend\nresult = run()";
         slices = 0;
         longest = {};
+        begun = time;
         job = std::make_unique<ScriptJob>(
                 L, clock, memory, limits,
                 [code](lua_State* L) {
@@ -248,8 +262,10 @@ public:  // The functions of the script use it
                     }
                     return 0;
                 },
-                std::move(host));
+                makeHost());
     }
+    /// Whether the job had much more slices than its time needs
+    bool hadShortSlices() const { return slices > 2 + (time - begun) / 7ms; }
     /// As the main loop does, until the job ends or waits
     void drive(const std::function<void()>& between = {}, int most = 1000000) {
         while (!ended && std::exchange(asked, false) && most-- > 0) {
@@ -302,6 +318,7 @@ public:  // The functions of the script use it
     int calls = 0;
     int slices = 0;
     Duration longest{};  ///< Slice
+    Time begun{};
 };
 
 // Pauses
@@ -332,12 +349,32 @@ TEST_F(ScriptJobTest, aLoopWithoutAnyCallIsCut) {
     EXPECT_EQ(run(loop), call(loop));
     EXPECT_GT(slices, 50);
     EXPECT_LE(longest, 10ms);
+    EXPECT_FALSE(hadShortSlices()) << slices;
 }
 
 TEST_F(ScriptJobTest, slicesStayShortIfTheScriptMostlyCallsC) {
     EXPECT_EQ(run("for i = 1, 300 do work() end return 'done'"), "done");
     EXPECT_LE(longest, 10ms) << "without the look at calls it is all of them";
     EXPECT_GT(slices, 30);
+    EXPECT_FALSE(hadShortSlices()) << slices;
+}
+
+/// With the real clock: since Lua 5.4 setting the hook takes longer the deeper the script is, here more than a slice.
+/// Some 25 slices are enough. It had 1000 in 25 s, and no end
+TEST_F(ScriptJobTest, aRecursionWithoutEndIsTheUsualError) {
+    clock.setTime(&ScriptClock::Clock::now);
+    start("local function f() return 1 + f() end return select(2, pcall(f))");
+    drive({}, 500);
+    EXPECT_NE(outcome().find("stack overflow"), std::string::npos) << outcome().substr(0, 200);
+}
+
+TEST_F(ScriptJobTest, aShortTimeLimitIsForWhatCannotBeCutOnly) {
+    perLook = 10us;
+    for (const auto limit: {1ms, 5ms, 7ms, 9ms}) {
+        clock.setLimit(limit);
+        EXPECT_EQ(run("for i = 1, 3000000 do end return 'done'"), "done");
+    }
+    EXPECT_EQ(run("('x'):gsub('x', function() while true do end end)"), "too long");
 }
 
 TEST_F(ScriptJobTest, slicesStayShortBetweenTheStepsOfACoroutineOfTheScript) {
@@ -421,6 +458,14 @@ TEST_F(ScriptJobTest, waitingWhereLuaCannotPauseIsAnErrorWhichCanBeCaught) {
     const std::string text =
             " waits and cannot be used inside of a coroutine, onLine, or a function which string.gsub or "
             "table.sort calls";
+    // A callback between two slices, as onLine, and one during a slice
+    start("nested('wait()') wait() return 'done'");
+    drive();
+    EXPECT_EQ(call("wait()"), "script:1: wait" + text);
+    EXPECT_EQ(lines, Strings{"script:1: wait" + text});
+    wake();
+    drive();
+    EXPECT_EQ(outcome(), "done");
     for (const std::string inside:
          {"('x'):gsub('x', function() wait() end)", "table.sort({ 2, 1 }, function() wait() return false end)",
           "coroutine.wrap(function() wait() end)()",
@@ -430,7 +475,7 @@ TEST_F(ScriptJobTest, waitingWhereLuaCannotPauseIsAnErrorWhichCanBeCaught) {
         EXPECT_TRUE(caught.ends_with("script:1: wait" + text)) << inside << ": " << caught;
         EXPECT_EQ(run(inside), "failed: " + caught) << inside;
     }
-    EXPECT_EQ(call("wait()"), "script:1: wait waits, and only a running job can do that");
+    EXPECT_EQ(call("wait()"), "script:1: wait waits, and only a job can do that");
 }
 
 TEST_F(ScriptJobTest, aFunctionMayWaitMoreThanOnce) {
@@ -502,6 +547,70 @@ TEST_F(ScriptJobTest, failCannotBeCaught) {
     EXPECT_EQ(call("fail('x')"), "script:1: this job has ended");
 }
 
+/// As in onLine
+TEST_F(ScriptJobTest, aCallbackCanFailTheJob) {
+    start("wait() report('went on')");
+    drive();
+    EXPECT_EQ(call("fail('bad line') report('went on')"), "bad line");
+    EXPECT_FALSE(ended) << "not in the middle of the callback";
+    EXPECT_TRUE(asked);
+    drive();
+    EXPECT_EQ(outcome(), "failed: bad line");
+
+    // While the job waits in a main loop of its own
+    EXPECT_EQ(run("nested([[fail('bad line') report('went on')]]) report('went on')"), "failed: bad line");
+    EXPECT_EQ(lines, Strings{"bad line"}) << "the callback has ended, and the job after it";
+}
+
+TEST_F(ScriptJobTest, theProgramCanFailTheJob) {
+    held = std::make_shared<int>();
+    start("wait() report('went on')");
+    drive();
+    job->fail("the disk is full");
+    EXPECT_FALSE(ended);
+    wake();
+    drive();
+    EXPECT_EQ(outcome(), "failed: the disk is full");
+    EXPECT_EQ(held.use_count(), 1);
+    job->fail("too late");
+    EXPECT_EQ(message, "the disk is full");
+
+    start("report('went on')");
+    job->fail("before it began");
+    drive();
+    EXPECT_EQ(outcome(), "failed: before it began");
+    EXPECT_EQ(lines, Strings{});
+}
+
+TEST_F(ScriptJobTest, theFirstReasonCounts) {
+    start("wait()");
+    drive();
+    job->fail("first");
+    job->fail("second");
+    job->cancel();
+    EXPECT_EQ(outcome(), "failed: first");
+    add("failAndCancel", [](lua_State*) {
+        self->job->fail("first");
+        self->job->cancel();
+        return 0;
+    });
+    EXPECT_EQ(run("failAndCancel()"), "failed: first");
+}
+
+/// Its memory is overwritten, so that whoever still uses it does not find what was there by chance
+TEST_F(ScriptJobTest, nobodyKnowsAJobWhichIsGone) {
+    alignas(ScriptJob) std::byte place[sizeof(ScriptJob)];
+    auto* gone = new (place)
+            ScriptJob(L, clock, memory, {}, [](lua_State* L) { return luaL_loadstring(L, "") * 0; }, makeHost());
+    gone->step();
+    EXPECT_EQ(outcome(), "nil");
+    gone->~ScriptJob();
+    std::memset(place, 0, sizeof(place));
+    EXPECT_EQ(call("fail('x')"), "script:1: this job has ended");
+    EXPECT_EQ(call("wait()"), "script:1: wait waits, and only a job can do that");
+    EXPECT_EQ(call("for i = 1, 100 do work() end return 1"), "1");
+}
+
 TEST_F(ScriptJobTest, itIsCancelledBetweenTwoSlices) {
     start("while true do pcall(work) end");
     drive({}, 5);
@@ -547,6 +656,35 @@ TEST_F(ScriptJobTest, whatAWaitingFunctionHeldIsLetGoWhileTheJobGoesOn) {
     drive({}, 3);
     ASSERT_FALSE(ended);
     EXPECT_EQ(held.use_count(), 1);
+    job->cancel();
+    // Also if its function has raised an error of Lua
+    add("raise", [](lua_State* L) {
+        return ScriptJob::wait(
+                L, "raise", [](const ScriptJob::Wake& w) { w(); },
+                [held = self->held](lua_State* L) -> int { return luaL_error(L, "no"); });
+    });
+    start("pcall(raise) while true do work() end");
+    drive({}, 3);
+    ASSERT_FALSE(ended);
+    EXPECT_EQ(held.use_count(), 1);
+}
+
+TEST_F(ScriptJobTest, whatAFunctionHeldIsLetGoAsSoonAsItHasRun) {
+    held = std::make_shared<int>();
+    add("holders", [](lua_State* L) {
+        lua_pushinteger(L, self->held.use_count());
+        return 1;
+    });
+    add("throwLater", [](lua_State* L) {
+        return ScriptJob::wait(
+                L, "throwLater", [](const ScriptJob::Wake& w) { w(); },
+                [held = self->held](lua_State*) -> int { throw std::runtime_error("no"); });
+    });
+    start("wait() local n = holders() pcall(throwLater) return n .. holders()", {.slice = 1h});
+    drive();
+    wake();
+    drive();
+    EXPECT_EQ(outcome(), "11");
 }
 
 TEST_F(ScriptJobTest, aJobWhichIsDestroyedTellsNothing) {
@@ -582,21 +720,68 @@ TEST_F(ScriptJobTest, itCanBeDestroyedWhenItIsOver) {
 
 TEST_F(ScriptJobTest, theCoroutineIsCollectedAfterTheJob) {
     EXPECT_EQ(run("weak = setmetatable({ (coroutine.running()) }, { __mode = 'v' }) return type(weak[1])"), "thread");
-    EXPECT_EQ(call("return type(weak[1])"), "nil");
-    const size_t before = memory.getUsed();
-    EXPECT_EQ(run("local t = {} for i = 1, 100000 do t[i] = { i } end return 1"), "1");
-    EXPECT_LT(memory.getUsed(), before + 100000);
+    EXPECT_EQ(call("collectgarbage() return type(weak[1])"), "nil");
+}
+
+TEST_F(ScriptJobTest, whatAJobLeavesBehindIsCollectedInSteps) {
+    perLook = LUA_VERSION_NUM >= 504 ? 4ms : 100us;  // For one step of Lua, which does less in 5.3
+    const std::string make = "local t = {} for i = 1, 200000 do t[i] = { i } end ";
+    for (const std::string mode: {"", LUA_VERSION_NUM >= 504 ? "collectgarbage('generational') " : ""}) {
+        call(mode + "kept = { 'kept' } collectgarbage()");
+        const size_t before = memory.getUsed();
+        // Lua has begun to collect, and has seen the table while the job still used it
+        ASSERT_EQ(run(make + "collectgarbage() collectgarbage('step', 0) return 1"), "1");
+        const size_t garbage = memory.getUsed() - before;
+        ASSERT_GT(garbage, 5 * MIB);
+        ScriptCollector collector;
+        collector.begin();
+        int steps = 0;
+        Time last = time;
+        size_t used = memory.getUsed();
+        for (bool more = true; more;) {
+            more = collector.step(L, clock, 8ms);
+            ++steps;
+            ASSERT_LT(used, memory.getUsed() + garbage * 2 / 3) << "nearly all in one step of Lua";
+            used = memory.getUsed();
+            ASSERT_LE(time - last, 16ms);
+            ASSERT_LT(steps, 100000);
+            ASSERT_EQ(call("local t = {} for i = 1, 50 do t[i] = { i } end return #t .. kept[1]"), "50kept");
+            last = time;
+        }
+        EXPECT_GT(steps, 3) << mode;
+        EXPECT_LT(memory.getUsed(), before + MIB) << mode;  // The calls between the steps make some
+        EXPECT_FALSE(collector.step(L, clock, 8ms));
+#if LUA_VERSION_NUM >= 504
+        EXPECT_EQ(call("return collectgarbage('incremental')"), mode.empty() ? "incremental" : "generational");
+#endif
+    }
 }
 
 TEST_F(ScriptJobTest, anErrorOfAFinalizerDoesNoHarm) {
     EXPECT_EQ(run("local t = setmetatable({}, { __gc = function() report('gc') error('in gc') end }) return 1"), "1");
+    ScriptCollector collector;
+    collector.begin();
+    while (collector.step(L, clock, 8ms)) {}
     EXPECT_EQ(lines, Strings{"gc"});
+    EXPECT_EQ(lua_gettop(L), 0);
+    // When it is asked how much a job needs
+    lua_gc(L, LUA_GCSTOP, 0);
+    add("litterAndWait", [](lua_State* L) {
+        lua_newuserdata(L, 21 * MIB);
+        lua_settop(L, 0);
+        return ScriptJob::wait(L, "", [](const ScriptJob::Wake& w) { w(); }, [](lua_State*) { return 0; });
+    });
+    EXPECT_NE(run("setmetatable({}, { __gc = function() report('gc') error('in gc') end }) litterAndWait() return 1",
+                  {.memory = 20 * MIB}),
+              "(not ended)");
+    EXPECT_EQ(lines, (Strings{"gc", "gc"}));
 }
 
 TEST_F(ScriptJobTest, theStateCanBeClosedAfterAJobWhichIsNotFinished) {
     start("local keep = setmetatable({}, { __gc = function() report('collected') end }) while true do work() end");
     drive({}, 3);
     job->cancel();
+    lua_gc(L, LUA_GCCOLLECT, 0);
     EXPECT_EQ(lines, Strings{"collected"});
 }
 
@@ -666,11 +851,12 @@ TEST_F(ScriptJobTest, aStepWhichCannotBeCutIsStoppedAfterTheTimeLimit) {
 // Memory
 
 constexpr ScriptJob::Limits SMALL{.memory = 20 * MIB};
+const std::string KEEP_17_MIB = "local keep = {} for i = 1, 17 do keep[i] = string.rep('x', 1048576) end ";
 
 TEST_F(ScriptJobTest, aJobWhichNeedsTooMuchMemoryFailsAndTheScriptGoesOn) {
     for (const std::string code: {"local t = {} for i = 1, 1e9 do t[i] = { i } end",
                                   "local t = {} while true do pcall(function() t[#t + 1] = { #t } end) end",
-                                  "while true do pcall(string.rep, 'x', 1e8) end",
+                                  "while true do pcall(string.rep, 'x', 1e8) end", "string.rep('x', 1e8)",
                                   "('x'):gsub('x', function() while true do pcall(string.rep, 'x', 1e8) end end)",
                                   "while true do pcall(coroutine.wrap(function() string.rep('x', 1e8) end)) end"}) {
         EXPECT_EQ(run(code + " report('went on')", SMALL), "too much memory") << code;
@@ -726,6 +912,48 @@ TEST_F(ScriptJobTest, garbageOfTheProgramDoesNotEndTheJob) {
     });
     lua_gc(L, LUA_GCSTOP, 0);
     EXPECT_EQ(run("for i = 1, 5 do litter() end return 'done'", SMALL), "done");
+    add("litterAndWait", [](lua_State* L) {
+        for (int i = 0; i < 25; ++i) {
+            lua_newuserdata(L, MIB);
+            lua_pop(L, 1);
+        }
+        lua_settop(L, 0);
+        return ScriptJob::wait(L, "", [](const ScriptJob::Wake& w) { w(); }, [](lua_State*) { return 0; });
+    });
+    EXPECT_EQ(run("litterAndWait() return 'done'", SMALL), "done") << "at the end of a slice";
+}
+
+/// Otherwise a job which needs nearly all of the limit does nothing else
+TEST_F(ScriptJobTest, theGarbageIsNotCollectedAllTheTime) {
+    // Counts the collections: each makes the next one
+    call("collections = 0 local function again() collections = collections + 1 "
+         "setmetatable({}, { __gc = again }) end setmetatable({}, { __gc = again })");
+    add("litter", [](lua_State* L) {
+        lua_newuserdata(L, 100000);
+        return 1;
+    });
+    lua_gc(L, LUA_GCSTOP, 0);
+    EXPECT_EQ(run("collections = 0 local keep = {} for i = 1, 200 do keep[i] = litter() end "
+                  "for i = 1, 1000 do litter() end return keep and 'done'",
+                  SMALL),
+              "done");
+    const int collections = std::stoi(call("return tostring(collections)"));
+    EXPECT_GE(collections, 10);
+    EXPECT_LE(collections, 40) << "100 MB of garbage, 5 MiB at a time and not less than one";
+}
+
+TEST_F(ScriptJobTest, aCallbackDuringASliceDoesNotPayForTheJob) {
+    const std::string callback = "local s = string.rep('y', 12 * 1048576) s = nil collectgarbage() return 'fine'";
+    EXPECT_EQ(run(KEEP_17_MIB + "nested([[" + callback + "]]) return #keep", SMALL), "17");
+    EXPECT_EQ(run("nested([[cancel() for i = 1, 5 do work() end return 'fine']]) report('went on')"), "cancelled");
+    EXPECT_EQ(lines, (Strings{"fine", "fine"}));
+    add("big", [](lua_State* L) {
+        lua_newuserdata(L, 40 * MIB);
+        self->lines.emplace_back("got it");
+        return 0;
+    });
+    EXPECT_EQ(run("nested('big()') pcall(big)", SMALL), "too much memory") << "the limit is there again";
+    EXPECT_EQ(lines, (Strings{"fine", "fine", "got it", "nil"}));
 }
 
 // Somebody else has the coroutine
@@ -757,6 +985,26 @@ TEST_F(ScriptJobTest, aJobWhichIsOverCannotBeResumed) {
     EXPECT_EQ(call("return tostring(coroutine.resume(kept))"), "false");
     EXPECT_EQ(call("return n"), before);
 }
+
+/// Only a plugin with all rights can take the hook away
+TEST_F(ScriptJobTest, itCanBeCancelledWhileSomebodyElseRunsIt) {
+    start("kept = coroutine.running() go = false while true do work() if go then cancel() end end");
+    drive({}, 3);
+    ASSERT_FALSE(ended);
+    call("go = true debug.sethook(kept) coroutine.resume(kept)");
+    EXPECT_FALSE(ended);
+    drive();
+    EXPECT_EQ(outcome(), "cancelled");
+    EXPECT_EQ(call("return 1"), "1");
+}
+
+#if LUA_VERSION_NUM >= 505
+TEST_F(ScriptJobTest, aJobWhichClosesItselfIsNotDone) {
+    EXPECT_EQ(run("coroutine.close(coroutine.running())"), "failed: the script has closed its own job");
+    EXPECT_EQ(run("('x'):gsub('x', function() coroutine.close(coroutine.running()) end)"),
+              "failed: the script has closed its own job");
+}
+#endif
 
 #if LUA_VERSION_NUM >= 504
 TEST_F(ScriptJobTest, aJobWhichTheScriptHasClosedFails) {

@@ -90,6 +90,23 @@ void addTestFunctions(Plugin& plugin) {
         lua_pushstring(L, stateOf(*Plugin::getPluginFromLua(L)).c_str());
         return 1;
     });
+    add("cancelJob", [](lua_State* L) {
+        Plugin::getPluginFromLua(L)->cancelJob();
+        return 0;
+    });
+    add("failJob", [](lua_State* L) { return ScriptJob::fail(L, luaL_checkstring(L, 1)); });
+    add("hasJob", [](lua_State* L) {
+        lua_pushboolean(L, Plugin::getPluginFromLua(L)->hasJob());
+        return 1;
+    });
+    // As a dialog does: a main loop of its own, for a while
+    add("loop", [](lua_State*) {
+        for (int i = 0; i < 20; ++i) {
+            g_usleep(10000);
+            while (g_main_context_iteration(nullptr, false)) {}
+        }
+        return 0;
+    });
     // Nobody wakes it
     add("wait", [](lua_State* L) { return ScriptJob::wait(L, "wait", [](const ScriptJob::Wake&) {}, {}); });
     add("throwAfterPause", [](lua_State* L) {
@@ -251,6 +268,142 @@ TEST_F(PluginJobTest, onUnloadDoesNotMeetTheJob) {
     pump();  // Would not end if a slice were still asked for
 }
 
+/// A queue: this one is over, start the next
+TEST_F(PluginJobTest, onUnloadDoesNotMeetTheNextJobEither) {
+    Plugin& plugin = loadJob(R"LUA(
+        function work() while true do state() end end
+        function onUnload() report('job there:', hasJob()) end)LUA");
+    Job second;
+    PluginJob how{.limits = EACH_LOOK};
+    how.done = [&](End, const std::string&) { EXPECT_FALSE(second.start(plugin, "work")); };
+    ASSERT_TRUE(job.start(plugin, "work", std::move(how)));
+    for (int i = 0; i < 20; ++i) {
+        g_main_context_iteration(nullptr, true);
+    }
+    EXPECT_TRUE(plugin.unload());
+    EXPECT_EQ(job.told, 1);
+    EXPECT_EQ(test->output(), Strings{"job there: false"});
+}
+
+TEST_F(PluginJobTest, timersWaitUntilTheJobIsOver) {
+    Plugin& plugin = loadJob(R"LUA(
+        function work() while not over do state() end report('worked') end
+        function finish() over = true end
+        xoj.timer(50, function(timer) report('timer') timer:remove() end))LUA");
+    ASSERT_TRUE(job.start(plugin, "work", {.limits = EACH_LOOK}));
+    const gint64 end = g_get_monotonic_time() + 200 * 1000;
+    while (g_get_monotonic_time() < end) {
+        g_main_context_iteration(nullptr, true);
+    }
+    plugin.call("finish");
+    drive();
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return test->output().size() == 2; }));
+    EXPECT_EQ(test->output(), (Strings{"worked", "timer"}));
+}
+
+TEST_F(PluginJobTest, theJobWaitsWhileAnotherFunctionHasAMainLoop) {
+    Plugin& plugin = loadJob(R"LUA(
+        n = 0
+        function work() while n < 1000000 do n = n + 1 state() end end
+        function dialog() local before = n loop() report(n - before) end)LUA");
+    ASSERT_TRUE(job.start(plugin, "work", {.limits = EACH_LOOK}));
+    for (int i = 0; i < 20; ++i) {
+        g_main_context_iteration(nullptr, true);
+    }
+    EXPECT_TRUE(plugin.call("dialog"));
+    EXPECT_EQ(test->output(), Strings{"0"});
+    int slices = 0;
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return ++slices > 100; })) << "it does not go on";
+    EXPECT_FALSE(job.end);
+    plugin.cancelJob();
+}
+
+TEST_F(PluginJobTest, aJobCanBeFailedFromOutside) {
+    Plugin& plugin = loadJob(R"LUA(
+        function work() wait() end
+        function onLine() failJob('the converter says no') report('went on') end)LUA");
+    ASSERT_TRUE(job.start(plugin, "work"));
+    pump();
+    std::string error;
+    lua_getglobal(plugin.getLuaState(), "onLine");
+    EXPECT_FALSE(plugin.call(std::make_shared<const LuaFunction>(plugin, plugin.getLuaState()),
+                             ScriptCall{.error = &error}));
+    EXPECT_EQ(error, "the converter says no");
+    EXPECT_FALSE(job.end);
+    drive();
+    EXPECT_EQ(job.end, End::FAILED);
+    EXPECT_EQ(job.message, "the converter says no");
+    EXPECT_EQ(test->output(), Strings{});
+
+    job = {};
+    ASSERT_TRUE(job.start(plugin, "work"));
+    pump();
+    plugin.failJob("the disk is full");
+    drive();
+    EXPECT_EQ(job.end, End::FAILED);
+    EXPECT_EQ(job.message, "the disk is full");
+    plugin.failJob("there is none");
+}
+
+TEST_F(PluginJobTest, theReasonOfAFailedJobIsNotShownAsAnErrorOfTheCallback) {
+    Plugin& plugin = loadJob(R"LUA(
+        function work() wait() end
+        function onLine() failJob('the converter says no') end
+        function broken() error('a mistake') end)LUA");
+    const auto windows = []() {
+        pump();
+        return g_list_model_get_n_items(gtk_window_get_toplevels());
+    };
+    ASSERT_TRUE(job.start(plugin, "work"));
+    const auto before = windows();
+    EXPECT_FALSE(plugin.call("onLine"));
+    EXPECT_EQ(windows(), before);
+    EXPECT_EQ(job.message, "the converter says no");
+    EXPECT_FALSE(plugin.call("broken"));
+    EXPECT_EQ(windows(), before + 1);
+}
+
+TEST_F(PluginJobTest, whatABigJobLeavesBehindIsCollected) {
+    Plugin& plugin = loadJob(R"LUA(
+        function big() local t = {} for i = 1, 600000 do t[i] = { i } end end
+        function work() for i = 1, 100 do state() end end
+        function held() report(collectgarbage('count') < 10000) end)LUA");
+    ASSERT_TRUE(job.start(plugin, "big"));
+    drive();
+    EXPECT_EQ(job.end, End::DONE);
+    plugin.call("held");
+    // The next one does not wait for that
+    job = {};
+    ASSERT_TRUE(job.start(plugin, "work", {.limits = EACH_LOOK}));
+    drive();
+    EXPECT_EQ(job.end, End::DONE);
+    pump();
+    plugin.call("held");
+    EXPECT_EQ(test->output(), (Strings{"false", "true"}));
+}
+
+#if LUA_VERSION_NUM >= 504
+/// Its last steps run inside of the function which cancels it
+TEST_F(PluginJobTest, cancellingDoesNotLiftReadOnly) {
+    Plugin& plugin = loadJob(R"LUA(
+        function work()
+            local c <close> = setmetatable({}, { __close = function() report('close', state()) end })
+            wait()
+        end
+        function draw() cancelJob() report('draw', state()) end)LUA");
+    ASSERT_TRUE(job.start(plugin, "work", {.readOnly = false}));
+    pump();
+    lua_getglobal(plugin.getLuaState(), "draw");
+    plugin.call(std::make_shared<const LuaFunction>(plugin, plugin.getLuaState()),
+                ScriptCall{.kind = PluginCall::CHECK, .readOnly = true});
+    EXPECT_EQ(job.end, End::CANCELLED);
+    const Strings lines = test->output();
+    ASSERT_EQ(lines.size(), 2U);
+    EXPECT_NE(lines[0].find("close running read-only"), std::string::npos) << lines[0];
+    EXPECT_NE(lines[1].find("draw running read-only"), std::string::npos) << lines[1];
+}
+#endif
+
 TEST_F(PluginJobTest, aPluginWhichIsDestroyedLetsGoOfItsJobWithoutAWord) {
     Plugin& plugin = loadJob("function work() wait() end");
     const auto held = std::make_shared<int>();
@@ -341,7 +494,7 @@ TEST_F(InstalledPluginJobTest, aValueCannotBeCheckedWhileAJobRuns) {
     };
     EXPECT_EQ(check("bad"), "No");
     begin();
-    EXPECT_EQ(check("good"), "The plugin is busy. Try it again in a moment");
+    EXPECT_EQ(check("good"), "This plugin is still working. Wait until it is done, or cancel it.");
     plugin().cancelJob();
     EXPECT_EQ(check("good"), "");
     EXPECT_EQ(output(), (Lines{"checked", "checked"}));

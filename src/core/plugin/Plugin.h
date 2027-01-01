@@ -44,8 +44,9 @@
 
 #include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
-#include "ScriptJob.h"     // for ScriptJob
-#include "ScriptMemory.h"  // for ScriptMemory
+#include "ScriptCollector.h"  // for ScriptCollector
+#include "ScriptJob.h"        // for ScriptJob
+#include "ScriptMemory.h"     // for ScriptMemory
 #include "ScriptProcess.h"  // for ScriptProcess
 #include "filesystem.h"     // for path
 
@@ -377,13 +378,17 @@ public:
     }
 
     /**
-     * Starts a job. One at a time. Whoever starts it blocks the application for as long as other functions of the
-     * script must not run between its slices.
+     * Starts a job. One at a time. Between its slices no timer, no function for a program or a picture and no check of
+     * a value runs. But events, commands, functions of tools and panels, answers of dialogs and signals of its own
+     * windows do, and may change what the job works with. Only whoever starts it can keep them away: except for the
+     * signals, by blocking the application until it is done.
      * @return false if one is there, or the plugin is not running
      */
     bool startJob(PluginJob job);
     /// Does nothing if there is none. If a slice runs, it ends the job
     void cancelJob();
+    /// Ends it as FAILED, soon and not at once, so also while the script runs. `message`: a sentence for the user
+    void failJob(std::string message);
     bool hasJob() const { return job != nullptr; }
 
     /// Shows a short message of this plugin
@@ -456,6 +461,9 @@ private:
     /// Runs a slice of the job when the application has nothing else to do
     void scheduleJob();
     void stepJob();
+    /// Collects what a job has left behind, when the application has nothing else to do
+    void scheduleCollection();
+    void stepCollection();
     /// The sentence for a script which ran for too long
     std::string describeTimeLimit() const;
 
@@ -510,6 +518,8 @@ private:
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
     std::unique_ptr<xoj::plugin::ScriptJob> job;
     xoj::util::GSourceURef jobSource;  ///< Of its next slice
+    xoj::plugin::ScriptCollector collector;
+    xoj::util::GSourceURef collectorSource;
     struct PostponedCall {
         PluginCallback callback;
         PluginArgument argument;
@@ -556,6 +566,7 @@ private:
     bool started = false;  ///< See isStarted()
     bool loading = false;  ///< The main file runs
     bool closing = false;  ///< Nothing can be added any more
+    bool unloading = false;  ///< No job can be started any more
     bool stoppedBackgroundWork = false;
     bool readOnly = false;  ///< See isReadOnly()
     bool checking = false;  ///< See isChecking()

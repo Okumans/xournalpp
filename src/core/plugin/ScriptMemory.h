@@ -12,9 +12,10 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <cstddef>   // for size_t
-#include <optional>  // for optional
-#include <utility>   // for pair
+#include <algorithm>  // for max
+#include <cstddef>    // for size_t
+#include <optional>   // for optional
+#include <utility>    // for pair
 
 extern "C" {
 #include <lua.h>  // for lua_State, lua_Alloc
@@ -41,22 +42,30 @@ public:
         lua_setallocf(L, allocate, this);
     }
 
-    /// 0: no limit. Only for as long as Lua runs in protected mode: elsewhere an error ends the program
     void setLimit(size_t bytes) {
         limit = bytes;
+        lookAgainAt = bytes;
         refused.reset();
         failed = false;
     }
+    /// The limit applies only while this is on, and only then may isExceeded() be asked. Only for as long as Lua runs
+    /// in protected mode: elsewhere an error ends the program
+    void setLimited(bool on) { limited = on; }
 
-    /// Whether the script needs more than the limit. May collect the garbage: only where Lua may be called
+    /// Whether the script needs more than the limit. May collect the garbage: only where Lua may be called, and in Lua
+    /// 5.3 a function of the script for __gc can raise an error
     bool isExceeded(lua_State* L) {
-        if (limit != 0 && !failed && !refused && used > limit) {
-            lua_gc(L, LUA_GCCOLLECT, 0);
+        if (failed || refused) {
+            return true;
         }
-        return wasExceeded();
+        if (used <= lookAgainAt) {
+            return false;
+        }
+        lua_gc(L, LUA_GCCOLLECT, 0);
+        // Whoever needs nearly all of the limit would otherwise collect all the time
+        lookAgainAt = std::max(limit, used + limit / 4);
+        return used > limit;
     }
-    /// The same without a last try to collect garbage
-    bool wasExceeded() const { return limit != 0 && (failed || refused || used > limit); }
 
     size_t getUsed() const { return used; }
 
@@ -64,7 +73,7 @@ private:
     static void* allocate(void* data, void* block, size_t oldSize, size_t newSize) {
         auto& self = *static_cast<ScriptMemory*>(data);
         const size_t before = block ? oldSize : 0;  // Without a block it is the kind of the object
-        if (self.limit != 0 && newSize > before) {
+        if (self.limited && newSize > before) {
             const size_t most = self.limit + self.limit / 2;
             const auto request = std::pair(block, newSize);
             // Lua asks for the same again after it has collected the garbage. Anything else: it has given up
@@ -86,6 +95,8 @@ private:
     void* allocatorData = nullptr;
     size_t used = 0;
     size_t limit = 0;
+    size_t lookAgainAt = 0;  ///< Below it nothing is collected to find out what is garbage
+    bool limited = false;
     std::optional<std::pair<void*, size_t>> refused;  ///< The last request, if it was
     bool failed = false;                              ///< Another one before it was refused for good
 };

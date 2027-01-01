@@ -57,6 +57,9 @@ public:
         virtual Answer look(lua_State* L, bool isCount, bool expired) = 0;
         /// The text of the error for STOP
         virtual const char* whyStopped() const = 0;
+        /// Another call of the script begins or ends while one runs, for example in a main loop of a dialog
+        virtual void nestedCallBegins() = 0;
+        virtual void nestedCallEnds() = 0;
 
     protected:
         ~Watcher() = default;
@@ -102,9 +105,15 @@ public:
     void enter() {
         if (depth++ == 0) {
             budget.restart(now());
+        } else if (watcher) {
+            watcher->nestedCallBegins();
         }
     }
-    void leave() { --depth; }
+    void leave() {
+        if (--depth > 0 && watcher) {
+            watcher->nestedCallEnds();
+        }
+    }
     bool isRunning() const { return depth > 0; }
 
     /**

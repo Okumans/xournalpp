@@ -4,7 +4,8 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <utility>  // for move, exchange
+#include <algorithm>  // for min
+#include <utility>    // for move, exchange
 
 #include "ScriptError.h"  // for ScriptError, callGuarded, errorMessage
 
@@ -44,6 +45,7 @@ ScriptJob::ScriptJob(lua_State* L, ScriptClock& clock, ScriptMemory& memory, Lim
     lua_setfield(L, LUA_REGISTRYINDEX, REGISTRY_KEY);
     lua_pushcfunction(coroutine, enter);
     clock.setWatcher(this);
+    memory.setLimit(limits.memory);
     this->host.schedule();
 }
 
@@ -64,30 +66,36 @@ ScriptJob* ScriptJob::of(lua_State* L) {
 int ScriptJob::enter(lua_State* L) {
     const int count = callGuarded(L, [L]() { return of(L)->push(L); });
     // With a continuation, or the function could not pause
-    lua_callk(L, count, 0, 0, [](lua_State*, int, lua_KContext) { return 0; });
-    return 0;
+    const lua_KFunction finish = [](lua_State* L, int, lua_KContext) {
+        of(L)->returned = true;
+        return 0;
+    };
+    lua_callk(L, count, 0, 0, finish);
+    return finish(L, LUA_OK, 0);
 }
 
 void ScriptJob::step() {
-    if (!coroutine || running || closing || (waiting && !*waiting->woken)) {
+    if (!coroutine || running || closing || (!ending && waiting && !*waiting->woken)) {
         return;
     }
-    host.run([this]() { slice(); });
+    host.run([this]() { ending ? close(false) : slice(); });
     settle();
 }
 
 void ScriptJob::slice() {
     paused = false;
-    running = true;
-    sliceEnd = clock.now() + limits.slice;
-    memory.setLimit(limits.memory);
     ScriptClock::setHook(coroutine, ScriptClock::INSTRUCTIONS);
+    running = true;
+    memory.setLimited(true);
+    // Last: with a deep recursion setting the hook takes longer than a slice. And a short limit of the clock is for
+    // what cannot be cut, not for the job
+    sliceEnd = clock.now() + std::min(limits.slice, clock.getLimit() / 2);
     const int status = resume(coroutine, L);
     // Whoever else resumes it is stopped in the next instruction, see look()
     ScriptClock::setHook(coroutine, 1);
-    const bool tooMuch = memory.wasExceeded();
-    memory.setLimit(0);
     running = false;
+    const bool tooMuch = needsTooMuchMemory();
+    memory.setLimited(false);
 
     if (tooMuch) {
         end(End::TOO_MUCH_MEMORY);
@@ -95,8 +103,11 @@ void ScriptJob::slice() {
     if (clock.isExpired()) {
         end(End::TOO_LONG);
     }
-    if (status == LUA_OK) {
+    if (status == LUA_OK && returned) {
         end(End::DONE);
+    } else if (status == LUA_OK) {
+        // Since Lua 5.5 a coroutine can close itself
+        end(End::FAILED, "the script has closed its own job");
     }
     const bool failed = status != LUA_OK && status != LUA_YIELD;
     if (ending || failed) {
@@ -104,6 +115,18 @@ void ScriptJob::slice() {
     } else if (!paused) {
         strayYield = true;
     }
+}
+
+bool ScriptJob::needsTooMuchMemory() {
+    // Protected: in Lua 5.3 a function for __gc can raise an error
+    lua_pushcfunction(L, [](lua_State* state) {
+        lua_pushboolean(state, static_cast<ScriptMemory*>(lua_touserdata(state, 1))->isExceeded(state));
+        return 1;
+    });
+    lua_pushlightuserdata(L, &memory);
+    const bool result = lua_pcall(L, 1, 1, 0) == LUA_OK && lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return result;
 }
 
 void ScriptJob::settle() {
@@ -126,8 +149,39 @@ void ScriptJob::cancel() {
     if (running || closing) {
         return;  // The slice sees it
     }
+    if (isResumedByOthers()) {
+        host.schedule();
+        return;
+    }
     host.run([this]() { close(false); });
     settle();
+}
+
+void ScriptJob::fail(std::string text) {
+    if (!coroutine) {
+        return;
+    }
+    end(End::FAILED, std::move(text));
+    if (!running && !closing) {
+        host.schedule();
+    }
+}
+
+bool ScriptJob::isResumedByOthers() const {
+    lua_Debug frame;
+    return !running && lua_status(coroutine) == LUA_OK && lua_getstack(coroutine, 0, &frame) == 1;
+}
+
+void ScriptJob::nestedCallBegins() {
+    if (running && nested++ == 0) {
+        memory.setLimited(false);
+    }
+}
+
+void ScriptJob::nestedCallEnds() {
+    if (running && --nested == 0) {
+        memory.setLimited(true);
+    }
 }
 
 void ScriptJob::end(End how, std::string text) {
@@ -176,15 +230,6 @@ void ScriptJob::close(bool failed) {
             message = std::move(text);
         }
         luaL_unref(L, LUA_REGISTRYINDEX, reference);
-        // What it has made may be as much as the limit, and nothing would collect it while the plugin does nothing.
-        // Protected: in Lua 5.3 a function for __gc can raise an error
-        lua_pushcfunction(L, [](lua_State* state) {
-            lua_gc(state, LUA_GCCOLLECT, 0);
-            return 0;
-        });
-        if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
-            lua_pop(L, 1);
-        }
     }
     clock.setWatcher(nullptr);
     lua_pushnil(L);
@@ -197,16 +242,18 @@ void ScriptJob::close(bool failed) {
 }
 
 bool ScriptJob::mayPause(lua_State* state) const {
-    return running && state == coroutine && lua_isyieldable(state) != 0;
+    return running && nested == 0 && state == coroutine && lua_isyieldable(state) != 0;
 }
 
 auto ScriptJob::look(lua_State* state, bool isCount, bool expired) -> Answer {
-    if (closing) {
+    if (closing || nested > 0) {
         return Answer::GO_ON;
     }
     if (!running) {
         // Another function of the script has resumed the job, which only the application does
-        stopText = "a job cannot be resumed";
+        if (!ending) {
+            stopText = "a job cannot be resumed";
+        }
         return state == coroutine ? Answer::STOP : Answer::GO_ON;
     }
     if (!ending && memory.isExceeded(state)) {
@@ -236,7 +283,7 @@ auto ScriptJob::look(lua_State* state, bool isCount, bool expired) -> Answer {
     if (!isCount) {
         return Answer::LOOK_NEXT;
     }
-    // A function which has waited in this slice has returned, or the job could not be paused here
+    // Only there if its function has raised an error of Lua, see resumed()
     waiting.reset();
     paused = true;
     return Answer::PAUSE;
@@ -249,8 +296,8 @@ bool ScriptJob::canWait(lua_State* L) {
 
 int ScriptJob::wait(lua_State* L, const char* name, const std::function<void(Wake)>& start, Finish finish) {
     ScriptJob* self = of(L);
-    if (!self || !self->running) {
-        throw ScriptError(std::string(name) + " waits, and only a running job can do that");
+    if (!self) {
+        throw ScriptError(std::string(name) + " waits, and only a job can do that");
     }
     if (!self->mayPause(L)) {
         throw ScriptError(std::string(name) + " waits and cannot be used inside of a coroutine, onLine, or a function "
@@ -270,10 +317,10 @@ int ScriptJob::wait(lua_State* L, const char* name, const std::function<void(Wak
 
 int ScriptJob::fail(lua_State* L, std::string message) {
     ScriptJob* self = of(L);
-    if (!self || !self->running) {
+    if (!self || self->closing) {
         throw ScriptError("this job has ended");
     }
-    self->end(End::FAILED, std::move(message));
+    self->fail(std::move(message));
     return PAUSE;
 }
 
@@ -301,7 +348,17 @@ int ScriptJob::resumed(lua_State* L, int, lua_KContext) {
         if (!self || !self->running) {
             throw ScriptError("a job cannot be resumed");
         }
-        return self->waiting->finish(L);
+        int count = PAUSE;
+        try {
+            count = self->waiting->finish(L);
+        } catch (...) {
+            self->waiting.reset();
+            throw;
+        }
+        if (count != PAUSE) {
+            self->waiting.reset();  // It may hold a file
+        }
+        return count;
     });
     return results == PAUSE ? pause(L) : results;
 }

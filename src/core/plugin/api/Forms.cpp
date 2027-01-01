@@ -57,7 +57,7 @@ std::string runCheck(Plugin& plugin, const std::shared_ptr<const LuaFunction>& c
                      const json::Object& values) {
     if (plugin.hasJob()) {
         // The function would run between two slices of it
-        return _("The plugin is busy. Try it again in a moment");
+        return _("This plugin is still working. Wait until it is done, or cancel it.");
     }
     std::string refusal;
     plugin.call(

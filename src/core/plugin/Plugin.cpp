@@ -69,18 +69,21 @@ constexpr auto CALLBACK_LIMIT = std::chrono::milliseconds(200);
 constexpr int MAX_FAILURES = 3;
 /// How often it is asked whether a gesture or another call of the script ended
 constexpr unsigned BUSY_POLL_MS = 50;
+/// What a job may leave behind for Lua to collect whenever it does
+constexpr size_t MAX_JOB_GARBAGE = size_t{16} << 20;
 constexpr unsigned TOAST_SECONDS = 4;
 constexpr glong MAX_TOAST_CHARACTERS = 200;
 constexpr int MAX_TOAST_LINES = 5;
 
 /// Calls `fn` once after `ms`; `source` holds it until then
-void callAfter(xoj::util::GSourceURef& source, unsigned ms, std::function<void()> fn) {
+void callAfter(xoj::util::GSourceURef& source, unsigned ms, std::function<void()> fn,
+               int priority = G_PRIORITY_DEFAULT) {
     struct Call {
         xoj::util::GSourceURef* source;
         std::function<void()> fn;
     };
     source = g_timeout_add_full(
-            G_PRIORITY_DEFAULT, ms,
+            priority, ms,
             +[](gpointer data) -> gboolean {
                 auto* call = static_cast<Call*>(data);
                 call->source->consume();
@@ -88,6 +91,13 @@ void callAfter(xoj::util::GSourceURef& source, unsigned ms, std::function<void()
                 return G_SOURCE_REMOVE;
             },
             new Call{&source, std::move(fn)}, +[](gpointer data) { delete static_cast<Call*>(data); });
+}
+
+/// Calls `fn` once, after input and drawing, which come first with any other priority. Does nothing if `source` waits
+void callWhenIdle(xoj::util::GSourceURef& source, std::function<void()> fn) {
+    if (!source) {
+        callAfter(source, 0, std::move(fn), G_PRIORITY_DEFAULT_IDLE);
+    }
 }
 
 /// What a layout in toolbar.ini puts before the name of a button of a plugin: a built-in one may have the same name
@@ -187,6 +197,7 @@ void Plugin::closeLua() {
     // Closing runs the finalizers of the script: nobody clicked for them
     const xoj::plugin::PluginCallScope callScope(control, *this, false);
     clock.enter();
+    collectorSource.cancel();
     lua.reset();
     clock.leave();
 }
@@ -195,7 +206,8 @@ bool Plugin::unload() {
     if (clock.isRunning() || closing) {
         return false;
     }
-    // Before onUnload(), which must not meet it
+    // Before onUnload(), which must not meet it, nor the next one which whoever is told would start
+    unloading = true;
     cancelJob();
     if (host) {
         for (const auto& group: std::vector(fieldGroups)) {
@@ -920,7 +932,7 @@ void Plugin::runRepeatedCallback(Handlers& handlers, int id, int nargs, const ch
 
 bool Plugin::isFreeForCallbacks() const {
     const MainWindow* win = control->getWindow();
-    return !control->isBlocked() && !clock.isRunning() && !(win && win->getXournal()->hasActiveInput());
+    return !job && !control->isBlocked() && !clock.isRunning() && !(win && win->getXournal()->hasActiveInput());
 }
 
 void Plugin::retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn) {
@@ -1217,6 +1229,7 @@ void Plugin::showToast(std::string text) {
 void Plugin::stopBackgroundWork() {
     stoppedBackgroundWork = true;
     cancelJob();
+    collectorSource.cancel();
     timers.clear();
     processes.clear();
     pictureAnswers.clear();
@@ -1246,24 +1259,29 @@ private:
 };
 
 bool Plugin::startJob(PluginJob request) {
-    if (!lua || !valid || closing || stoppedBackgroundWork || job) {
+    if (!lua || !valid || closing || unloading || stoppedBackgroundWork || job) {
         return false;
     }
     xoj::plugin::ScriptJob::Host jobHost;
     jobHost.schedule = [this]() { scheduleJob(); };
     jobHost.run = [this, readOnly = request.readOnly](const std::function<void()>& slice) {
         const Running running(*this, false);
-        const bool before = std::exchange(this->readOnly, readOnly);
+        const bool before = std::exchange(this->readOnly, this->readOnly || readOnly);
         slice();
         this->readOnly = before;
     };
-    jobHost.over = [this, done = std::move(request.done)](xoj::plugin::ScriptJob::End end, const std::string& error) {
+    jobHost.over = [this, before = memory.getUsed(), done = std::move(request.done)](xoj::plugin::ScriptJob::End end,
+                                                                                     const std::string& error) {
         using End = xoj::plugin::ScriptJob::End;
         const std::string message = end == End::TOO_LONG        ? describeTimeLimit() :
                                     end == End::TOO_MUCH_MEMORY ? _("The plugin needs more than 1 GiB of memory") :
                                                                   error;
         jobSource.cancel();
         job.reset();  // This function is held by its caller. A new one may be started now
+        if (memory.getUsed() > before + MAX_JOB_GARBAGE) {
+            collector.begin();
+            scheduleCollection();
+        }
         if (done) {
             done(end, message);
         }
@@ -1282,18 +1300,14 @@ void Plugin::cancelJob() {
     }
 }
 
-void Plugin::scheduleJob() {
-    if (!jobSource) {
-        // After input and drawing, which come first with any other priority
-        jobSource = g_idle_add_full(
-                G_PRIORITY_DEFAULT_IDLE,
-                +[](gpointer self) -> gboolean {
-                    static_cast<Plugin*>(self)->jobSource.consume();
-                    static_cast<Plugin*>(self)->stepJob();
-                    return G_SOURCE_REMOVE;
-                },
-                this, nullptr);
+void Plugin::failJob(std::string message) {
+    if (job) {
+        job->fail(std::move(message));
     }
+}
+
+void Plugin::scheduleJob() {
+    callWhenIdle(jobSource, [this]() { stepJob(); });
 }
 
 void Plugin::stepJob() {
@@ -1302,6 +1316,31 @@ void Plugin::stepJob() {
         callAfter(jobSource, BUSY_POLL_MS, [this]() { stepJob(); });
     } else if (job) {
         job->step();
+    }
+}
+
+void Plugin::scheduleCollection() {
+    callWhenIdle(collectorSource, [this]() { stepCollection(); });
+}
+
+void Plugin::stepCollection() {
+    if (!lua) {
+        return;
+    }
+    if (clock.isRunning()) {
+        callAfter(collectorSource, BUSY_POLL_MS, [this]() { stepCollection(); });
+        return;
+    }
+    bool more = false;
+    {
+        // It calls functions of the script
+        const Running running(*this, false);
+        const bool before = std::exchange(readOnly, true);
+        more = collector.step(lua.get(), clock, xoj::plugin::ScriptJob::Limits{}.slice);
+        readOnly = before;
+    }
+    if (more) {
+        scheduleCollection();
     }
 }
 
@@ -1318,6 +1357,7 @@ bool Plugin::runProtected(int nargs, bool report, bool userAsked, std::string* e
     lua_State* L = lua.get();
     bool ok = false;
     bool stopped = false;
+    const bool wasEnding = job && job->isEnding();
     std::string message;
     {
         const Running running(*this, userAsked);
@@ -1342,7 +1382,8 @@ bool Plugin::runProtected(int nargs, bool report, bool userAsked, std::string* e
     }
     if (error) {
         *error = message;
-    } else if (report) {
+    } else if (report && (wasEnding || !job || !job->isEnding())) {
+        // Not if it has ended the job, see ScriptJob::fail(): the end of the job tells that
         reportError(message);
     } else {
         g_warning("Plugin \"%s\": %s", name.c_str(), message.c_str());
