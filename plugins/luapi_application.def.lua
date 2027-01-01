@@ -1486,10 +1486,14 @@ function Panel:select(row) end
 ---  - a button also takes key: a letter, a digit or "space", once in a panel. It presses the button while the keyboard
 ---    is in the panel and not in a field, and is named in the tooltip
 ---  - drawing: an area into which the plugin draws, see "Drawings" in docs/plugins/panels.md. id, label (the name for a
---- screen reader) and draw (all needed). height (20 to 2000 pixels) or aspect (width divided by height, 0.1 to 10);
---- without both it takes the room which is left. draw = function(a) returns the items, as a preview of a tool, and what
---- is to be seen as a text. a has width, height (pixels of the interface), font = {name, size}, dark, highContrast,
----    reducedMotion. Items may name colors: "text", "dimmed", "line", "panel" and the hues. draw only reads and draws
+---    screen reader) and draw (all needed). height (20 to 2000 pixels) or aspect (width divided by height, 0.1 to 10);
+---    without both it takes the room which is left. cursor: "arrow" (default), "crosshair", "pointer", "text", "move" or
+---    "none". draw = function(a) returns the items, as a preview of a tool, and what is to be seen as a text. a has
+---    width, height (pixels of the interface), font = {name, size}, dark, highContrast, reducedMotion. Items may name
+---    colors: "text", "dimmed", "line", "panel" and the hues. draw only reads and draws. Optional input handlers:
+---    press(e, g), move(e, g), release(e, g), cancel(g) (move, release and cancel need press), hover(e) (not for touch),
+---    zoom(e) (Ctrl+wheel or pinch; plain wheel always scrolls the panel). Events carry width and height; press, move
+---    and hover may return items painted over the drawing; g survives setContent; only release may change the document
 --- 
 --- A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
 --- system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;

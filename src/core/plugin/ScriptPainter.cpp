@@ -7,11 +7,12 @@
 #include <utility>  // for move
 
 #include "api/Common.h"         // for ScriptError
+#include "control/Control.h"    // for Control
 #include "gui/blocks/Colors.h"  // for namedColor
 #include "model/Drawing.h"      // for Drawing
 
 #include "Plugin.h"        // for Plugin, ScriptCall
-#include "PreviewItems.h"  // for readDrawing, ItemRules
+#include "PreviewItems.h"  // for readPreview, ItemRules
 #include "ShownText.h"     // for shownText
 
 extern "C" {
@@ -24,43 +25,166 @@ namespace {
 constexpr auto DRAW_LIMIT = std::chrono::milliseconds(50);
 constexpr size_t MAX_WORDS = 1000;
 
+/// Per-drag table `g` held by the widget across setContent
+struct ScriptDrag {
+    const Plugin* plugin = nullptr;
+    std::shared_ptr<const LuaFunction> table;
+};
+
+constexpr const char* DEVICE_NAMES[] = {"mouse", "pen", "eraser", "touch"};
+
 Color colorOf(const GdkRGBA& c) {
     return Color(static_cast<uint8_t>(c.red * 255 + 0.5F), static_cast<uint8_t>(c.green * 255 + 0.5F),
                  static_cast<uint8_t>(c.blue * 255 + 0.5F));
 }
 
-/// The argument `a`
+ItemRules rulesFor(const blocks::AreaLook& look, const Drawing::Limits& limits) {
+    ItemRules rules;
+    rules.place = "drawing";
+    rules.limits = limits;
+    rules.font = look.font;
+    rules.ink = colorOf(*blocks::namedColor("text", look.dark, look.highContrast));
+    rules.colorByName = [&look](std::string_view name) -> std::optional<Color> {
+        const auto color = blocks::namedColor(name, look.dark, look.highContrast);
+        return color ? std::optional(colorOf(*color)) : std::nullopt;
+    };
+    return rules;
+}
+
+void setNumber(lua_State* L, const char* name, double value) {
+    lua_pushnumber(L, value);
+    lua_setfield(L, -2, name);
+}
+void setInt(lua_State* L, const char* name, int value) {
+    lua_pushinteger(L, value);
+    lua_setfield(L, -2, name);
+}
+void setFlag(lua_State* L, const char* name, bool value) {
+    lua_pushboolean(L, value);
+    lua_setfield(L, -2, name);
+}
+
+/// The argument `a` of draw(a)
 void pushLook(lua_State* L, const blocks::AreaLook& look) {
     lua_createtable(L, 0, 6);
-    const auto number = [L](const char* name, double value) {
-        lua_pushnumber(L, value);
-        lua_setfield(L, -2, name);
-    };
-    const auto truth = [L](const char* name, bool value) {
-        lua_pushboolean(L, value);
-        lua_setfield(L, -2, name);
-    };
-    lua_pushinteger(L, look.width);
-    lua_setfield(L, -2, "width");
-    lua_pushinteger(L, look.height);
-    lua_setfield(L, -2, "height");
+    setInt(L, "width", look.width);
+    setInt(L, "height", look.height);
     lua_createtable(L, 0, 2);
     lua_pushstring(L, look.font.getName().c_str());
     lua_setfield(L, -2, "name");
-    number("size", look.font.getSize());
+    setNumber(L, "size", look.font.getSize());
     lua_setfield(L, -2, "font");
-    truth("dark", look.dark);
-    truth("highContrast", look.highContrast);
-    truth("reducedMotion", look.reducedMotion);
+    setFlag(L, "dark", look.dark);
+    setFlag(L, "highContrast", look.highContrast);
+    setFlag(L, "reducedMotion", look.reducedMotion);
 }
+
+void pushPointerFields(lua_State* L, const blocks::AreaEvent& e) {
+    setNumber(L, "x", e.x);
+    setNumber(L, "y", e.y);
+    setInt(L, "width", e.width);
+    setInt(L, "height", e.height);
+    lua_pushstring(L, DEVICE_NAMES[static_cast<size_t>(e.device)]);
+    lua_setfield(L, -2, "device");
+    setFlag(L, "shift", e.shift);
+    setFlag(L, "control", e.control);
+    setFlag(L, "alt", e.alt);
+}
+
+void pushDragTable(lua_State* L, const Plugin& plugin, const ScriptDrag* drag) {
+    if (drag && drag->plugin == &plugin && drag->table) {
+        drag->table->push(L);
+    } else {
+        lua_newtable(L);
+    }
+}
+
+int pushDragArgs(lua_State* L, const Plugin& plugin, const blocks::AreaEvent& e, const ScriptDrag* drag) {
+    lua_createtable(L, 0, 11);
+    pushPointerFields(L, e);
+    lua_createtable(L, 0, 2);
+    setNumber(L, "x", e.startX);
+    setNumber(L, "y", e.startY);
+    lua_setfield(L, -2, "start");
+    setNumber(L, "force", e.force);
+    setInt(L, "clicks", e.clicks);
+    pushDragTable(L, plugin, drag);
+    return 2;
+}
+
+int pushCancelArgs(lua_State* L, const Plugin& plugin, const blocks::AreaEvent&, const ScriptDrag* drag) {
+    pushDragTable(L, plugin, drag);
+    return 1;
+}
+
+int pushHoverArgs(lua_State* L, const Plugin&, const blocks::AreaEvent& e, const ScriptDrag*) {
+    lua_createtable(L, 0, 8);
+    pushPointerFields(L, e);
+    return 1;
+}
+
+int pushZoomArgs(lua_State* L, const Plugin&, const blocks::AreaEvent& e, const ScriptDrag*) {
+    lua_createtable(L, 0, 7);
+    setNumber(L, "x", e.x);
+    setNumber(L, "y", e.y);
+    setInt(L, "width", e.width);
+    setInt(L, "height", e.height);
+    setNumber(L, "factor", e.factor);
+    setNumber(L, "dx", e.dx);
+    setNumber(L, "dy", e.dy);
+    return 1;
+}
+
+/// Table indexed by AreaHandler: one place for all input callbacks
+struct HandlerSpec {
+    std::shared_ptr<const LuaFunction> AreaFunctions::* fn;
+    PluginCall kind;
+    bool readOnly;
+    bool wantsOverlay;
+    int (*pushArgs)(lua_State*, const Plugin&, const blocks::AreaEvent&, const ScriptDrag*);
+};
+
+constexpr HandlerSpec HANDLERS[] = {
+        {&AreaFunctions::press, PluginCall::GESTURE, true, true, pushDragArgs},
+        {&AreaFunctions::move, PluginCall::GESTURE, true, true, pushDragArgs},
+        {&AreaFunctions::release, PluginCall::COMMAND, false, false, pushDragArgs},
+        {&AreaFunctions::cancel, PluginCall::GESTURE, true, false, pushCancelArgs},
+        {&AreaFunctions::hover, PluginCall::GESTURE, true, true, pushHoverArgs},
+        {&AreaFunctions::zoom, PluginCall::GESTURE, true, false, pushZoomArgs},
+};
 
 }  // namespace
 
-ScriptPainter::ScriptPainter(Plugin& plugin, std::weak_ptr<const void> owner,
-                             std::shared_ptr<const LuaFunction> function):
-        plugin(plugin), owner(std::move(owner)), function(std::move(function)), bytes(plugin.getTextureBytes()) {}
+ScriptPainter::ScriptPainter(Plugin& plugin, std::weak_ptr<const void> owner, AreaFunctions functions):
+        plugin(plugin), owner(std::move(owner)), functions(std::move(functions)), bytes(plugin.getTextureBytes()) {}
 
 std::shared_ptr<std::atomic<size_t>> ScriptPainter::textureBytes() const { return bytes; }
+
+bool ScriptPainter::has(blocks::AreaHandler handler) const {
+    return functions.*(HANDLERS[static_cast<size_t>(handler)].fn) != nullptr;
+}
+
+bool ScriptPainter::isFree() const { return !owner.expired() && plugin.isFreeForCallbacks(); }
+
+bool ScriptPainter::isBlocked() const { return !owner.expired() && plugin.getControl()->isBlocked(); }
+
+std::shared_ptr<const void> ScriptPainter::makeDrag() const {
+    if (owner.expired()) {
+        return nullptr;
+    }
+    lua_State* L = plugin.getLuaState();
+    if (!L) {
+        return nullptr;
+    }
+    lua_newtable(L);
+    return std::make_shared<ScriptDrag>(ScriptDrag{&plugin, std::make_shared<const LuaFunction>(plugin, L)});
+}
+
+void ScriptPainter::reportError(const std::string& message) const {
+    if (!owner.expired() && !message.empty()) {
+        plugin.reportAgain(message);
+    }
+}
 
 void ScriptPainter::note(const std::string& message) const {
     if (!owner.expired()) {
@@ -74,21 +198,13 @@ bool ScriptPainter::whenFree(std::function<void()> fn) const {
 
 std::optional<blocks::AreaDrawn> ScriptPainter::draw(const blocks::AreaLook& look) const {
     blocks::AreaDrawn drawn;
-    if (owner.expired()) {
+    if (owner.expired() || !functions.draw) {
         return drawn;
     }
     if (!plugin.isFreeForCallbacks()) {
         return std::nullopt;
     }
-    ItemRules rules;
-    rules.place = "drawing";
-    rules.limits = Drawing::AREA_LIMITS;
-    rules.font = look.font;
-    rules.ink = colorOf(*blocks::namedColor("text", look.dark, look.highContrast));
-    rules.colorByName = [&look](std::string_view name) -> std::optional<Color> {
-        const auto color = blocks::namedColor(name, look.dark, look.highContrast);
-        return color ? std::optional(colorOf(*color)) : std::nullopt;
-    };
+    const ItemRules rules = rulesFor(look, Drawing::AREA_LIMITS);
 
     std::string problem;
     ScriptCall call;
@@ -117,13 +233,55 @@ std::optional<blocks::AreaDrawn> ScriptPainter::draw(const blocks::AreaLook& loo
         }
     };
     const auto font = plugin.setDrawingFont(look.font);
-    const bool ok = plugin.call(function, call);
+    const bool ok = plugin.call(functions.draw, call);
     plugin.setDrawingFont(font);
     if (!ok) {
         drawn.drawing.reset();
         drawn.error = problem.empty() ? std::string("draw could not be run") : problem;
     }
     return drawn;
+}
+
+blocks::AreaCallResult ScriptPainter::call(blocks::AreaHandler handler, const blocks::AreaEvent& event,
+                                           const std::shared_ptr<const void>& drag,
+                                           const blocks::AreaLook& look) const {
+    blocks::AreaCallResult out;
+    if (owner.expired()) {
+        out.ran = false;
+        return out;
+    }
+    const HandlerSpec& spec = HANDLERS[static_cast<size_t>(handler)];
+    const auto fn = functions.*(spec.fn);
+    if (!fn || !plugin.isFreeForCallbacks()) {
+        out.ran = false;
+        return out;
+    }
+    const ItemRules rules = rulesFor(look, Drawing::PREVIEW_LIMITS);
+    const auto* scriptDrag = static_cast<const ScriptDrag*>(drag.get());
+
+    std::string problem;
+    ScriptCall how;
+    how.kind = spec.kind;
+    how.limit = DRAW_LIMIT;
+    how.readOnly = spec.readOnly;
+    how.error = &problem;
+    how.results = spec.wantsOverlay ? 1 : 0;
+    how.arguments = [&](lua_State* L) { return spec.pushArgs(L, plugin, event, scriptDrag); };
+    if (spec.wantsOverlay) {
+        how.result = [&](lua_State* L) { out.overlay = readPreview(L, lua_gettop(L), rules); };
+    }
+    const auto font = plugin.setDrawingFont(look.font);
+    const bool ok = plugin.call(fn, how);
+    plugin.setDrawingFont(font);
+    if (!ok) {
+        if (problem.empty()) {
+            out.ran = false;
+        } else {
+            out.ok = false;
+            out.error = std::move(problem);
+        }
+    }
+    return out;
 }
 
 }  // namespace xoj::plugin

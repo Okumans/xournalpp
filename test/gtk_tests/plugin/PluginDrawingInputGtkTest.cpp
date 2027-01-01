@@ -1,0 +1,987 @@
+/*
+ * Xournal++
+ *
+ * Pointer, pen, touch, hover, double click, cursor, zoom and drag lifetime on the block "drawing"
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <gtk/gtk.h>
+
+#include "control/Control.h"
+#include "gui/MainWindow.h"
+#include "gui/blocks/AreaPaint.h"
+#include "gui/blocks/DrawingArea.h"
+#include "model/Drawing.h"
+#include "plugin/Plugin.h"
+
+#include "PanelDriver.h"
+#include "RealInput.h"
+
+#ifdef ENABLE_PLUGINS
+
+namespace area = xoj::blocks::test;
+
+namespace {
+
+class PluginDrawingInput: public PanelTest {
+protected:
+    void SetUp() override { area::setPaintBudget(std::chrono::seconds(5)); }
+    void TearDown() override {
+        PanelTest::TearDown();
+        xoj::test::waitFor([]() { return xoj::blocks::countPaintingsBeside() == 0; }, 10);
+        area::setAreaScale(0);
+        area::setPaintBudget(xoj::blocks::PAINT_BUDGET);
+        xoj::test::runMainLoop(20);
+    }
+
+    void startDrawing(const std::string& content, const std::string& more = "", const std::string& ini = "") {
+        startWith("local panel = xoj.panels.add{id = 'p', label = 'P', icon = 'view-list-symbolic'}\n"
+                  "DRAWN = 0\n"
+                  "local function base(a)\n"
+                  "  DRAWN = DRAWN + 1\n"
+                  "  return { { kind = 'path', points = { 0, 0, a.width, 0, a.width, a.height, 0, a.height },\n"
+                  "             fill = 0x204080 } }, 'box'\n"
+                  "end\n" +
+                          more + "\npanel:setContent{ " + content + " }\n",
+                  ini);
+    }
+
+    GtkWidget* drawing(int n = 0) const {
+        std::vector<GtkWidget*> all;
+        findWidget(GTK_WIDGET(gtkWindow()), [&](GtkWidget* w) {
+            if (std::string(G_OBJECT_TYPE_NAME(w)) == "XojDrawingArea") {
+                all.push_back(w);
+            }
+            return false;
+        });
+        return n < static_cast<int>(all.size()) ? all[static_cast<size_t>(n)] : nullptr;
+    }
+
+    bool waitDrawn(int n = 0) const {
+        return xoj::test::waitFor([&]() { return drawing(n) && area::areaTexture(drawing(n)) != nullptr; }, 5);
+    }
+
+    static guint controllerCount(GtkWidget* widget) {
+        const xoj::util::GObjectSPtr<GListModel> all(gtk_widget_observe_controllers(widget), xoj::util::adopt);
+        return g_list_model_get_n_items(all.get());
+    }
+
+    static GtkEventController* findController(GtkWidget* widget, GType type) {
+        GtkEventController* found = nullptr;
+        const xoj::util::GObjectSPtr<GListModel> all(gtk_widget_observe_controllers(widget), xoj::util::adopt);
+        for (guint i = 0; i < g_list_model_get_n_items(all.get()); ++i) {
+            auto* c = static_cast<GtkEventController*>(g_list_model_get_item(all.get(), i));
+            if (!found && G_TYPE_CHECK_INSTANCE_TYPE(c, type)) {
+                found = c;
+            }
+            g_object_unref(c);
+        }
+        return found;
+    }
+
+    int textureNodes(GtkWidget* w) const {
+        int count = 0;
+        GtkSnapshot* snapshot = gtk_snapshot_new();
+        GTK_WIDGET_GET_CLASS(w)->snapshot(w, snapshot);
+        GskRenderNode* root = gtk_snapshot_free_to_node(snapshot);
+        if (root) {
+            std::function<void(GskRenderNode*)> walk = [&](GskRenderNode* node) {
+                if (gsk_render_node_get_node_type(node) == GSK_TEXTURE_NODE) {
+                    ++count;
+                }
+                if (gsk_render_node_get_node_type(node) == GSK_CONTAINER_NODE) {
+                    for (guint i = 0; i < gsk_container_node_get_n_children(node); ++i) {
+                        walk(gsk_container_node_get_child(node, i));
+                    }
+                } else if (gsk_render_node_get_node_type(node) == GSK_TRANSFORM_NODE) {
+                    walk(gsk_transform_node_get_child(node));
+                } else if (gsk_render_node_get_node_type(node) == GSK_CLIP_NODE) {
+                    walk(gsk_clip_node_get_child(node));
+                }
+            };
+            walk(root);
+            gsk_render_node_unref(root);
+        }
+        return count;
+    }
+
+    size_t countLinesWith(const std::string& prefix) const {
+        size_t n = 0;
+        for (const auto& line: output()) {
+            n += line.starts_with(prefix);
+        }
+        return n;
+    }
+
+    static bool hasLine(const Lines& lines, const std::string& exact) {
+        return std::find(lines.begin(), lines.end(), exact) != lines.end();
+    }
+};
+
+TEST_F(PluginDrawingInput, moveReleaseCancelRequirePressAndMustBeFunctions) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base}", R"LUA(
+        local function check(name, opts)
+            opts.kind = 'drawing'; opts.id = 'x'; opts.label = 'X'; opts.draw = base
+            local ok, err = pcall(function() panel:setContent{ opts } end)
+            report(name .. ' ' .. tostring(ok) .. ' ' .. tostring(err))
+        end
+        check('moveNoPress', { move = function() end })
+        check('releaseNoPress', { release = function() end })
+        check('cancelNoPress', { cancel = function() end })
+        check('pressNotFn', { press = 42 })
+        check('hoverNotFn', { hover = 'nope' })
+        check('zoomNotFn', { zoom = true })
+        check('badCursor', { cursor = 'rocket' })
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    const Lines lines = output();
+    ASSERT_EQ(lines.size(), 7U);
+    EXPECT_NE(lines[0].find("\"move\" needs \"press\""), std::string::npos) << lines[0];
+    EXPECT_NE(lines[1].find("\"release\" needs \"press\""), std::string::npos) << lines[1];
+    EXPECT_NE(lines[2].find("\"cancel\" needs \"press\""), std::string::npos) << lines[2];
+    EXPECT_NE(lines[3].find("\"press\" must be a function"), std::string::npos) << lines[3];
+    EXPECT_NE(lines[4].find("\"hover\" must be a function"), std::string::npos) << lines[4];
+    EXPECT_NE(lines[5].find("\"zoom\" must be a function"), std::string::npos) << lines[5];
+    EXPECT_NE(lines[6].find("cursor = \"rocket\""), std::string::npos) << lines[6];
+}
+
+TEST_F(PluginDrawingInput, cursorOptionSetsAndResetsWidgetCursor) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base}", R"LUA(
+        local function setC(c)
+            panel:setContent{ { kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base, cursor = c } }
+        end
+        for _, c in ipairs{ 'arrow', 'crosshair', 'pointer', 'text', 'move', 'none' } do
+            xoj.commands.add{ id = 'c_' .. c, label = c, run = function() setC(c) end }
+        end
+        xoj.commands.add{ id = 'c_nil', label = 'nil', run = function() setC(nil) end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    EXPECT_EQ(gtk_widget_get_cursor(drawing()), nullptr);
+
+    const std::pair<const char*, const char*> expected[] = {
+            {"c_arrow", "default"}, {"c_crosshair", "crosshair"}, {"c_pointer", "pointer"},
+            {"c_text", "text"},     {"c_move", "move"},           {"c_none", "none"},
+    };
+    for (const auto& [cmd, css]: expected) {
+        run(cmd);
+        GdkCursor* cursor = gtk_widget_get_cursor(drawing());
+        ASSERT_NE(cursor, nullptr) << cmd;
+        EXPECT_STREQ(gdk_cursor_get_name(cursor), css) << cmd;
+    }
+    run("c_nil");
+    EXPECT_EQ(gtk_widget_get_cursor(drawing()), nullptr);
+}
+
+TEST_F(PluginDrawingInput, areaWithoutHandlersAttachesNoControllers) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base}", R"LUA(
+        xoj.commands.add{ id = 'add', label = 'Add', run = function()
+            panel:setContent{ { kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base,
+                                press = function() end, hover = function() end, zoom = function() end } }
+        end }
+        xoj.commands.add{ id = 'clear', label = 'Clear', run = function()
+            panel:setContent{ { kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base } }
+        end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    EXPECT_EQ(controllerCount(drawing()), 0U);
+    run("add");
+    EXPECT_GT(controllerCount(drawing()), 0U);
+    run("clear");
+    EXPECT_EQ(controllerCount(drawing()), 0U);
+}
+
+TEST_F(PluginDrawingInput, noCallbackRunsInsideGtkEventAndEventsCarrySize) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function(e, g)
+              g.k = 'ok'
+              report(('press %.0f,%.0f start=%.0f,%.0f size=%dx%d clicks=%d force=%.1f dev=%s'):format(
+                  e.x, e.y, e.start.x, e.start.y, e.width, e.height, e.clicks, e.force, e.device))
+          end,
+          move = function(e, g)
+              report(('move %.0f,%.0f start=%.0f,%.0f size=%dx%d clicks=%d g=%s'):format(
+                  e.x, e.y, e.start.x, e.start.y, e.width, e.height, e.clicks, tostring(g.k)))
+          end,
+          release = function(e, g)
+              report(('release %.0f,%.0f start=%.0f,%.0f size=%dx%d clicks=%d g=%s'):format(
+                  e.x, e.y, e.start.x, e.start.y, e.width, e.height, e.clicks, tostring(g.k)))
+          end,
+          hover = function(e)
+              report(('hover %.0f,%.0f size=%dx%d dev=%s'):format(e.x, e.y, e.width, e.height, e.device))
+          end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    const int width = gtk_widget_get_width(w);
+    const int height = gtk_widget_get_height(w);
+    ASSERT_GT(width, 40);
+    ASSERT_EQ(height, 100);
+
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(w, GTK_TYPE_GESTURE_DRAG);
+    ASSERT_TRUE(motion && click && drag);
+
+    g_signal_emit_by_name(motion, "enter", 12.0, 24.0);
+    EXPECT_TRUE(output().empty()) << "hover must not run synchronously inside GTK enter";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1; }, 3));
+    EXPECT_EQ(output().back(), "hover 12,24 size=" + std::to_string(width) + "x100 dev=mouse");
+
+    g_signal_emit_by_name(click, "pressed", 2, 15.0, 25.0);
+    EXPECT_EQ(output().size(), 1U) << "press must not run synchronously inside GTK pressed";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 2; }, 3));
+    EXPECT_EQ(output().back(),
+              "press 15,25 start=15,25 size=" + std::to_string(width) + "x100 clicks=2 force=1.0 dev=mouse");
+
+    g_signal_emit_by_name(drag, "drag-update", 30.0, 40.0);
+    EXPECT_EQ(output().size(), 2U) << "move must not run synchronously inside GTK drag-update";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 3; }, 3));
+    EXPECT_EQ(output().back(), "move 45,65 start=15,25 size=" + std::to_string(width) + "x100 clicks=2 g=ok");
+
+    // Dragging outside the widget gives negative or > height coordinates
+    g_signal_emit_by_name(drag, "drag-update", -30.0, 120.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 4; }, 3));
+    EXPECT_EQ(output().back(), "move -15,145 start=15,25 size=" + std::to_string(width) + "x100 clicks=2 g=ok");
+
+    // Primary button only: secondary/middle buttons belong to the app
+    EXPECT_EQ(gtk_gesture_single_get_button(GTK_GESTURE_SINGLE(click)), GDK_BUTTON_PRIMARY);
+    EXPECT_EQ(gtk_gesture_single_get_button(GTK_GESTURE_SINGLE(drag)), GDK_BUTTON_PRIMARY);
+
+    g_signal_emit_by_name(click, "released", 2, 50.0, 70.0);
+    EXPECT_EQ(output().size(), 4U) << "release must not run synchronously inside GTK released";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("release ") == 1; }, 3));
+    EXPECT_TRUE(hasLine(output(), "release 50,70 start=15,25 size=" + std::to_string(width) + "x100 clicks=2 g=ok"));
+}
+
+TEST_F(PluginDrawingInput, movesAreBundledPerFrameAndNoPointLostAtRelease) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function(e) report(('press %.0f,%.0f'):format(e.x, e.y)) end,
+          move = function(e) report(('move %.0f,%.0f'):format(e.x, e.y)) end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(w, GTK_TYPE_GESTURE_DRAG);
+    ASSERT_TRUE(click && drag);
+
+    // 25 drag-updates before the next frame must bundle into 1 move at the last position
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1; }, 3));
+    for (int i = 1; i <= 25; ++i) {
+        g_signal_emit_by_name(drag, "drag-update", static_cast<double>(i * 2), static_cast<double>(i * 3));
+    }
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 2; }, 3));
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(output().size(), 2U);
+    EXPECT_EQ(output()[1], "move 60,85");
+    g_signal_emit_by_name(click, "released", 1, 60.0, 85.0);
+    settle();
+
+    // Fast press + move + release before any frame: the final move must not be lost (no release handler)
+    g_signal_emit_by_name(click, "pressed", 1, 5.0, 5.0);
+    g_signal_emit_by_name(drag, "drag-update", 20.0, 30.0);
+    g_signal_emit_by_name(drag, "drag-update", 40.0, 50.0);
+    g_signal_emit_by_name(click, "released", 1, 45.0, 55.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() >= 4; }, 3));
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(output(), (Lines{"press 10,10", "move 60,85", "press 5,5", "move 45,55"}));
+}
+
+TEST_F(PluginDrawingInput, dragSurvivesSetContentAndKeepsTableG) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, 0, a.width, a.height, 0, a.height }, fill = 0x204080 } }, 'box'
+        end
+        local gen = 0
+        local function show()
+            gen = gen + 1
+            local myGen = gen
+            panel:setContent{
+                { kind = 'drawing', id = 'wheel', label = 'Wheel', height = 100, draw = base,
+                  press = function(e, g)
+                      g.bar = true
+                      g.seq = { 'p' .. myGen }
+                      report('press gen=' .. myGen)
+                      show()
+                  end,
+                  move = function(e, g)
+                      g.seq[#g.seq + 1] = 'm' .. myGen
+                      report('move gen=' .. myGen .. ' bar=' .. tostring(g.bar) .. ' x=' .. math.floor(e.x))
+                      show()
+                  end,
+                  release = function(e, g)
+                      report('release gen=' .. myGen .. ' bar=' .. tostring(g.bar) .. ' seq=' .. table.concat(g.seq, ','))
+                  end },
+                { kind = 'label', text = 'gen ' .. myGen },
+            }
+        end
+        show()
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(w, GTK_TYPE_GESTURE_DRAG);
+    ASSERT_TRUE(click && drag);
+
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1; }, 3));
+    settle();
+    EXPECT_EQ(drawing(), w) << "widget must be kept across setContent";
+
+    g_signal_emit_by_name(drag, "drag-update", 15.0, 0.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 2; }, 3));
+    settle();
+
+    g_signal_emit_by_name(click, "released", 1, 35.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 3; }, 3));
+    EXPECT_EQ(output(), (Lines{"press gen=1", "move gen=2 bar=true x=35", "release gen=3 bar=true seq=p1,m2"}));
+}
+
+TEST_F(PluginDrawingInput, hoverOverlayIsBoundedAndDoesNotRedrawBase) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 140, draw = base,
+          hover = function(e)
+              if e.x < 40 then
+                  return { { kind = 'shape', shape = 'rectangle', x = 10, y = 20, width = 12, height = 14,
+                             fill = 'blue', color = 'text' } }
+              elseif e.x < 80 then
+                  return nil  -- keep previous overlay
+              elseif e.x < 120 then
+                  return false  -- remove overlay
+              else
+                  return { { kind = 'shape', shape = 'rectangle', x = 30, y = 30, width = 10, height = 10,
+                             fill = 0x00ff00 } }
+              end
+          end,
+          press = function() end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    ASSERT_EQ(textureNodes(w), 1);
+    const int drawnBefore = [this]() {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "DRAWN");
+        const int n = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return n;
+    }();
+
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    ASSERT_TRUE(motion);
+    g_signal_emit_by_name(motion, "motion", 20.0, 25.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) != nullptr; }, 3));
+
+    GdkTexture* ov = area::areaOverlayTexture(w);
+    // Bounded to the item's box (12x14 + padding), much smaller than the 140px-tall area
+    EXPECT_LT(gdk_texture_get_width(ov), gtk_widget_get_width(w) / 2);
+    EXPECT_LT(gdk_texture_get_height(ov), 50);
+    int ox = -1, oy = -1;
+    area::areaOverlayOrigin(w, ox, oy);
+    EXPECT_GT(ox, 0);
+    EXPECT_GT(oy, 10);
+    EXPECT_EQ(textureNodes(w), 2) << "snapshot must draw both base texture and overlay texture";
+
+    // Base drawing must NOT have been redrawn for hover
+    {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "DRAWN");
+        EXPECT_EQ(lua_tointeger(L, -1), drawnBefore);
+        lua_pop(L, 1);
+    }
+
+    // Scale change repaints overlay without Lua
+    area::setAreaScale(2);
+    gtk_widget_queue_allocate(w);
+    ASSERT_TRUE(xoj::test::waitFor(
+            [&]() {
+                GdkTexture* t = area::areaOverlayTexture(w);
+                return t && gdk_texture_get_width(t) > 24;
+            },
+            3));
+    area::setAreaScale(0);
+
+    // nil keeps overlay
+    g_signal_emit_by_name(motion, "motion", 60.0, 25.0);
+    settle();
+    EXPECT_NE(area::areaOverlayTexture(w), nullptr);
+
+    // false removes overlay
+    g_signal_emit_by_name(motion, "motion", 100.0, 25.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) == nullptr; }, 3));
+
+    // Re-show, then leave clears overlay
+    g_signal_emit_by_name(motion, "motion", 130.0, 25.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) != nullptr; }, 3));
+    g_signal_emit_by_name(motion, "leave");
+    EXPECT_EQ(area::areaOverlayTexture(w), nullptr);
+
+    // Re-show, then press clears overlay automatically
+    g_signal_emit_by_name(motion, "motion", 130.0, 25.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) != nullptr; }, 3));
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    g_signal_emit_by_name(click, "pressed", 1, 130.0, 25.0);
+    EXPECT_EQ(area::areaOverlayTexture(w), nullptr);
+    g_signal_emit_by_name(click, "released", 1, 130.0, 25.0);
+    settle();
+}
+
+TEST_F(PluginDrawingInput, rehoverAfterDrawAndReleaseAndNoLoopWhenHoverRedraws) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = function(a)
+              DRAWN = DRAWN + 1
+              report('draw ' .. DRAWN)
+              return base(a)
+          end,
+          press = function() report('press') end,
+          release = function() report('release') end,
+          hover = function(e)
+              HOVERED = (HOVERED or 0) + 1
+              report('hover ' .. HOVERED .. ' ' .. math.floor(e.x) .. ',' .. math.floor(e.y))
+              if ASK_REDRAW then
+                  panel:redraw('g')
+              end
+          end }
+    )LUA",
+                 "ASK_REDRAW = false\n"
+                 "xoj.commands.add{ id = 'again', label = 'Again', run = function() panel:redraw('g') end }\n"
+                 "xoj.commands.add{ id = 'loop', label = 'Loop', run = function() ASK_REDRAW = true end }");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(motion && click);
+
+    g_signal_emit_by_name(motion, "enter", 33.0, 44.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 1; }, 3));
+
+    // External redraw triggers draw and then one re-hover at (33, 44)
+    run("again");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 2; }, 3));
+    EXPECT_EQ(output().back(), "hover 2 33,44");
+
+    // Drag & release while pointer inside triggers one re-hover
+    g_signal_emit_by_name(click, "pressed", 1, 33.0, 44.0);
+    g_signal_emit_by_name(click, "released", 1, 33.0, 44.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 3; }, 3));
+
+    // Hover asking for redraw must NOT re-trigger hover in a loop
+    run("loop");
+    g_signal_emit_by_name(motion, "motion", 55.0, 66.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("draw ") == 3; }, 3));
+    xoj::test::runMainLoop(250);
+    EXPECT_EQ(countLinesWith("hover "), 4U) << "hover redrawing must not loop";
+    EXPECT_EQ(countLinesWith("draw "), 3U);
+}
+
+TEST_F(PluginDrawingInput, plainWheelPropagatesAndZoomHandlesPinch) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function(e, g) g.k = 1; report('press') end,
+          cancel = function(g) report('cancel ' .. tostring(g.k)) end,
+          zoom = function(e)
+              report(('zoom %.2f dx=%.0f dy=%.0f size=%dx%d'):format(e.factor, e.dx, e.dy, e.width, e.height))
+          end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* scroll = findController(w, GTK_TYPE_EVENT_CONTROLLER_SCROLL);
+    ASSERT_TRUE(scroll);
+
+    // Without Ctrl, scroll controller must return GDK_EVENT_PROPAGATE (FALSE) so the panel scrolls
+    gboolean handled = TRUE;
+    g_signal_emit_by_name(scroll, "scroll", 0.0, 1.0, &handled);
+    EXPECT_FALSE(handled) << "plain wheel must propagate to the panel's GtkScrolledWindow";
+    EXPECT_FALSE(area::areaWheel(w, 1.0, false, 30.0, 40.0));
+    xoj::test::runMainLoop(80);
+    EXPECT_TRUE(output().empty());
+
+    // Ctrl + wheel is consumed and invokes zoom asynchronously with factor > 1 (up) and < 1 (down)
+    EXPECT_TRUE(area::areaWheel(w, -1.0, true, 30.0, 40.0));
+    EXPECT_TRUE(output().empty()) << "zoom must not run synchronously inside scroll";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("zoom ") == 1; }, 3));
+    EXPECT_EQ(output().back(), "zoom 1.25 dx=0 dy=0 size=" + std::to_string(gtk_widget_get_width(w)) + "x100");
+    EXPECT_TRUE(area::areaWheel(w, 1.0, true, 30.0, 40.0));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("zoom ") == 2; }, 3));
+    EXPECT_EQ(output().back(), "zoom 0.80 dx=0 dy=0 size=" + std::to_string(gtk_widget_get_width(w)) + "x100");
+
+    // A second finger (pinch begin) during an active drag cancels the drag and then zooms
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 1; }, 3));
+    area::areaPinchBegin(w, 40.0, 50.0);
+    area::areaPinchChange(w, 1.5, 45.0, 60.0);
+    area::areaPinchChange(w, 2.0, 55.0, 65.0);
+    area::areaPinchEnd(w);
+    ASSERT_TRUE(
+            xoj::test::waitFor([&]() { return countLinesWith("zoom ") == 3 && countLinesWith("cancel ") == 1; }, 3));
+    EXPECT_TRUE(hasLine(output(), "cancel 1"));
+    EXPECT_TRUE(hasLine(output(), "zoom 2.00 dx=15 dy=15 size=" + std::to_string(gtk_widget_get_width(w)) + "x100"))
+            << output().back();
+}
+
+TEST_F(PluginDrawingInput, externalDisableDuringDragDoesNotCallDisabledPlugin) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function(e, g) g.k = 1; report('press') end,
+          cancel = function() report('cancel-after-off') end,
+          release = function() report('release-after-off') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1; }, 3));
+    plugins().setOn("calltest", false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() == nullptr; }, 5));
+    xoj::test::runMainLoop(150);
+    EXPECT_EQ(output(), Lines{"press"});
+}
+
+TEST_F(PluginDrawingInput, idleAreaWithHandlersProducesNoFrames) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() end, move = function() end, release = function() end,
+          hover = function() end, zoom = function() end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    g_object_set(gtk_settings_get_default(), "gtk-overlay-scrolling", FALSE, nullptr);
+    GdkFrameClock* clock = gtk_widget_get_frame_clock(GTK_WIDGET(gtkWindow()));
+    bool quiet = false;
+    for (int i = 0; i < 15 && !quiet; ++i) {
+        const gint64 before = gdk_frame_clock_get_frame_counter(clock);
+        xoj::test::runMainLoop(400);
+        quiet = gdk_frame_clock_get_frame_counter(clock) == before;
+    }
+    EXPECT_TRUE(quiet) << "idle area with handlers must not wake frames";
+    gtk_settings_reset_property(gtk_settings_get_default(), "gtk-overlay-scrolling");
+}
+
+TEST_F(PluginDrawingInput, releaseClosingDocumentDoesNotCrash) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() end,
+          release = function()
+              report('newfile')
+              app.activateAction('new-file')
+          end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1; }, 3));
+    EXPECT_EQ(output()[0], "newfile");
+}
+
+TEST_F(PluginDrawingInput, cancelTriggersOnEscapeBlockRemovedWindowLostAndAppBlocked) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function(e, g)
+              g.tag = 'held'
+              report('press')
+              return { { kind = 'shape', shape = 'rectangle', x = 5, y = 5, width = 20, height = 20, fill = 'red' } }
+          end,
+          release = function() report('release') end,
+          cancel = function(g) report('cancel ' .. tostring(g.tag)) end }
+    )LUA",
+                 "xoj.commands.add{ id = 'drop', label = 'Drop', run = function() panel:setContent{} end }");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+
+    // 1. Escape during drag cancels drag, removes overlay, does not call release
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) != nullptr; }, 3));
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    EXPECT_EQ(area::areaOverlayTexture(w), nullptr) << "overlay must be removed before cancel";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 1; }, 3));
+    EXPECT_EQ(output().back(), "cancel held");
+    EXPECT_EQ(countLinesWith("release"), 0U);
+
+    // 2. App blocked during drag -> release becomes cancel once unblocked
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 2; }, 3));
+    control->block("busy");
+    g_signal_emit_by_name(click, "released", 1, 25.0, 25.0);
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("release"), 0U);
+    EXPECT_EQ(countLinesWith("cancel "), 1U);
+    control->unblock("busy");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 2; }, 3));
+    EXPECT_EQ(countLinesWith("release"), 0U);
+
+    // 3. Pointer/grab lost (GTK gesture cancel) -> cancel(g) runs, not release
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 3; }, 3));
+    g_signal_emit_by_name(click, "cancel", nullptr);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 3; }, 3));
+    EXPECT_EQ(countLinesWith("release"), 0U);
+
+    // 4. Block removed during drag -> cancel(g) runs without crashing
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 4; }, 3));
+    run("drop");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 4; }, 3));
+    EXPECT_EQ(drawing(), nullptr);
+}
+
+TEST_F(PluginDrawingInput, releaseMayEditRemoveBlockRemovePanelAndCloseDocument) {
+    // 1. release edits document, then removes its own block
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() end,
+          release = function()
+              local ok, err = xoj.document.edit('from release', function()
+                  xoj.document.page(1):layer(1):insert{ kind = 'shape', shape = 'rectangle',
+                                                        x = 10, y = 10, width = 30, height = 30 }
+              end)
+              report('edit ' .. tostring(ok) .. ' ' .. tostring(err))
+              panel:setContent{}
+          end }
+    )LUA",
+                 "", "permissions=files,edit\n");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1 && drawing() == nullptr; }, 3));
+    EXPECT_EQ(output()[0], "edit true nil");
+}
+
+TEST_F(PluginDrawingInput, releaseRemovesPanelAndReplacesDocumentSafely) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() end,
+          release = function()
+              report('removing')
+              panel:remove()
+          end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 1 && drawing() == nullptr; }, 3));
+    EXPECT_EQ(output()[0], "removing");
+}
+
+TEST_F(PluginDrawingInput, pressMoveHoverCancelAreReadOnly) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() tryEdit('press') end,
+          move = function() tryEdit('move') end,
+          hover = function() tryEdit('hover') end,
+          cancel = function() tryEdit('cancel') end }
+    )LUA",
+                 R"LUA(
+        local function tryEdit(where)
+            local ok, err = pcall(function()
+                xoj.document.edit('nope', function() end)
+            end)
+            report(where .. ' ' .. tostring(ok) .. ' ' .. tostring(err))
+        end
+    )LUA",
+                 "permissions=files,edit\n");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(w, GTK_TYPE_GESTURE_DRAG);
+    ASSERT_TRUE(motion && click && drag);
+
+    g_signal_emit_by_name(motion, "motion", 15.0, 15.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 1; }, 3));
+    g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press ") == 1; }, 3));
+    g_signal_emit_by_name(drag, "drag-update", 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("move ") == 1; }, 3));
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 1; }, 3));
+
+    for (const auto& line: output()) {
+        EXPECT_NE(line.find("false "), std::string::npos) << line;
+    }
+}
+
+TEST_F(PluginDrawingInput, pluginDisabledDuringPressOrDragDoesNotCrashOrCallDisabledPlugin) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function()
+              report('disabling')
+              xoj.plugin.disable()
+          end,
+          move = function() report('move-after-disable') end,
+          release = function() report('release-after-disable') end,
+          cancel = function() report('cancel-after-disable') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(w, GTK_TYPE_GESTURE_DRAG);
+    g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
+    g_signal_emit_by_name(drag, "drag-update", 10.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 25.0, 25.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() == nullptr; }, 5));
+    xoj::test::runMainLoop(150);
+    EXPECT_EQ(output(), Lines{"disabling"});
+}
+
+TEST_F(PluginDrawingInput, failedPressGetsNoMoveOrReleaseAndReportsAfterPointerUp) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function()
+              if FAIL then error('boom-press') end
+              report('press-ok')
+          end,
+          move = function() report('move') end,
+          release = function() report('release') end }
+    )LUA",
+                 "FAIL = true\n"
+                 "xoj.commands.add{ id = 'fix', label = 'Fix', run = function() FAIL = false end }\n"
+                 "xoj.commands.add{ id = 'break', label = 'Break', run = function() FAIL = true end }");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(w, GTK_TYPE_GESTURE_DRAG);
+
+    // Press fails while pointer is down: no dialog yet, no move, no release
+    g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
+    xoj::test::runMainLoop(80);
+    g_signal_emit_by_name(drag, "drag-update", 10.0, 10.0);
+    xoj::test::runMainLoop(80);
+    EXPECT_TRUE(messageDialogs().empty()) << "error must wait until pointer is up";
+    EXPECT_TRUE(output().empty()) << "failed press must get no move";
+
+    // Release shows the error dialog once, and still does not call release
+    g_signal_emit_by_name(click, "released", 1, 25.0, 25.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 3));
+    EXPECT_TRUE(output().empty()) << "failed press must get no release";
+    destroyMessageDialogs();
+
+    // Same error a second time is NOT shown again until a success happens in between
+    g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
+    g_signal_emit_by_name(click, "released", 1, 15.0, 15.0);
+    xoj::test::runMainLoop(150);
+    EXPECT_TRUE(messageDialogs().empty()) << "duplicate error must be suppressed until a success";
+
+    // A success resets deduplication, so failing again reports again
+    run("fix");
+    g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
+    g_signal_emit_by_name(click, "released", 1, 15.0, 15.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() == 2; }, 3));
+    run("break");
+    g_signal_emit_by_name(click, "pressed", 1, 15.0, 15.0);
+    g_signal_emit_by_name(click, "released", 1, 15.0, 15.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 3));
+    destroyMessageDialogs();
+}
+
+TEST_F(PluginDrawingInput, endlessLoopInPressIsStoppedAt50ms) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() while true do pcall(function() while true do end end) end end,
+          release = function() report('release') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 5));
+    EXPECT_TRUE(output().empty());
+    destroyMessageDialogs();
+}
+
+/// C++ painter that destroys its own window during a callback: verifies AliveFlag safety
+TEST_F(PluginDrawingInput, areaDestroyedInsideCallbackDoesNotCrash) {
+    struct SelfDestructPainter final: xoj::blocks::AreaPainter {
+        GtkWidget** windowSlot = nullptr;
+        int calls = 0;
+        std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
+        std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
+            return xoj::blocks::AreaDrawn{};
+        }
+        bool has(xoj::blocks::AreaHandler h) const override {
+            return h == xoj::blocks::AreaHandler::PRESS || h == xoj::blocks::AreaHandler::HOVER;
+        }
+        xoj::blocks::AreaCallResult call(xoj::blocks::AreaHandler, const xoj::blocks::AreaEvent&,
+                                         const std::shared_ptr<const void>&,
+                                         const xoj::blocks::AreaLook&) const override {
+            const_cast<int&>(calls)++;
+            if (windowSlot && *windowSlot) {
+                GtkWidget* win = std::exchange(*windowSlot, nullptr);
+                gtk_window_destroy(GTK_WINDOW(win));
+            }
+            return {};
+        }
+        std::shared_ptr<std::atomic<size_t>> textureBytes() const override { return bytes; }
+        void note(const std::string&) const override {}
+    };
+
+    startDrawing("{kind = 'label', text = 'x'}");
+    auto painter = std::make_shared<SelfDestructPainter>();
+    auto state = std::make_shared<xoj::blocks::AreaState>();
+    state->painter = painter;
+    GtkWidget* areaWidget = xoj::blocks::newDrawingArea(state);
+    GtkWidget* win = gtk_window_new();
+    painter->windowSlot = &win;
+    gtk_window_set_default_size(GTK_WINDOW(win), 200, 200);
+    gtk_window_set_child(GTK_WINDOW(win), areaWidget);
+    xoj::blocks::updateDrawingArea(areaWidget, "x", {100, std::nullopt}, "");
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(areaWidget); }, 3));
+
+    GtkEventController* click = findController(areaWidget, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return win == nullptr; }, 3));
+    EXPECT_EQ(painter->calls, 1);
+}
+
+#ifndef _WIN32
+/// Real X11 events through XTest: hover, drag across setContent, double click, Escape cancel, plain wheel vs Ctrl+wheel
+TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, 0, a.width, a.height, 0, a.height }, fill = 0x204080 } }, 'box'
+        end
+        local gen = 0
+        local function show()
+            gen = gen + 1
+            local myGen = gen
+            panel:setContent{
+                { kind = 'drawing', id = 'g', label = 'Graph', height = 160, cursor = 'crosshair', draw = base,
+                  press = function(e, g)
+                      g.n = (g.n or 0) + 1
+                      report(('press c=%d gen=%d size=%dx%d'):format(e.clicks, myGen, e.width, e.height))
+                      show()
+                  end,
+                  move = function(e, g)
+                      report(('move n=%d gen=%d'):format(g.n or 0, myGen))
+                  end,
+                  release = function(e, g)
+                      report(('release c=%d n=%d gen=%d'):format(e.clicks, g.n or 0, myGen))
+                  end,
+                  cancel = function(g)
+                      report(('cancel n=%d'):format(g.n or 0))
+                  end,
+                  hover = function(e)
+                      report(('hover size=%dx%d'):format(e.width, e.height))
+                  end,
+                  zoom = function(e)
+                      report(('zoom %.2f dx=%.0f dy=%.0f size=%dx%d'):format(
+                          e.factor, e.dx, e.dy, e.width, e.height))
+                  end },
+                { kind = 'label', text = ('line\n'):rep(120) },
+            }
+        end
+        show()
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server (GDK_BACKEND=x11)";
+    }
+    GtkWidget* w = drawing();
+    GtkWidget* scroller = gtk_widget_get_ancestor(w, GTK_TYPE_SCROLLED_WINDOW);
+    ASSERT_TRUE(scroller);
+    GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+    ASSERT_GT(gtk_adjustment_get_upper(vadj), gtk_adjustment_get_page_size(vadj));
+
+    // 1. Hover
+    input.moveTo(w, 40, 60);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") >= 1; }, 3));
+
+    // 2. Plain wheel down over the drawing area ALWAYS scrolls the panel, never calls zoom
+    const double scrollBefore = gtk_adjustment_get_value(vadj);
+    input.wheel(true);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_adjustment_get_value(vadj) > scrollBefore; }, 3))
+            << "plain wheel must scroll the panel";
+    EXPECT_EQ(countLinesWith("zoom "), 0U);
+    gtk_adjustment_set_value(vadj, 0);
+    settle();
+
+    // 3. Ctrl + wheel up calls zoom with factor > 1 and does NOT scroll the panel
+    input.moveTo(w, 50, 70);
+    const double beforeCtrl = gtk_adjustment_get_value(vadj);
+    input.key(0xffe3 /* Control_L */, true);
+    input.wheel(false);
+    input.key(0xffe3 /* Control_L */, false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("zoom ") == 1; }, 3));
+    EXPECT_DOUBLE_EQ(gtk_adjustment_get_value(vadj), beforeCtrl);
+    EXPECT_NE(output().back().find("zoom 1.25 dx=0 dy=0"), std::string::npos) << output().back();
+
+    // 4. Real drag across setContent keeps g
+    input.moveTo(w, 30, 50);
+    input.button(true);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press ") == 1; }, 3));
+    input.moveTo(w, 90, 90);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("move ") >= 1; }, 3));
+    input.button(false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("release ") == 1; }, 3));
+    EXPECT_NE(output().back().find("n=1 gen=2"), std::string::npos) << output().back();
+
+    // 5. Real Escape during drag calls cancel(g), not release
+    const size_t releasesBeforeEsc = countLinesWith("release ");
+    input.moveTo(w, 40, 60);
+    input.button(true);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press ") == 2; }, 3));
+    input.key(0xff1b /* Escape */, true);
+    input.key(0xff1b /* Escape */, false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 1; }, 3));
+    input.button(false);
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("release "), releasesBeforeEsc);
+
+    // 6. Real double click reports clicks = 2
+    input.moveTo(w, 60, 80);
+    input.button(true);
+    input.button(false);
+    input.button(true);
+    input.button(false);
+    ASSERT_TRUE(xoj::test::waitFor(
+            [&]() {
+                for (const auto& l: output()) {
+                    if (l.find("press c=2 ") != std::string::npos) {
+                        return true;
+                    }
+                }
+                return false;
+            },
+            3));
+
+    // 7. Right button (button 3) does not call press
+    const size_t pressesBeforeRight = countLinesWith("press ");
+    input.moveTo(w, 40, 40);
+    input.button(3, true);
+    input.button(3, false);
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("press "), pressesBeforeRight);
+}
+#endif
+
+}  // namespace
+
+#endif

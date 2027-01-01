@@ -111,7 +111,7 @@ show()
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
 | `messages` | `id` (needed), `label`, `items`, `empty`: the view of a chat, see "Messages" below. Not in a row |
 | `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
-| `drawing` | `id`, `label`, `draw` (needed); `height` or `aspect`: an area which the plugin draws, see "Drawings" |
+| `drawing` | `id`, `label`, `draw` (needed); `height` or `aspect`, `cursor`, `press`, `move`, `release`, `cancel`, `hover`, `zoom`: an area which the plugin draws, see "Drawings" |
 
 An option or a name which does not exist is an error which names the place, such as
 `block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
@@ -448,12 +448,36 @@ end
 panel:setContent{ { kind = "drawing", id = "chart", label = "Pages per day", aspect = 1.6, draw = draw } }
 ```
 
-**Size.** As wide as the panel. `height` (20 to 2000) or `aspect` (width divided by height, 0.1 to 10) says how high;
-without either it takes the room which is left.
+**Size and cursor.** As wide as the panel. `height` (20 to 2000) or `aspect` (width divided by height, 0.1 to 10) says
+how high; without either it takes the room which is left. `cursor` is `"arrow"` (without it), `"crosshair"`,
+`"pointer"`, `"text"`, `"move"` or `"none"`.
 
 **`draw(a)`** returns the items and, as a second value, words which say what is to be seen: a screen reader says them
 after `label`. `a` has `width`, `height`, `font` (`{name, size}`, that of the panel), `dark`, `highContrast` and
 `reducedMotion`. A `text` without a font, and `xoj.textSize` without one, use that font.
+
+**Pointer, pen, touch and zoom.** An area may take `press(e, g)`, `move(e, g)`, `release(e, g)`, `cancel(g)`,
+`hover(e)` and `zoom(e)`. `move`, `release` and `cancel` need `press`.
+- `press`, `move`, `release`: a drag with the primary button, a pen tip, an eraser or one finger (without `press`, one
+  finger scrolls the panel). `e` has `x`, `y` (which may go outside the area while dragging), `width`, `height`,
+  `start = { x, y }`, `force` (0 to 1, or 1 where the device has none), `clicks` (2 on the second press of a double
+  click), `device` (`"mouse"`, `"pen"`, `"eraser"`, `"touch"`), `shift`, `control` and `alt`. `g` is a fresh table per
+  drag and stays on the area when `setContent` keeps its `id`.
+- `cancel(g)`: called instead of `release` on Escape, a second finger, when the block is removed, when the window loses
+  the pointer or when the app is blocked.
+- `hover(e)`: called when the pointer moves over the area with nothing pressed (not for a finger). `e` has `x`, `y`,
+  `width`, `height`, `device`, `shift`, `control` and `alt`. After a new drawing or `release`, `hover` runs once more
+  at the pointer's place unless `hover` itself asked for that drawing.
+- `zoom(e)`: Ctrl with the wheel, or a pinch on a touchpad or touchscreen. `e` has `x`, `y` (the pointer or the middle
+  of the pinch), `width`, `height`, `factor` (since the last call), `dx` and `dy` (how the fingers moved together). The
+  plain wheel and two-finger scroll always scroll the panel.
+- **Layer over the drawing.** What `press`, `move` and `hover` return is painted over the drawing without calling `draw`
+  again: a list of items (up to the limits of a tool preview, with color names), `nil` to keep what is there, or `false`
+  or `{}` to remove it. It is removed automatically on `press`, `release`, `cancel` and when the pointer leaves.
+- `move`, `hover` and `zoom` run at most once per frame; no point is lost at `press` or `release`. `release` may edit
+  the document, open dialogs and change the panel; the other input functions may call the panel (`redraw`, `setContent`,
+  `setValue`) but not change the document. Each has 50 ms. Errors are shown after the pointer is up, once until a call
+  succeeds. A `press` which fails gets no `move` and no `release`.
 
 **When it is called.** Before the area is shown, after `panel:redraw(id)` or `setContent`, and when its size, the theme,
 the accent color or the text size change. Never for an area which is far out of sight or in a minimized window, and at

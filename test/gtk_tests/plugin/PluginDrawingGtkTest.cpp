@@ -437,12 +437,12 @@ TEST_F(PluginDrawing, wrongFieldsAreNamed) {
                  "  {kind = 'drawing', id = 'g', label = 'x', draw = d, height = 0/0},\n"
                  "  {kind = 'drawing', id = 'g', label = 'x', draw = d, aspect = 100},\n"
                  "  {kind = 'drawing', id = 'g', label = 'x', draw = d, aspect = 1, height = 100},\n"
-                 "  {kind = 'drawing', id = 'g', label = 'x', draw = d, press = d},\n"
+                 "  {kind = 'drawing', id = 'g', label = 'x', draw = d, bogus = d},\n"
                  "} do report(select(2, pcall(panel.setContent, panel, {block}))) end");
     const Lines lines = output();
     const char* const WANTED[] = {"needs an \"id\"",    "needs a \"label\"", "needs a \"draw\"",
                                   "must be a function", "from 20 to 2000",   "from 20 to 2000",
-                                  "from 0.1 to 10",     "not both",          "press"};
+                                  "from 0.1 to 10",     "not both",          "bogus"};
     ASSERT_EQ(lines.size(), std::size(WANTED));
     for (size_t i = 0; i < std::size(WANTED); ++i) {
         EXPECT_NE(lines[i].find(WANTED[i]), std::string::npos) << lines[i];

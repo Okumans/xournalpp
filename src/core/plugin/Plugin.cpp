@@ -945,7 +945,8 @@ void Plugin::runRepeatedCallback(Handlers& handlers, int id, int nargs, const ch
 
 bool Plugin::isFreeForCallbacks() const {
     const MainWindow* win = control->getWindow();
-    return !job && !control->isBlocked() && !clock.isRunning() && !(win && win->getXournal()->hasActiveInput());
+    return !closing && !stoppedBackgroundWork && !job && !control->isBlocked() && !clock.isRunning() &&
+           !(win && win->getXournal()->hasActiveInput());
 }
 
 bool Plugin::callWhenFree(std::function<void()> fn) {

@@ -22,6 +22,25 @@ namespace {
 
 constexpr size_t MAX_LABEL = 200;
 
+struct CursorName {
+    const char* name;
+    const char* css;
+};
+constexpr CursorName CURSORS[] = {
+        {"arrow", "default"}, {"crosshair", "crosshair"}, {"pointer", "pointer"},
+        {"text", "text"},     {"move", "move"},           {"none", "none"},
+};
+
+struct NeedPress {
+    AreaHandler handler;
+    const char* name;
+};
+constexpr NeedPress NEED_PRESS[] = {
+        {AreaHandler::MOVE, "move"},
+        {AreaHandler::RELEASE, "release"},
+        {AreaHandler::CANCEL, "cancel"},
+};
+
 class AreaWidget final: public BlockWidget {
 public:
     explicit AreaWidget(std::shared_ptr<AreaState> state): area(newDrawingArea(std::move(state)), xoj::util::adopt) {}
@@ -37,6 +56,7 @@ class Area final: public Block {
 public:
     std::string label;
     AreaSize size;
+    std::string cursor;
     std::shared_ptr<const AreaPainter> painter;
 
     std::unique_ptr<BlockWidget> makeWidget(BlockHost&, const std::string&,
@@ -48,6 +68,8 @@ public:
         auto& area = static_cast<AreaState&>(state);
         area.painter = painter;
         area.wanted = true;
+        area.drawnForHover = false;
+        ++area.redrawSerial;
     }
     Traits traits() const override {
         Traits traits;
@@ -60,7 +82,7 @@ public:
 
 void AreaWidget::update(const Block& now) {
     const auto& block = static_cast<const Area&>(now);
-    updateDrawingArea(area.get(), block.label, block.size);
+    updateDrawingArea(area.get(), block.label, block.size, block.cursor);
 }
 
 std::optional<double> takeSize(BlockReader& reader, const char* name, double least, double most, const char* range) {
@@ -76,9 +98,19 @@ std::shared_ptr<Block> readArea(BlockReader& reader) {
     area->label = reader.source.takeText("label", MAX_LABEL, false).value_or("");
     area->size.height = takeSize(reader, "height", 20, 2000, "20 to 2000");
     area->size.aspect = takeSize(reader, "aspect", 0.1, 10, "0.1 to 10");
-    area->painter = reader.source.takePainter("draw");
+    if (const auto* cursor = reader.takeName("cursor", CURSORS)) {
+        area->cursor = cursor->css;
+    }
+    area->painter = reader.source.takePainter();
     if (area->size.height && area->size.aspect) {
         BlockReader::fail("\"height\" or \"aspect\", not both");
+    }
+    if (area->painter && !area->painter->has(AreaHandler::PRESS)) {
+        for (const auto& entry: NEED_PRESS) {
+            if (area->painter->has(entry.handler)) {
+                BlockReader::fail(std::string("\"") + entry.name + "\" needs \"press\"");
+            }
+        }
     }
     reader.require(reader.hasOwnId, "needs an \"id\"");
     reader.require(!area->label.empty(), "needs a \"label\", which a screen reader says");

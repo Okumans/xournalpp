@@ -372,6 +372,11 @@ Changes of the Okumans/xournalpp fork:
 * Long documents open faster and need less memory: the sidebar makes page previews
   only for the pages in and near its visible part. With the Tab key the page list
   is entered at the current page
+* For plugin authors: `drawing` blocks in panels accept pointer, pen, touch, hover
+  and zoom input (`press`, `move`, `release`, `cancel`, `hover`, `zoom`) and a
+  `cursor`. Events include `width` and `height` of the area, drags survive
+  `setContent`, `press`/`move`/`hover` may return items painted over the drawing,
+  and the plain wheel always scrolls the panel
 
 ## 1.3.8
 

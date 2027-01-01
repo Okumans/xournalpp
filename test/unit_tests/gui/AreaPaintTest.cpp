@@ -311,4 +311,21 @@ TEST(AreaPaint, everyNamedColorCanBeSeenOnThePanel) {
     }
 }
 
+TEST(AreaPaint, overlayPaintsOnlyClippedBox) {
+    const auto drawing = made({box(30, 40, 10, 12)});
+    const auto painted = xoj::blocks::paintOverlay(*drawing, 200, 150, 2.0);
+    ASSERT_TRUE(painted.pixels);
+    EXPECT_GE(painted.x, 28);
+    EXPECT_LE(painted.x, 30);
+    EXPECT_GE(painted.y, 38);
+    EXPECT_LE(painted.y, 40);
+    EXPECT_LE(painted.width, 16);
+    EXPECT_LE(painted.height, 18);
+    EXPECT_EQ(cairo_image_surface_get_width(painted.pixels.get()), painted.width * 2);
+    EXPECT_EQ(cairo_image_surface_get_height(painted.pixels.get()), painted.height * 2);
+    // An item completely outside the area produces no surface
+    const auto outside = made({box(300, 300, 10, 10)});
+    EXPECT_FALSE(xoj::blocks::paintOverlay(*outside, 200, 150, 1.0).pixels);
+}
+
 }  // namespace
