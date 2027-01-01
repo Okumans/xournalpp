@@ -26,6 +26,7 @@
 #include "filesystem.h"
 
 using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 namespace {
 
@@ -158,7 +159,8 @@ void escape(GtkWindow* dialog) { g_signal_emit_by_name(dialog, "close"); }
 
 template <void (*close)(GtkWindow*)>
 void fromTheMainLoop(GtkWindow* dialog, GtkWindow*, GtkWidget*, GtkWidget*) {
-    g_idle_add_once(+[](gpointer d) { close(GTK_WINDOW(d)); }, dialog);
+    // A timeout, not an idle: an idle waits for as long as the window draws itself
+    g_timeout_add_once(0, +[](gpointer d) { close(GTK_WINDOW(d)); }, dialog);
 }
 template <void (*close)(GtkWindow*)>
 void fromOutside(GtkWindow* dialog, GtkWindow*, GtkWidget*, GtkWidget*) {
@@ -207,9 +209,8 @@ TEST_P(DialogButtonsClosed, leavesNoWindowBehind) {
     g_object_set_data_full(G_OBJECT(dialog), "freed", &freed, +[](gpointer d) { *static_cast<bool*>(d) = true; });
 
     way.close(dialog, parent, box, button);
-    runMainLoop(500);
 
-    EXPECT_TRUE(freed);
+    EXPECT_TRUE(waitFor([&] { return freed; }));
     if (std::string(way.name) != "parentDestroyed") {
         EXPECT_EQ(windows(), before + 1);
         gtk_window_destroy(parent);
