@@ -95,7 +95,7 @@ void addHandleMethods(lua_State* L, const char* metatable, const char* prefix,
 /// Adds the MISSING_FUNCTIONS to the table on top of the stack
 template <size_t... I>
 void addMissingFunctions(lua_State* L, std::index_sequence<I...>) {
-    ((pushGuarded(L, applib_missing<I>), lua_setfield(L, -2, MISSING_FUNCTIONS[I].name)), ...);
+    ((pushReader(L, applib_missing<I>), lua_setfield(L, -2, MISSING_FUNCTIONS[I].name)), ...);
 }
 
 }  // namespace

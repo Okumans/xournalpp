@@ -68,6 +68,10 @@ void ScriptPainter::note(const std::string& message) const {
     }
 }
 
+bool ScriptPainter::whenFree(std::function<void()> fn) const {
+    return !owner.expired() && plugin.callWhenFree(std::move(fn));
+}
+
 std::optional<blocks::AreaDrawn> ScriptPainter::draw(const blocks::AreaLook& look) const {
     blocks::AreaDrawn drawn;
     if (owner.expired()) {
@@ -118,7 +122,6 @@ std::optional<blocks::AreaDrawn> ScriptPainter::draw(const blocks::AreaLook& loo
     if (!ok) {
         drawn.drawing.reset();
         drawn.error = problem.empty() ? std::string("draw could not be run") : problem;
-        note(drawn.error);
     }
     return drawn;
 }

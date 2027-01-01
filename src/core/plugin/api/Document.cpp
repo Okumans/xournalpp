@@ -622,13 +622,13 @@ void openHandle(lua_State* L) {
     // The functions are there already. They are asked first, and then the fields
     lua_getfield(L, -1, "__index");
     lua_setfield(L, -2, "__methods");
-    pushGuarded(L, applib_index<Id>);
+    pushReader(L, applib_index<Id>);
     lua_setfield(L, -2, "__index");
     pushGuarded(L, applib_newindex<Id>);
     lua_setfield(L, -2, "__newindex");
-    pushGuarded(L, applib_equal<Id>);
+    pushReader(L, applib_equal<Id>);
     lua_setfield(L, -2, "__eq");
-    pushGuarded(L, applib_toString<Id>);
+    pushReader(L, applib_toString<Id>);
     lua_setfield(L, -2, "__tostring");
     lua_pop(L, 1);
 }
@@ -717,7 +717,7 @@ auto xoj::plugin::api::toDocumentTarget(lua_State* L, int index) -> DocumentTarg
 
 void xoj::plugin::api::openDocumentFields(lua_State* L) {
     lua_createtable(L, 0, 2);
-    pushGuarded(L, applib_moduleIndex);
+    pushReader(L, applib_moduleIndex);
     lua_setfield(L, -2, "__index");
     pushGuarded(L, applib_moduleNewIndex);
     lua_setfield(L, -2, "__newindex");

@@ -267,7 +267,7 @@ static int addElements(lua_State* L, Control* control, const char* key, const ch
     //  2 = array of tables
 
     bool read_ok = false;
-    pushGuarded(L, readElements);
+    pushReader(L, readElements);
     {
         ElementBatch batch{control, read, {}};
         lua_pushlightuserdata(L, &batch);

@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <adwaita.h>
@@ -69,6 +70,8 @@ protected:
         area::setAreaScale(0);
         area::setKeepUnseen(std::chrono::seconds(10));
         area::setMaxTextureBytes(xoj::blocks::MAX_TEXTURE_BYTES);
+        area::setNoThreads(false);
+        area::setHighContrast(false);
         adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_DEFAULT);
         runMainLoop(20);
     }
@@ -137,7 +140,72 @@ protected:
     }
 
     std::shared_ptr<Gate> gate;
+
+    /// How many nodes of the kind the area puts on the screen
+    int nodes(GskRenderNodeType kind) const {
+        GtkSnapshot* snapshot = gtk_snapshot_new();
+        GtkWidget* w = drawing();
+        GTK_WIDGET_GET_CLASS(w)->snapshot(w, snapshot);
+        GskRenderNode* root = gtk_snapshot_free_to_node(snapshot);
+        if (!root) {
+            return 0;
+        }
+        const int n = countNodes(root, kind);
+        gsk_render_node_unref(root);
+        return n;
+    }
+    static int countNodes(GskRenderNode* node, GskRenderNodeType kind) {
+        int n = gsk_render_node_get_node_type(node) == kind;
+        switch (gsk_render_node_get_node_type(node)) {
+            case GSK_CONTAINER_NODE:
+                for (guint i = 0; i < gsk_container_node_get_n_children(node); ++i) {
+                    n += countNodes(gsk_container_node_get_child(node, i), kind);
+                }
+                break;
+            case GSK_TRANSFORM_NODE:
+                n += countNodes(gsk_transform_node_get_child(node), kind);
+                break;
+            case GSK_CLIP_NODE:
+                n += countNodes(gsk_clip_node_get_child(node), kind);
+                break;
+            default:
+                break;
+        }
+        return n;
+    }
+    gint64 frame() const {
+        return gdk_frame_clock_get_frame_counter(gtk_widget_get_frame_clock(GTK_WIDGET(gtkWindow())));
+    }
 };
+
+/// Takes away the window of its own area while it draws
+struct Destroying: xoj::blocks::AreaPainter {
+    mutable GtkWindow* window = nullptr;
+    std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
+        gtk_window_destroy(std::exchange(window, nullptr));
+        return xoj::blocks::AreaDrawn{};
+    }
+    std::shared_ptr<std::atomic<size_t>> textureBytes() const override {
+        return std::make_shared<std::atomic<size_t>>(0);
+    }
+    void note(const std::string&) const override {}
+};
+
+TEST_F(PluginDrawing, anAreaMayGoWhileItIsDrawn) {
+    startDrawing("{kind = 'label', text = 'x'}");
+    auto painter = std::make_shared<Destroying>();
+    auto state = std::make_shared<xoj::blocks::AreaState>();
+    state->painter = painter;
+    GtkWidget* window = gtk_window_new();
+    painter->window = GTK_WINDOW(window);
+    GtkWidget* made = xoj::blocks::newDrawingArea(state);
+    xoj::blocks::updateDrawingArea(made, "x", {100, std::nullopt});
+    gtk_window_set_child(GTK_WINDOW(window), made);
+    const size_t before = area::countAreas();
+    gtk_window_present(GTK_WINDOW(window));
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return area::countAreas() == before - 1; }, 5));
+    runMainLoop(100);
+}
 
 /// A drawing which is not cheap, so that it is painted beside the main thread
 const char* const GRADIENT = R"LUA(
@@ -264,7 +332,7 @@ TEST_F(PluginDrawing, anErrorIsShownInPlaceAndNotRepeated) {
     theme(false);
     pause();
     theme(true);
-    gtk_window_set_default_size(gtkWindow(), 1100, 600);
+    gtk_widget_set_size_request(drawing(), -1, 130);
     pause();
     EXPECT_EQ(output(), Lines{"draw"});
     EXPECT_TRUE(messageDialogs().empty()) << "no box";
@@ -471,18 +539,270 @@ TEST_F(PluginDrawing, theAreasOfOnePluginShareALimitOfPixels) {
     EXPECT_EQ(error(0), "");
 }
 
-TEST_F(PluginDrawing, onlySoManyArePaintedAtOnce) {
+TEST_F(PluginDrawing, onePluginPaintsTwoAtOnce) {
     holdPaintings();
     std::string content;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 5; ++i) {
         content += "{kind = 'drawing', id = 'g" + std::to_string(i) + "', label = 'Graph', height = 30, draw = slow},";
     }
     startDrawing(content, GRADIENT);
-    ASSERT_TRUE(xoj::test::waitFor([&]() { return gate->arrived == 4; }, 5));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gate->arrived == 2; }, 5));
     pause();
-    EXPECT_EQ(gate->arrived, 4);
+    EXPECT_EQ(gate->arrived, 2);
     gate->release();
-    EXPECT_TRUE(xoj::test::waitFor([&]() { return gate->arrived == 6 && area::areaTexture(drawing(5)); }, 5));
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return gate->arrived == 5 && area::areaTexture(drawing(4)); }, 5));
+}
+
+TEST_F(PluginDrawing, whatIsPaintedIsPutOnTheScreen) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}");
+    ASSERT_TRUE(shows(0xffff0000));
+    EXPECT_EQ(nodes(GSK_TEXTURE_NODE), 1);
+}
+
+TEST_F(PluginDrawing, anotherSizeDrawsAgain) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}");
+    ASSERT_TRUE(shows(0xffff0000));
+    gtk_widget_set_size_request(drawing(), -1, 150);
+    EXPECT_TRUE(xoj::test::waitFor(
+            [&]() {
+                return area::areaTexture(drawing()) && gdk_texture_get_height(area::areaTexture(drawing())) ==
+                                                               150 * gtk_widget_get_scale_factor(drawing());
+            },
+            5));
+    EXPECT_EQ(calls(), 2U);
+}
+
+TEST_F(PluginDrawing, theAspectIsWidthByHeight) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', aspect = 2, draw = red}");
+    ASSERT_TRUE(shows(0xffff0000));
+    EXPECT_NEAR(gtk_widget_get_height(drawing()), gtk_widget_get_width(drawing()) / 2.0, 1);
+}
+
+TEST_F(PluginDrawing, theWordsAreToldToAScreenReader) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}");
+    ASSERT_TRUE(shows(0xffff0000));
+    char* wrong = gtk_test_accessible_check_property(GTK_ACCESSIBLE(drawing()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                                     "a red box");
+    EXPECT_EQ(wrong, nullptr) << wrong;
+    g_free(wrong);
+}
+
+TEST_F(PluginDrawing, highContrastIsTold) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = function(a)\n"
+                 "  report('draw ' .. tostring(a.highContrast)) return {} end}",
+                 "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
+    pause();
+    area::setHighContrast(true);
+    run("again");
+    pause();
+    EXPECT_EQ(output(), (Lines{"draw false", "draw true"}));
+}
+
+TEST_F(PluginDrawing, pixelsOfAnotherPanelGiveWayToOneInSight) {
+    startDrawing("{kind = 'drawing', id = 'a', label = 'A', height = 100, draw = red}",
+                 "local q = xoj.panels.add{id = 'q', label = 'Q', icon = 'view-list-symbolic'}\n"
+                 "q:setContent{ {kind = 'drawing', id = 'b', label = 'B', height = 100, draw = red} }");
+    ASSERT_TRUE(shows(0xffff0000));
+    const size_t one = area::claimedBytes();
+    ASSERT_GT(one, 0U);
+    area::setMaxTextureBytes(one * 3 / 2);
+    openPanel("calltest.q");
+    pause();
+    EXPECT_EQ(area::claimedBytes(), one) << "those of the area out of sight are let go";
+    EXPECT_EQ(error(0), "");
+    EXPECT_EQ(error(1), "");
+}
+
+TEST_F(PluginDrawing, anAreaOutOfSightLetsGoOfWhatItCounts) {
+    area::setKeepUnseen(std::chrono::milliseconds(50));
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}");
+    ASSERT_TRUE(shows(0xffff0000));
+    EXPECT_GT(area::claimedBytes(), 0U);
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    pause();
+    EXPECT_EQ(area::claimedBytes(), 0U);
+}
+
+TEST_F(PluginDrawing, anAreaWithoutRoomIsPaintedWhenThereIsSome) {
+    startDrawing("{kind = 'drawing', id = 'a', label = 'A', height = 100, draw = red}",
+                 "local function two(height) panel:setContent{\n"
+                 "  {kind = 'drawing', id = 'a', label = 'A', height = height, draw = red},\n"
+                 "  {kind = 'drawing', id = 'b', label = 'B', height = 100, draw = red}} end\n"
+                 "xoj.commands.add{id = 'two', label = 'Two', run = function() two(100) end}\n"
+                 "xoj.commands.add{id = 'less', label = 'Less', run = function() two(30) end}");
+    ASSERT_TRUE(shows(0xffff0000));
+    area::setMaxTextureBytes(area::claimedBytes() * 3 / 2);
+    run("two");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !error(1).empty(); }, 5));
+    EXPECT_EQ(error(1), "The drawings of this plugin take too much memory.");
+    EXPECT_EQ(error(0), "");
+    run("less");
+    EXPECT_TRUE(shows(0xffff0000, 1)) << error(1);
+    EXPECT_EQ(error(1), "");
+}
+
+TEST_F(PluginDrawing, anAreaJustBelowWhatIsSeenHasItsPicture) {
+    startDrawing("{kind = 'label', text = ('line\\n'):rep(200)},\n"
+                 "{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red},\n"
+                 "{kind = 'label', text = ('line\\n'):rep(200)}");
+    pause();
+    EXPECT_EQ(calls(), 0U);
+    GtkWidget* scroller = gtk_widget_get_ancestor(drawing(), GTK_TYPE_SCROLLED_WINDOW);
+    ASSERT_TRUE(scroller);
+    GtkAdjustment* down = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+    graphene_rect_t at;
+    ASSERT_TRUE(gtk_widget_compute_bounds(drawing(), scroller, &at));
+    const double seen = gtk_widget_get_height(scroller);
+    // Its upper edge a quarter of the view below what is seen
+    gtk_adjustment_set_value(down, gtk_adjustment_get_value(down) + at.origin.y - seen * 5 / 4);
+    EXPECT_TRUE(shows(0xffff0000));
+}
+
+TEST_F(PluginDrawing, drawsAtMostOnceAFrame) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}",
+                 "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
+    ASSERT_TRUE(shows(0xffff0000));
+    pause();
+    const size_t before = calls();
+    const gint64 from = frame();
+    for (int i = 0; i < 2000; ++i) {
+        control->getCommands().run("calltest.again");
+        g_main_context_iteration(nullptr, false);
+    }
+    const size_t drawn = calls() - before;
+    const auto frames = static_cast<size_t>(frame() - from);
+    EXPECT_LE(drawn, frames + 1) << "frames: " << frames;
+    EXPECT_GT(drawn, 0U);
+}
+
+TEST_F(PluginDrawing, anotherScaleOfTheSurfacePaintsAgain) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}");
+    ASSERT_TRUE(shows(0xffff0000));
+    pause();
+    area::setAreaScale(2);
+    g_object_notify(G_OBJECT(gtk_native_get_surface(GTK_NATIVE(gtkWindow()))), "scale");
+    EXPECT_TRUE(xoj::test::waitFor(
+            [&]() {
+                return area::areaTexture(drawing()) && gdk_texture_get_height(area::areaTexture(drawing())) == 200;
+            },
+            5));
+}
+
+TEST_F(PluginDrawing, aDrawingWantedWhileTheAppIsBusyComesAfterwards) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}",
+                 "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
+    ASSERT_TRUE(shows(0xffff0000));
+    pause();
+    control->getCommands().run("calltest.again");
+    control->block("test");
+    pause();
+    EXPECT_EQ(calls(), 1U);
+    control->unblock("test");
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return calls() == 2; }, 5));
+}
+
+TEST_F(PluginDrawing, theSameErrorIsWrittenToTheLogOnce) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = function()\n"
+                 "  report('draw') error('bad') end}",
+                 "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !error().empty(); }, 5));
+    int messages = 0;
+    const auto old = g_log_set_default_handler(
+            +[](const gchar*, GLogLevelFlags, const gchar* m, gpointer n) {
+                *static_cast<int*>(n) += m && std::string(m).find("drawing \"Graph\"") != std::string::npos;
+            },
+            &messages);
+    for (int i = 0; i < 3; ++i) {
+        run("again");
+        pause();
+    }
+    g_log_set_default_handler(old, nullptr);
+    EXPECT_EQ(output().size(), 4U);
+    EXPECT_EQ(messages, 0);
+}
+
+TEST_F(PluginDrawing, anErrorHasATitleAndALowAreaOneLine) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = function() error('bad') end}");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !error().empty(); }, 5));
+    EXPECT_EQ(nodes(GSK_TEXT_NODE), 2) << "title and reason";
+    gtk_widget_set_size_request(drawing(), -1, 20);
+    gtk_widget_set_vexpand(drawing(), false);
+    gtk_widget_set_valign(drawing(), GTK_ALIGN_START);
+    EXPECT_NE(gtk_widget_get_tooltip_text(drawing()), nullptr);
+}
+
+TEST_F(PluginDrawing, aPaintingWhichWasGivenUpIsNotShown) {
+    area::setPaintBudget(std::chrono::milliseconds(300));
+    holdPaintings();
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = slow}", GRADIENT);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !error().empty(); }, 5));
+    area::setPaintBudget(std::chrono::seconds(5));
+    gate->release();
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !area::areaIsPainting(drawing()); }, 5));
+    pause();
+    EXPECT_EQ(area::areaTexture(drawing()), nullptr);
+    EXPECT_FALSE(error().empty());
+}
+
+TEST_F(PluginDrawing, withoutAThreadTheAreaSaysSo) {
+    area::setNoThreads(true);
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = slow}", GRADIENT);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !error().empty(); }, 5));
+    EXPECT_EQ(error(), "It cannot be painted: no thread can be started.");
+    EXPECT_EQ(xoj::blocks::countPaintingsBeside(), 0U);
+}
+
+TEST_F(PluginDrawing, theFontOfTheAreaDoesNotStayAfterDraw) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = function()\n"
+                 "  report('inside') return {} end}",
+                 "local function size() local w, h = xoj.textSize('Wide words') return w .. ' ' .. h end\n"
+                 "BEFORE = size()\n"
+                 "xoj.commands.add{id = 'after', label = 'After', run = function() report(tostring(size() == BEFORE)) "
+                 "end}");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !output().empty(); }, 5));
+    run("after");
+    EXPECT_EQ(output(), (Lines{"inside", "true"}));
+}
+
+TEST_F(PluginDrawing, aPictureCannotCallBackFromDraw) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = function()\n"
+                 "  report(select(2, pcall(xoj.image, 'no.png', { onReady = function() end })))\n"
+                 "  return {} end}");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !output().empty(); }, 5));
+    EXPECT_NE(output()[0].find("\"onReady\" cannot be used while a drawing is drawn"), std::string::npos)
+            << output()[0];
+}
+
+/// Every function which a script can reach: one which is allowed in draw is listed here, after it was read
+TEST_F(PluginDrawing, whichFunctionsDrawCanCall) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 50, draw = function()\n"
+                 "  if DONE then return end\n"
+                 "  DONE = true\n"
+                 "  local seen, allowed = {}, {}\n"
+                 "  local function look(t, path)\n"
+                 "    if seen[t] then return end\n"
+                 "    seen[t] = true\n"
+                 "    for k, f in pairs(t) do\n"
+                 "      if type(f) == 'table' and k == '__index' then look(f, path)\n"
+                 "      elseif type(f) == 'table' and type(k) == 'string' then look(f, path .. '.' .. k)\n"
+                 "      elseif type(f) == 'function' then\n"
+                 "        local ok, e = pcall(f)\n"
+                 "        if ok or not tostring(e):find('while a drawing is drawn', 1, true) then\n"
+                 "          allowed[#allowed + 1] = path .. '.' .. tostring(k) end\n"
+                 "      end\n"
+                 "    end\n"
+                 "  end\n"
+                 "  look(app, 'app') look(xoj, 'xoj')\n"
+                 "  local p = xoj.document.page(1)\n"
+                 "  look(getmetatable(p), 'Page') look(getmetatable(panel), 'Panel')\n"
+                 "  look(getmetatable(p:layer(1)), 'Layer')\n"
+                 "  table.sort(allowed)\n"
+                 "  for _, name in ipairs(allowed) do report(name) end\n"
+                 "  report('end') return {} end}",
+                 "", "permissions=files,edit,processes\n");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !output().empty() && output().back() == "end"; }, 5)) << error();
+    const Lines WANTED = {"end"};
+    EXPECT_EQ(output(), WANTED);
 }
 
 /// The example of the guide is drawn without an error

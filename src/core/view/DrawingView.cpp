@@ -278,10 +278,24 @@ bool paintPathItem(cairo_t* cr, const DrawingItem& item, double scale, const std
         fewer = thinned(cr, item.path, 2 * scale);
         path = &fewer;
     }
-    if (item.stroke && item.stroke->alpha == 0xff && !item.fill && !item.gradient && path->size() > PIECE) {
+    const bool lineOnly = item.stroke && !item.fill && !item.gradient && path->size() > PIECE;
+    if (lineOnly && item.stroke->alpha == 0xff) {
         setColour(cr, *item.stroke);
         cairo_set_line_width(cr, item.width);
         return strokeInPieces(cr, *path, goOn);
+    }
+    // A line which lets through what is below it is stroked opaque on its own first, so that the pieces do not add up.
+    // Not where lines are kept as lines
+    if (lineOnly && scale > 0) {
+        cairo_push_group(cr);
+        Color opaque = *item.stroke;
+        opaque.alpha = 0xff;
+        setColour(cr, opaque);
+        cairo_set_line_width(cr, item.width);
+        const bool finished = strokeInPieces(cr, *path, goOn);
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, item.stroke->alpha / 255.0);
+        return finished;
     }
     appendPath(cr, *path);
     paintPath(cr, item);

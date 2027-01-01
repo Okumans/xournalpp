@@ -456,17 +456,24 @@ after `label`. `a` has `width`, `height`, `font` (`{name, size}`, that of the pa
 `reducedMotion`. A `text` without a font, and `xoj.textSize` without one, use that font.
 
 **When it is called.** Before the area is shown, after `panel:redraw(id)` or `setContent`, and when its size, the theme,
-the accent color or the text size change. Never for an area which is not in sight, and at most once per frame. So keep
-the values in your script, change them, and call `panel:redraw("chart")`.
+the accent color or the text size change. Never for an area which is far out of sight or in a minimized window, and at
+most once per frame. An area just above or below what is in sight is drawn too, so that it is there when scrolled to.
+While a job of the plugin runs, `draw` does not run, also not between its slices: it is called when the job ends. So
+keep the values in your script, change them, and call `panel:redraw("chart")`.
 
 **Colors** may be `0xRRGGBB` or a name: `"text"`, `"dimmed"`, `"line"`, `"panel"`, and the hues of the labels. The names
 follow the theme.
 
-**What `draw` may do.** It only reads and draws: everything which changes the panel, the document or the app, or asks the
-user, is an error. It has 50 ms. One area has at most 4000 items, 160 of them with a gradient, and 20,000 points and
-steps. A drawing which takes more than 2 seconds to paint is given up. The drawings of one plugin share 64 MiB of memory.
-An error, and a drawing which is given up, are shown in the area; `draw` is called again after the next `redraw` or
-`setContent`.
+**What `draw` may do.** It only reads and draws: every function of the app which changes the panel, the document or the
+app, or asks the user, is an error. The rule is about the functions of the app: Lua's `io` and `os` are not for `draw`
+either. It has 50 ms. One area has at most 4000 items, 160 of them with a gradient, and 20,000 points and steps. A
+drawing which takes more than 2 seconds to paint is given up. The drawings of one plugin share 64 MiB of memory: one
+which has no room is painted when there is some again. An error, and a drawing which is given up, are shown in the area;
+`draw` is called again after the next `redraw` or `setContent`.
+
+**Pictures** are loaded with `xoj.image` at the top of the script, not in `draw`: `onReady` cannot be given there, and
+loading them is not counted against the memory of the drawings. A finalizer (`__gc`) may run while `draw` does, and what
+it calls of the app is refused then.
 
 ## Headings
 

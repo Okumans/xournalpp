@@ -31,6 +31,7 @@
 #include "control/settings/SettingsEnums.h"  // for ICON_THEME_COLOR, ICON_T...
 #include "control/xojfile/LoadHandler.h"     // for LoadHandler
 #include "control/xojfile/SaveHandler.h"     // for SaveHandler
+#include "gui/blocks/AreaPaint.h"  // for endPaintings
 #include "gui/GladeSearchpath.h"             // for GladeSearchpath
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/StartGtk.h"                    // for initGtkWithoutDesktopTheme
@@ -647,6 +648,7 @@ void XournalMain::initLocalisation() {
 
 void XournalMain::waitForThreads() {
     xoj::util::LeavableThread::joinLeft();
+    xoj::blocks::endPaintings();
     xoj::popplerapi::finishReleases();  // Those of the threads too
 }
 

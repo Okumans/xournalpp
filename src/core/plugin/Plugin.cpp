@@ -938,6 +938,17 @@ bool Plugin::isFreeForCallbacks() const {
     return !job && !control->isBlocked() && !clock.isRunning() && !(win && win->getXournal()->hasActiveInput());
 }
 
+bool Plugin::callWhenFree(std::function<void()> fn) {
+    if (job) {
+        afterJob.push_back(bind(std::move(fn)));
+    } else if (control->isBlocked()) {
+        control->runWhenUnblocked(bind(std::move(fn)));
+    } else {
+        return false;
+    }
+    return true;
+}
+
 void Plugin::retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn) {
     if (control->isBlocked()) {
         control->runWhenUnblocked(bind(std::move(fn)));
@@ -1284,6 +1295,10 @@ bool Plugin::startJob(PluginJob request) {
         if (memory.getUsed() > before + MAX_JOB_GARBAGE) {
             collector.begin();
             scheduleCollection();
+        }
+        // Nothing of these runs the script here
+        for (const auto& waiting: std::exchange(afterJob, {})) {
+            waiting();
         }
         if (done) {
             done(end, message);

@@ -2,7 +2,7 @@
 
 #include <algorithm>  // for find, clamp, max
 #include <cmath>      // for ceil, round
-#include <utility>    // for move
+#include <utility>    // for move, exchange
 #include <vector>     // for vector
 
 #include <adwaita.h>
@@ -28,6 +28,8 @@ constexpr auto SLOW = std::chrono::milliseconds(16);
 std::chrono::milliseconds keepUnseen{10000};
 double scaleForTests = 0;
 size_t maxTextureBytes = MAX_TEXTURE_BYTES;
+bool highContrastForTests = false;
+constexpr int SHORTEST_ERROR = 48;  ///< Below it the title and the reason are one line
 
 /// Bytes counted against the limit of their owner while this is there
 class Claim {
@@ -39,8 +41,7 @@ public:
     Claim(const Claim&) = delete;
     Claim& operator=(const Claim&) = delete;
 
-private:
-    std::shared_ptr<std::atomic<size_t>> total;
+    const std::shared_ptr<std::atomic<size_t>> total;
     const size_t bytes;
 };
 
@@ -78,6 +79,7 @@ public:
         }
         giveUpPainting();
         std::erase(areas(), this);
+        release();
     }
 
     void update(const std::string& label, const AreaSize& newSize) {
@@ -91,15 +93,18 @@ public:
         poke();
     }
 
-    /// Before GTK draws the next frame
+    /**
+     * Looks at the area in the next frame, once it is laid out: however often this is asked, that is once a frame. An
+     * area which is not mapped, or whose window gets no frames, waits until it is or does.
+     */
     void poke() {
-        if (!idle) {
-            idle = g_idle_add_full(
-                    G_PRIORITY_HIGH_IDLE,
-                    +[](gpointer d) -> gboolean {
-                        auto* self = static_cast<Area*>(d);
-                        self->idle.consume();
-                        self->run();
+        pending = true;
+        if (!tick && gtk_widget_get_mapped(widget)) {
+            tick = gtk_widget_add_tick_callback(
+                    widget,
+                    +[](GtkWidget*, GdkFrameClock* clock, gpointer d) -> gboolean {
+                        static_cast<Area*>(d)->tick = 0;
+                        gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_LAYOUT);
                         return G_SOURCE_REMOVE;
                     },
                     this, nullptr);
@@ -129,7 +134,7 @@ public:
         const float height = static_cast<float>(gtk_widget_get_height(widget));
         const graphene_rect_t all = GRAPHENE_RECT_INIT(0, 0, width, height);
         gtk_snapshot_push_clip(snapshot, &all);
-        if (state->failed) {
+        if (showsError()) {
             showError(snapshot, static_cast<int>(width));
         } else if (texture) {
             // Never scaled to another size: scaled text looks broken
@@ -150,51 +155,99 @@ public:
         unseen();
     }
 
-    GdkTexture* shownTexture() const { return state->failed ? nullptr : texture.get(); }
-    std::string shownError() const { return state->failed ? state->error : std::string(); }
+    GdkTexture* shownTexture() const { return showsError() ? nullptr : texture.get(); }
+    std::string shownError() const { return showsError() ? state->error : std::string(); }
     bool isPainting() const { return painting != nullptr; }
+    size_t claimed() const { return claim ? claim->bytes : 0; }
 
 private:
+    bool showsError() const { return state->failed || state->noRoom; }
+
     void listen(GObject* from, const char* signal) {
-        signals.emplace_back(
-                xoj::util::GObjectSPtr<GObject>(from, xoj::util::ref),
-                g_signal_connect_swapped(from, signal, G_CALLBACK(+[](Area* self) { self->poke(); }), this));
+        signals.emplace_back(xoj::util::GObjectSPtr<GObject>(from, xoj::util::ref),
+                             g_signal_connect_swapped(from, signal, G_CALLBACK(+[](Area* self) { self->poke(); }),
+                                                      this));
     }
 
     /**
      * An area comes into sight and goes out of it by scrolling, by a tab which slides in, by anything above it which
-     * changes its place without its size: none of these says anything to the area. Each of them paints a frame.
+     * changes its place without its size: none of these says anything to the area. Each of them lays out a frame.
      */
     void watch() {
         unwatch();
         if (GdkFrameClock* clock = gtk_widget_get_frame_clock(widget)) {
             frameClock = xoj::util::GObjectSPtr<GdkFrameClock>(clock, xoj::util::ref);
-            frameSignal = g_signal_connect_swapped(clock, "after-paint", G_CALLBACK(+[](Area* self) {
-                                                       if (self->isInSight() != self->wasInSight) {
-                                                           self->poke();
-                                                       }
-                                                   }),
-                                                   this);
+            // After GTK's own handler: the sizes and places are those of this frame, which is painted afterwards
+            layoutSignal = g_signal_connect_data(clock, "layout", G_CALLBACK(+[](GdkFrameClock*, Area* self) {
+                                                     self->afterLayout();
+                                                 }),
+                                                 this, nullptr, G_CONNECT_AFTER);
+        }
+        GtkNative* native = gtk_widget_get_native(widget);
+        if (GdkSurface* s = native ? gtk_native_get_surface(native) : nullptr) {
+            // A fractional scale changes while scale-factor, a whole number, stays
+            surface = xoj::util::GObjectSPtr<GdkSurface>(s, xoj::util::ref);
+            scaleSignal = g_signal_connect_swapped(s, "notify::scale",
+                                                   G_CALLBACK(+[](Area* self) { self->poke(); }), this);
         }
     }
     void unwatch() {
-        if (frameSignal) {
-            g_signal_handler_disconnect(frameClock.get(), frameSignal);
-            frameSignal = 0;
+        if (tick) {
+            gtk_widget_remove_tick_callback(widget, tick);
+            tick = 0;
+        }
+        if (layoutSignal) {
+            g_signal_handler_disconnect(frameClock.get(), layoutSignal);
+            layoutSignal = 0;
             frameClock.reset();
+        }
+        if (scaleSignal) {
+            g_signal_handler_disconnect(surface.get(), scaleSignal);
+            scaleSignal = 0;
+            surface.reset();
         }
         wasInSight = false;
     }
 
+    void afterLayout() {
+        const gint64 frame = gdk_frame_clock_get_frame_counter(frameClock.get());
+        if (frame == ranInFrame) {
+            if (pending) {
+                poke();
+            }
+        } else if (pending || isInSight() != wasInSight) {
+            ranInFrame = frame;
+            pending = false;
+            run();  // The area may be gone afterwards
+        }
+    }
+
+    /// Whether the window is where nobody sees it
+    bool isWindowAway() const {
+        GtkNative* native = gtk_widget_get_native(widget);
+        GdkSurface* s = native ? gtk_native_get_surface(native) : nullptr;
+        if (!s || !GDK_IS_TOPLEVEL(s)) {
+            return false;
+        }
+        int away = GDK_TOPLEVEL_STATE_MINIMIZED;
+#if GTK_CHECK_VERSION(4, 12, 0)
+        away |= GDK_TOPLEVEL_STATE_SUSPENDED;
+#endif
+        return gdk_toplevel_get_state(GDK_TOPLEVEL(s)) & away;
+    }
+
     bool isInSight() const {
-        if (!gtk_widget_get_mapped(widget) || gtk_widget_get_width(widget) <= 0 || gtk_widget_get_height(widget) <= 0) {
+        if (!gtk_widget_get_mapped(widget) || gtk_widget_get_width(widget) <= 0 || gtk_widget_get_height(widget) <= 0 ||
+            isWindowAway()) {
             return false;
         }
         for (GtkWidget* w = gtk_widget_get_parent(widget); w; w = gtk_widget_get_parent(w)) {
             graphene_rect_t bounds;
             if (GTK_IS_SCROLLED_WINDOW(w) && gtk_widget_compute_bounds(widget, w, &bounds)) {
-                const graphene_rect_t view = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gtk_widget_get_width(w)),
-                                                                static_cast<float>(gtk_widget_get_height(w)));
+                // Half a view before it comes, so that it has its picture when it does
+                const auto high = static_cast<float>(gtk_widget_get_height(w));
+                const graphene_rect_t view =
+                        GRAPHENE_RECT_INIT(0, -high / 2, static_cast<float>(gtk_widget_get_width(w)), 2 * high);
                 if (!graphene_rect_intersection(&bounds, &view, nullptr)) {
                     return false;
                 }
@@ -233,13 +286,18 @@ private:
         pango_font_description_free(named);
         AdwStyleManager* style = adw_style_manager_get_default();
         look.dark = adw_style_manager_get_dark(style);
-        look.highContrast = adw_style_manager_get_high_contrast(style);
+        look.highContrast = highContrastForTests || adw_style_manager_get_high_contrast(style);
         look.reducedMotion = !animations;
         if (const auto accent = xoj::theme::systemAccentColor()) {
             look.accent = std::to_string(accent->red) + " " + std::to_string(accent->green) + " " +
                           std::to_string(accent->blue);
         }
         return look;
+    }
+
+    /// What of a look decides the colors
+    static std::string colorsOf(const AreaLook& look) {
+        return (look.dark ? "d" : "l") + std::string(look.highContrast ? "h" : "") + look.accent;
     }
 
     void run() {
@@ -249,13 +307,23 @@ private:
             return;
         }
         forget.cancel();
-        if (!state->painter || painting) {
-            return;  // What is wanted waits until the painting is over
+        if (!state->painter) {
+            return;
         }
         const AreaLook look = lookNow();
+        // A picture in the colors of before does not stay while another one is on its way
+        if (texture && colorsOf(look) != paintedColors) {
+            dropTexture();
+            gtk_widget_queue_draw(widget);
+        }
+        if (painting) {
+            return;  // What is wanted waits until the painting is over
+        }
         // A failed drawing is not tried again for another size or theme: only when it is wanted
         if (state->wanted || (!state->failed && state->look != look)) {
-            draw(look);
+            if (!draw(look)) {
+                return;
+            }
         }
         if (!state->failed && state->drawing &&
             (state->drawing != painted || screenScale() != textureScale || look.width != paintedWidth ||
@@ -264,26 +332,35 @@ private:
         }
     }
 
-    void draw(const AreaLook& look) {
+    /// @return false if the area is gone
+    bool draw(const AreaLook& look) {
         const auto painter = state->painter;
         const auto kept = state;
         const auto stillHere = alive.token();
         std::optional<AreaDrawn> drawn = painter->draw(look);
         if (!stillHere) {
-            return;
+            return false;
         }
         if (!drawn) {
-            later(ASK_AGAIN);
-            return;
+            if (!painter->whenFree(alive.bind([this]() { poke(); }))) {
+                later(ASK_AGAIN);
+            }
+            return true;
         }
         kept->wanted = false;
         kept->look = look;
         kept->failed = !drawn->error.empty();
+        kept->noRoom = false;
         kept->error = std::move(drawn->error);
         kept->drawing = std::move(drawn->drawing);
         kept->words = std::move(drawn->words);
         if (kept->failed || !kept->drawing) {
             dropTexture();
+        }
+        if (kept->failed) {
+            noteProblem(kept->error);
+        } else {
+            kept->noted.clear();
         }
         if (!kept->failed && kept->words.empty() && !kept->notedNoWords) {
             kept->notedNoWords = true;
@@ -291,6 +368,15 @@ private:
         }
         describe();
         gtk_widget_queue_draw(widget);
+        return true;
+    }
+
+    /// Once: a timer which draws again and again would fill the log
+    void noteProblem(const std::string& problem) {
+        if (problem != state->noted) {
+            state->noted = problem;
+            state->painter->note("drawing \"" + label + "\": " + problem);
+        }
     }
 
     void later(std::chrono::milliseconds wait) {
@@ -312,16 +398,62 @@ private:
         state->wanted = false;
         state->error = std::move(why);
         dropTexture();
+        noteProblem(state->error);
         describe();
+        gtk_widget_queue_draw(widget);
+    }
+
+    /// The drawing is kept, and painted when there is room
+    void haveNoRoom() {
+        dropTexture();
+        if (!state->noRoom) {
+            state->noRoom = true;
+            state->error = _("The drawings of this plugin take too much memory.");
+            noteProblem(state->error);
+            describe();
+        }
         gtk_widget_queue_draw(widget);
     }
 
     /// Pixels of the plugin which nobody sees go before something in sight does not get its own
     void freeUnseen(const std::shared_ptr<std::atomic<size_t>>& total) {
         for (Area* area: areas()) {
-            if (area != this && area->claimedFrom == total && !area->isInSight()) {
+            if (area != this && area->claim && area->claim->total == total && !area->isInSight()) {
                 area->dropTexture();
             }
+        }
+    }
+
+    /// Those which could not be painted for lack of room try again
+    static void wakeWithoutRoom() {
+        for (Area* area: areas()) {
+            if (area->state->noRoom) {
+                area->poke();
+            }
+        }
+    }
+    static void wakeWaitingForPlace() {
+        for (Area* area: areas()) {
+            if (std::exchange(area->waitingForPlace, false)) {
+                area->poke();
+            }
+        }
+    }
+
+    void release() {
+        if (claim) {
+            claim.reset();
+            wakeWithoutRoom();
+        }
+    }
+
+    /// Counts the pixels of the painting which starts instead of those which are shown
+    void claimFor(const std::shared_ptr<std::atomic<size_t>>& total, size_t bytes) {
+        const size_t before = claim ? claim->bytes : 0;
+        claim.reset();
+        claim = std::make_unique<Claim>(total, bytes);
+        if (bytes < before) {
+            wakeWithoutRoom();
         }
     }
 
@@ -330,94 +462,108 @@ private:
         const auto bytes = static_cast<size_t>(std::ceil(look.width * scale)) *
                            static_cast<size_t>(std::ceil(look.height * scale)) * 4;
         const auto total = state->painter->textureBytes();
-        // What is shown now is replaced, so it does not count
-        claim.reset();
-        if (*total + bytes > maxTextureBytes) {
+        // What is shown now is replaced, so it does not count. The old pixels are there until the new ones are, which
+        // is not counted either: the real use can be twice the limit for that long
+        const size_t own = claim && claim->total == total ? claim->bytes : 0;
+        const auto tooMuch = [&]() { return *total - own + bytes > maxTextureBytes; };
+        if (tooMuch()) {
             freeUnseen(total);
         }
-        if (*total + bytes > maxTextureBytes) {
-            fail(_("The drawings of this plugin take too much memory."));
+        if (tooMuch()) {
+            haveNoRoom();
             return;
         }
-        claimedFrom = total;
         auto job = std::make_shared<PaintJob>();
         job->drawing = state->drawing;
         job->width = look.width;
         job->height = look.height;
         job->scale = scale;
-        job->budget = paintBudget();
-        claim = std::make_unique<Claim>(total, bytes);
+        job->owner = total.get();
+        const std::string colors = colorsOf(look);
         if (isCheap(*state->drawing) && state->lastPaint <= PAINT_AT_ONCE) {
             job->budget = PAINT_AT_ONCE;
             paint(*job);
             if (job->pixels) {
-                show(*job);
+                claimFor(total, bytes);
+                show(*job, colors);
                 return;
             }
-            job->budget = paintBudget();
             state->lastPaint = PAINT_AT_ONCE * 2;  // not tried here again
         }
-        if (countPaintingsBeside() >= MOST_BESIDE) {
-            claim.reset();
-            later(ASK_AGAIN);
+        if (countPaintingsBeside() >= MOST_BESIDE || countPaintingsBeside(total.get()) >= MOST_BESIDE_OF_ONE) {
+            waitingForPlace = true;
             return;
         }
+        job->budget = paintBudget();
+        job->pixels.reset();
+        claimFor(total, bytes);
         painting = job;
         giveUp = g_timeout_add(
                 static_cast<guint>(job->budget.count()),
                 +[](gpointer d) -> gboolean {
                     auto* self = static_cast<Area*>(d);
                     self->giveUp.consume();
-                    // A single stroke cannot be stopped: the thread goes on with it, and nobody waits for it
+                    // A single fill cannot be stopped: the thread goes on with it, and nobody waits for it
                     self->painting->cancelled = true;
                     self->tooSlow();
                     return G_SOURCE_REMOVE;
                 },
                 this);
-        paintBeside(job, alive.bind([this, job]() {
+        auto mine = alive.bind([this, job, colors]() {
             painting = nullptr;
             giveUp.cancel();
             if (!job->cancelled) {
                 if (job->pixels) {
-                    show(*job);
+                    show(*job, colors);
+                } else if (job->noMemory) {
+                    fail(_("There is not enough memory to paint it."));
                 } else {
                     tooSlow();
                 }
             }
             poke();
-        }));
+        });
+        // Also if this area is gone: its place is free for another one
+        if (!paintBeside(job, [mine]() mutable {
+                mine();
+                wakeWaitingForPlace();
+            })) {
+            painting = nullptr;
+            giveUp.cancel();
+            fail(_("It cannot be painted: no thread can be started."));
+        }
     }
 
     void tooSlow() {
         state->lastPaint = paintBudget();
         char seconds[16];
         g_snprintf(seconds, sizeof(seconds), "%g", static_cast<double>(paintBudget().count()) / 1000);
-        const std::string why = FS(_F("Painting it takes longer than {1} seconds.") % seconds);
-        state->painter->note("drawing \"" + label + "\": " + why);
-        fail(why);
+        fail(FS(_F("Painting it takes longer than {1} seconds.") % seconds));
     }
 
-    void show(const PaintJob& job) {
+    void show(const PaintJob& job, const std::string& colors) {
         cairo_surface_t* surface = cairo_surface_reference(job.pixels.get());
         const int width = cairo_image_surface_get_width(surface);
         const int height = cairo_image_surface_get_height(surface);
         const int stride = cairo_image_surface_get_stride(surface);
-        const xoj::util::GObjectSPtr<GdkTexture> made = [&]() {
-            GBytes* bytes = g_bytes_new_with_free_func(
-                    cairo_image_surface_get_data(surface), static_cast<gsize>(stride) * height,
-                    +[](gpointer s) { cairo_surface_destroy(static_cast<cairo_surface_t*>(s)); }, surface);
-            xoj::util::GObjectSPtr<GdkTexture> texture(
-                    gdk_memory_texture_new(width, height, GDK_MEMORY_DEFAULT, bytes, static_cast<gsize>(stride)),
-                    xoj::util::adopt);
-            g_bytes_unref(bytes);
-            return texture;
-        }();
-        texture = made;
+        GBytes* bytes = g_bytes_new_with_free_func(
+                cairo_image_surface_get_data(surface), static_cast<gsize>(stride) * height,
+                +[](gpointer s) { cairo_surface_destroy(static_cast<cairo_surface_t*>(s)); }, surface);
+        texture = xoj::util::GObjectSPtr<GdkTexture>(
+                gdk_memory_texture_new(width, height, GDK_MEMORY_DEFAULT, bytes, static_cast<gsize>(stride)),
+                xoj::util::adopt);
+        g_bytes_unref(bytes);
         textureScale = job.scale;
         painted = job.drawing;
         paintedWidth = job.width;
         paintedHeight = job.height;
+        paintedColors = colors;
         state->lastPaint = job.took;
+        if (std::exchange(state->noRoom, false)) {
+            state->error.clear();
+            state->noted.clear();
+            describe();
+        }
         if (job.took > SLOW && !state->notedSlow) {
             state->notedSlow = true;
             state->painter->note("drawing \"" + label + "\" took " + std::to_string(job.took.count()) +
@@ -436,7 +582,7 @@ private:
     void dropTexture() {
         texture.reset();
         painted.reset();
-        claim.reset();
+        release();
     }
 
     void unseen() {
@@ -455,14 +601,20 @@ private:
 
     void showError(GtkSnapshot* snapshot, int width) const {
         const bool dark = adw_style_manager_get_dark(adw_style_manager_get_default());
+        const bool high = highContrastForTests ||
+                          adw_style_manager_get_high_contrast(adw_style_manager_get_default());
         const std::string title = FS(_F("“{1}” cannot be drawn.") % label);
+        const bool oneLine = gtk_widget_get_height(widget) < SHORTEST_ERROR;
         float y = 4;
         const auto text = [&](const std::string& words, const char* color) {
             const xoj::util::GObjectSPtr<PangoLayout> layout(gtk_widget_create_pango_layout(widget, words.c_str()),
                                                              xoj::util::adopt);
             pango_layout_set_width(layout.get(), std::max(width - 8, 1) * PANGO_SCALE);
             pango_layout_set_wrap(layout.get(), PANGO_WRAP_WORD_CHAR);
-            const GdkRGBA rgba = *namedColor(color, dark, false);
+            if (oneLine) {
+                pango_layout_set_ellipsize(layout.get(), PANGO_ELLIPSIZE_END);
+            }
+            const GdkRGBA rgba = *namedColor(color, dark, high);
             const graphene_point_t at = GRAPHENE_POINT_INIT(4, y);
             gtk_snapshot_save(snapshot);
             gtk_snapshot_translate(snapshot, &at);
@@ -472,13 +624,19 @@ private:
             pango_layout_get_pixel_size(layout.get(), nullptr, &height);
             y += static_cast<float>(height) + 6;
         };
+        // A low area has room for one line: the whole of it is in the tooltip
+        if (oneLine) {
+            text(title + " " + state->error, "text");
+            return;
+        }
         text(title, "text");
         text(state->error, "dimmed");
     }
 
     void describe() {
         const std::string description =
-                state->failed ? FS(_F("“{1}” cannot be drawn.") % label) + " " + state->error : state->words;
+                showsError() ? FS(_F("“{1}” cannot be drawn.") % label) + " " + state->error : state->words;
+        gtk_widget_set_tooltip_text(widget, showsError() ? description.c_str() : nullptr);
         gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label.c_str(),
                                        GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, description.c_str(), -1);
     }
@@ -494,17 +652,22 @@ private:
     int paintedWidth = 0;
     int paintedHeight = 0;
     std::unique_ptr<Claim> claim;
-    std::shared_ptr<std::atomic<size_t>> claimedFrom;
     std::shared_ptr<PaintJob> painting;  ///< Set while a thread paints, also after it was given up
 
-    xoj::util::GSourceURef idle;
     xoj::util::GSourceURef retry;
     xoj::util::GSourceURef giveUp;
     xoj::util::GSourceURef forget;
     std::vector<std::pair<xoj::util::GObjectSPtr<GObject>, gulong>> signals;
-    bool wasInSight = false;
     xoj::util::GObjectSPtr<GdkFrameClock> frameClock;
-    gulong frameSignal = 0;
+    gulong layoutSignal = 0;
+    xoj::util::GObjectSPtr<GdkSurface> surface;
+    gulong scaleSignal = 0;
+    guint tick = 0;
+    gint64 ranInFrame = -1;
+    bool pending = true;
+    bool wasInSight = false;
+    bool waitingForPlace = false;
+    std::string paintedColors;
     xoj::util::AliveFlag alive;
 };
 
@@ -574,6 +737,14 @@ size_t countAreas() { return areas().size(); }
 void setAreaScale(double scale) { scaleForTests = scale; }
 void setKeepUnseen(std::chrono::milliseconds time) { keepUnseen = time; }
 void setMaxTextureBytes(size_t bytes) { maxTextureBytes = bytes; }
+size_t claimedBytes() {
+    size_t all = 0;
+    for (const Area* area: areas()) {
+        all += area->claimed();
+    }
+    return all;
+}
+void setHighContrast(bool high) { highContrastForTests = high; }
 }  // namespace test
 
 }  // namespace xoj::blocks

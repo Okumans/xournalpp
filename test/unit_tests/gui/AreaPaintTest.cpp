@@ -7,10 +7,12 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cairo.h>
@@ -85,6 +87,72 @@ TEST(AreaPaint, aPaintingStopsWhereItIsAsked) {
         EXPECT_FALSE(xoj::view::drawDrawing(*drawing, context, [&]() { return ++asked < 2; }));
         EXPECT_EQ(asked, 2);
     }
+}
+
+/// A line which lets through what is below it, long enough to be stroked in pieces: where the pieces meet, they do not
+/// add up
+TEST(AreaPaint, aLongTranslucentLineHasOneColorEverywhere) {
+    DrawingItem line;
+    line.type = DrawingItem::Type::Path;
+    line.path.push_back(PathStep::move(0, 10));
+    for (int i = 1; i <= 1000; ++i) {
+        line.path.push_back(PathStep::line(i * 0.1, 10));
+    }
+    line.stroke = Color(0x000000U);
+    line.stroke->alpha = 128;
+    line.width = 6;
+    xoj::blocks::PaintJob job;
+    job.drawing = made({line});
+    job.width = 100;
+    job.height = 20;
+    xoj::blocks::paint(job);
+    ASSERT_TRUE(job.pixels);
+    cairo_surface_flush(job.pixels.get());
+    const auto* row = reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(job.pixels.get()) +
+                                                        10 * cairo_image_surface_get_stride(job.pixels.get()));
+    for (int x = 1; x < 99; ++x) {
+        ASSERT_NEAR(static_cast<int>(row[x] >> 24), 128, 1) << x;
+    }
+}
+
+TEST(AreaPaint, aLongFilledPathIsNotCheap) {
+    DrawingItem area = box(0, 0, 10, 10);
+    for (int i = 0; i < 200; ++i) {
+        area.path.insert(area.path.end() - 1, PathStep::line(i % 10, i % 9));
+    }
+    EXPECT_FALSE(xoj::blocks::isCheap(*made({area})));
+}
+
+/// The end of the program: the threads are told to stop and waited for. What comes later is painted again
+TEST(AreaPaint, theEndWaitsForTheThreads) {
+    std::atomic<bool> finished{false};
+    std::atomic<int> arrived{0};
+    xoj::blocks::test::setBeforePainting([&]() {
+        ++arrived;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        finished = true;
+    });
+    const auto start = [&]() {
+        auto job = std::make_shared<xoj::blocks::PaintJob>();
+        job->drawing = made({box(0, 0, 10, 10)});
+        job->width = job->height = 20;
+        return xoj::blocks::paintBeside(job, []() {});
+    };
+    ASSERT_TRUE(start());
+    while (arrived == 0) {
+        std::this_thread::yield();
+    }
+    xoj::blocks::endPaintings();
+    EXPECT_TRUE(finished);
+    EXPECT_EQ(xoj::blocks::countPaintingsBeside(), 0U);
+    finished = false;
+    ASSERT_TRUE(start());
+    while (arrived == 1) {
+        std::this_thread::yield();
+    }
+    xoj::blocks::endPaintings();
+    EXPECT_TRUE(finished);
+    xoj::blocks::test::setBeforePainting({});
 }
 
 TEST(AreaPaint, gradientsAndManyStepsAreNotCheap) {

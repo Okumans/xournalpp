@@ -468,6 +468,11 @@ public:
     const std::shared_ptr<std::atomic<size_t>>& getTextureBytes() const { return textureBytes; }
     /// Whether a function which nobody asked for can be called now: no job, gesture or other call of the script
     bool isFreeForCallbacks() const;
+    /**
+     * Calls `fn` when the job of the plugin has ended or the application is not blocked any more.
+     * @return false if neither is what keeps the plugin from being called
+     */
+    bool callWhenFree(std::function<void()> fn);
     /// Whether a field is being checked: then nothing may change the panel, which would ask the check again
     bool isChecking() const { return checking; }
 
@@ -545,6 +550,7 @@ private:
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
     std::unique_ptr<xoj::plugin::ScriptJob> job;
     xoj::util::GSourceURef jobSource;  ///< Of its next slice
+    std::vector<std::function<void()>> afterJob;  ///< See callWhenFree()
     xoj::plugin::ScriptCollector collector;
     xoj::util::GSourceURef collectorSource;
     struct PostponedCall {

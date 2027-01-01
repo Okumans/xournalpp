@@ -28,6 +28,7 @@ public:
 
     std::optional<blocks::AreaDrawn> draw(const blocks::AreaLook& look) const override;
     std::shared_ptr<std::atomic<size_t>> textureBytes() const override;
+    bool whenFree(std::function<void()> fn) const override;
     void note(const std::string& message) const override;
 
 private:

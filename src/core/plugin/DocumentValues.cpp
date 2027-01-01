@@ -123,7 +123,7 @@ void pushMixed(lua_State* L) {
     lua_pop(L, 1);
     lua_newuserdata(L, 1);
     lua_createtable(L, 0, 2);
-    pushGuarded(L, mixedToString);
+    pushReader(L, mixedToString);
     lua_setfield(L, -2, "__tostring");
     lua_pushliteral(L, "xoj.document.MIXED");  // for the errors of Lua
     lua_setfield(L, -2, "__name");

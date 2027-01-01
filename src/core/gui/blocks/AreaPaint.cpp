@@ -1,12 +1,17 @@
 #include "AreaPaint.h"
 
+#include <algorithm>           // for find, count
 #include <cmath>               // for ceil
 #include <condition_variable>  // for condition_variable
+#include <deque>               // for deque
 #include <mutex>               // for mutex, lock_guard
+#include <system_error>        // for system_error
 #include <thread>              // for thread
 #include <utility>             // for move
+#include <vector>              // for vector
 
 #include <cairo.h>
+#include <glib.h>  // for g_warning
 
 #include "model/Drawing.h"
 #include "util/Util.h"  // for execInUiThread
@@ -27,34 +32,67 @@ size_t weight(const Drawing& drawing) {
     return weight;
 }
 
-/**
- * The paintings which run. At the end of the program they are told to stop, and it waits for them: a thread must not go
- * on in Cairo while the libraries are taken down. What is painted stops between two items.
- */
-struct Running {
-    std::mutex mutex;
-    std::condition_variable ended;
-    size_t count = 0;
-    std::atomic<bool> stopping{false};
+/// A long filled path is painted as a whole: Cairo cannot be stopped inside of it
+constexpr size_t STEPS_IN_ONE_PIECE = 100;
 
-    ~Running() {
-        stopping = true;
-        std::unique_lock lock(mutex);
-        ended.wait(lock, [this]() { return count == 0; });
-    }
+struct Task {
+    std::shared_ptr<PaintJob> job;
+    std::function<void()> done;
+    std::function<void()> before;  ///< Of a test
 };
-Running& running() {
-    static Running r;
-    return r;
+
+/// The threads which paint, started when they are first needed. They stay, and with them what Pango keeps for each
+struct Painters {
+    std::mutex mutex;
+    std::condition_variable wanted;
+    std::deque<Task> waiting;
+    std::vector<std::thread> threads;
+    std::vector<const void*> owners;  ///< Of the paintings which have not ended, one entry each
+    size_t idle = 0;
+    std::atomic<bool> stopping{false};
+};
+Painters& painters() {
+    // Never destroyed: a thread of it which waits for work at exit() is none to wait for
+    static auto* all = new Painters;
+    return *all;
 }
 
 std::function<void()> beforePainting;
 std::chrono::milliseconds budget = PAINT_BUDGET;
+bool noThreads = false;
+
+void work(Painters& p) {
+    std::unique_lock lock(p.mutex);
+    while (true) {
+        ++p.idle;
+        p.wanted.wait(lock, [&p]() { return p.stopping || !p.waiting.empty(); });
+        --p.idle;
+        if (p.stopping) {
+            return;
+        }
+        Task task = std::move(p.waiting.front());
+        p.waiting.pop_front();
+        lock.unlock();
+        if (task.before) {
+            task.before();
+        }
+        paint(*task.job);
+        const void* owner = task.job->owner;
+        task.job.reset();  // `done` holds what it needs
+        lock.lock();
+        // Before `done`, which may give the place to another one
+        p.owners.erase(std::find(p.owners.begin(), p.owners.end(), owner));
+        if (!p.stopping) {
+            Util::execInUiThread(std::move(task.done));
+        }
+    }
+}
 
 }  // namespace
 
 void test::setBeforePainting(std::function<void()> hook) { beforePainting = std::move(hook); }
 void test::setPaintBudget(std::chrono::milliseconds b) { budget = b; }
+void test::setNoThreads(bool none) { noThreads = none; }
 std::chrono::milliseconds paintBudget() { return budget; }
 
 void paint(PaintJob& job) {
@@ -64,6 +102,7 @@ void paint(PaintJob& job) {
     xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height),
                                         xoj::util::adopt);
     if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS) {
+        job.noMemory = true;
         return;
     }
     cairo_surface_set_device_scale(surface.get(), job.scale, job.scale);
@@ -75,7 +114,7 @@ void paint(PaintJob& job) {
             cairo_set_tolerance(cr.get(), 0.25);
         }
         const auto goOn = [&]() {
-            return !job.cancelled && !running().stopping && std::chrono::steady_clock::now() - started < job.budget;
+            return !job.cancelled && !painters().stopping && std::chrono::steady_clock::now() - started < job.budget;
         };
         finished = xoj::view::drawDrawing(*job.drawing,
                                           xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1), goOn);
@@ -89,37 +128,55 @@ void paint(PaintJob& job) {
 
 bool isCheap(const Drawing& drawing) {
     for (const auto& item: drawing.items()) {
-        if (item.gradient) {
+        // A line without a filling is stroked in pieces, between which the painting can stop
+        if (item.gradient || (item.fill && item.path.size() > STEPS_IN_ONE_PIECE)) {
             return false;
         }
     }
     return weight(drawing) <= STEPS_AT_ONCE;
 }
 
-void paintBeside(std::shared_ptr<PaintJob> job, std::function<void()> done) {
-    Running& r = running();
-    {
-        std::lock_guard lock(r.mutex);
-        ++r.count;
+bool paintBeside(std::shared_ptr<PaintJob> job, std::function<void()> done) {
+    Painters& p = painters();
+    std::lock_guard lock(p.mutex);
+    if (p.idle <= p.waiting.size() && p.threads.size() < MOST_BESIDE && !noThreads) {
+        try {
+            p.threads.emplace_back(work, std::ref(p));
+        } catch (const std::system_error& e) {
+            g_warning("No thread to paint a drawing: %s", e.what());
+        }
     }
-    std::thread([job = std::move(job), done = std::move(done), hook = beforePainting, &r]() mutable {
-        if (hook) {
-            hook();
-        }
-        paint(*job);
-        job.reset();  // `done` holds what it needs
-        if (!r.stopping) {
-            Util::execInUiThread(std::move(done));
-        }
-        std::lock_guard lock(r.mutex);
-        --r.count;
-        r.ended.notify_all();
-    }).detach();
+    if (p.threads.empty() || noThreads) {
+        return false;
+    }
+    p.owners.push_back(job->owner);
+    p.waiting.push_back({std::move(job), std::move(done), beforePainting});
+    p.wanted.notify_one();
+    return true;
 }
 
-size_t countPaintingsBeside() {
-    std::lock_guard lock(running().mutex);
-    return running().count;
+size_t countPaintingsBeside(const void* owner) {
+    Painters& p = painters();
+    std::lock_guard lock(p.mutex);
+    return owner ? static_cast<size_t>(std::count(p.owners.begin(), p.owners.end(), owner)) : p.owners.size();
+}
+
+void endPaintings() {
+    Painters& p = painters();
+    std::vector<std::thread> ending;
+    {
+        std::lock_guard lock(p.mutex);
+        p.stopping = true;
+        ending.swap(p.threads);
+        p.wanted.notify_all();
+    }
+    for (std::thread& t: ending) {
+        t.join();
+    }
+    std::lock_guard lock(p.mutex);
+    p.waiting.clear();
+    p.owners.clear();
+    p.stopping = false;  // Tests go on
 }
 
 }  // namespace xoj::blocks

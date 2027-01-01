@@ -9,7 +9,8 @@
 #pragma once
 
 #include <atomic>    // for atomic
-#include <cstddef>   // for size_t
+#include <cstddef>     // for size_t
+#include <functional>  // for function
 #include <memory>    // for shared_ptr
 #include <optional>  // for optional
 #include <string>    // for string
@@ -49,6 +50,11 @@ public:
     virtual ~AreaPainter() = default;
     /// Called in the main loop. @return nothing if it cannot be asked now: it is asked again soon
     virtual std::optional<AreaDrawn> draw(const AreaLook& look) const = 0;
+    /**
+     * After draw() gave nothing: calls `fn` in the main loop when it may be asked again.
+     * @return false if it cannot tell when that is
+     */
+    virtual bool whenFree(std::function<void()> fn) const { return false; }
     /// The bytes of the textures of all areas of one owner, which have one limit together
     virtual std::shared_ptr<std::atomic<size_t>> textureBytes() const = 0;
     /// Something which the author should know, for the log

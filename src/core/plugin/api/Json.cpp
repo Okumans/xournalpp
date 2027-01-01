@@ -131,6 +131,9 @@ static int applib_jsonList(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::jsonFunctions[] = {
-        {"encode", applib_jsonEncode}, {"decode", applib_jsonDecode}, {"list", applib_jsonList}, {nullptr, nullptr}};
+        {"encode", applib_jsonEncode, Permission::NONE, ApiReg::InEdit::YES, IN_DRAW},
+        {"decode", applib_jsonDecode, Permission::NONE, ApiReg::InEdit::YES, IN_DRAW},
+        {"list", applib_jsonList, Permission::NONE, ApiReg::InEdit::YES, IN_DRAW},
+        {nullptr, nullptr}};
 
 #endif

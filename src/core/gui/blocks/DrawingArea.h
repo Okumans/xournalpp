@@ -40,6 +40,9 @@ public:
     bool failed = false;
     std::optional<AreaLook> look;  ///< What it was drawn for
     std::chrono::milliseconds lastPaint{0};
+    /// Its plugin has too many pixels. It is painted as soon as some are let go
+    bool noRoom = false;
+    std::string noted;  ///< The problem which was last written to the log
     bool notedNoWords = false;
     bool notedSlow = false;
 
@@ -69,6 +72,10 @@ void setAreaScale(double scale);
 /// How long an area out of sight keeps its pixels
 void setKeepUnseen(std::chrono::milliseconds time);
 void setMaxTextureBytes(size_t bytes);
+/// The pixels which all areas count against the limits
+size_t claimedBytes();
+/// As if the system asked for high contrast
+void setHighContrast(bool high);
 }  // namespace test
 
 }  // namespace xoj::blocks
