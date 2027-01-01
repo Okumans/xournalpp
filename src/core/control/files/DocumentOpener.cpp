@@ -272,10 +272,8 @@ auto DocumentOpener::getFileToRead(const Opening& opening) const -> fs::path {
 }
 
 void DocumentOpener::read(const std::shared_ptr<Opening>& opening) {
-    if (!opening->restoredDocument) {
-        opening->read = getFileToRead(*opening);
-        opening->reader = opening->read == opening->file ? opening->format : this->notebooks;
-    }
+    opening->read = getFileToRead(*opening);
+    opening->reader = opening->read == opening->file ? opening->format : this->notebooks;
 
     const auto number = opening->readNumber = ++this->lastReadNumber;
     const auto alive = aliveFlag.token();
