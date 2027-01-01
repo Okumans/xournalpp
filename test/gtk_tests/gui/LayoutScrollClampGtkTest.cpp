@@ -235,4 +235,79 @@ TEST_F(LayoutScrollClampGtkTest, updateZoomFitValueForPageZeroUsesPageZero) {
     EXPECT_DOUBLE_EQ(zoom->getZoomFitValue(), fitPage1);
 }
 
+/// With fit-width zoom on and pages of different widths, scrollTo() fits the target page before computing where to
+/// scroll, so the target page and any requested rectangle on it end up in view.
+TEST_F(LayoutScrollClampGtkTest, scrollToWithDifferentWidthsInFitMode) {
+    XournalView* xournal = window->getXournal();
+    Layout* layout = xournal->getLayout();
+    ZoomControl* zoom = control->getZoomControl();
+    zoom->setZoom100Value(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1, true);
+    control->getPageBackgroundChangeController()->insertNewPage(2, true);
+    auto* doc = control->getDocument();
+    ASSERT_EQ(doc->getPageCount(), 3U);
+    control->getPageController().setPageSize({doc->getPage(0)}, {1000, 900});
+    control->getPageController().setPageSize({doc->getPage(1)}, {400, 900});
+    control->getPageController().setPageSize({doc->getPage(2)}, {1000, 900});
+    pump();
+
+    zoom->setZoomFitMode(true);
+    xournal->scrollTo(0);
+    pump();
+    ASSERT_EQ(xournal->getCurrentPage(), 0U);
+    const double wideZoom = zoom->getZoom();
+
+    // Jump from wide page 0 to whole narrow page 1
+    xournal->scrollTo(1);
+    pump();
+    EXPECT_EQ(xournal->getCurrentPage(), 1U);
+    const double narrowZoom = zoom->getZoom();
+    EXPECT_GT(narrowZoom, wideZoom * 1.5);
+    {
+        const auto visible = layout->getVisibleRect();
+        const auto pos = layout->getPixelCoordinatesOfEntry(1);
+        EXPECT_LE(visible.y, pos.y) << "top of page 1 scrolled above the viewport";
+        EXPECT_GE(visible.y, pos.y - 20) << "scrolled too far above page 1";
+    }
+
+    // Jump from narrow page 1 to whole wide page 2
+    xournal->scrollTo(2);
+    pump();
+    EXPECT_EQ(xournal->getCurrentPage(), 2U);
+    EXPECT_NEAR(zoom->getZoom(), wideZoom, 1e-6);
+    {
+        const auto visible = layout->getVisibleRect();
+        const auto pos = layout->getPixelCoordinatesOfEntry(2);
+        EXPECT_LE(visible.y, pos.y) << "top of page 2 scrolled above the viewport";
+        EXPECT_GE(visible.y, pos.y - 20) << "scrolled too far above page 2 into page 1";
+    }
+
+    // Jump from wide page 2 to a rectangle near the top of narrow page 1
+    const XojPdfRectangle topRect{20, 20, 120, 60};
+    xournal->scrollTo(1, topRect);
+    pump();
+    EXPECT_EQ(xournal->getCurrentPage(), 1U);
+    EXPECT_NEAR(zoom->getZoom(), narrowZoom, 1e-6);
+    {
+        const auto visible = layout->getVisibleRect();
+        const auto pos = layout->getPixelCoordinatesOfEntry(1);
+        const double rectTop = pos.y + topRect.y1 * narrowZoom;
+        const double rectBottom = pos.y + topRect.y2 * narrowZoom;
+        EXPECT_LE(visible.y, rectTop) << "top of target rect scrolled above the viewport";
+        EXPECT_GE(visible.y + visible.height, rectBottom) << "bottom of target rect scrolled below the viewport";
+    }
+
+    // Jump from narrow page 1 back to wide page 0
+    xournal->scrollTo(0);
+    pump();
+    EXPECT_EQ(xournal->getCurrentPage(), 0U);
+    EXPECT_NEAR(zoom->getZoom(), wideZoom, 1e-6);
+    {
+        const auto visible = layout->getVisibleRect();
+        const auto pos = layout->getPixelCoordinatesOfEntry(0);
+        EXPECT_LE(visible.y, pos.y);
+        EXPECT_GE(visible.y, pos.y - 20);
+    }
+}
+
 }  // namespace

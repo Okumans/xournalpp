@@ -930,6 +930,9 @@ void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
     if (presentationMode) {
         // Update the single-page LayoutMapper and presentation zoom to pageNo before reading geometry.
         control->firePageSelected(pageNo);
+    } else if (auto* zoom = control->getZoomControl(); zoom && zoom->isZoomFitMode()) {
+        // Fit the target page's width before reading its coordinates, so the zoom change does not move it afterwards.
+        zoom->updateZoomFitValue(pageNo);
     }
 
     double zoom = getZoom();
