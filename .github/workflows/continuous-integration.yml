@@ -79,6 +79,8 @@ jobs:
       fail-fast: false
       matrix:
         run: ${{fromJSON(needs.prepare.outputs.linux_builds)}}
+    # About twice what it takes (20 minutes): a test which hangs must not hold a machine for GitHub's six hours
+    timeout-minutes: 45
     runs-on: ${{ matrix.run.runner }}
     container:
       image: ${{ matrix.run.container_image }}
@@ -167,6 +169,8 @@ jobs:
         display: ['wayland', 'x11']
         # Each machine runs one slice of the tests. The job 'All tests ran' checks that together they ran all of them.
         slice: ['1/2', '2/2']
+    # About twice what a slice takes (12 to 24 minutes)
+    timeout-minutes: 45
     runs-on: ${{ matrix.run.runner }}
     container:
       image: ${{ matrix.run.container_image }}
@@ -211,6 +215,8 @@ jobs:
       fail-fast: false
       matrix:
         run: ${{fromJSON(needs.prepare.outputs.windows_builds)}}
+    # About twice what it takes (17 to 27 minutes)
+    timeout-minutes: 55
     runs-on: ${{ matrix.run.runner }}
     name: 'Test Xournal++ on ${{ matrix.run.displayed_name }}'
     steps:
@@ -243,6 +249,8 @@ jobs:
       fail-fast: false
       matrix:
         run: ${{fromJSON(needs.prepare.outputs.macos_builds)}}
+    # Not run at present, so there is no time of today to go by
+    timeout-minutes: 60
     runs-on: ${{ matrix.run.runner }}
     name: 'Test Xournal++ on ${{ matrix.run.displayed_name }}'
     steps:

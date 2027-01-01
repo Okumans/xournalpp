@@ -309,9 +309,13 @@ Changes of the Okumans/xournalpp fork:
   `xoj.toast(text)` shows a short message of plain text. Like events, their
   callbacks have 200 ms, wait while a job or a gesture runs, and their changes
   carry the plugin's id as `origin`
+* For plugin authors: `xoj.json` reads and writes JSON, for what a plugin says to
+  a program and hears from it
 * For plugin authors: the output of a program can be read while it runs:
   `onLine`, `onOutput` and `onErrorLine` of `xoj.process.run`, and
-  `process:stop()`, which ends the program and still calls `onDone`. An option of
+  `process:stop()`, which ends the program and still calls `onDone`. With
+  `keepInput` a plugin goes on writing to it with `process:write`, and `env`
+  sets its variables. An option of
   `xoj.process.run` which does not exist is now an error
 * The programs which plugins run end with Xournal++ also when its terminal is
   closed, and after a bus error the open document is saved for recovery

@@ -28,6 +28,7 @@
 #include "control/UndoRedoController.h"
 #include "control/tools/EditSelection.h"
 #include "model/LinkTarget.h"
+#include "model/PageType.h"
 #include "model/Shape.h"
 #include "model/Text.h"
 #include "model/kinds/ElementKind.h"
@@ -297,6 +298,78 @@ protected:
         }
     }
 };
+
+/// Waits for the bytes which the clipboard would hand to another program
+std::string clipboardPng(GdkClipboard* clipboard) {
+    GdkContentProvider* provider = gdk_clipboard_get_content(clipboard);
+    if (!provider) {
+        return {};
+    }
+    GOutputStream* out = g_memory_output_stream_new_resizable();
+    bool done = false;
+    gdk_content_provider_write_mime_type_async(
+            provider, "image/png", out, G_PRIORITY_DEFAULT, nullptr,
+            +[](GObject* source, GAsyncResult* result, gpointer flag) {
+                gdk_content_provider_write_mime_type_finish(GDK_CONTENT_PROVIDER(source), result, nullptr);
+                *static_cast<bool*>(flag) = true;
+            },
+            &done);
+    for (int i = 0; i < 400 && !done; ++i) {
+        g_main_context_iteration(nullptr, false);
+        g_usleep(5000);
+    }
+    g_output_stream_close(out, nullptr, nullptr);
+    auto* memory = G_MEMORY_OUTPUT_STREAM(out);
+    std::string png(static_cast<const char*>(g_memory_output_stream_get_data(memory)),
+                    g_memory_output_stream_get_data_size(memory));
+    g_object_unref(out);
+    return png;
+}
+
+/// On a dark page a highlighter lightens what is under it: white writing stays white, in the picture for other
+/// programs too
+TEST_F(ElementClipboardGtk, thePictureOfACopyFromADarkPageHighlightsAsThePageShowsIt) {
+    edit([&](const DocumentWrite& write) {
+        page->setBackgroundType(write, PageType(PageType::PLAIN));  // The fixture opens a PDF
+        page->setBackgroundColor(write, Color(0xff101010U));
+        auto line = [&](StrokeTool tool, Color color, double width, Point from, Point to) {
+            auto s = std::make_unique<Stroke>();
+            s->setToolType(tool);
+            s->setColor(color);
+            s->setWidth(width);
+            s->addPoint(from);
+            s->addPoint(to);
+            page->getSelectedLayer()->addElement(write, std::move(s));
+        };
+        line(StrokeTool::PEN, Color(0xffffffffU), 20, Point(100, 150), Point(200, 150));
+        line(StrokeTool::HIGHLIGHTER, Color(0xffffff00U), 20, Point(150, 100), Point(150, 200));
+    });
+    page->firePageChanged();
+    pump();
+    select(elements());
+    control->copy();
+    pump();
+
+    const std::string png = clipboardPng(clipboard());
+    ASSERT_FALSE(png.empty());
+    GBytes* bytes = g_bytes_new(png.data(), png.size());
+    GdkTexture* texture = gdk_texture_new_from_bytes(bytes, nullptr);
+    g_bytes_unref(bytes);
+    ASSERT_TRUE(texture);
+    const int width = gdk_texture_get_width(texture);
+    const int height = gdk_texture_get_height(texture);
+    std::vector<guint32> pixels(static_cast<size_t>(width) * height);
+    gdk_texture_download(texture, reinterpret_cast<guchar*>(pixels.data()), static_cast<gsize>(width) * 4);
+    g_object_unref(texture);
+
+    // The lines cross in the middle of the picture
+    const guint32 crossing = pixels[static_cast<size_t>(height / 2) * width + width / 2];
+    EXPECT_EQ(crossing >> 24, 0xffU);
+    EXPECT_GT(crossing & 0xffU, 230U) << "the white line is tinted as on a light page: " << std::hex << crossing;
+    // Above it there is the highlighter alone
+    const guint32 alone = pixels[static_cast<size_t>(height / 4) * width + width / 2];
+    EXPECT_GT(alone >> 24, 80U) << std::hex << alone;
+}
 
 }  // namespace
 
