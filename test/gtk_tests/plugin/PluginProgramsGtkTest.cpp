@@ -278,7 +278,9 @@ TEST_F(PluginProgramsTest, aPressOnStopSaysAtOnceThatTheProgramIsStopping) {
 }
 
 TEST_F(PluginProgramsTest, howLongAProgramHasRun) {
-    const auto since = [](int seconds) { return PluginDialogEntry::describeSince(1, 1 + gint64{seconds} * G_USEC_PER_SEC); };
+    const auto since = [](int seconds) {
+        return PluginDialogEntry::describeSince(1, 1 + gint64{seconds} * G_USEC_PER_SEC);
+    };
     EXPECT_EQ(since(59), "for less than a minute");
     EXPECT_EQ(since(60), "for 1 minute");
     EXPECT_EQ(since(5 * 60 + 59), "for 5 minutes");
