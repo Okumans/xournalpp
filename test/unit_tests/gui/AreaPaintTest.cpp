@@ -138,18 +138,21 @@ TEST(AreaPaint, theEndWaitsForTheThreads) {
         job->width = job->height = 20;
         return xoj::blocks::paintBeside(job, []() {});
     };
+    const auto arrives = [&](int n) {
+        for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+             arrived < n && std::chrono::steady_clock::now() < end;) {
+            std::this_thread::yield();
+        }
+        return arrived >= n;
+    };
     ASSERT_TRUE(start());
-    while (arrived == 0) {
-        std::this_thread::yield();
-    }
+    ASSERT_TRUE(arrives(1));
     xoj::blocks::endPaintings();
     EXPECT_TRUE(finished);
     EXPECT_EQ(xoj::blocks::countPaintingsBeside(), 0U);
     finished = false;
     ASSERT_TRUE(start());
-    while (arrived == 1) {
-        std::this_thread::yield();
-    }
+    ASSERT_TRUE(arrives(2));
     xoj::blocks::endPaintings();
     EXPECT_TRUE(finished);
     xoj::blocks::test::setBeforePainting({});

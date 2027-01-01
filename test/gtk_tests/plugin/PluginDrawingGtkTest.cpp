@@ -771,6 +771,26 @@ TEST_F(PluginDrawing, aPaintingWhichWasGivenUpIsNotShown) {
     EXPECT_FALSE(error().empty());
 }
 
+/// The painting ends after it was given up and before its result arrives: the result says nothing any more. The area
+/// stays one which is too slow for the main thread
+TEST_F(PluginDrawing, theResultOfAGivenUpPaintingCountsForNothing) {
+    area::setPaintBudget(std::chrono::milliseconds(500));
+    holdPaintings();
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = slow}",
+                 std::string(GRADIENT) + "xoj.commands.add{id = 'cheap', label = 'Cheap', run = function()\n"
+                                         "  panel:setContent{ {kind = 'drawing', id = 'g', label = 'Graph', "
+                                         "height = 100, draw = red} } end}");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gate->arrived == 1; }, 5));
+    // Without the main loop: the time to give up comes, and the thread is done, before either is handled
+    gate->release();
+    g_usleep(G_USEC_PER_SEC);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !area::areaIsPainting(drawing()); }, 5));
+    EXPECT_FALSE(error().empty());
+    run("cheap");
+    EXPECT_TRUE(shows(0xffff0000));
+    EXPECT_EQ(gate->arrived, 2) << "painted beside the main thread";
+}
+
 TEST_F(PluginDrawing, withoutAThreadTheAreaSaysSo) {
     area::setNoThreads(true);
     startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = slow}", GRADIENT);
