@@ -168,7 +168,6 @@ TEST_F(PluginBlocks, realReleaseGoesToAnotherWindow) {
     ASSERT_EQ(output(), Lines{"run"});
     GtkWidget* other = gtk_window_new();
     gtk_window_present(GTK_WINDOW(other));
-    runMainLoop(200);
     input.giveKeyboardTo(GTK_WINDOW(other));
     input.key(RealInput::RETURN, false);
     gtk_window_destroy(GTK_WINDOW(other));

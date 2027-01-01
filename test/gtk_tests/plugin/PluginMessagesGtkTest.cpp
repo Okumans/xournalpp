@@ -358,17 +358,24 @@ show()
 TEST_F(PluginMessages, theRowInSightStaysWhileOlderOnesCome) {
     startChat("cmd('fill', function() fill(200) end) show()");
     ASSERT_TRUE(control->getCommands().run("calltest.fill"));
-    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messages().empty(); }, 10));
-    runMainLoop(1);
+    // Wait until the first frame has laid out the initial messages at the end, before all 200 are made
+    ASSERT_TRUE(
+            xoj::test::waitFor([&]() { return !messages().empty() && gtk_adjustment_get_value(scroll()) > 0; }, 10));
     ASSERT_LT(messages().size(), 200u) << "nothing to see: all are made already";
-    gtk_adjustment_set_value(scroll(), 0);  // As far up as there is something
-    while (g_main_context_pending(nullptr) && messages().size() < 30) {
-        g_main_context_iteration(nullptr, false);
-    }
     GtkWidget* first = messages().front();
-    runMainLoop(1);
+    gtk_adjustment_set_value(scroll(), 0);  // As far up as there is something
+    // Wait for a layout frame so the view really is at `first` before the remaining older messages arrive
+    GdkFrameClock* clock = gtk_widget_get_frame_clock(column());
+    ASSERT_NE(clock, nullptr);
+    const gint64 before = gdk_frame_clock_get_frame_counter(clock);
+    gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_LAYOUT);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gdk_frame_clock_get_frame_counter(clock) > before; }, 5));
+    ASSERT_TRUE(gtk_widget_get_child_visible(first)) << "what is remembered really is in sight";
+    ASSERT_NEAR(inView(first).origin.y, 0, 1) << "what is remembered really was at the top";
+    ASSERT_LT(messages().size(), 200u) << "nothing to see: all are made already";
     ASSERT_TRUE(waitForAll(200));
     settle();
+    EXPECT_TRUE(gtk_widget_get_child_visible(first)) << "what was at the top is still in sight";
     EXPECT_NEAR(inView(first).origin.y, 0, 40) << "what was at the top is there still";
     EXPECT_GT(gtk_adjustment_get_value(scroll()), 0);
 }
