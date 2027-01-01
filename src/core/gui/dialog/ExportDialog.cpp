@@ -1,6 +1,7 @@
 #include "ExportDialog.h"
 
-#include <memory>   // for make_unique
+#include <algorithm>  // for min
+#include <memory>     // for make_unique
 #include <string>   // for string
 #include <utility>  // for move
 #include <vector>   // for vector
@@ -9,7 +10,9 @@
 
 #include "control/exportformat/ExportFormatRegistry.h"
 #include "control/jobs/ExportParameters.h"
+#include "control/settings/Settings.h"
 #include "gui/Builder.h"
+#include "gui/form/Form.h"
 #include "util/ElementRange.h"  // for parse, PageRangeVector
 #include "util/PlaceholderString.h"
 #include "util/i18n.h"
@@ -24,17 +27,22 @@ constexpr auto UI_DIALOG_NAME = "exportDialog";
 
 using namespace xoj::popup;
 
-ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, size_t currentPage, size_t pageCount,
-                           bool hasPdfBackground, std::function<void(std::unique_ptr<ExportParameters>)> callbackFun,
-                           Document* doc, Settings* settings, std::optional<std::vector<size_t>> initialSelectedPages,
-                           const xoj::exporting::ExportFormatRegistry* formats):
+ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, const xoj::exporting::ExportFormatRegistry& formats,
+                           size_t currentPage, size_t pageCount, bool hasPdfBackground,
+                           std::function<void(std::unique_ptr<ExportParameters>)> callbackFun, Document* doc,
+                           Settings* settings, std::optional<std::vector<size_t>> initialSelectedPages):
         currentPage(currentPage),
         pageCount(pageCount),
         hasPdfBackground(hasPdfBackground),
-        formats(formats ? *formats : xoj::exporting::ExportFormatRegistry::builtin()),
+        formats(formats.getFormats()),
+        settings(settings),
         builder(gladeSearchPath, UI_FILE),
         callbackFun(std::move(callbackFun)) {
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_NAME)));
+
+    if (const char* subtitle = adw_action_row_get_subtitle(ADW_ACTION_ROW(builder.get("cbtExportFormat")))) {
+        this->plainSubtitle = subtitle;
+    }
 
     const bool hasCurrentPage = currentPage >= 1 && currentPage <= pageCount;
     this->picker = std::make_unique<PagePicker>(gladeSearchPath, doc, settings, pageCount,
@@ -64,13 +72,81 @@ ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, size_t currentPage,
 
     // The list of formats
     xoj::util::GObjectSPtr<GtkStringList> formatModel(gtk_string_list_new(nullptr), xoj::util::adopt);
-    for (const auto& format: this->formats.getFormats()) {
+    for (const auto& format: this->formats) {
         gtk_string_list_append(formatModel.get(), format->getName());
     }
-    adw_combo_row_set_model(ADW_COMBO_ROW(builder.get("cbtExportFormat")), G_LIST_MODEL(formatModel.get()));
+    auto* formatRow = ADW_COMBO_ROW(builder.get("cbtExportFormat"));
+    // Keep the chosen format name readable when a long description subtitle wraps beside it
+    xoj::util::GObjectSPtr<GtkListItemFactory> formatFactory(gtk_signal_list_item_factory_new(), xoj::util::adopt);
+    g_signal_connect(formatFactory.get(), "setup",
+                     G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer) {
+                         GtkWidget* label = gtk_label_new(nullptr);
+                         gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+                         gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+                         gtk_list_item_set_child(item, label);
+                     }),
+                     nullptr);
+    g_signal_connect(
+            formatFactory.get(), "bind", G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer) {
+                auto* label = GTK_LABEL(gtk_list_item_get_child(item));
+                const char* text = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+                gtk_label_set_text(label, text);
+                const int chars = text ? static_cast<int>(g_utf8_strlen(text, -1)) : 0;
+                gtk_label_set_width_chars(label, std::min(chars, 18));
+            }),
+            nullptr);
+    adw_combo_row_set_factory(formatRow, formatFactory.get());
+    // Separate list factory so the open dropdown keeps libadwaita's check mark on the selected format
+    xoj::util::GObjectSPtr<GtkListItemFactory> listFactory(gtk_signal_list_item_factory_new(), xoj::util::adopt);
+    g_signal_connect(listFactory.get(), "setup",
+                     G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer) {
+                         GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+                         GtkWidget* label = gtk_label_new(nullptr);
+                         gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+                         gtk_widget_set_hexpand(label, true);
+                         GtkWidget* icon = gtk_image_new_from_icon_name("object-select-symbolic");
+                         gtk_widget_set_opacity(icon, 0.0);
+                         gtk_box_append(GTK_BOX(box), label);
+                         gtk_box_append(GTK_BOX(box), icon);
+                         gtk_list_item_set_child(item, box);
+                     }),
+                     nullptr);
+    g_signal_connect(
+            listFactory.get(), "bind", G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer data) {
+                auto* combo = ADW_COMBO_ROW(data);
+                auto syncMark = +[](GObject* obj, GParamSpec*, gpointer itemPtr) {
+                    auto* c = ADW_COMBO_ROW(obj);
+                    auto* it = GTK_LIST_ITEM(itemPtr);
+                    GtkWidget* b = gtk_list_item_get_child(it);
+                    GtkWidget* ic = b ? gtk_widget_get_last_child(b) : nullptr;
+                    if (ic) {
+                        gtk_widget_set_opacity(
+                                ic, adw_combo_row_get_selected_item(c) == gtk_list_item_get_item(it) ? 1.0 : 0.0);
+                    }
+                };
+                GtkWidget* box = gtk_list_item_get_child(item);
+                auto* label = GTK_LABEL(gtk_widget_get_first_child(box));
+                const char* text = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+                gtk_label_set_text(label, text);
+                syncMark(G_OBJECT(combo), nullptr, item);
+                g_signal_connect(combo, "notify::selected-item", G_CALLBACK(syncMark), item);
+            }),
+            formatRow);
+    g_signal_connect(listFactory.get(), "unbind",
+                     G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer data) {
+                         g_signal_handlers_disconnect_by_data(data, item);
+                     }),
+                     formatRow);
+    adw_combo_row_set_list_factory(formatRow, listFactory.get());
+    adw_combo_row_set_model(formatRow, G_LIST_MODEL(formatModel.get()));
 
     auto visibilityCb = +[](GObject*, GParamSpec*, ExportDialog* self) {
+        self->showFormat();
         const auto options = self->selectedFormat().getCapabilities();
+        gtk_widget_set_visible(self->builder.get("cbBackgroundType"), options.background);
+        gtk_widget_set_visible(self->builder.get("groupOptions"),
+                               options.background || options.imageQuality || options.progressiveLayers ||
+                                       (options.pdfBackend && self->hasPdfBackground));
         gtk_widget_set_visible(self->builder.get("cbQuality"), options.imageQuality);
         gtk_widget_set_visible(self->builder.get("sbQualityValue"), options.imageQuality);
         gtk_widget_set_visible(self->builder.get("cbProgressiveMode"), options.progressiveLayers);
@@ -153,10 +229,73 @@ ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, size_t currentPage,
                              this);
 }
 
+ExportDialog::~ExportDialog() = default;
+
 const xoj::exporting::ExportFormat& ExportDialog::selectedFormat() {
     const guint row = adw_combo_row_get_selected(ADW_COMBO_ROW(builder.get("cbtExportFormat")));
     // Nothing selected can only happen with an empty list
-    return *this->formats.getFormats().at(row);
+    return *this->formats.at(row);
+}
+
+namespace {
+/// Where the last values of the fields of each format are stored
+constexpr auto OPTIONS_SETTINGS = "exportOptions";
+}  // namespace
+
+void ExportDialog::keepOptions() {
+    if (this->form) {
+        this->lastValues[this->formFormat] = this->form->getValues();
+    }
+}
+
+void ExportDialog::showFormat() {
+    const auto& format = selectedFormat();
+    auto* row = ADW_ACTION_ROW(builder.get("cbtExportFormat"));
+    const std::string description = format.getDescription();
+    adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), false);  // The words may be a plugin's
+    adw_action_row_set_subtitle(row, description.empty() ? this->plainSubtitle.c_str() : description.c_str());
+
+    if (this->form && this->formFormat == format.getId()) {
+        return;
+    }
+    keepOptions();
+    auto* page =
+            ADW_PREFERENCES_PAGE(gtk_widget_get_ancestor(builder.get("cbtExportFormat"), ADW_TYPE_PREFERENCES_PAGE));
+    if (this->formGroup) {
+        adw_preferences_page_remove(page, this->formGroup);
+        this->formGroup = nullptr;
+        this->form.reset();
+    }
+    auto fields = format.getOptions();
+    if (fields.empty()) {
+        this->formFormat.clear();
+        return;
+    }
+    this->formFormat = format.getId();
+    if (!this->lastValues.contains(this->formFormat) && this->settings) {
+        std::string stored;
+        if (this->settings->getCustomElement(OPTIONS_SETTINGS).getString(this->formFormat, stored)) {
+            const auto value = xoj::json::parse(stored);
+            if (const auto* object = value ? std::get_if<xoj::json::Object>(&value->data) : nullptr) {
+                this->lastValues[this->formFormat] = *object;
+            }
+        }
+    }
+    this->form = std::make_unique<xoj::form::Form>(std::move(fields), this->lastValues[this->formFormat]);
+    this->form->setListener({.submitted = [this] {
+        if (gtk_widget_get_sensitive(this->builder.get("btOk"))) {
+            onSuccessCallback(this);
+        }
+    }});
+    this->formGroup = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    // Under "Options" with the rows of the app, where the format has any of those
+    const auto capabilities = format.getCapabilities();
+    if (!capabilities.background && !capabilities.imageQuality && !capabilities.progressiveLayers &&
+        !(capabilities.pdfBackend && this->hasPdfBackground)) {
+        adw_preferences_group_set_title(this->formGroup, _("Options"));
+    }
+    this->form->addTo(this->formGroup);
+    adw_preferences_page_add(page, this->formGroup);
 }
 
 bool ExportDialog::ignoresRanges() { return !selectedFormat().getCapabilities().pageRanges; }
@@ -239,13 +378,26 @@ void ExportDialog::onSuccessCallback(ExportDialog* self) {
     // Commit a number typed in the quality field
     adw_spin_row_update(ADW_SPIN_ROW(self->builder.get("sbQualityValue")));
 
+    if (self->form && !self->form->validate()) {
+        return;  // The field says what is wrong
+    }
     self->confirmed = true;
     self->parameters = std::make_unique<ExportParameters>();
+    if (self->form) {
+        self->parameters->options = self->form->getValues();
+        if (self->settings) {
+            if (const auto stored = xoj::json::write(xoj::json::Value{self->parameters->options})) {
+                self->settings->getCustomElement(OPTIONS_SETTINGS).setString(self->formFormat, *stored);
+                self->settings->customSettingsChanged(SettingsGroup::None);
+            }
+        }
+    }
     self->parameters->progressiveMode =
             adw_switch_row_get_active(ADW_SWITCH_ROW(self->builder.get("cbProgressiveMode")));
     self->parameters->backgroundType = static_cast<ExportBackgroundType>(
             adw_combo_row_get_selected(ADW_COMBO_ROW(self->builder.get("cbBackgroundType"))));
-    self->parameters->format = &self->selectedFormat();
+    self->parameters->format =
+            self->formats.at(adw_combo_row_get_selected(ADW_COMBO_ROW(self->builder.get("cbtExportFormat"))));
     self->parameters->pageRanges = [self]() {
         if (self->ignoresRanges()) {
             PageRangeVector range;

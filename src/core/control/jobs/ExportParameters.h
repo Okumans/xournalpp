@@ -11,10 +11,12 @@
 #pragma once
 
 #include <cstddef>  // for size_t
+#include <memory>   // for shared_ptr
 #include <string>   // for string
 
 #include "pdf/base/PdfExportBackend.h"
 #include "util/ElementRange.h"  // for PageRangeVector, LayerRangeVector
+#include "util/Json.h"          // for Object
 
 namespace xoj::exporting {
 class ExportFormat;
@@ -69,5 +71,6 @@ struct ExportParameters {
     PdfExportBackend pdfExportBackend;
     RasterImageQualityParameter qualityParameter;
     PageRangeVector pageRanges;
-    const xoj::exporting::ExportFormat* format = nullptr;
+    std::shared_ptr<const xoj::exporting::ExportFormat> format = nullptr;
+    xoj::json::Object options{};  ///< Of ExportFormat::getOptions(), by id
 };

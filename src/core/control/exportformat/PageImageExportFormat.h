@@ -25,7 +25,7 @@ namespace xoj::exporting {
 class PageImageExportFormat: public ExportFormat {
 public:
     std::string run(Control* control, const OutputSource& source, const fs::path& target,
-                    const ExportParameters& parameters) const override;
+                    const ExportParameters& parameters, ProgressListener& listener) const override;
     std::vector<fs::path> getOutputFiles(const OutputSource& source, const fs::path& target,
                                          const ExportParameters& parameters) const override;
 

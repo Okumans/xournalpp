@@ -5,7 +5,7 @@
 
 #include "control/Control.h"                      // for Control
 #include "control/OutputSource.h"                 // for OutputSource
-#include "control/jobs/BaseExportJob.h"           // for testExportTarget
+#include "control/exportformat/BackgroundPdf.h"   // for testExportTarget
 #include "control/jobs/ExportParameters.h"        // for ExportParameters
 #include "gui/dialog/FileChooserFiltersHelper.h"  // for FileTypes
 #include "model/Document.h"                       // for Document
@@ -21,17 +21,17 @@ ExportCapabilities PdfExportFormat::getCapabilities() const {
 }
 
 std::string PdfExportFormat::run(Control* control, const OutputSource& source, const fs::path& target,
-                                 const ExportParameters& parameters) const {
+                                 const ExportParameters& parameters, ProgressListener& listener) const {
     Document* doc = source.document();
     std::string errorMsg;
-    if (!testExportTarget(doc, target, errorMsg)) {
+    if (!testExportTarget(*doc, target, errorMsg)) {
         return errorMsg;
     }
     // The exporter takes the document lock itself, page by page: the canvas takes input meanwhile
     std::unique_ptr<XojPdfExport> pdfe;
     {
         std::shared_lock lock(*doc);
-        pdfe = XojPdfExportFactory::createExport(source, control, parameters.pdfExportBackend);
+        pdfe = XojPdfExportFactory::createExport(source, &listener, parameters.pdfExportBackend);
     }
 
     pdfe->setExportBackground(parameters.backgroundType);

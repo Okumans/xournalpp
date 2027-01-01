@@ -34,7 +34,6 @@
 #include "control/files/Autosave.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
-#include "control/jobs/PdfExportJob.h"
 #include "control/layer/LayerController.h"
 #include "control/pages/PageController.h"
 #include "control/stylebar/StyleBarController.h"
@@ -56,6 +55,7 @@
 #include "util/serializing/ObjectOutputStream.h"
 #include "view/DocumentView.h"
 
+#include "ExportStart.h"
 #include "ToolFixture.h"
 #include "config.h"
 
@@ -457,8 +457,12 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
              }},
             {"export as PDF",
              [this] {
-                 return runJob(new PdfExportJob(control.get(), dir / "out.pdf"),
-                               [this] { return picturesOf(dir / "out.pdf"); });
+                 xoj::test::startPdfExport(control.get(), dir / "out.pdf");
+                 while (control->getExports().isRunning()) {
+                     g_main_context_iteration(nullptr, TRUE);
+                 }
+                 pump();
+                 return picturesOf(dir / "out.pdf");
              }},
             {"print", doing([=, this] {
                  control->print();

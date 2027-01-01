@@ -50,4 +50,10 @@ std::optional<ExportSource> sourceAmong(const Document& doc, const std::vector<f
 /// Why `source` is not replaced where nobody can be asked
 std::string refusalToReplaceSource(const ExportSource& source);
 
+/**
+ * Whether the document may be exported to `file`: its folder is there and refusalToExport() has nothing against it.
+ * Else errorMsg says why, if there is something to tell.
+ */
+bool testExportTarget(const Document& doc, const fs::path& file, std::string& errorMsg);
+
 }  // namespace xoj::exporting
