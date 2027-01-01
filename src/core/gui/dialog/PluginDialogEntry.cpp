@@ -18,8 +18,8 @@
 
 constexpr auto UI_FILE = "pluginEntry.ui";
 constexpr auto UI_WIDGET_NAME = "pluginRow";
-/// Of the list of the question: more of it scrolls
-constexpr int QUESTION_LIST_HEIGHT = 140;
+/// Of the list of the question: more of it scrolls. A small window makes it smaller
+constexpr int QUESTION_LIST_HEIGHT = 240;
 
 /// Sets the value of a "property" row, hides the row if there is nothing to show
 static void setRowValue(Builder& builder, const char* id, const std::string& value) {
@@ -124,6 +124,10 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
         gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
         gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), QUESTION_LIST_HEIGHT);
         gtk_widget_set_focusable(scroller, true);  // The keyboard scrolls it
+        // A bar which stays, so that one sees that there is more, and corners as the list has them
+        gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroller), false);
+        gtk_widget_add_css_class(scroller, "card");
+        gtk_widget_set_overflow(scroller, GTK_OVERFLOW_HIDDEN);
         gtk_widget_set_valign(list, GTK_ALIGN_START);
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 

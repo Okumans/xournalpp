@@ -361,6 +361,7 @@ TEST_F(PluginProgramsTest, moreThanTwelveProgramsAreNotAskedAboutAndThePluginDoe
         EXPECT_FALSE(adw_message_dialog_has_response(ADW_MESSAGE_DIALOG(dialog), "enable"));
     }
     EXPECT_TRUE(output().empty()) << "nothing of it ran";
+    EXPECT_EQ(plugins().getPermissionProblem("Chat"), "") << "it does not wait for an answer";
     const std::string subtitle = adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("Chat")));
     EXPECT_NE(subtitle.find("more than 12 programs"), std::string::npos) << subtitle;
 
@@ -387,6 +388,11 @@ TEST_F(PluginProgramsTest, inASmallWindowTheNamesScrollAndTheWarningAndTheButton
     gtk_widget_measure(dialog, GTK_ORIENTATION_VERTICAL, 360, &minimum, nullptr, nullptr, nullptr);
     EXPECT_LE(minimum, 400);
     runMainLoop(500);
+    GtkWidget* list = findWidget(dialog, [](GtkWidget* w) { return GTK_IS_LIST_BOX(w); });
+    ASSERT_TRUE(list);
+    GtkWidget* scroller = gtk_widget_get_ancestor(list, GTK_TYPE_SCROLLED_WINDOW);
+    ASSERT_TRUE(scroller);
+    EXPECT_LE(gtk_widget_get_height(scroller), 250) << "the list has a height at which it scrolls";
     // The display of the test decides the size of a window by itself: it is laid out here as a window of this size
     const GtkAllocation small{0, 0, 360, 400};
     gtk_widget_size_allocate(dialog, &small, -1);
@@ -417,10 +423,8 @@ TEST_F(PluginProgramsTest, inASmallWindowTheNamesScrollAndTheWarningAndTheButton
                            }),
                 label);
     }
-    GtkWidget* list = findWidget(dialog, [](GtkWidget* w) { return GTK_IS_LIST_BOX(w); });
-    ASSERT_TRUE(list);
-    GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(
-            GTK_SCROLLED_WINDOW(gtk_widget_get_ancestor(list, GTK_TYPE_SCROLLED_WINDOW)));
+    EXPECT_GE(gtk_widget_get_height(scroller), 50) << "names are seen";
+    GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
     EXPECT_GT(gtk_adjustment_get_upper(v), gtk_adjustment_get_page_size(v)) << "the names scroll";
 }
 
