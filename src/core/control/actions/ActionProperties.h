@@ -1232,6 +1232,7 @@ struct ActionProperties<Action::HELP> {
 
 template <>
 struct ActionProperties<Action::DEMO> {
+    static constexpr bool requiresUserAction = true;  // Starts a program
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->showGtkDemo(); }
 };
 

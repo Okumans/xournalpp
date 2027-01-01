@@ -22,6 +22,7 @@
 #include "util/ListenerList.h"                       // for ListenerList
 #include "util/Point.h"                              // for Point
 #include "util/Rectangle.h"                          // for Rectangle
+#include "util/Util.h"                               // for npos
 #include "util/raii/AliveFlag.h"                     // for AliveFlag, AliveToken
 
 #include "TouchpadZoomGuard.h"
@@ -114,7 +115,7 @@ public:
      * Updates when, the window size changes
      * @param zoom zoom value depending zoom100Value
      */
-    bool updateZoomFitValue(size_t pageNo = 0);
+    bool updateZoomFitValue(size_t pageNo = npos);
 
     /**
      * @return zoom value for zoom fit depending zoom100Value

@@ -15,6 +15,7 @@
 
 #ifdef ENABLE_PLUGINS
 #include <functional>  // for function
+#include <map>         // for map
 #include <memory>  // for unique_ptr
 #include <string>  // for string
 #include <vector>  // for vector
@@ -54,6 +55,11 @@ public:
 
     const std::string& getId() const { return id; }
 
+    /// The rows of the programs which run now, with "Stop". The dialog calls it again and again while it is open
+    void showRunning();
+    /// How long a program has run, both in the time of g_get_monotonic_time()
+    static std::string describeSince(gint64 since, gint64 now);
+
 private:
     void onSwitchToggled();
     void askPermissionQuestion(const std::string& pluginName, const xoj::plugin::PermissionSet& requested);
@@ -67,6 +73,12 @@ private:
     AdwSwitchRow* buttonsSwitch = nullptr;
     std::function<void()> showSettings;
     bool showing = false;  ///< show() changes the switches, which is not the user
+    struct RunningRow {
+        AdwActionRow* row = nullptr;
+        GtkButton* stop = nullptr;
+    };
+    std::map<int, RunningRow> runningRows;  ///< By the number of the process
+    std::string description;                ///< Subtitle of the row, before what runs
     xoj::util::AliveFlag aliveFlag;
 };
 #endif

@@ -6,9 +6,10 @@
 
 #include <glib.h>  // for g_key_file_free, g_warning, g_free
 
-#include "util/Assert.h"     // for xoj_assert
-#include "util/PathUtil.h"   // for toGFilename
-#include "util/XojMsgBox.h"  // for XojMsgBox
+#include "process/ProgramRules.h"  // for applyProgramRules
+#include "util/Assert.h"           // for xoj_assert
+#include "util/PathUtil.h"         // for toGFilename
+#include "util/XojMsgBox.h"        // for XojMsgBox
 
 #include "config-features.h"  // for ENABLE_PLUGINS
 
@@ -625,8 +626,15 @@ void Plugin::loadIni() {
     // Permissions declared under [plugin]; missing key counts as everything
     const auto rawPermissions =
             xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "permissions", nullptr));
-    permissions = xoj::plugin::PermissionSet::parse(rawPermissions.get());
-    if (!permissions.unknownNames().empty()) {
+    const auto rawPrograms =
+            xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "programs", nullptr));
+    const auto rawEnvironment =
+            xoj::util::OwnedCString::assumeOwnership(g_key_file_get_string(config, "plugin", "environment", nullptr));
+    permissions = xoj::plugin::PermissionSet::parse(rawPermissions.get(), rawPrograms.get(), rawEnvironment.get());
+    if (const std::string problem = permissions.programsProblem(); !problem.empty() && loadProblem.empty()) {
+        loadProblem = FS(_F("The plugin \"{1}\" was not loaded: {2}") % name % problem);
+    }
+    if (!permissions.describeUnknownWarning().empty()) {
         g_warning("Plugin \"%s\": %s", name.c_str(), permissions.describeUnknownWarning().c_str());
     }
 
@@ -997,6 +1005,11 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin:
     if (closing || stoppedBackgroundWork) {
         return 0;
     }
+    BackgroundProcess::Request allowed = request;
+    if (const auto problem = checkProgram(allowed)) {
+        error = *problem;
+        return 0;
+    }
     const int id = ++lastProcess;
     // The processes are destroyed before this object: `this` is there for them
     xoj::plugin::ScriptProcess::Host host;
@@ -1027,12 +1040,37 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin:
         }
     };
     host.over = [this, id]() { processes.erase(id); };
-    auto process = xoj::plugin::ScriptProcess::start(request, std::move(functions), std::move(host), error);
+    auto process = xoj::plugin::ScriptProcess::start(allowed, std::move(functions), std::move(host), error);
     if (!process) {
         return 0;
     }
+    // Only the name of the file is shown: arguments may be long, and private
+    // As text for a label: the name of a file need not be UTF-8
+    const auto file =
+            xoj::util::OwnedCString::assumeOwnership(g_filename_display_basename(request.argv.front().c_str()));
+    process->setStarted(file.get(), g_get_monotonic_time());
     processes.emplace(id, std::move(process));
     return id;
+}
+
+std::optional<std::string> Plugin::checkProgram(BackgroundProcess::Request& request) const {
+    if (!permissions.limitsPrograms()) {
+        return std::nullopt;
+    }
+    return applyProgramRules(permissions.getPrograms(), permissions.getEnvironment(), request);
+}
+
+std::vector<Plugin::RunningProgram> Plugin::getRunningPrograms() const {
+    std::vector<RunningProgram> running;
+    for (const auto& [id, process]: processes) {
+        // One which has ended stays until its plugin is told, which a job can keep waiting for minutes
+        if (process->hasEnded()) {
+            continue;
+        }
+        running.push_back({id, process->getName(), process->getStartTime(), process->isStopping()});
+    }
+    std::sort(running.begin(), running.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+    return running;
 }
 
 void Plugin::tellPicture(std::shared_ptr<const LuaFunction> run, bool readable) {
