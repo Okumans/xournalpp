@@ -9,7 +9,9 @@
 #pragma once
 
 #include <cstddef>     // for size_t
+#include <cstdint>     // for uintmax_t
 #include <functional>  // for function
+#include <optional>    // for optional
 #include <string>      // for string
 #include <vector>      // for vector
 
@@ -23,9 +25,11 @@ namespace xoj::util {
  * without commit() the temporary files are removed.
  *
  * If one replacement fails, the files which were replaced already get their old content back, and those which were not
- * there before are removed. For this, what a target held is kept under a name of its own until all are in place (a hard
- * link, or a copy where the file system has none). If even going back fails, these files stay and the message names
- * them. A power cut in the middle of commit() can leave new files beside old ones, never a broken one.
+ * there before are removed. For this, what a target held is kept as "<name>.previous-<six letters>" until all are in
+ * place (a hard link, or where the file system has none a copy, which has the content and the date but not the extended
+ * attributes). A file of that name is whole from the first moment. If even going back fails, these files stay and the
+ * message names them; nothing ever removes what could be somebody's last copy. A power cut in the middle of commit()
+ * can leave new files beside old ones, never a broken one.
  *
  * A symbolic link stays one: the file it leads to is replaced. A read-only file is not replaced.
  *
@@ -42,6 +46,8 @@ public:
         std::function<bool(const fs::path& file, const fs::path& name)> hardLink;
         /// See Util::syncToDisk
         std::function<bool(const fs::path& file)> sync;
+        /// Removes a file; also true if there is none
+        std::function<bool(const fs::path& file)> remove;
         /// Whether another program holds the file open so that it cannot be replaced: on Windows only
         std::function<bool(const fs::path& file)> openElsewhere;
 
@@ -68,16 +74,30 @@ public:
     /// @return A message for the user upon failure. The set is empty afterwards either way
     [[nodiscard]] std::string commit();
 
+    /// What the user reads if `target` cannot be replaced because another program holds it open
+    static std::string openElsewhereMessage(const fs::path& target);
+
 private:
+    /// What tells a written file from another one, without reading it: a rename keeps both
+    struct Stamp {
+        fs::file_time_type time;
+        std::uintmax_t size;
+        bool operator==(const Stamp&) const = default;
+    };
+    static std::optional<Stamp> stampOf(const fs::path& file);
+
     struct Entry {
         fs::path target;
         fs::path temp;  ///< The target itself if it cannot be replaced; empty once it is moved
         fs::path kept;  ///< What the target held before, while others are replaced
+        bool existed = false;         ///< Right before it was replaced
+        std::optional<Stamp> written;  ///< Of what was put there
     };
 
     std::string replaceAll();
+    std::string couldNotKeep(const fs::path& target) const;
     /// Puts back what the first `count` entries held. @return What the user has to know if that fails
-    std::string goBack(size_t count, const std::vector<bool>& existed);
+    std::string goBack(size_t count);
     fs::path keep(const fs::path& file) const;
     void discard();
 

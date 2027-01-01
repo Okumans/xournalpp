@@ -7,6 +7,7 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -59,6 +60,30 @@ protected:
     }
 
     void old(const std::string& name) { std::ofstream(dir / name) << "old " << name; }
+
+    /// For file systems without hard links, and for the tests to run on one
+    static bool noHardLinks(const fs::path&, const fs::path&) { return false; }
+
+    bool canHardLink() const {
+        std::ofstream(dir / "probe") << "";
+        std::error_code ec;
+        fs::create_hard_link(dir / "probe", dir / "probe2", ec);
+        std::error_code ignored;
+        fs::remove(dir / "probe", ignored);
+        fs::remove(dir / "probe2", ignored);
+        return !ec;
+    }
+
+    /// The names which kept files have
+    std::vector<std::string> keptFiles() const {
+        std::vector<std::string> names;
+        for (const auto& name: files()) {
+            if (name.find(".previous-") != std::string::npos) {
+                names.push_back(name);
+            }
+        }
+        return names;
+    }
 
     /// The set with "new <name>" written for each name
     void fill(ReplacementSet& set, const std::vector<std::string>& names) {
@@ -142,6 +167,7 @@ TEST_F(ReplacementSetTest, ifGoingBackFailsTooTheOldContentStaysAndIsNamed) {
     }
     ASSERT_FALSE(kept.empty()) << error;
     EXPECT_EQ(content(dir / kept), "old a");
+    EXPECT_EQ(kept.rfind("a.previous-", 0), 0U) << "not hidden: " << kept;
     EXPECT_NE(error.find((dir / kept).string()), std::string::npos) << error;
     EXPECT_EQ(files(), (std::set<std::string>{"a", kept, "c", "d"}));
 }
@@ -154,6 +180,7 @@ TEST_F(ReplacementSetTest, allIsOnTheDiskBeforeTheFirstReplacement) {
         log.push_back("sync " + content(file));
         return true;
     };
+    operations.hardLink = noHardLinks;
     operations.rename = [&log, rename = operations.rename](const fs::path& from, const fs::path& to) {
         log.push_back("rename " + to.filename().string());
         return rename(from, to);
@@ -161,11 +188,9 @@ TEST_F(ReplacementSetTest, allIsOnTheDiskBeforeTheFirstReplacement) {
     ReplacementSet set(operations);
     fill(set, {"a", "b", "c"});
     EXPECT_EQ(set.commit(), "");
-    ASSERT_EQ(log.size(), 6U);
-    EXPECT_EQ((std::vector<std::string>(log.begin(), log.begin() + 3)),
-              (std::vector<std::string>{"sync new a", "sync new b", "sync new c"}));
-    EXPECT_EQ((std::vector<std::string>(log.begin() + 3, log.end())),
-              (std::vector<std::string>{"rename a", "rename b", "rename c"}));
+    // The copy of "old a" is synced too
+    EXPECT_EQ(log, (std::vector<std::string>{"sync new a", "sync new b", "sync new c", "sync old a", "rename a",
+                                             "rename b", "rename c"}));
 }
 
 TEST_F(ReplacementSetTest, whatCannotBeSyncedReplacesNothing) {
@@ -182,6 +207,9 @@ TEST_F(ReplacementSetTest, whatCannotBeSyncedReplacesNothing) {
 }
 
 TEST_F(ReplacementSetTest, theOldFileIsKeptByAHardLinkAndTheLastOneNotAtAll) {
+    if (!canHardLink()) {
+        GTEST_SKIP() << "no hard links here";
+    }
     old("a");
     old("b");
     auto operations = ReplacementSet::Operations::standard();
@@ -318,5 +346,190 @@ TEST_F(ReplacementSetTest, aFileWhichIsOpenElsewhereHasASentenceOfItsOwn) {
     EXPECT_EQ(content(dir / "notes.docx"), "old notes.docx");
     EXPECT_EQ(files(), (std::set<std::string>{"notes.docx"}));
 }
+
+TEST_F(ReplacementSetTest, noFileOfAKeptNameIsEverEmptyOrHalfWritten) {
+    old("a");
+    old("c");
+    auto operations = failingAt("c");
+    operations.hardLink = [](const fs::path&, const fs::path& name) {
+        EXPECT_FALSE(fs::exists(name)) << "no placeholder under the name";
+        return false;
+    };
+    operations.sync = [this](const fs::path& file) {
+        EXPECT_TRUE(keptFiles().empty()) << "the copy gets its name once it is whole, while writing " << file;
+        return true;
+    };
+    ReplacementSet set(operations);
+    fill(set, {"a", "b", "c"});
+    EXPECT_NE(set.commit(), "");
+}
+
+TEST_F(ReplacementSetTest, theCopyHasTheDateOfTheOldFile) {
+    old("a");
+    old("c");
+    const auto date = fs::last_write_time(dir / "a") - std::chrono::hours(1000);
+    fs::last_write_time(dir / "a", date);
+    auto operations = failingAt("c");
+    operations.hardLink = noHardLinks;
+    ReplacementSet set(operations);
+    fill(set, {"a", "c"});
+    EXPECT_NE(set.commit(), "");
+    EXPECT_EQ(fs::last_write_time(dir / "a"), date);
+}
+
+TEST_F(ReplacementSetTest, aCopyWhichCannotBeStoredLeavesNothingBehind) {
+    old("a");
+    old("b");
+    auto operations = ReplacementSet::Operations::standard();
+    operations.hardLink = noHardLinks;
+    operations.sync = [](const fs::path& file) { return content(file) != "old a"; };  // A full disk
+    ReplacementSet set(operations);
+    fill(set, {"a", "b"});
+    EXPECT_NE(set.commit(), "");
+    EXPECT_EQ(content(dir / "a"), "old a");
+    EXPECT_EQ(files(), (std::set<std::string>{"a", "b"}));
+}
+
+TEST_F(ReplacementSetTest, aFileWhichAppearsWhileTheOthersAreSyncedComesBack) {
+    old("a");
+    old("c");
+    auto operations = failingAt("c");
+    operations.sync = [this](const fs::path& file) {
+        if (content(file) == "new c") {
+            old("b");  // Another program
+        }
+        return true;
+    };
+    ReplacementSet set(operations);
+    fill(set, {"a", "b", "c"});
+    EXPECT_NE(set.commit(), "");
+    EXPECT_EQ(content(dir / "b"), "old b");
+    EXPECT_EQ(files(), (std::set<std::string>{"a", "b", "c"}));
+}
+
+TEST_F(ReplacementSetTest, aFileWhichAppearsDuringTheReplacingComesBack) {
+    old("a");
+    old("c");
+    auto operations = failingAt("c");
+    operations.rename = [this, rename = operations.rename](const fs::path& from, const fs::path& to) {
+        if (to.filename() == "a" && from.string().find(".previous-") == std::string::npos) {
+            old("b");  // Another program, after all was looked at
+        }
+        return rename(from, to);
+    };
+    ReplacementSet set(operations);
+    fill(set, {"a", "b", "c"});
+    EXPECT_NE(set.commit(), "");
+    EXPECT_EQ(content(dir / "b"), "old b");
+}
+
+TEST_F(ReplacementSetTest, aNewFileWhichAnotherProgramHasWrittenSinceIsNotRemoved) {
+    old("c");
+    auto operations = failingAt("c");
+    operations.rename = [this, rename = operations.rename](const fs::path& from, const fs::path& to) {
+        if (to.filename() == "c") {
+            std::ofstream(dir / "a") << "made by another program";
+        }
+        return rename(from, to);
+    };
+    ReplacementSet set(operations);
+    fill(set, {"a", "c"});
+    const std::string error = set.commit();
+    EXPECT_EQ(content(dir / "a"), "made by another program");
+    EXPECT_NE(error.find((dir / "a").string()), std::string::npos) << error;
+}
+
+TEST_F(ReplacementSetTest, aReplacementWhichWasDoneThoughReportedAsFailedLosesNothing) {
+    for (const std::string lie: {"a", "c"}) {  // One of the middle, and the last one
+        SCOPED_TRACE(lie);
+        old("a");
+        old("b");
+        old("c");
+        auto operations = ReplacementSet::Operations::standard();
+        operations.rename = [rename = operations.rename, lie](const fs::path& from, const fs::path& to) {
+            return rename(from, to) && to.filename() != lie;
+        };
+        ReplacementSet set(operations);
+        fill(set, {"a", "b", "c"});
+        EXPECT_EQ(set.commit(), "");
+        for (const char* name: {"a", "b", "c"}) {
+            EXPECT_EQ(content(dir / name), std::string("new ") + name);
+        }
+        EXPECT_EQ(files(), (std::set<std::string>{"a", "b", "c"}));
+    }
+}
+
+TEST_F(ReplacementSetTest, whatCannotBeRemovedIsNamed) {
+    old("a");
+    old("c");
+    auto operations = failingAt("c");
+    operations.remove = [](const fs::path&) { return false; };
+    ReplacementSet set(operations);
+    fill(set, {"b", "a", "c"});
+    // "a" is put back; "b" is new and stays
+    const std::string error = set.commit();
+    EXPECT_NE(error.find("These new files were not removed:\n" + (dir / "b").string()), std::string::npos) << error;
+}
+
+TEST_F(ReplacementSetTest, aCopyOfAFileWhichWasNotReplacedAndCannotBeRemovedIsNamed) {
+    old("a");
+    old("c");
+    auto operations = failingAt("a");
+    operations.remove = [](const fs::path&) { return false; };
+    ReplacementSet set(operations);
+    fill(set, {"a", "c"});
+    const std::string error = set.commit();
+    ASSERT_EQ(keptFiles().size(), 1U);
+    EXPECT_NE(error.find("These copies could not be removed:\n" + (dir / keptFiles().front()).string()),
+              std::string::npos)
+            << error;
+}
+
+TEST_F(ReplacementSetTest, aFileWhichCannotBeKeptBecauseItIsOpenElsewhereSaysSo) {
+    old("a");
+    old("b");
+    auto operations = ReplacementSet::Operations::standard();
+    operations.hardLink = noHardLinks;
+    operations.sync = [](const fs::path& file) { return content(file) != "old a"; };
+    operations.openElsewhere = [](const fs::path& file) { return file.filename() == "a"; };
+    ReplacementSet set(operations);
+    fill(set, {"a", "b"});
+    EXPECT_EQ(set.commit(), "\"a\" is open in another program.");
+}
+
+TEST_F(ReplacementSetTest, aFolderAsTargetIsLeftAloneAndAMissingFolderIsSaid) {
+    fs::create_directory(dir / "sub");
+    old("a");
+    ReplacementSet set;
+    ASSERT_EQ(set.add(dir / "sub"), "");
+    EXPECT_EQ(set.lastPath(), dir / "sub") << "written to directly, as a pipe";
+    fill(set, {"a"});
+    EXPECT_EQ(set.commit(), "");
+    EXPECT_TRUE(fs::is_directory(dir / "sub"));
+    EXPECT_NE(set.add(dir / "no" / "a").find("does not exist"), std::string::npos);
+    EXPECT_EQ(files(), (std::set<std::string>{"a", "sub"}));
+}
+
+#ifndef _WIN32
+TEST_F(ReplacementSetTest, twoLinksToAFileWhichWasNotThereLeaveNothing) {
+    old("z");
+    fs::create_symlink("real", dir / "one");
+    fs::create_symlink("real", dir / "two");
+    ReplacementSet set(failingAt("z"));
+    fill(set, {"one", "two", "z"});
+    EXPECT_NE(set.commit(), "");
+    EXPECT_EQ(files(), (std::set<std::string>{"one", "two", "z"}));
+}
+
+TEST_F(ReplacementSetTest, theSentenceForAnOpenFileAsksAboutTheFileTheLinkLeadsTo) {
+    old("real");
+    fs::create_symlink("real", dir / "link");
+    auto operations = failingAt("real");
+    operations.openElsewhere = [](const fs::path& file) { return file.filename() == "real"; };
+    ReplacementSet set(operations);
+    fill(set, {"link"});
+    EXPECT_EQ(set.commit(), "\"link\" is open in another program.");
+}
+#endif
 
 }  // namespace

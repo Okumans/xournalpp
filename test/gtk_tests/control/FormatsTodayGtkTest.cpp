@@ -24,12 +24,14 @@
 #include "control/RecentManager.h"
 #include "control/exportformat/ExportFormat.h"
 #include "control/exportformat/ExportFormatRegistry.h"
+#include "control/exportformat/XojExportFormat.h"
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/dialog/FileChooserFiltersHelper.h"
 #include "model/DocumentWrite.h"
@@ -83,6 +85,15 @@ void writePdf(const fs::path& file) {
     cairo_show_page(cr);
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
+}
+
+/// A notebook of old Xournal, or one of today which ends too early
+void writeNotebook(const fs::path& file, bool oldXournal) {
+    std::ofstream(file) << "<?xml version=\"1.0\" standalone=\"no\"?>\n<xournal "
+                        << (oldXournal ? "version=\"0.4.8\"" : "creator=\"test\" fileversion=\"4\"")
+                        << "><page width=\"200\" height=\"200\"><background type=\"solid\" color=\"#ffffffff\" "
+                           "style=\"plain\"/><layer/></page>"
+                        << (oldXournal ? "</xournal>\n" : "");
 }
 
 void writePng(const fs::path& file) {
@@ -310,8 +321,7 @@ TEST_F(FormatsToday, anExportOverTheSourceAsksFirst) {
     CustomExportJob::start(control.get(), dir / "lab.md", parameters("png"));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     EXPECT_STREQ(adw_message_dialog_get_body(openDialog()),
-                 "\"lab.md\" is the file this notebook was made from. What Xournal++ could not read of it will be "
-                 "lost.");
+                 "\"lab.md\" is the file this notebook was made from. This export will replace it.");
     respond(GTK_RESPONSE_CANCEL);
     pump();
     EXPECT_EQ(content(dir / "lab.md"), "# Lab\n");
@@ -329,7 +339,9 @@ TEST_F(FormatsToday, anExportOverTheOriginalOfTheNotebooksPdfAsksFirst) {
 
     PdfExportJob::start(control.get(), dir / "lecture.pdf");
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
-    EXPECT_NE(std::string(adw_message_dialog_get_body(openDialog())).find("lecture.pdf"), std::string::npos);
+    EXPECT_STREQ(adw_message_dialog_get_body(openDialog()),
+                 "\"lecture.pdf\" is the original PDF which you opened. This export will replace it. The original "
+                 "cannot be brought back.");
     respond(GTK_RESPONSE_CANCEL);
     pump();
     EXPECT_EQ(content(dir / "lecture.pdf"), before);
@@ -359,9 +371,11 @@ TEST_F(FormatsToday, oneQuestionSaysBothThatTheSourceAndThatOtherFilesAreReplace
     control->getDocument()->setMadeFrom(dir / "out-2.png");
     CustomExportJob::start(control.get(), dir / "out.png", parameters("png", 2));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
-    const std::string body = adw_message_dialog_get_body(openDialog());
-    EXPECT_NE(body.find("\"out-2.png\" is the file"), std::string::npos) << body;
-    EXPECT_NE(body.find("would be replaced: 1"), std::string::npos) << body;
+    EXPECT_STREQ(adw_message_dialog_get_body(openDialog()),
+                 "\"out-2.png\" is the file this notebook was made from. This export will replace it.\n"
+                 "1 other file of this export will be replaced too.");
+    EXPECT_EQ(adw_message_dialog_get_response_appearance(openDialog(), std::to_string(GTK_RESPONSE_OK).c_str()),
+              ADW_RESPONSE_DESTRUCTIVE);
     respond(GTK_RESPONSE_CANCEL);
     pump();
     EXPECT_EQ(content(dir / "out-2.png"), "the source");
@@ -392,6 +406,128 @@ TEST_F(FormatsToday, aPictureWhichCannotBeReplacedLeavesAllTheOldOnes) {
     EXPECT_EQ(files, 4U) << "no temporary or kept file";
 }
 #endif
+
+// A notebook of old Xournal, or one which was read only in part, does not become the notebook's file: it is its source
+TEST_F(FormatsToday, anExportOverANotebookWhichDidNotBecomeTheFileAsksFirst) {
+    for (const bool oldXournal: {true, false}) {
+        SCOPED_TRACE(oldXournal ? "old Xournal" : "read in part");
+        const fs::path file = dir / (oldXournal ? "old.xoj" : "torn.xopp");
+        writeNotebook(file, oldXournal);
+        const std::string before = content(file);
+        ASSERT_TRUE(open(file));
+        EXPECT_EQ(takeDialog().find("errors while loading") != std::string::npos, !oldXournal);
+        Document* doc = control->getDocument();
+        // As today: no file of its own, and neither the name nor the folder suggested from the file
+        EXPECT_TRUE(doc->getFilepath().empty());
+        EXPECT_TRUE(doc->getMadeFrom().empty());
+        EXPECT_NE(doc->createSaveFilename(Document::XOPP, u8"Note", u8"").stem(), file.stem());
+        EXPECT_STREQ(gtk_window_get_title(control->getGtkWindow()), "Unsaved Document - Xournal++");
+
+        CustomExportJob::start(control.get(), file, parameters("png"));
+        ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+        std::string expected = "\"" + file.filename().string() +
+                               "\" is the file this notebook was made from. This export will replace it.";
+        if (!oldXournal) {
+            expected += " What Xournal++ could not read from it will be lost.";
+        }
+        EXPECT_EQ(adw_message_dialog_get_body(openDialog()), expected);
+        takeDialog();
+        pump();
+        EXPECT_EQ(content(file), before);
+    }
+}
+
+// The command line and app.export go this way: nobody can be asked
+TEST_F(FormatsToday, whereNobodyCanBeAskedTheSourceIsNotReplaced) {
+    writeNotebook(dir / "old.xoj", true);
+    const std::string before = content(dir / "old.xoj");
+    LoadHandler loader;  // Without a list of errors, as on the command line
+    auto loaded = loader.loadDocument(dir / "old.xoj");
+    const OutputSource headless = OutputSource::headless(*loaded);
+    EXPECT_THROW(ExportHelper::exportPdf(headless, dir / "old.xoj", nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                                         PdfExportBackend::DEFAULT),
+                 std::invalid_argument);
+    EXPECT_EQ(content(dir / "old.xoj"), before);
+#ifndef _WIN32
+    fs::create_symlink("old.xoj", dir / "p.png");
+    EXPECT_THROW(ExportHelper::exportImg(headless, dir / "p.png", nullptr, nullptr, 20, -1, -1, EXPORT_BACKGROUND_ALL),
+                 std::runtime_error);
+    EXPECT_EQ(content(dir / "old.xoj"), before);
+#endif
+
+    // app.export over the original of the PDF
+    writePdf(dir / "lecture.pdf");
+    const std::string pdf = content(dir / "lecture.pdf");
+    ASSERT_TRUE(open(dir / "lecture.pdf"));
+    const OutputSource source = control->handToOutput();
+    try {
+        ExportHelper::exportPdf(source, dir / "lecture.pdf", nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                                PdfExportBackend::DEFAULT);
+        FAIL() << "replaced";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("\"lecture.pdf\" is the original PDF"), std::string::npos) << e.what();
+    }
+    EXPECT_EQ(content(dir / "lecture.pdf"), pdf);
+}
+
+// A restored autosave is the program's own file: nothing of the user would be lost
+TEST_F(FormatsToday, aRestoredAutosaveIsNoSource) {
+    writeNotebook(dir / "autosave.xoj", true);
+    bool done = false;
+    control->getDocumentOpener().openXoppFile(dir / "autosave.xoj", -1, [&](bool) { done = true; }, fs::path{});
+    ASSERT_TRUE(waitFor([&] { return done; }));
+    EXPECT_TRUE(control->getDocument()->getReadFrom().empty());
+}
+
+// The user is not asked about what is refused afterwards
+TEST_F(FormatsToday, theNotebookAmongNumberedPicturesIsRefusedWithoutAQuestion) {
+    addPages(3);
+    std::ofstream(dir / "out-1.png") << "other";
+    saveAsOwn("out-3.png");
+    CustomExportJob::start(control.get(), dir / "out.png", parameters("png", 2));
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    EXPECT_NE(takeDialog().find("This is the notebook itself."), std::string::npos);
+    pump();
+    EXPECT_EQ(openDialog(), nullptr);
+    EXPECT_EQ(content(dir / "out-1.png"), "other");
+}
+
+TEST_F(FormatsToday, theNotebooksNameIsKeptAlsoWhenItsFileIsGoneOrOutOfReach) {
+    const fs::path own = saveAsOwn("own.xopp");
+    fs::remove(own);
+    EXPECT_EQ(exportNow("png", own), "This is the notebook itself. Choose another name.");
+    EXPECT_FALSE(fs::exists(own));
+#ifndef _WIN32
+    if (geteuid() != 0) {
+        fs::create_directory(dir / "locked");
+        control->getDocument()->setFilepath(dir / "locked" / "own.xopp");
+        fs::permissions(dir / "locked", fs::perms::none);
+        std::ofstream(dir / "there.png") << "there";
+        EXPECT_NE(exportNow("png", dir / "there.png").find("Could not check"), std::string::npos);
+        EXPECT_EQ(content(dir / "there.png"), "there");
+        // A new file is no danger: the way out stays
+        EXPECT_EQ(exportNow("png", dir / "new.png"), "");
+    }
+#endif
+}
+
+// .xoj and the legacy .xopp replace as a save does: the sentence is the same
+TEST_F(FormatsToday, anXmlExportSaysThatItsTargetIsOpenElsewhere) {
+    class Held: public xoj::exporting::XojExportFormat {
+        xoj::util::ReplacementSet::Operations operations() const override {
+            auto held = xoj::util::ReplacementSet::Operations::standard();
+            held.rename = [](const fs::path&, const fs::path&) { return false; };
+            held.openElsewhere = [](const fs::path&) { return true; };
+            return held;
+        }
+    } format;
+    std::ofstream(dir / "notes.xoj") << "old";
+    const auto params = parameters("xoj");
+    const OutputSource source = control->handToOutput();
+    EXPECT_EQ(format.run(control.get(), source, dir / "notes.xoj", *params),
+              "\"notes.xoj\" is open in another program.");
+    EXPECT_EQ(content(dir / "notes.xoj"), "old");
+}
 
 // F-4a gives the running export a Cancel button and a question at this moment; today it waits silently
 TEST_F(FormatsToday, closingDuringAnExportWaitsForItWithoutAWord) {

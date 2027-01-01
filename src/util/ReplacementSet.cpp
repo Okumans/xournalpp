@@ -70,6 +70,11 @@ auto ReplacementSet::Operations::standard() -> Operations {
         return !ec;
     };
     operations.sync = [](const fs::path& file) { return Util::syncToDisk(file); };
+    operations.remove = [](const fs::path& file) {
+        std::error_code ec;
+        fs::remove(file, ec);
+        return !ec;
+    };
     operations.openElsewhere = []([[maybe_unused]] const fs::path& file) {
 #ifdef _WIN32
         // Sharing nothing fails as long as anybody else has the file open
@@ -133,18 +138,35 @@ std::string ReplacementSet::commit() {
     return error;
 }
 
+std::string ReplacementSet::openElsewhereMessage(const fs::path& target) {
+    return FS(_F("\"{1}\" is open in another program.") % Util::toDisplayName(target.filename()));
+}
+
+std::string ReplacementSet::couldNotKeep(const fs::path& target) const {
+    return operations.openElsewhere(Util::followLinks(target)) ?
+                   openElsewhereMessage(target) :
+                   FS(_F("Could not keep a copy of \"{1}\".") % Util::toDisplayName(target));
+}
+
+auto ReplacementSet::stampOf(const fs::path& file) -> std::optional<Stamp> {
+    std::error_code ec;
+    const auto time = fs::last_write_time(file, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    const auto size = fs::file_size(file, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    return Stamp{time, size};
+}
+
 std::string ReplacementSet::replaceAll() {
     // A file may have become read-only while the others were written
     for (const Entry& entry: entries) {
         if (isReadOnly(entry.target)) {
             return readOnlyMessage(entry.target);
         }
-    }
-
-    std::vector<bool> existed;
-    for (const Entry& entry: entries) {
-        std::error_code ec;
-        existed.push_back(fs::exists(entry.target, ec));
     }
 
     // Before the first file is replaced, all that can take time or fill the disk is done. A single file needs none of
@@ -157,101 +179,147 @@ std::string ReplacementSet::replaceAll() {
         }
         // Nothing comes after the last one: it never has to go back
         for (size_t i = 0; i + 1 < entries.size(); ++i) {
-            if (!existed[i]) {
+            const fs::path file = Util::followLinks(entries[i].target);
+            std::error_code ec;
+            if (!fs::exists(file, ec)) {
                 continue;
             }
-            entries[i].kept = keep(Util::followLinks(entries[i].target));
+            entries[i].kept = keep(file);
             if (entries[i].kept.empty()) {
-                std::string error = FS(_F("Could not keep a copy of \"{1}\". No file was changed.") %
-                                       Util::toDisplayName(entries[i].target));
-                goBack(0, existed);
-                return error;
+                return couldNotKeep(entries[i].target) + goBack(0);
             }
         }
     }
 
     for (size_t i = 0; i < entries.size(); ++i) {
         Entry& entry = entries[i];
+        const fs::path file = Util::followLinks(entry.target);
+        std::error_code ec;
+        entry.existed = fs::exists(file, ec);
+        // Another program may have made it since
+        if (entry.existed && entry.kept.empty() && i + 1 < entries.size()) {
+            entry.kept = keep(file);
+            if (entry.kept.empty()) {
+                return couldNotKeep(entry.target) + goBack(i);
+            }
+        }
+        entry.written = stampOf(entry.temp);
         const fs::path temp = std::exchange(entry.temp, {});  // Moved or removed by replaceFile()
         std::string error = Util::replaceFile(temp, entry.target, {}, operations.rename);
-        if (!error.empty()) {
-            if (const fs::path file = Util::followLinks(entry.target); operations.openElsewhere(file)) {
-                error = FS(_F("\"{1}\" is open in another program.") % Util::toDisplayName(entry.target.filename()));
-            }
-            return error + goBack(i, existed);
+        if (error.empty()) {
+            continue;
         }
+        // A network folder may do what it says it did not do
+        if (entry.written && stampOf(file) == entry.written) {
+            g_warning("%s was replaced, although that was reported as failed", Util::toDisplayName(file).c_str());
+            continue;
+        }
+        if (operations.openElsewhere(file)) {
+            error = openElsewhereMessage(entry.target);
+        }
+        return error + goBack(i);
     }
 
     for (const Entry& entry: entries) {
-        if (!entry.kept.empty()) {
-            std::error_code ec;
-            if (!fs::remove(entry.kept, ec)) {
-                g_warning("Could not delete %s: %s", Util::toDisplayName(entry.kept).c_str(), ec.message().c_str());
-            }
+        if (!entry.kept.empty() && !operations.remove(entry.kept)) {
+            g_warning("Could not delete %s", Util::toDisplayName(entry.kept).c_str());
         }
     }
     return {};
 }
 
-std::string ReplacementSet::goBack(size_t count, const std::vector<bool>& existed) {
+std::string ReplacementSet::goBack(size_t count) {
     std::vector<fs::path> stillKept;
     std::vector<fs::path> stillThere;
-    // Backwards: two targets may be links to the same file
+    std::vector<fs::path> leftovers;
+    // Backwards: of two links to a file which was not there, the first made it and the second kept what that wrote
     for (size_t i = count; i-- > 0;) {
-        const fs::path file = Util::followLinks(entries[i].target);
+        Entry& entry = entries[i];
+        const fs::path file = Util::followLinks(entry.target);
         std::error_code ec;
-        if (!existed[i]) {
-            if (!fs::remove(file, ec) && ec) {
+        if (!entry.existed && entry.kept.empty()) {
+            // Only what this export put there: not what another program has made of it since
+            if (fs::exists(file, ec) && (stampOf(file) != entry.written || !operations.remove(file))) {
                 stillThere.push_back(file);
             }
-        } else if (operations.rename(entries[i].kept, file)) {
+        } else if (operations.rename(entry.kept, file)) {
             // Still there if both were names of the same content, which a rename leaves as they are
-            fs::remove(entries[i].kept, ec);
-            entries[i].kept.clear();
+            operations.remove(entry.kept);
+            entry.kept.clear();
         } else {
-            stillKept.push_back(std::exchange(entries[i].kept, {}));  // Never removed
+            stillKept.push_back(std::exchange(entry.kept, {}));  // Never removed
         }
     }
     // Of the files which were not replaced
     for (Entry& entry: entries) {
         if (!entry.kept.empty()) {
-            std::error_code ec;
-            fs::remove(entry.kept, ec);
+            if (!operations.remove(entry.kept)) {
+                leftovers.push_back(entry.kept);
+            }
             entry.kept.clear();
         }
     }
 
     std::string message;
     if (!stillKept.empty()) {
-        message += "\n" +
-                   std::string(_("Some files could not be put back as they were. What they held before is kept "
-                                 "in:")) +
+        message += "\n" + std::string(_("Some files could not be put back as they were. What they held before is kept "
+                                        "in:")) +
                    listOf(stillKept);
     }
     if (!stillThere.empty()) {
-        message += "\n" + std::string(_("These new files could not be removed:")) + listOf(stillThere);
+        message += "\n" + std::string(_("These new files were not removed:")) + listOf(stillThere);
+    }
+    if (!leftovers.empty()) {
+        message += "\n" + std::string(_("These copies could not be removed:")) + listOf(leftovers);
     }
     return message;
 }
 
 fs::path ReplacementSet::keep(const fs::path& file) const {
-    // Not hidden: the user may have to find it
-    fs::path name = reserveSibling(file, "", ".previous-XXXXXX");
+    // Not hidden: the user may have to find it. Never a file of this name which is not whole
+    const auto freeName = [&file]() -> fs::path {
+        constexpr std::string_view LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        for (int attempt = 0; attempt < 100; ++attempt) {
+            std::string suffix = ".previous-";
+            for (int i = 0; i < 6; ++i) {
+                suffix += LETTERS[static_cast<size_t>(g_random_int_range(0, static_cast<gint32>(LETTERS.size())))];
+            }
+            fs::path name = Util::siblingFile(file, "", suffix);
+            std::error_code ec;
+            if (!fs::exists(fs::symlink_status(name, ec))) {
+                return name;
+            }
+        }
+        return {};
+    };
+
+    fs::path name = freeName();
     if (name.empty()) {
         return {};
     }
-    std::error_code ec;
-    fs::remove(name, ec);
     if (operations.hardLink(file, name)) {
         return name;
     }
-    // copy_file() refuses a name which is taken meanwhile
-    if (fs::copy_file(file, name, ec) && operations.sync(name)) {
-        return name;
+
+    const fs::path copy = reserveSibling(file, ".", ".XXXXXX");
+    if (copy.empty()) {
+        return {};
     }
-    if (ec != std::errc::file_exists) {
-        fs::remove(name, ec);
+    std::error_code ec;
+    if (fs::copy_file(file, copy, fs::copy_options::overwrite_existing, ec)) {
+        std::error_code ignored;  // The content matters more than the date
+        fs::last_write_time(copy, fs::last_write_time(file, ignored), ignored);
+        if (operations.sync(copy)) {
+            name = freeName();
+            if (!name.empty()) {
+                fs::rename(copy, name, ec);
+                if (!ec) {
+                    return name;
+                }
+            }
+        }
     }
+    fs::remove(copy, ec);
     return {};
 }
 

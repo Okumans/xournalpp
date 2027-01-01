@@ -895,6 +895,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         // Xournal, nor erase data that we couldn't parse.
 
         this->doc->setFilepath("");
+        this->doc->setReadFrom(filepath, this->errorMessages && !this->errorMessages->empty());
     } else {
         this->doc->setFilepath(filepath);
         this->doc->setDiskFingerprint(diskFingerprint);

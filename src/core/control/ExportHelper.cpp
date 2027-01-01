@@ -9,7 +9,7 @@
 #include <glib.h>     // for g_message, g_error
 
 #include "control/OutputSource.h"                  // for OutputSource
-#include "control/exportformat/BackgroundPdf.h"    // for refusalToExport
+#include "control/exportformat/BackgroundPdf.h"    // for refusalToExport, sourceAmong
 #include "control/exportformat/PngExportFormat.h"  // for PngExportFormat
 #include "control/exportformat/SvgExportFormat.h"  // for SvgExportFormat
 #include "control/jobs/ExportParameters.h"         // for EXPORT_FORMAT
@@ -68,6 +68,11 @@ void exportImg(const OutputSource& source, fs::path outfile, const char* range, 
 
     imgExport.setLayerRange(layerRange);
 
+    // Neither the command line nor a plugin can be asked
+    if (const auto source = xoj::exporting::sourceAmong(*doc, imgExport.getOutputFiles())) {
+        throw std::runtime_error{xoj::exporting::refusalToReplaceSource(*source)};
+    }
+
     imgExport.exportGraphics(&progress);
 
     std::string errorMsg = imgExport.getLastErrorMsg();
@@ -86,6 +91,10 @@ void exportPdf(const OutputSource& source, const fs::path& output, const char* r
 
     if (const auto refusal = xoj::exporting::refusalToExport(*doc, output); !refusal.empty()) {
         throw std::invalid_argument{refusal};
+    }
+    // Neither the command line nor a plugin can be asked
+    if (const auto source = xoj::exporting::sourceAmong(*doc, {output})) {
+        throw std::invalid_argument{xoj::exporting::refusalToReplaceSource(*source)};
     }
 
     bool exportSuccess = 0;  // Return of the export job

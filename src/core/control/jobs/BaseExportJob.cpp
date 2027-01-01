@@ -1,5 +1,6 @@
 #include "BaseExportJob.h"
 
+#include <optional>      // for optional
 #include <system_error>  // for error_code
 #include <utility>       // for move
 
@@ -39,32 +40,53 @@ auto testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
 
 void askBeforeExport(Control* control, const Document& doc, const std::vector<fs::path>& files, const fs::path& chosen,
                      xoj::util::move_only_function<void()> go) {
-    const fs::path source = xoj::exporting::sourceAmong(doc, files);
-    size_t inTheWay = 0;
+    // Nobody is asked about what is refused afterwards
     for (const auto& file: files) {
-        std::error_code ec;
-        if (file != chosen && file != source && fs::exists(file, ec)) {
-            ++inTheWay;
+        if (const std::string refusal = xoj::exporting::refusalToExport(doc, file); !refusal.empty()) {
+            XojMsgBox::showErrorToUser(control->getGtkWindow(), refusal);
+            return;
         }
     }
-    if (source.empty() && inTheWay == 0) {
+    const std::optional<xoj::exporting::ExportSource> source = xoj::exporting::sourceAmong(doc, files);
+    size_t others = 0;
+    for (const auto& file: files) {
+        std::error_code ec;
+        if (file != chosen && !(source && file == source->file) && fs::exists(file, ec)) {
+            ++others;
+        }
+    }
+    if (!source && others == 0) {
         go();
         return;
     }
 
+    std::string heading = _("Replace existing files?");
     std::string details;
-    if (!source.empty()) {
-        details = FS(_F("\"{1}\" is the file this notebook was made from. What Xournal++ could not read of it will be "
-                        "lost.") %
-                     Util::toDisplayName(source.filename()));
+    if (!source) {
+        details = FS(_F("Files of this export which already exist and would be replaced: {1}") % others);
+    } else {
+        heading = _("Replace the original file?");
+        const std::string name = Util::toDisplayName(source->file.filename());
+        if (source->isOriginalPdf) {
+            details = FS(_F("\"{1}\" is the original PDF which you opened. This export will replace it. The original "
+                            "cannot be brought back.") %
+                         name);
+        } else {
+            details = FS(_F("\"{1}\" is the file this notebook was made from. This export will replace it.") % name);
+            if (source->readPartly) {
+                details += std::string(" ") + _("What Xournal++ could not read from it will be lost.");
+            }
+        }
+        if (others != 0) {
+            details += "\n" + FS(PlaceholderString(ngettext("{1} other file of this export will be replaced too.",
+                                                            "{1} other files of this export will be replaced too.",
+                                                            others)) %
+                                 others);
+        }
     }
-    if (inTheWay != 0) {
-        details += (details.empty() ? "" : "\n") +
-                   FS(_F("Files of this export which already exist and would be replaced: {1}") % inTheWay);
-    }
-    XojMsgBox::askQuestion(control->getGtkWindow(),
-                           source.empty() ? _("Replace existing files?") : _("Replace the original file?"), details,
-                           {{_("Cancel"), GTK_RESPONSE_CANCEL}, {_("Replace"), GTK_RESPONSE_OK}},
+    XojMsgBox::askQuestion(control->getGtkWindow(), heading, details,
+                           {{_("Cancel"), GTK_RESPONSE_CANCEL},
+                            {_("Replace"), GTK_RESPONSE_OK, ADW_RESPONSE_DESTRUCTIVE}},
                            control->getAliveToken().bind([go = std::move(go)](int response) mutable {
                                if (response == GTK_RESPONSE_OK) {
                                    go();
