@@ -10,6 +10,7 @@
 
 #include <glib.h>  // for G_OS_WIN32
 
+#include "util/raii/GLibGuards.h"  // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 
 #ifdef G_OS_WIN32
@@ -92,6 +93,7 @@ class GioPipeWriter final: public PipeWriter {
         xoj::util::GObjectSPtr<GOutputStream> pipe;
         xoj::util::GObjectSPtr<GCancellable> cancellable;
         std::deque<std::string> waiting;  ///< The first is being written
+        size_t bytes = 0;                 ///< Of those
         bool closing = false;
         bool broken = false;  ///< The program has closed its end, or has ended
     };
@@ -106,9 +108,11 @@ class GioPipeWriter final: public PipeWriter {
                     // It fails if the program ends without reading all of it
                     state->broken =
                             !g_output_stream_write_all_finish(G_OUTPUT_STREAM(source), result, nullptr, nullptr);
+                    state->bytes -= state->waiting.front().size();
                     state->waiting.pop_front();
                     if (state->broken) {
                         state->waiting.clear();
+                        state->bytes = 0;
                         close(*state);
                     } else if (!state->waiting.empty()) {
                         writeFirst(state);
@@ -137,15 +141,35 @@ public:
         }
     }
 
-    void write(std::string bytes) override {
-        if (state->broken || state->closing || bytes.empty()) {
-            return;
+    bool write(std::string bytes) override {
+        if (!isOpen()) {
+            return false;
         }
-        state->waiting.push_back(std::move(bytes));
-        if (state->waiting.size() == 1) {
-            writeFirst(state);
+        if (state->waiting.empty() && !bytes.empty()) {
+            // What fits into the pipe is there at once, also if this object is gone before the main loop runs
+            xoj::util::GErrorGuard failure;
+            const gssize done = g_pollable_output_stream_write_nonblocking(G_POLLABLE_OUTPUT_STREAM(state->pipe.get()),
+                                                                           bytes.data(), bytes.size(), nullptr,
+                                                                           xoj::util::out_ptr(failure));
+            if (done >= 0) {
+                bytes.erase(0, static_cast<size_t>(done));
+            } else if (!g_error_matches(failure.get(), G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK)) {
+                state->broken = true;
+                close(*state);
+                return false;
+            }
         }
+        if (!bytes.empty()) {
+            state->bytes += bytes.size();
+            state->waiting.push_back(std::move(bytes));
+            if (state->waiting.size() == 1) {
+                writeFirst(state);
+            }
+        }
+        return true;
     }
+    bool isOpen() const override { return !state->broken && !state->closing; }
+    size_t waiting() const override { return state->bytes; }
     void closeWhenDone() override {
         state->closing = true;
         if (state->waiting.empty()) {
@@ -211,7 +235,9 @@ class ThreadPipeWriter final: public PipeWriter {
 public:
     explicit ThreadPipeWriter(GOutputStream* pipe):
             thread(handleOf(pipe), hold(pipe), [pipe] { g_output_stream_close(pipe, nullptr, nullptr); }) {}
-    void write(std::string bytes) override { thread.write(std::move(bytes)); }
+    bool write(std::string bytes) override { return thread.write(std::move(bytes)); }
+    bool isOpen() const override { return thread.isOpen(); }
+    size_t waiting() const override { return thread.waiting(); }
     void closeWhenDone() override { thread.closeWhenDone(); }
 
 private:
