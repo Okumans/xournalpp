@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/exportformat/ExportFormatRegistry.h"
 #include "control/Control.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/layer/LayerController.h"
@@ -303,10 +304,11 @@ TEST_F(PdfOpsGtkTest, DialogsOfADocumentCloseCleanlyWhileRendering) {
     Document doc(&handler);
     ASSERT_TRUE(doc.readPdf(pdf.path, true, true));
     const CriticalCounter criticals;
+    const xoj::exporting::ExportFormatRegistry formats;
 
     for (int iterations: {0, 20, 250}) {
         xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> exportPopup(
-                gladePath.get(), 1, doc.getPageCount(), true, [](std::unique_ptr<ExportParameters>) {}, &doc);
+                gladePath.get(), formats, 1, doc.getPageCount(), true, [](std::unique_ptr<ExportParameters>) {}, &doc);
         GtkWindow* exportWindow = exportPopup.getPopup()->getWindow();
         exportPopup.show(nullptr);
         drainMainContext(iterations);

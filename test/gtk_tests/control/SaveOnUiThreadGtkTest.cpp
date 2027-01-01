@@ -18,9 +18,8 @@
 #include <zip.h>
 #include <zlib.h>
 
-#include "control/exportformat/ExportFormatRegistry.h"
+#include "control/ExportStart.h"
 #include "control/files/DocumentSaver.h"
-#include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/SaveJob.h"
 #include "control/xojfile/SaveHandler.h"
@@ -158,12 +157,7 @@ TEST_F(SaveOnUiThreadGtk, aSaveWritesWhatTheDocumentHeldWhenItWasAskedFor) {
 
 TEST_F(SaveOnUiThreadGtk, anExportWritesWhatTheDocumentHeldWhenItWasAskedFor) {
     holdWorker();
-    auto parameters = std::make_unique<ExportParameters>();
-    parameters->format = xoj::exporting::ExportFormatRegistry::builtin().find("xoj");
-    ASSERT_NE(parameters->format, nullptr);
-    auto* job = new CustomExportJob(control.get(), dir / "export.xoj", std::move(parameters));
-    control->getScheduler()->addJob(job, JOB_PRIORITY_URGENT);
-    job->unref();
+    xoj::test::startExport(control.get(), dir / "export.xoj", xoj::test::exportParameters(control.get(), "xoj"));
 
     selectUpperStroke();
     control->getUndoRedoHandler()->addUndoAction(xournal->getSelection()->setColor(Color(0xff0000U)));

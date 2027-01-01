@@ -42,6 +42,8 @@ public:
     virtual void setLayerRange(const char* rangeStr) = 0;
 
 protected:
+    /// Whether the export is to stop: writePdf() returns early then, and the target stays as it is
+    virtual bool isCancelled() const { return false; }
     /// Writes the whole PDF into `file`. Sets lastError and returns false if it could not.
     virtual bool writePdf(fs::path const& file, bool progressiveMode) = 0;
     virtual bool writePdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) = 0;

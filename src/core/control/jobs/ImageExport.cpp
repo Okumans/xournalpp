@@ -8,7 +8,7 @@
 #include "control/OutputSource.h"                        // for OutputSource
 #include "control/exportformat/BackgroundPdf.h"          // for refusalToExport
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
-#include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
+#include "control/jobs/ExportParameters.h"               // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
 #include "model/PageRef.h"               // for PageRef
 #include "model/PageType.h"              // for PageType
@@ -242,6 +242,9 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
     // All files are written before the first is replaced, and all are replaced or none
     xoj::util::ReplacementSet files;
     for (const auto& [page, number]: pages) {
+        if (stateListener->isCancelled()) {
+            break;
+        }
         // lastError may hold what an earlier page has to tell: it is only written upon a failure
         if (const std::string error = files.add(getFilenameWithNumber(number)); !error.empty()) {
             this->lastError = error;
@@ -255,6 +258,10 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
             files.removeLast();  // Gone meanwhile: the others are written all the same
         }
         stateListener->setCurrentState(++current);
+    }
+    if (stateListener->isCancelled()) {
+        this->lastError.clear();  // Nothing is replaced, so there is nothing to tell
+        return;
     }
     if (const std::string error = files.commit(); !error.empty()) {
         this->lastError = error;

@@ -26,6 +26,7 @@
 
 #include "audio/AudioSystem.h"                      // for AudioSystem
 #include "control/OutputSource.h"                   // for OutputSource
+#include "control/exportformat/ExportRunner.h"        // for ExportRunner
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/SettingsListeners.h"     // for SettingsGroup
 #include "control/settings/ViewModes.h"             // for ViewModeId
@@ -58,7 +59,6 @@ class PageController;
 class PageNavigation;
 class PaperQuestions;
 class PageTypeHandler;
-class BaseExportJob;
 class LayerController;
 class PlaceholderRegistry;
 class CommandRegistry;
@@ -355,6 +355,8 @@ public:
     Autosave& getAutosave() const { return *autosave; }
     DocumentSaver& getDocumentSaver() const { return *documentSaver; }
     DocumentCloser& getDocumentCloser() const { return *documentCloser; }
+    /// The export formats, and the export which is being written
+    xoj::exporting::ExportRunner& getExports() const { return *exports; }
     DocumentOpener& getDocumentOpener() const { return *documentOpener; }
     WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     GuiLoadBenchmark& getGuiLoadBenchmark() const { return *guiLoadBenchmark; }
@@ -519,6 +521,7 @@ private:
     std::unique_ptr<Autosave> autosave;
     std::unique_ptr<DocumentSaver> documentSaver;
     std::unique_ptr<DocumentCloser> documentCloser;
+    std::unique_ptr<xoj::exporting::ExportRunner> exports;
     std::unique_ptr<DocumentReplacer> documentReplacer;
     std::unique_ptr<MissingPdfQuestion> missingPdfQuestion;
     std::unique_ptr<DocumentOpener> documentOpener;

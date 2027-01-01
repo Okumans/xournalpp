@@ -81,4 +81,21 @@ std::string refusalToReplaceSource(const ExportSource& source) {
                       name);
 }
 
+bool testExportTarget(const Document& doc, const fs::path& file, std::string& errorMsg) {
+    try {
+        if (file.empty()) {
+            return false;
+        }
+        if (!fs::is_directory(file.parent_path())) {
+            errorMsg = FS(_F("The folder \"{1}\" does not exist.") % Util::toDisplayName(file.parent_path()));
+            return false;
+        }
+        errorMsg = refusalToExport(doc, file);
+        return errorMsg.empty();
+    } catch (const fs::filesystem_error& e) {
+        errorMsg = FS(_F("Failed to resolve path with the following error:\n{1}") % e.what());
+    }
+    return false;
+}
+
 }  // namespace xoj::exporting

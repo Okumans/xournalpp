@@ -16,13 +16,12 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/ExportStart.h"
 #include "../TextEditorTestPeer.h"
 #include "control/GtkUnixPrint.h"
 #include "control/PrintHandler.h"
 #include "control/exportformat/ExportFormatRegistry.h"
-#include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
-#include "control/jobs/PdfExportJob.h"
 #include "control/pages/PageController.h"
 #include "control/tools/TextEditor.h"
 #include "model/LinkTarget.h"
@@ -96,9 +95,7 @@ protected:
     /// Asks for a PDF export; it does not start before releaseWorker()
     void askForPdf() {
         holdWorker();
-        auto* job = new PdfExportJob(control.get(), dir / "out.pdf");
-        control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-        job->unref();
+        xoj::test::startPdfExport(control.get(), dir / "out.pdf");
     }
 
     XojPdfDocument exported() {
@@ -230,14 +227,12 @@ TEST_F(ExportSnapshotGtk, anImageExportKeepsAStrokeSelectedDuringIt) {
     addStroke(200);
     holdWorker();
     auto parameters = std::make_unique<ExportParameters>();
-    parameters->format = xoj::exporting::ExportFormatRegistry::builtin().find("png");
+    parameters->format = control->getExports().getFormats().find("png");
     ASSERT_NE(parameters->format, nullptr);
     parameters->backgroundType = EXPORT_BACKGROUND_ALL;
     parameters->pageRanges = {{0, 0}};
     parameters->qualityParameter = {EXPORT_QUALITY_DPI, 72};
-    auto* job = new CustomExportJob(control.get(), dir / "out.png", std::move(parameters));
-    control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-    job->unref();
+    xoj::test::startExport(control.get(), dir / "out.png", std::move(parameters));
     choose(TOOL_SELECT_RECT);
     view->onButtonPressEvent(pos(50, 150));
     view->onMotionNotifyEvent(pos(550, 250));

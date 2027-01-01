@@ -29,6 +29,8 @@
 #include "model/DocumentWrite.h"
 #include "model/XojPage.h"
 
+#include "control/jobs/ProgressListener.h"
+
 #include "ToolFixture.h"
 
 namespace {
@@ -67,7 +69,7 @@ private:
 };
 
 struct Export {
-    const xoj::exporting::ExportFormat* format;
+    std::shared_ptr<const xoj::exporting::ExportFormat> format;
     PdfExportBackend backend;
     std::string name;
 };
@@ -97,10 +99,10 @@ protected:
 
     static std::vector<Export> exports() {
         std::vector<Export> out;
-        for (const auto& format: xoj::exporting::ExportFormatRegistry::builtin().getFormats()) {
-            out.push_back({format.get(), PdfExportBackend::DEFAULT, format->getId()});
+        for (const auto& format: xoj::exporting::ExportFormatRegistry().getFormats()) {
+            out.push_back({format, PdfExportBackend::DEFAULT, format->getId()});
             if (format->getCapabilities().pdfBackend) {
-                out.push_back({format.get(), PdfExportBackend::CAIRO, std::string(format->getId()) + " (cairo)"});
+                out.push_back({format, PdfExportBackend::CAIRO, std::string(format->getId()) + " (cairo)"});
             }
         }
         return out;
@@ -114,7 +116,8 @@ protected:
     std::string run(const Export& e, const fs::path& target) {
         const auto params = parameters(e);
         const OutputSource source = control->handToOutput();
-        return e.format->run(control.get(), source, target, *params);
+        DummyProgressListener progress;
+        return e.format->run(control.get(), source, target, *params, progress);
     }
 
     std::vector<fs::path> outputs(const Export& e, const fs::path& target) {

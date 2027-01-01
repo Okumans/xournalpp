@@ -18,7 +18,7 @@
 
 #include <cairo.h>  // for CAIRO_VERSION, CAIRO_VERSION_ENCODE
 
-#include "control/jobs/BaseExportJob.h"  // for ExportBackgroundType, EXPORT...
+#include "control/jobs/ExportParameters.h"  // for ExportBackgroundType, EXPORT...
 #include "model/PageRef.h"               // for ConstPageRef
 #include "util/ElementRange.h"           // for PageRangeVector
 #include "view/DocumentView.h"           // for DocumentView
@@ -90,6 +90,7 @@ protected:
 
 protected:
     const Document* doc = nullptr;
+    bool isCancelled() const override;
     ProgressListener* progressListener = nullptr;
 
     cairo_surface_t* surface = nullptr;

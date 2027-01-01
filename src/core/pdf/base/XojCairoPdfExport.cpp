@@ -274,7 +274,7 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, const PageRangeVector& ra
             continue;
         }
         auto max = std::min(e.last, pageCount - 1);  // Should be e.last for parsed PageRangeVector
-        for (size_t i = e.first; i <= max; i++) {
+        for (size_t i = e.first; i <= max && !isCancelled(); i++) {
             if (progressiveMode) {
                 exportPageLayers(i);
             } else {
@@ -310,7 +310,7 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> 
         this->progressListener->setMaximumState(count);
     }
 
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < count && !isCancelled(); i++) {
         if (progressiveMode) {
             exportPageLayers(i);
         } else {
@@ -323,6 +323,10 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> 
     }
 
     return endPdf();
+}
+
+auto XojCairoPdfExport::isCancelled() const -> bool {
+    return this->progressListener && this->progressListener->isCancelled();
 }
 
 void XojCairoPdfExport::setLayerRange(const char* rangeStr) {

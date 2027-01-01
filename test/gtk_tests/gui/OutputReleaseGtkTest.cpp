@@ -14,12 +14,12 @@
 #include <gtk/gtk.h>
 #include <zip.h>
 
+#include "control/ExportStart.h"
 #include "../TextEditorTestPeer.h"
 #include "../control/ToolFixture.h"
 #include "../plugin/LuaApiFixture.h"
 #include "control/UndoRedoController.h"
 #include "control/files/DocumentSaver.h"
-#include "control/jobs/PdfExportJob.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/TextEditor.h"
 #include "model/Text.h"
@@ -147,9 +147,11 @@ TEST_F(OutputReleaseTest, SavingWritesTheTextBeingTyped) {
 // The user can select between the dialog and the job
 TEST_F(OutputReleaseTest, AnExportJobKeepsTheSelection) {
     selectAStroke();
-    auto* job = new PdfExportJob(control.get(), fs::path(g_get_tmp_dir()) / "xoj-output-release.pdf");
+    xoj::test::startPdfExport(control.get(), fs::path(g_get_tmp_dir()) / "xoj-output-release.pdf");
     expectStillSelected();
-    job->unref();
+    while (control->getExports().isRunning()) {
+        g_main_context_iteration(nullptr, TRUE);
+    }
 }
 
 #ifdef ENABLE_PLUGINS

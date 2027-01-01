@@ -47,10 +47,8 @@
 #include "control/files/GuiLoadBenchmark.h"        // for GuiLoadBenchmark
 #include "control/files/MissingPdfQuestion.h"      // for MissingPdfQuestion
 #include "control/files/WindowTitle.h"             // for WindowTitle
-#include "control/jobs/BaseExportJob.h"            // for Base...
-#include "control/jobs/CustomExportJob.h"          // for Cust...
+#include "control/exportformat/ExportRunner.h"      // for ExportRunner
 #include "control/jobs/ExportParameters.h"         // for Cust...
-#include "control/jobs/PdfExportJob.h"             // for PdfE...
 #include "control/jobs/SaveJob.h"                  // for SaveJob
 #include "control/jobs/Scheduler.h"                // for JOB_...
 #include "control/jobs/XournalScheduler.h"         // for Xour...
@@ -286,7 +284,8 @@ void Control::createFileClasses() {
             *this->doc, *this->undoRedo, *this->documentSaver, *this->autosave, *this->dialogs,
             DocumentCloser::Host{[this] { return isBlocked(); }, [this] { clearSelectionEndText(); },
                                  [this] { leaveDocument(); }, [this] { beforeDocumentClear(); },
-                                 [this] { afterDocumentClear(); }});
+                                 [this] { afterDocumentClear(); }, [this] { exports->askAboutClose(); }});
+    this->exports = std::make_unique<xoj::exporting::ExportRunner>(*this);
 
     this->documentReplacer = std::make_unique<DocumentReplacer>(
             *this->doc, *this, *this->settings, *this->zoom, *this->documentCloser,
@@ -1224,7 +1223,13 @@ void Control::exportAsPdf() {
 
     auto callback = aliveFlag.bind([ctrl = this](std::optional<fs::path> out) {
         if (out) {
-            PdfExportJob::start(ctrl, std::move(*out));
+            // The whole notebook, as the export dialog offers it at first
+            auto parameters = std::make_unique<ExportParameters>();
+            parameters->format = ctrl->exports->getFormats().find("pdf");
+            parameters->backgroundType = EXPORT_BACKGROUND_ALL;
+            parameters->pdfExportBackend = PdfExportBackend::DEFAULT;
+            parameters->pageRanges = {{0, ctrl->doc->getPageCount() - 1}};
+            ctrl->exports->askAndStart(std::move(*out), std::move(parameters));
         }
     });
 
@@ -1241,9 +1246,10 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
 
     // First open the ExportDialog selecting the format and various parameters
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(
-            this->getGladeSearchPath(), this->getCurrentPageNo() + 1, this->getDocument()->getPageCount(),
+            this->getGladeSearchPath(), this->exports->getFormats(), this->getCurrentPageNo() + 1, this->getDocument()->getPageCount(),
             this->getDocument()->hasPdf(), aliveFlag.bind([ctrl = this](std::unique_ptr<ExportParameters> params) {
-                auto suggestedPath = createExportFilePath(ctrl->doc, ctrl->settings);
+                auto suggestedPath = ctrl->exports->suggestTarget(*params->format,
+                                                                  createExportFilePath(ctrl->doc, ctrl->settings));
                 const auto& filetype = params->format->getFileType();
 
                 // Now ask the user for a file path
@@ -1251,7 +1257,7 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
                         ctrl->getGtkWindow(), ctrl->settings, std::move(suggestedPath), filetype,
                         ctrl->aliveFlag.bind([ctrl, params = std::move(params)](std::optional<fs::path> p) mutable {
                             if (p) {
-                                CustomExportJob::start(ctrl, std::move(p.value()), std::move(params));
+                                ctrl->exports->askAndStart(std::move(p.value()), std::move(params));
                             }
                         }));
             }),

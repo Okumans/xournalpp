@@ -15,6 +15,8 @@ class ProgressListener {
 public:
     virtual void setMaximumState(size_t max) = 0;
     virtual void setCurrentState(size_t state) = 0;
+    /// Asked as often as the work can stop. Then what is written is thrown away and no file is replaced
+    virtual bool isCancelled() const { return false; }
 
     virtual ~ProgressListener(){};
 };

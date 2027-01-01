@@ -43,6 +43,9 @@ void DocumentCloser::close(std::function<void(bool)> callback, const bool allowD
     if (host.isBlocked()) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
         this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
+        if (host.askWhileBlocked) {
+            host.askWhileBlocked();
+        }
         return;
     }
 

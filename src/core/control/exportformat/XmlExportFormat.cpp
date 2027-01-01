@@ -6,6 +6,7 @@
 
 #include "control/Control.h"              // for Control
 #include "control/OutputSource.h"         // for OutputSource
+#include "control/jobs/ProgressListener.h"  // for ProgressListener
 #include "control/jobs/SaveJob.h"         // for SaveJob
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "model/Document.h"               // for Document
@@ -19,12 +20,13 @@
 namespace xoj::exporting {
 
 std::string XmlExportFormat::run(Control* control, const OutputSource& source, const fs::path& target,
-                                 const ExportParameters& parameters) const {
-    return prepare(control, source, target, parameters)();
+                                 const ExportParameters& parameters, ProgressListener& listener) const {
+    return prepare(control, source, target, parameters, listener)();
 }
 
 std::function<std::string()> XmlExportFormat::prepare(Control* control, const OutputSource& source,
-                                                      const fs::path& target, const ExportParameters&) const {
+                                                      const fs::path& target, const ExportParameters&,
+                                                      ProgressListener& listener) const {
     Document* doc = source.document();
     const std::shared_ptr<SaveHandler> handler = makeHandler();
     uint64_t contentId = 0;
@@ -38,7 +40,7 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
         handler->prepareSave(doc, target);
     }
 
-    return [control, handler, contentId, target, operations = operations()]() -> std::string {
+    return [control, handler, contentId, target, &listener, operations = operations()]() -> std::string {
         const ReplacementFile file(target);
         if (!file.error().empty()) {
             return FS(_F("Save file error: {1}") % file.error());
@@ -46,11 +48,19 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
         SaveJob::addPreview(control, *handler, contentId);
         std::string error;
         if (file.isTarget()) {
-            handler->saveTo(target, control);
+            handler->saveTo(target, &listener);
             error = handler->getErrorMessage();
         } else {
             // As a save: the attachments are next to the target, and are taken back if it cannot be replaced
-            error = handler->saveAndReplace(file.path(), {}, control, operations.rename);
+            // Writing the notebook cannot stop half way: what is cancelled meanwhile is thrown away before the rename
+            bool stopped = false;
+            error = handler->saveAndReplace(file.path(), {}, &listener, operations.rename, false, [&]() {
+                stopped = listener.isCancelled();
+                return stopped ? std::string("cancelled") : std::string();
+            });
+            if (stopped) {
+                return {};
+            }
             if (!error.empty() && operations.openElsewhere(Util::followLinks(target))) {
                 return xoj::util::ReplacementSet::openElsewhereMessage(target);
             }

@@ -26,9 +26,10 @@ class XmlExportFormat: public ExportFormat {
 public:
     ExportCapabilities getCapabilities() const override { return {}; }
     std::string run(Control* control, const OutputSource& source, const fs::path& target,
-                    const ExportParameters& parameters) const override;
+                    const ExportParameters& parameters, ProgressListener& listener) const override;
     std::function<std::string()> prepare(Control* control, const OutputSource& source, const fs::path& target,
-                                         const ExportParameters& parameters) const override;
+                                         const ExportParameters& parameters,
+                                         ProgressListener& listener) const override;
 
 protected:
     virtual std::unique_ptr<SaveHandler> makeHandler() const = 0;

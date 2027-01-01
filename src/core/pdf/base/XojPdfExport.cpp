@@ -30,6 +30,10 @@ bool XojPdfExport::replacing(fs::path const& target, const std::function<bool(fs
     if (!write(file.path())) {
         return false;
     }
+    if (isCancelled()) {
+        lastError.clear();
+        return false;
+    }
     lastError = file.commit();
     return lastError.empty();
 }

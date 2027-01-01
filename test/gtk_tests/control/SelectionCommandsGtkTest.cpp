@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "control/ExportStart.h"
 #include "../../unit_tests/control/XoppXml.h"
 #include "../PageViewTestPeer.h"
 #include "../plugin/LuaApiFixture.h"
@@ -34,7 +35,6 @@
 #include "control/files/Autosave.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/AutosaveJob.h"
-#include "control/jobs/PdfExportJob.h"
 #include "control/layer/LayerController.h"
 #include "control/pages/PageController.h"
 #include "control/stylebar/StyleBarController.h"
@@ -457,8 +457,12 @@ auto SelectionCommandsGtk::commands() -> std::vector<Command> {
              }},
             {"export as PDF",
              [this] {
-                 return runJob(new PdfExportJob(control.get(), dir / "out.pdf"),
-                               [this] { return picturesOf(dir / "out.pdf"); });
+                 xoj::test::startPdfExport(control.get(), dir / "out.pdf");
+                 while (control->getExports().isRunning()) {
+                     g_main_context_iteration(nullptr, TRUE);
+                 }
+                 pump();
+                 return picturesOf(dir / "out.pdf");
              }},
             {"print", doing([=, this] {
                  control->print();

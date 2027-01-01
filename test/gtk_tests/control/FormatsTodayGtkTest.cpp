@@ -20,16 +20,15 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
+#include "control/ExportStart.h"
 #include "control/ExportHelper.h"
 #include "control/RecentManager.h"
 #include "control/exportformat/ExportFormat.h"
-#include "control/exportformat/ExportFormatRegistry.h"
 #include "control/exportformat/XojExportFormat.h"
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
-#include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
-#include "control/jobs/PdfExportJob.h"
+#include "control/jobs/ProgressListener.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
@@ -130,7 +129,7 @@ protected:
     }
 
     std::unique_ptr<ExportParameters> parameters(const char* id, size_t lastPage = 0) {
-        const auto* format = xoj::exporting::ExportFormatRegistry::builtin().find(id);
+        const auto format = control->getExports().getFormats().find(id);
         EXPECT_NE(format, nullptr) << id;
         return std::make_unique<ExportParameters>(ExportParameters{false,
                                                                    EXPORT_BACKGROUND_ALL,
@@ -143,7 +142,8 @@ protected:
     std::string exportNow(const char* id, const fs::path& target, size_t lastPage = 0) {
         const auto params = parameters(id, lastPage);
         const OutputSource source = control->handToOutput();
-        return params->format->run(control.get(), source, target, *params);
+        DummyProgressListener progress;
+        return params->format->run(control.get(), source, target, *params, progress);
     }
 
     /// The document saved as its own file
@@ -287,14 +287,14 @@ TEST_F(FormatsToday, noExportReplacesTheOwnNotebook) {
     const fs::path own = saveAsOwn("own.xopp");
     const std::string before = content(own);
     const std::string sentence = "This is the notebook itself. Choose another name.";
-    for (const auto& format: xoj::exporting::ExportFormatRegistry::builtin().getFormats()) {
+    for (const auto& format: control->getExports().getFormats().getFormats()) {
         SCOPED_TRACE(format->getId());
         EXPECT_EQ(exportNow(format->getId(), own), sentence);
         EXPECT_EQ(content(own), before);
     }
 
     // As the menu does, and through a link
-    PdfExportJob::start(control.get(), own);
+    control->getExports().askAndStart(own, xoj::test::exportParameters(control.get(), "pdf"));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     EXPECT_NE(takeDialog().find(sentence), std::string::npos);
     EXPECT_EQ(content(own), before);
@@ -318,7 +318,7 @@ TEST_F(FormatsToday, anExportOverTheSourceAsksFirst) {
     std::ofstream(dir / "lab.md") << "# Lab\n";
     control->getDocument()->setMadeFrom(dir / "lab.md");
 
-    CustomExportJob::start(control.get(), dir / "lab.md", parameters("png"));
+    control->getExports().askAndStart(dir / "lab.md", parameters("png"));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     EXPECT_STREQ(adw_message_dialog_get_body(openDialog()),
                  "\"lab.md\" is the file this notebook was made from. This export will replace it.");
@@ -326,7 +326,7 @@ TEST_F(FormatsToday, anExportOverTheSourceAsksFirst) {
     pump();
     EXPECT_EQ(content(dir / "lab.md"), "# Lab\n");
 
-    CustomExportJob::start(control.get(), dir / "lab.md", parameters("png"));
+    control->getExports().askAndStart(dir / "lab.md", parameters("png"));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     respond(GTK_RESPONSE_OK);
     EXPECT_TRUE(waitFor([&] { return content(dir / "lab.md") != "# Lab\n"; }));
@@ -337,7 +337,7 @@ TEST_F(FormatsToday, anExportOverTheOriginalOfTheNotebooksPdfAsksFirst) {
     const std::string before = content(dir / "lecture.pdf");
     ASSERT_TRUE(open(dir / "lecture.pdf"));
 
-    PdfExportJob::start(control.get(), dir / "lecture.pdf");
+    control->getExports().askAndStart(dir / "lecture.pdf", xoj::test::exportParameters(control.get(), "pdf"));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     EXPECT_STREQ(adw_message_dialog_get_body(openDialog()),
                  "\"lecture.pdf\" is the original PDF which you opened. This export will replace it. The original "
@@ -346,7 +346,7 @@ TEST_F(FormatsToday, anExportOverTheOriginalOfTheNotebooksPdfAsksFirst) {
     pump();
     EXPECT_EQ(content(dir / "lecture.pdf"), before);
 
-    PdfExportJob::start(control.get(), dir / "lecture.pdf");
+    control->getExports().askAndStart(dir / "lecture.pdf", xoj::test::exportParameters(control.get(), "pdf"));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     respond(GTK_RESPONSE_OK);
     EXPECT_TRUE(waitFor([&] { return content(dir / "lecture.pdf") != before; }));
@@ -357,7 +357,7 @@ TEST_F(FormatsToday, aLinkedBackgroundPdfIsRefusedWithoutAQuestion) {
     writePdf(dir / "lecture.pdf");
     const std::string before = content(dir / "lecture.pdf");
     ASSERT_TRUE(control->getDocument()->readPdf(dir / "lecture.pdf", true, false));
-    PdfExportJob::start(control.get(), dir / "lecture.pdf");
+    control->getExports().askAndStart(dir / "lecture.pdf", xoj::test::exportParameters(control.get(), "pdf"));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     EXPECT_NE(takeDialog().find("background PDF"), std::string::npos);
     EXPECT_EQ(content(dir / "lecture.pdf"), before);
@@ -369,7 +369,7 @@ TEST_F(FormatsToday, oneQuestionSaysBothThatTheSourceAndThatOtherFilesAreReplace
     std::ofstream(dir / "out-2.png") << "the source";
     std::ofstream(dir / "out-3.png") << "other";
     control->getDocument()->setMadeFrom(dir / "out-2.png");
-    CustomExportJob::start(control.get(), dir / "out.png", parameters("png", 2));
+    control->getExports().askAndStart(dir / "out.png", parameters("png", 2));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     EXPECT_STREQ(adw_message_dialog_get_body(openDialog()),
                  "\"out-2.png\" is the file this notebook was made from. This export will replace it.\n"
@@ -423,7 +423,7 @@ TEST_F(FormatsToday, anExportOverANotebookWhichDidNotBecomeTheFileAsksFirst) {
         EXPECT_NE(doc->createSaveFilename(Document::XOPP, u8"Note", u8"").stem(), file.stem());
         EXPECT_STREQ(gtk_window_get_title(control->getGtkWindow()), "Unsaved Document - Xournal++");
 
-        CustomExportJob::start(control.get(), file, parameters("png"));
+        control->getExports().askAndStart(file, parameters("png"));
         ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
         std::string expected = "\"" + file.filename().string() +
                                "\" is the file this notebook was made from. This export will replace it.";
@@ -484,7 +484,7 @@ TEST_F(FormatsToday, theNotebookAmongNumberedPicturesIsRefusedWithoutAQuestion) 
     addPages(3);
     std::ofstream(dir / "out-1.png") << "other";
     saveAsOwn("out-3.png");
-    CustomExportJob::start(control.get(), dir / "out.png", parameters("png", 2));
+    control->getExports().askAndStart(dir / "out.png", parameters("png", 2));
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
     EXPECT_NE(takeDialog().find("This is the notebook itself."), std::string::npos);
     pump();
@@ -524,21 +524,21 @@ TEST_F(FormatsToday, anXmlExportSaysThatItsTargetIsOpenElsewhere) {
     std::ofstream(dir / "notes.xoj") << "old";
     const auto params = parameters("xoj");
     const OutputSource source = control->handToOutput();
-    EXPECT_EQ(format.run(control.get(), source, dir / "notes.xoj", *params),
+    DummyProgressListener progress;
+    EXPECT_EQ(format.run(control.get(), source, dir / "notes.xoj", *params, progress),
               "\"notes.xoj\" is open in another program.");
     EXPECT_EQ(content(dir / "notes.xoj"), "old");
 }
 
-// F-4a gives the running export a Cancel button and a question at this moment; today it waits silently
-TEST_F(FormatsToday, closingDuringAnExportWaitsForItWithoutAWord) {
-    auto* job = new CustomExportJob(control.get(), dir / "out.png", parameters("png"));
+TEST_F(FormatsToday, closingDuringAnExportAsksWhetherToWait) {
+    xoj::test::startExport(control.get(), dir / "out.png", parameters("png"));
     bool closed = false;
     control->getDocumentCloser().close([&](bool) { closed = true; }, false, true, true);
-    pump();
+    ASSERT_NE(openDialog(), nullptr);
     EXPECT_FALSE(closed);
-    EXPECT_EQ(openDialog(), nullptr);
-    control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-    job->unref();
+    EXPECT_STREQ(adw_message_dialog_get_heading(openDialog()), "\"out.png\" is still being written");
+    // Keep Waiting: closed once the file is there
     EXPECT_TRUE(waitFor([&] { return closed; }));
     EXPECT_TRUE(fs::exists(dir / "out.png"));
+    EXPECT_EQ(openDialog(), nullptr) << "the question stayed behind";
 }

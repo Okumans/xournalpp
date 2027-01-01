@@ -88,7 +88,7 @@ auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& rang
             continue;
         }
         auto max = std::min(e.last, pageCount - 1);  // Should be e.last for parsed PageRangeVector
-        for (size_t i = e.first; i <= max; i++) {
+        for (size_t i = e.first; i <= max && !isCancelled(); i++) {
             OutputPageInfo info{};
             {  // exportPage() takes the lock itself
                 std::shared_lock lock(*doc);
@@ -119,6 +119,9 @@ auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& rang
         return false;
     }
 
+    if (isCancelled()) {
+        return true;  // createPdf() drops what there is: putting the pages together would take long
+    }
     return overlayAndSave(file, stream, overlayToBackgroundIndex);
 }
 
