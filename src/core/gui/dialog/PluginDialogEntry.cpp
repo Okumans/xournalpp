@@ -61,10 +61,8 @@ PluginDialogEntry::PluginDialogEntry(PluginController& controller, std::string i
                      G_CALLBACK(+[](GtkButton*, gpointer d) { static_cast<PluginDialogEntry*>(d)->showSettings(); }),
                      this);
 
-    // While the manager is open, so that what runs is what it shows. Ends with the row
-    g_signal_connect(row, "destroy",
-                     G_CALLBACK(+[](GtkWidget*, gpointer d) { static_cast<PluginDialogEntry*>(d)->refresh.cancel(); }),
-                     this);
+    // While the manager is open, so that what runs is what it shows. The dialog is deleted as soon as its window goes,
+    // and the timer with this object. No handler on the row: the builder lets it go after that
     refresh = g_timeout_add(
             500,
             +[](gpointer d) -> gboolean {
