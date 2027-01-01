@@ -7,10 +7,10 @@
 namespace xoj::exporting {
 
 std::string PageImageExportFormat::run(Control* control, const OutputSource& source, const fs::path& target,
-                                       const ExportParameters& parameters) const {
+                                       const ExportParameters& parameters, ProgressListener& listener) const {
     ImageExport imgExport(source, target, *this, parameters.backgroundType, parameters.pageRanges);
     imgExport.setQualityParameter(parameters.qualityParameter);
-    imgExport.exportGraphics(control);
+    imgExport.exportGraphics(&listener);
     return imgExport.getLastErrorMsg();
 }
 

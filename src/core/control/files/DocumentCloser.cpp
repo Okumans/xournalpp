@@ -38,9 +38,17 @@ void DocumentCloser::cancelWaitingCloses() {
     }
 }
 
+void DocumentCloser::askWhileBlocked() {
+    if (host.askWhileBlocked) {
+        host.askWhileBlocked();
+    }
+}
+
 void DocumentCloser::runWhenFree(std::function<void(bool)> callback) {
     if (host.isBlocked()) {
+        withdrawQuestion();  // No second question over the first
         this->waiting.push_back({[this, callback] { runWhenFree(callback); }, [callback] { callback(false); }});
+        askWhileBlocked();
         return;
     }
     callback(true);
@@ -48,17 +56,18 @@ void DocumentCloser::runWhenFree(std::function<void(bool)> callback) {
 
 void DocumentCloser::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
                            const bool forceClose) {
+    if (!withdrawQuestion()) {
+        callback(false);
+        return;
+    }
+
     if (host.isBlocked()) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
         this->waiting.push_back({[this, callback, allowDestroy, allowCancel, forceClose] {
                                      close(callback, allowDestroy, allowCancel, forceClose);
                                  },
                                  allowCancel ? std::function<void()>([callback] { callback(false); }) : nullptr});
-        return;
-    }
-
-    if (!withdrawQuestion()) {
-        callback(false);
+        askWhileBlocked();
         return;
     }
 
@@ -91,8 +100,10 @@ void DocumentCloser::close(std::function<void(bool)> callback, const bool allowD
                         return;  // Withdrawn
                     }
                     self->question.reset();
-                    if ((response == SAVE || response == DISCARD) && self->doc->getContentId() != contentId) {
-                        // It was about a document which is gone. This one has a right to a question of its own
+                    if ((response == SAVE || response == DISCARD) &&
+                        (self->host.isBlocked() || self->doc->getContentId() != contentId)) {
+                        // A job has started since and reads the document, or the answer was about a document which is
+                        // gone: the one which is open then has a right to a question of its own
                         self->close(callback, allowDestroy, allowCancel);
                         return;
                     }

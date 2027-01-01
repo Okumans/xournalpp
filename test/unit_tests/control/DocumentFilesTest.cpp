@@ -119,7 +119,8 @@ protected:
         closer = std::make_unique<DocumentCloser>(
                 doc, undoRedo, *saver, *autosave, dialogs,
                 DocumentCloser::Host{[this] { return blocked; }, [this] { log += "end "; }, [this] { log += "leave "; },
-                                     [this] { log += "before "; }, [this] { log += "after "; }});
+                                     [this] { log += "before "; }, [this] { log += "after "; },
+                                     [this] { ++askedWhileBlocked; }});
     }
     void TearDown() override {
         closer.reset();
@@ -163,6 +164,7 @@ protected:
     std::string log;
     fs::path recent;  ///< The last file added to the list
     bool blocked = false;
+    int askedWhileBlocked = 0;
     std::optional<bool> closed;
 };
 
@@ -281,6 +283,49 @@ TEST_F(DocumentFilesTest, anAnswerCountsOnlyForTheDocumentItWasAskedAbout) {
     dialogs.answer(DISCARD);
     EXPECT_EQ(closed, true);
     EXPECT_TRUE(dialogs.questions.empty());
+}
+
+TEST_F(DocumentFilesTest, whatWaitsForAJobTellsTheUserAndLeavesNoQuestionBelow) {
+    for (const bool isClose: {true, false}) {
+        SCOPED_TRACE(isClose);
+        change();
+        close();
+        ASSERT_EQ(dialogs.questions.size(), 1U);
+        blocked = true;
+        const int asked = askedWhileBlocked;
+        std::optional<bool> second;
+        if (isClose) {
+            closer->close([&second](bool ok) { second = ok; });
+        } else {
+            closer->runWhenFree([&second](bool ok) { second = ok; });
+        }
+        EXPECT_EQ(askedWhileBlocked, asked + 1);
+        EXPECT_TRUE(dialogs.questions.empty());
+        pump();
+        EXPECT_EQ(closed, false);
+        EXPECT_FALSE(second);
+        closer->cancelWaitingCloses();
+        EXPECT_EQ(second, false);
+        blocked = false;
+    }
+}
+
+TEST_F(DocumentFilesTest, anAnswerWaitsForAJobWhichHasStartedSince) {
+    for (const int response: {SAVE, DISCARD}) {
+        change();
+        close();
+        blocked = true;
+        dialogs.answer(response);
+        EXPECT_FALSE(closed);
+        EXPECT_FALSE(dialogs.chooser);
+        EXPECT_EQ(doc.getPageCount(), 1U);
+        blocked = false;
+        closer->runWaitingCloses();
+        pump();
+        ASSERT_EQ(dialogs.questions.size(), 1U);
+        dialogs.answer(CANCEL);
+        EXPECT_EQ(closed, false);
+    }
 }
 
 TEST_F(DocumentFilesTest, aCloseWaitsForTheBlockingJob) {

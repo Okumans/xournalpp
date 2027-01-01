@@ -20,10 +20,10 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "../control/ExportStart.h"
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/BlockingJob.h"
-#include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/pages/PageController.h"
 #include "control/settings/Settings.h"
@@ -210,9 +210,7 @@ TEST_F(CloseWhileBlockedGtkTest, QuitWaitsForTheJobAndClosesOnce) {
 TEST_F(CloseWhileBlockedGtkTest, AnExportSkipsNoPageWhenQuittingDuringIt) {
     const fs::path out = fs::temp_directory_path() / "xopp-quit-during-export.pdf";
     fs::remove(out);
-    auto* job = new PdfExportJob(control.get(), out);
-    control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-    job->unref();
+    xoj::test::startPdfExport(control.get(), out);
     control->quit();
 
     ASSERT_TRUE(waitFor([&] { return pageCount() == 0; }, 10));
@@ -224,9 +222,7 @@ TEST_F(CloseWhileBlockedGtkTest, AnExportSkipsNoPageWhenQuittingDuringIt) {
 }
 
 TEST_F(CloseWhileBlockedGtkTest, AFailedExportKeepsTheWindowForItsMessage) {
-    auto* job = new PdfExportJob(control.get(), fs::temp_directory_path() / "xopp-no-such-folder" / "out.pdf");
-    control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
-    job->unref();
+    xoj::test::startPdfExport(control.get(), fs::temp_directory_path() / "xopp-no-such-folder" / "out.pdf");
     control->quit();
 
     ASSERT_TRUE(waitFor([] { return !questions().empty(); }, 10)) << "no message";

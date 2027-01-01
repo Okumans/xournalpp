@@ -13,7 +13,8 @@
 #include "model/PageRef.h"                  // for PageRef
 #include "model/XojPage.h"                  // for XojPage
 #include "util/Assert.h"                    // for xoj_assert
-#include "util/i18n.h"                      // for _
+#include "util/PlaceholderString.h"         // for PlaceholderString
+#include "util/i18n.h"                      // for _, FS, _F
 #include "util/serdesstream.h"              // for serdes_stream
 
 #include "filesystem.h"  // for path
@@ -88,7 +89,7 @@ auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& rang
             continue;
         }
         auto max = std::min(e.last, pageCount - 1);  // Should be e.last for parsed PageRangeVector
-        for (size_t i = e.first; i <= max; i++) {
+        for (size_t i = e.first; i <= max && !isCancelled(); i++) {
             OutputPageInfo info{};
             {  // exportPage() takes the lock itself
                 std::shared_lock lock(*doc);
@@ -110,7 +111,8 @@ auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& rang
             overlayToBackgroundIndex.push_back(std::move(info));
 
             if (this->progressListener) {
-                this->progressListener->setCurrentState(++progress);
+                ++progress;
+                this->progressListener->setCurrentState(progress, FS(_F("page {1} of {2}") % progress % count));
             }
         }
     }
@@ -119,6 +121,9 @@ auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& rang
         return false;
     }
 
+    if (isCancelled()) {
+        return true;  // createPdf() drops what there is: putting the pages together would take long
+    }
     return overlayAndSave(file, stream, overlayToBackgroundIndex);
 }
 

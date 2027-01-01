@@ -44,6 +44,7 @@
 
 #include "AnswerQuestion.h"
 #include "DocumentEdit.h"
+#include "HeldExport.h"
 #include "HeldWorker.h"
 #include "MadeUpFormat.h"
 
@@ -821,6 +822,211 @@ TEST_F(SlowImport, whatAFormatDoesAtItsEndDoesNotHoldOrReplaceTheNotebook) {
     EXPECT_EQ(*late, false);
     EXPECT_TRUE(questions().empty());
     expectTheOpenNotebookWithItsChanges();
+}
+
+// --- openings which meet an export: each of them asks, and never both at a time
+
+using xoj::exporting::ExportOutcome;
+
+constexpr const char* KEEP_OPEN = "-6";
+constexpr const char* CLOSE_WHEN_DONE = "1";
+constexpr const char* CANCEL_EXPORT = "2";
+
+class OpeningDuringExport: public SlowImport {
+protected:
+    void TearDown() override {
+        if (exported) {
+            exported->end(ExportOutcome::Cancelled);
+            runMainLoop();
+            exported.reset();
+        }
+        SlowImport::TearDown();
+    }
+    void startExport() {
+        exported = xoj::test::HeldExport::begin(control.get(), dir / "out.txt");
+        ASSERT_TRUE(control->getExports().isRunning());
+    }
+    bool isExporting() { return control->getExports().isRunning(); }
+    static void expectOnly(const char* text) {
+        EXPECT_EQ(questions().size(), 1U);
+        EXPECT_NE(question(text), nullptr) << text;
+    }
+    /// Answers the question about the export. Afterwards the export has ended, unless it was "Keep Open"
+    void answerExport(const char* response) {
+        ASSERT_NO_FATAL_FAILURE(answer(question(STILL_WRITTEN), response));
+        EXPECT_EQ(isExporting(), response != std::string_view(CANCEL_EXPORT));
+        if (response == std::string_view(CLOSE_WHEN_DONE)) {
+            EXPECT_TRUE(questions().empty());
+            exported->end(ExportOutcome::Done);
+        }
+        runMainLoop(100);
+    }
+
+    static constexpr const char* STILL_WRITTEN = "is still being written";
+    std::shared_ptr<xoj::test::HeldExport> exported;
+};
+
+class OpeningDuringExportAnswers: public OpeningDuringExport, public ::testing::WithParamInterface<const char*> {};
+
+TEST_P(OpeningDuringExportAnswers, aNotebookIsReadOnceTheExportHasEnded) {
+    writeNotebook(dir / "two.xopp", 2);
+    draw();
+    startExport();
+    const auto result = open(dir / "two.xopp");
+    expectOnly(STILL_WRITTEN);
+    EXPECT_FALSE(*result);
+
+    answerExport(GetParam());
+    if (GetParam() == std::string_view(KEEP_OPEN)) {
+        EXPECT_EQ(*result, false);
+        exported->end(ExportOutcome::Done);
+        runMainLoop(100);
+        EXPECT_TRUE(questions().empty());
+        expectTheOpenNotebookWithItsChanges();
+        return;
+    }
+    EXPECT_FALSE(*result);
+    expectOnly("not saved yet");
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, true);
+    EXPECT_EQ(openFile(), dir / "two.xopp");
+}
+
+TEST_P(OpeningDuringExportAnswers, aSlowImportBeginsOnceTheExportHasEnded) {
+    draw();
+    startExport();
+    const auto result = open(file);
+    expectOnly(STILL_WRITTEN);
+    EXPECT_TRUE(format->started.empty());
+
+    answerExport(GetParam());
+    if (GetParam() == std::string_view(KEEP_OPEN)) {
+        EXPECT_EQ(*result, false);
+        exported->end(ExportOutcome::Done);
+        runMainLoop(100);
+        EXPECT_TRUE(format->started.empty());
+        expectTheOpenNotebookWithItsChanges();
+        return;
+    }
+    ASSERT_TRUE(format->isReading());
+    EXPECT_TRUE(questions().empty());
+    format->finish(3, file);
+    expectOnly("not saved yet");
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, true);
+    EXPECT_EQ(pageCount(), 3U);
+}
+
+TEST_P(OpeningDuringExportAnswers, anImportWhichEndsDuringTheExportWaits) {
+    for (const bool isAskedBefore: {false, true}) {
+        SCOPED_TRACE(isAskedBefore);
+        draw();
+        const size_t pages = pageCount();
+        const auto result = open(file);
+        ASSERT_TRUE(format->isReading());
+        startExport();
+        const auto closed = makeResult();
+        if (isAskedBefore) {
+            control->getDocumentCloser().close(into(closed));
+            expectOnly(STILL_WRITTEN);
+        }
+        format->finish(3, file);
+        runMainLoop();
+        expectOnly(STILL_WRITTEN);
+        EXPECT_FALSE(*result);
+        EXPECT_EQ(pageCount(), pages);
+
+        answerExport(GetParam());
+        if (GetParam() == std::string_view(KEEP_OPEN)) {
+            EXPECT_EQ(*result, false);
+            EXPECT_EQ(*closed, isAskedBefore ? std::optional(false) : std::nullopt);
+            exported->end(ExportOutcome::Done);
+            runMainLoop(100);
+            EXPECT_TRUE(questions().empty());
+            expectTheOpenNotebookWithItsChanges();
+            continue;
+        }
+        expectOnly("not saved yet");
+        EXPECT_EQ(*closed, isAskedBefore ? std::optional(false) : std::nullopt) << "the newer one asks";
+        answer(question("not saved yet"), DISCARD);
+        EXPECT_EQ(*result, true);
+        EXPECT_EQ(pageCount(), 3U);
+        EXPECT_TRUE(questions().empty());
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Answers, OpeningDuringExportAnswers,
+                         ::testing::Values(KEEP_OPEN, CLOSE_WHEN_DONE, CANCEL_EXPORT), [](const auto& info) {
+                             return std::string(info.param == std::string_view(KEEP_OPEN)       ? "keepOpen" :
+                                                info.param == std::string_view(CLOSE_WHEN_DONE) ? "closeWhenDone" :
+                                                                                                  "cancelExport");
+                         });
+
+TEST_F(OpeningDuringExport, theNewestOpeningCountsAndThereIsOneQuestion) {
+    writeNotebook(dir / "two.xopp", 2);
+    startExport();
+    const auto first = open(file);
+    const auto second = open(dir / "two.xopp");
+    EXPECT_EQ(*first, false);
+    EXPECT_FALSE(*second);
+    expectOnly(STILL_WRITTEN);
+    exported->end(ExportOutcome::Done);  // While the question is open: it goes
+    EXPECT_TRUE(waitFor([&] { return *second == true; }));
+    EXPECT_TRUE(questions().empty());
+    EXPECT_TRUE(format->started.empty());
+    EXPECT_EQ(openFile(), dir / "two.xopp");
+}
+
+TEST_F(OpeningDuringExport, aFailedExportKeepsTheNotebookForItsMessage) {
+    draw();
+    const auto result = open(file);
+    startExport();
+    format->finish(3, file);
+    exported->end(ExportOutcome::Failed, "The disk is full");
+    EXPECT_EQ(*result, false);
+    runMainLoop(100);
+    EXPECT_EQ(questions().size(), 1U);
+    EXPECT_EQ(question(STILL_WRITTEN), nullptr);
+    expectTheOpenNotebookWithItsChanges();
+}
+
+/// A plugin may start one at any time
+TEST_F(OpeningDuringExport, anAnswerWaitsForAnExportWhichStartedMeanwhile) {
+    writeNotebook(dir / "two.xopp", 2);
+    draw();
+    const auto result = open(dir / "two.xopp");
+    ASSERT_NE(question("not saved yet"), nullptr);
+    startExport();
+    answer(question("not saved yet"), DISCARD);
+    expectOnly(STILL_WRITTEN);
+    EXPECT_FALSE(*result);
+    EXPECT_EQ(pageCount(), 1U);
+    answerExport(CLOSE_WHEN_DONE);
+    expectOnly("not saved yet");
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, true);
+    EXPECT_EQ(openFile(), dir / "two.xopp");
+}
+
+TEST_F(OpeningDuringExport, quittingDuringBothAsksAboutTheExportOnly) {
+    draw();
+    const auto result = open(file);
+    startExport();
+    control->quit();
+    EXPECT_EQ(*result, false);
+    EXPECT_EQ(format->cancelled, 1);
+    expectOnly(STILL_WRITTEN);
+    answerExport(KEEP_OPEN);
+    EXPECT_TRUE(isExporting());
+    expectTheOpenNotebookWithItsChanges();
+
+    const auto again = open(file);
+    expectOnly(STILL_WRITTEN);
+    answerExport(CLOSE_WHEN_DONE);
+    ASSERT_TRUE(format->isReading());
+    format->finish(3, file);
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*again, true);
 }
 
 // --- what else belongs to opening

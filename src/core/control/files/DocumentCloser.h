@@ -33,6 +33,9 @@ public:
         std::function<void()> beforeClear;
         /// There is no document any more
         std::function<void()> afterClear;
+        /// A close, or what needs the document free, has to wait. An export may take long: the user is told, and may
+        /// stop it
+        std::function<void()> askWhileBlocked{};
     };
 
     DocumentCloser(Document& doc, UndoRedoHandler& undoRedo, DocumentSaver& saver, Autosave& autosave,
@@ -86,6 +89,8 @@ private:
         std::function<void()> cancel;  ///< if the job failed. Empty: it has to be run anyway
     };
     std::vector<Waiting> waiting;
+
+    void askWhileBlocked();
 
     /// The open question about unsaved changes
     struct Question {
