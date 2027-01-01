@@ -184,13 +184,13 @@ TEST(AreaPaint, theLayerOfATranslucentLineIsAsSmallAsTheLine) {
     xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1000, 800), xoj::util::adopt);
     xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
     double left = 0, top = 0, right = 0, bottom = 0;
-    EXPECT_TRUE(xoj::view::drawDrawing(
-            *made({line}), xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1), [&]() {
-                if (cairo_get_group_target(cr.get()) != surface.get()) {
-                    cairo_clip_extents(cr.get(), &left, &top, &right, &bottom);
-                }
-                return true;
-            }));
+    EXPECT_TRUE(xoj::view::drawDrawing(*made({line}),
+                                       xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1), [&]() {
+                                           if (cairo_get_group_target(cr.get()) != surface.get()) {
+                                               cairo_clip_extents(cr.get(), &left, &top, &right, &bottom);
+                                           }
+                                           return true;
+                                       }));
     // Around the line, with half its width and a few pixels
     EXPECT_GE(left, 92);
     EXPECT_LE(left, 98);

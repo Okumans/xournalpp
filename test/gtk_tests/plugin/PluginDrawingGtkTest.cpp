@@ -1210,18 +1210,19 @@ TEST_F(PluginDrawing, afterASlowPaintingTheNextIsBesideToo) {
     beside = 0;
     area::setBeforePainting([]() { ++beside; });
     area::setPaintBudget(std::chrono::seconds(60));
-    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 1000, draw = heavy}",
-                 "local first = true\n"
-                 "function heavy(a)\n"
-                 "  if not first then return { {kind = 'path', points = {0, 0, a.width, 0, a.width, 20}, fill = 'blue'} }, "
-                 "'x' end\n"
-                 "  first = false local items = {}\n"
-                 "  for i = 1, 150 do items[i] = {kind = 'path', points = {0, 0, a.width, 0, a.width, a.height, 0, "
-                 "a.height},\n"
-                 "    fill = {from = {x = 0, y = 0}, to = {x = a.width, y = a.height}, stops = {{color = 0}, "
-                 "{color = 255}}}} end\n"
-                 "  return items, 'x' end\n"
-                 "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
+    startDrawing(
+            "{kind = 'drawing', id = 'g', label = 'Graph', height = 1000, draw = heavy}",
+            "local first = true\n"
+            "function heavy(a)\n"
+            "  if not first then return { {kind = 'path', points = {0, 0, a.width, 0, a.width, 20}, fill = 'blue'} }, "
+            "'x' end\n"
+            "  first = false local items = {}\n"
+            "  for i = 1, 150 do items[i] = {kind = 'path', points = {0, 0, a.width, 0, a.width, a.height, 0, "
+            "a.height},\n"
+            "    fill = {from = {x = 0, y = 0}, to = {x = a.width, y = a.height}, stops = {{color = 0}, "
+            "{color = 255}}}} end\n"
+            "  return items, 'x' end\n"
+            "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
     ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() && area::areaTexture(drawing()); }, 60));
     EXPECT_EQ(beside, 1);
     run("again");
