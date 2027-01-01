@@ -28,6 +28,7 @@
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/DocumentListener.h"
 #include "model/Extras.h"
 #include "model/Layer.h"
 #include "model/LinkTarget.h"
@@ -41,6 +42,7 @@
 #include "plugin/Plugin.h"
 #include "plugin/ScriptClock.h"
 #include "plugin/ScriptDocument.h"
+#include "plugin/ScriptDocuments.h"
 #include "plugin/luapi_application.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/OutputStream.h"
@@ -60,6 +62,7 @@ extern "C" {
 using namespace xoj::edit;
 using xoj::plugin::DocumentWindow;
 using xoj::plugin::ScriptDocument;
+using xoj::plugin::ScriptDocuments;
 using xoj::test::writeTo;
 
 namespace {
@@ -127,7 +130,7 @@ public:
         luaL_openlibs(L);
         luaL_requiref(L, "xoj", luaopen_xoj, 1);
         lua_pop(L, 1);
-        ScriptDocument::setFor(L, &document);
+        ScriptDocuments::setFor(L, &documents);
         function("report", [](lua_State* state) {
             std::string line;
             for (int i = 1; i <= lua_gettop(state); ++i) {
@@ -172,6 +175,7 @@ public:
     ScriptClock& clock;
     lua_State* L;
     ScriptDocument document;
+    ScriptDocuments documents{document};
     Lines lines;
     std::function<const char*()> onStep;
 
@@ -410,9 +414,9 @@ TEST_F(DocumentApiTest, withoutAWindowSomeFunctionsSayWhy) {
                             "xoj.document.select{}"}) {
         expectError(code, "needs the application window");
     }
-    ScriptDocument::setFor(script->L, nullptr);
+    ScriptDocuments::setFor(script->L, nullptr);
     expectError("xoj.document.pages()", "there is no document");
-    ScriptDocument::setFor(script->L, &script->document);
+    ScriptDocuments::setFor(script->L, &script->documents);
 }
 
 // ---- Handles
@@ -1443,6 +1447,161 @@ TEST_F(DocumentApiTest, fiftyThousandTagsAreNoTrouble) {
     measured("save with", 20000, [&] { saved(doc); });
     measured("save and load with", 40000, [&] { again = reopened(doc); });
     EXPECT_EQ(saved(*again), saved(doc));
+}
+
+// ---- Many pages, and who reads while it is told
+
+TEST_F(DocumentApiTest, manyPagesAreOneStep) {
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        d.edit("Pages", function()
+            for i = 1, 500 do
+                local page = d.insertPage(1 + i, { width = 100 + i })
+                page:layer(1):insert{ kind = "text", text = "page " .. i, x = 5, y = 5 }
+            end
+        end)
+        report(d.pageCount(), d.page(2).width, d.page(501).width, d.page(501):elements()[1].text, d.page(502).width)
+    )"),
+              Lines{"502 101.0 600.0 page 500 500.0"});
+    expectOneStep();
+}
+
+TEST_F(DocumentApiTest, whoIsToldOfAnEditReadsTheDocumentAsItIsNow) {
+    struct Reads: DocumentListener {
+        Reads(DocumentHandler& handler, ScriptDocument& document): document(document) { registerListener(&handler); }
+        ~Reads() override { unregisterListener(); }
+        void pageInserted(size_t, const PageRef& page) override {
+            ++told;
+            EXPECT_EQ(document.getEdit(), nullptr) << "the edit is over";
+            EXPECT_EQ(document.getPages().size(), 4U);
+            EXPECT_TRUE(document.hasPage(page->getId()));
+        }
+        ScriptDocument& document;
+        int told = 0;
+    } reads(handler, script->document);
+    EXPECT_EQ(run("xoj.document.edit('Two', function() xoj.document.insertPage() xoj.document.insertPage() end)"), "");
+    EXPECT_EQ(reads.told, 2);
+}
+
+// ---- Several documents
+
+namespace {
+/// A document which only a job has, with a page of this width
+struct OwnDocument {
+    OwnDocument(ScriptDocuments& all, double width): script(doc, editor, nullptr, "test") {
+        auto page = newPage({"pen"}, {"text"});
+        page->setSize(writeTo(*page), width, 100);
+        doc.addPage(writeTo(doc), page);
+        doc.setShared();
+        registration = all.add(script);
+    }
+    DocumentHandler handler;
+    Document doc{&handler};
+    UndoRedoHandler undoRedo{doc, nullptr};
+    Work work;
+    DocumentEditor editor{doc, undoRedo, work};
+    ScriptDocument script;
+    xoj::util::Registration registration;
+};
+}  // namespace
+
+TEST_F(DocumentApiTest, aDocumentIsFoundByItsNumberUntilItIsGone) {
+    ScriptDocuments& all = script->documents;
+    EXPECT_EQ(all.find(script->document.getNumber()), &script->document);
+    std::optional<OwnDocument> one(std::in_place, all, 10);
+    const auto number = one->script.getNumber();
+    {
+        const OwnDocument two(all, 20);
+        EXPECT_EQ(all.find(number), &one->script);
+        EXPECT_EQ(all.find(two.script.getNumber()), &two.script);
+        // Another plugin has nothing of it
+        const auto other = newScript("other");
+        EXPECT_EQ(other->documents.find(number), nullptr);
+        EXPECT_EQ(other->documents.find(script->document.getNumber()), nullptr);
+    }
+    EXPECT_EQ(ScriptDocument::of(script->L), &script->document) << "xoj.document stays the open one";
+    one.reset();
+    EXPECT_EQ(all.find(number), nullptr);
+    one.emplace(all, 30);
+    EXPECT_NE(one->script.getNumber(), number) << "a number never means another document";
+    EXPECT_EQ(all.find(number), nullptr);
+}
+
+TEST_F(DocumentApiTest, aRegistrationMayOutliveTheScript) {
+    auto other = newScript("other");
+    const OwnDocument own(other->documents, 10);
+    other.reset();
+}
+
+TEST_F(DocumentApiTest, anOpenEditOfAnotherDocumentLeavesTheOpenOneAlone) {
+    OwnDocument own(script->documents, 10);
+    ScriptDocument& other = own.script;
+    ASSERT_EQ(other.begin("Import"), EditResult::DONE);
+    const PageId page = other.getPages().at(0);
+    const LayerId layer = other.getLayers(page).at(0);
+    EXPECT_EQ(window.settled, 0) << "the user writes in the other one";
+
+    // Between two slices of a job the script changes what is in the window
+    EXPECT_EQ(run("xoj.document.edit('Edit', function() xoj.document.page(1).width = 50 end)"), "");
+    EXPECT_EQ(other.edit("Nested", [] { return true; }), EditResult::NESTED);
+    ASSERT_NE(other.getEdit(), nullptr) << "that did not end it";
+
+    EXPECT_NE(other.getEdit()->insert(layer, xoj::test::makeElement("text")), ElementId::NONE);
+    EXPECT_EQ(other.setData(page, "1"), ScriptDocument::DataSet::DONE);
+    std::vector<ElementId> ids;
+    other.listElements(layer, {}, ids);
+    EXPECT_EQ(ids.size(), 2U);
+    EXPECT_FALSE(script->document.hasPage(page));
+    EXPECT_EQ(own.doc.getPage(0)->getLayers()[0]->getElementsView().size(), 1U);
+
+    EXPECT_EQ(other.finish(), EditResult::DONE);
+    EXPECT_EQ(other.getEdit(), nullptr);
+    EXPECT_EQ(other.getData(page).text, "1");
+    EXPECT_EQ(other.getPosition(ids[1]), 1U);
+    EXPECT_TRUE(own.undoRedo.canUndo());
+    expectOneStep();  // of the one in the window
+}
+
+TEST_F(DocumentApiTest, aDocumentGoesWhileItsEditIsOpen) {
+    std::optional<OwnDocument> own(std::in_place, script->documents, 10);
+    ASSERT_EQ(own->script.begin("Import"), EditResult::DONE);
+    own->script.getEdit()->setPageSize(own->script.getPages().at(0), {1, 1});
+    own.reset();
+
+    own.emplace(script->documents, 10);
+    ASSERT_EQ(own->script.begin("Import"), EditResult::DONE);
+    own->script.getEdit()->setPageSize(own->script.getPages().at(0), {1, 1});
+    own->script.cancel();
+    own->script.cancel();
+    EXPECT_EQ(own->script.getEdit(), nullptr);
+    EXPECT_EQ(own->doc.getPage(0)->getWidth(), 10);
+    EXPECT_EQ(own->script.edit("Edit", [] { return true; }), EditResult::NOTHING);
+}
+
+/// As an import which was made into a document of its own is put into the open one
+TEST_F(DocumentApiTest, allPagesOfAnotherDocumentComeInOneStep) {
+    OwnDocument own(script->documents, 10);
+    ASSERT_EQ(own.script.begin("Import"), EditResult::DONE);
+    for (int i = 1; i < 500; ++i) {
+        own.script.getEdit()->insertPage(newPage({"pen"}, {"text"}), static_cast<size_t>(i));
+    }
+    ASSERT_EQ(own.script.finish(), EditResult::DONE);
+    std::vector<PageRef> made;
+    for (size_t i = 0; i < own.doc.getPageCount(); ++i) {
+        made.push_back(own.doc.getPage(i));
+    }
+    const auto insert = [&] {
+        return script->document.edit("Insert", [&] { return script->document.getEdit()->insertPages(made, 1); });
+    };
+    EXPECT_EQ(insert(), EditResult::CANCELLED) << "they belong to the other one";
+    expectNothingHappened();
+    EXPECT_TRUE(own.script.hasPage(made[0]->getId()));
+    own.undoRedo.clearContents();
+    own.doc.clear(writeTo(own.doc));
+    EXPECT_EQ(insert(), EditResult::DONE);
+    EXPECT_EQ(report("local p = xoj.document.pages() report(#p, p[2].width, #p[501]:elements())"), Lines{"502 10.0 2"});
+    EXPECT_FALSE(own.script.hasPage(made[0]->getId()));
+    expectOneStep();
 }
 
 #endif

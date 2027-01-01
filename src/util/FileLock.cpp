@@ -9,6 +9,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -48,27 +49,50 @@ void FileLock::release() {
 }
 
 void FileLock::remove() && {
-    release();  // First: an open file cannot be deleted
+    // First: an open file cannot be deleted. So if somebody else gets the lock in between, the file stays
+    release();
     std::error_code ec;
     fs::remove(this->path, ec);
 }
 
 #else
 
+namespace {
+/// Every time another program must have deleted the file right then. More often, the file system cannot be relied on
+constexpr int MAX_TRIES = 100;
+
+/// Whether the opened file is still the one with this name
+bool isAt(int fd, const fs::path& path) {
+    struct stat opened{};
+    struct stat there{};
+    return ::fstat(fd, &opened) == 0 && ::lstat(path.c_str(), &there) == 0 && opened.st_dev == there.st_dev &&
+           opened.st_ino == there.st_ino;
+}
+}  // namespace
+
 auto FileLock::tryAcquire(const fs::path& path) -> std::optional<FileLock> {
-    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (fd == -1) {
-        return std::nullopt;
-    }
-    int result = 0;
-    do {
-        result = ::flock(fd, LOCK_EX | LOCK_NB);
-    } while (result == -1 && errno == EINTR);
-    if (result == -1) {
+    for (int i = 0; i < MAX_TRIES; ++i) {
+        // No link: the file would be made wherever it leads to
+        const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd == -1) {
+            return std::nullopt;
+        }
+        int result = 0;
+        do {
+            result = ::flock(fd, LOCK_EX | LOCK_NB);
+        } while (result == -1 && errno == EINTR);
+        if (result == -1) {
+            ::close(fd);
+            return std::nullopt;
+        }
+        // Whoever had it between the opening and the locking may have deleted it: see remove(). Nobody else would find
+        // this lock then, and the next one who asks would get another one
+        if (isAt(fd, path)) {
+            return FileLock(path, fd);
+        }
         ::close(fd);
-        return std::nullopt;
     }
-    return FileLock(path, fd);
+    return std::nullopt;
 }
 
 void FileLock::release() {

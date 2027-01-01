@@ -46,6 +46,7 @@ extern "C" {
 #include "PluginDocumentWindow.h"  // for PluginDocumentWindow
 #include "PluginSettings.h"        // for PluginSettings
 #include "ScriptDocument.h"        // for ScriptDocument
+#include "ScriptDocuments.h"       // for ScriptDocuments
 #include "ScriptError.h"           // for errorMessage
 #include "ScriptPanel.h"           // for ScriptPanel
 #include "ScriptTool.h"            // for ToolScript, makeScriptTool
@@ -695,7 +696,8 @@ void Plugin::loadScript() {
         documentWindow = std::make_unique<xoj::plugin::PluginDocumentWindow>(*control);
         document = std::make_unique<xoj::plugin::ScriptDocument>(*control->getDocument(), control->getDocumentEditor(),
                                                                  documentWindow.get(), id);
-        xoj::plugin::ScriptDocument::setFor(lua.get(), document.get());
+        documents = std::make_unique<xoj::plugin::ScriptDocuments>(*document);
+        xoj::plugin::ScriptDocuments::setFor(lua.get(), documents.get());
     }
 
     // Load Lua libraries and package searchers according to the plugin's permissions

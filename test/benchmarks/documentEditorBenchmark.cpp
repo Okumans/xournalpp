@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * A new color for 50 000 strokes: by an edit of the document, and by the recorder alone
+ * A new color for 50 000 strokes: by an edit of the document, and by the recorder alone. Many new pages in one edit
  *
  * @license GNU GPLv2 or later
  */
@@ -27,6 +27,8 @@
 #include "model/XojPage.h"
 #include "undo/EditRecorder.h"
 #include "undo/UndoRedoHandler.h"
+
+#include "DocumentEdit.h"
 
 namespace {
 
@@ -117,6 +119,62 @@ TEST_F(DocumentEditorBenchmark, recorder) {
         edit.tell();
         undoRedo.addUndoAction(edit.finish("Change color"));
     });
+}
+
+/// @param insert puts the pages to the front
+template <class Insert>
+void measurePages(const char* name, Insert&& insert) {
+    using Clock = std::chrono::steady_clock;
+    const auto since = [](Clock::time_point start) {
+        return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    };
+    for (const size_t count: {size_t{500}, size_t{500}, size_t{10000}}) {
+        DocumentHandler handler;
+        Document doc(&handler);
+        UndoRedoHandler undoRedo(doc, nullptr);
+        Idle idle;
+        xoj::edit::DocumentEditor editor(doc, undoRedo, idle);
+        const auto make = [] {
+            auto page = std::make_shared<XojPage>(500, 700, true);
+            page->addLayer(xoj::test::writeTo(*page), new Layer());
+            return page;
+        };
+        std::vector<PageRef> pages;
+        for (size_t i = 0; i < count; ++i) {
+            doc.addPage(DocumentWrite::unshared(doc), make());
+            pages.push_back(make());
+        }
+        doc.setShared();
+        auto start = Clock::now();
+        editor.edit("Insert", [&](xoj::edit::Transaction& t) {
+            insert(t, pages);
+            return true;
+        });
+        const double inserted = since(start);
+        ASSERT_EQ(doc.getPageCount(), 2 * count);
+        start = Clock::now();
+        undoRedo.undo();
+        const double undone = since(start);
+        start = Clock::now();
+        undoRedo.redo();
+        std::printf("%-12s %5zu pages to %5zu: %7.2f ms, undo %7.2f ms, redo %7.2f ms\n", name, count, count, inserted,
+                    undone, since(start));
+        ASSERT_EQ(doc.getPage(count - 1), pages.back());
+    }
+}
+
+TEST(ManyPagesBenchmark, oneAfterTheOther) {
+    measurePages("one by one", [](xoj::edit::Transaction& t, const std::vector<PageRef>& pages) {
+        size_t number = 0;
+        for (const PageRef& page: pages) {
+            t.insertPage(page, number++);
+        }
+    });
+}
+
+TEST(ManyPagesBenchmark, together) {
+    measurePages("together",
+                 [](xoj::edit::Transaction& t, const std::vector<PageRef>& pages) { t.insertPages(pages, 0); });
 }
 
 }  // namespace
