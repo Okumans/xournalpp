@@ -68,8 +68,7 @@ public:
             listen(G_OBJECT(style), "notify::accent-color");
         }
 #endif
-        listen(G_OBJECT(settings), "notify::gtk-xft-dpi");
-        listen(G_OBJECT(settings), "notify::gtk-font-name");
+        // Another font or text size of the desktop needs no listener: GTK lays out anew, and the look is compared
         listen(G_OBJECT(settings), "notify::gtk-enable-animations");
         // Not listen(), which holds a reference: the widget would never go
         g_signal_connect_swapped(widget, "notify::scale-factor", G_CALLBACK(+[](Area* self) { self->poke(); }), this);
@@ -319,7 +318,11 @@ private:
     }
 
     void run() {
-        lastSight = sight();
+        const Sight before = std::exchange(lastSight, sight());
+        // Its pixels may go to another one now, which may be in sight all along
+        if (before == Sight::SEEN && lastSight != Sight::SEEN && claim) {
+            wakeWithoutRoom();
+        }
         if (lastSight == Sight::NONE) {
             unseen();
             return;

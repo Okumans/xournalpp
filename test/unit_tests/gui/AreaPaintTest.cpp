@@ -160,6 +160,7 @@ TEST(AreaPaint, theEndIsNotHeldUpByALongFilledLine) {
     while (!arrived) {
         std::this_thread::yield();
     }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // well into the painting
     from = Clock::now();
     xoj::blocks::endPaintings();
     const auto ending = Clock::now() - from;

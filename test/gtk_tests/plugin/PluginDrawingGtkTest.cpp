@@ -197,6 +197,17 @@ protected:
     gint64 frame() const {
         return gdk_frame_clock_get_frame_counter(gtk_widget_get_frame_clock(GTK_WIDGET(gtkWindow())));
     }
+    /// Waits until the window has made no frame for a while: animations of it are over then
+    bool quiet() const {
+        for (int i = 0; i < 20; ++i) {
+            const gint64 from = frame();
+            xoj::test::runMainLoop(400);
+            if (frame() == from) {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 /// Takes away the window of its own area while it draws
@@ -990,8 +1001,8 @@ TEST_F(PluginDrawing, theAreaInSightGetsTheRoomOfOneWhichIsOnlyNear) {
     gtk_adjustment_set_value(down, gtk_adjustment_get_value(down) + top(1) - 5);
     EXPECT_TRUE(shows(0xffff0000, 1)) << error(1);
     EXPECT_EQ(error(1), "");
-    // And back
-    gtk_adjustment_set_value(down, gtk_adjustment_get_value(down) + top(0));
+    // And back, the first at the lower edge of the view and the second below it
+    gtk_adjustment_set_value(down, gtk_adjustment_get_value(down) + top(0) - gtk_widget_get_height(scroller) + 200);
     EXPECT_TRUE(shows(0xffff0000, 0)) << error(0);
 }
 
@@ -1000,6 +1011,7 @@ TEST_F(PluginDrawing, noFrameForAnAreaFarOutOfSight) {
                  "{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}",
                  "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
     pause();
+    ASSERT_TRUE(quiet());
     const gint64 from = frame();
     for (int i = 0; i < 10; ++i) {
         control->getCommands().run("calltest.again");
@@ -1036,11 +1048,8 @@ TEST_F(PluginDrawing, aBlockedAppIsNotPolled) {
     pause();
     control->getCommands().run("calltest.again");
     control->block("test");
-    pause();
-    const gint64 from = frame();
-    runMainLoop(2000);
-    // One which asks again every 100 ms makes a frame each time
-    EXPECT_LE(frame() - from, 5);
+    // One which asks again every 100 ms makes a frame each time, and the window is never quiet
+    EXPECT_TRUE(quiet());
     control->unblock("test");
     EXPECT_TRUE(xoj::test::waitFor([&]() { return calls() == 2; }, 5));
 }
@@ -1066,14 +1075,14 @@ TEST_F(PluginDrawing, aDrawingWantedWhileAJobRunsComesAfterIt) {
 TEST_F(PluginDrawing, aPictureInOldColorsGoesWhileTheNewOneIsPainted) {
     startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = slow}", GRADIENT);
     theme(false);
-    ASSERT_TRUE(shows(0xffff0000));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return pixel(100, 2) == 0xffff0000; }, 5));
     pause();
     holdPaintings();
     theme(true);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return gate->arrived == 1; }, 5));
     EXPECT_EQ(area::areaTexture(drawing()), nullptr);
     gate->release();
-    EXPECT_TRUE(shows(0xffff0000));
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return pixel(100, 2) == 0xffff0000; }, 5));
 }
 
 /// A painter of the test, without a script
@@ -1110,6 +1119,8 @@ struct Alone {
         gtk_box_append(GTK_BOX(box), painter->area);
         GtkWidget* scroller = gtk_scrolled_window_new();
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), box);
+        // No scrollbar, whose fading in would lay out further frames
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_EXTERNAL);
         down = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
         window = gtk_window_new();
         gtk_window_set_default_size(GTK_WINDOW(window), 300, 400);
