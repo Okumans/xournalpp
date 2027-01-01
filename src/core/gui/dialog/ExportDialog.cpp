@@ -1,6 +1,7 @@
 #include "ExportDialog.h"
 
-#include <memory>   // for make_unique
+#include <algorithm>  // for min
+#include <memory>     // for make_unique
 #include <string>   // for string
 #include <utility>  // for move
 #include <vector>   // for vector
@@ -74,7 +75,28 @@ ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, const xoj::exportin
     for (const auto& format: this->formats) {
         gtk_string_list_append(formatModel.get(), format->getName());
     }
-    adw_combo_row_set_model(ADW_COMBO_ROW(builder.get("cbtExportFormat")), G_LIST_MODEL(formatModel.get()));
+    auto* formatRow = ADW_COMBO_ROW(builder.get("cbtExportFormat"));
+    // Keep the chosen format name readable when a long description subtitle wraps beside it
+    xoj::util::GObjectSPtr<GtkListItemFactory> formatFactory(gtk_signal_list_item_factory_new(), xoj::util::adopt);
+    g_signal_connect(formatFactory.get(), "setup",
+                     G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer) {
+                         GtkWidget* label = gtk_label_new(nullptr);
+                         gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+                         gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+                         gtk_list_item_set_child(item, label);
+                     }),
+                     nullptr);
+    g_signal_connect(
+            formatFactory.get(), "bind", G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer) {
+                auto* label = GTK_LABEL(gtk_list_item_get_child(item));
+                const char* text = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+                gtk_label_set_text(label, text);
+                const int chars = text ? static_cast<int>(g_utf8_strlen(text, -1)) : 0;
+                gtk_label_set_width_chars(label, std::min(chars, 18));
+            }),
+            nullptr);
+    adw_combo_row_set_factory(formatRow, formatFactory.get());
+    adw_combo_row_set_model(formatRow, G_LIST_MODEL(formatModel.get()));
 
     auto visibilityCb = +[](GObject*, GParamSpec*, ExportDialog* self) {
         self->showFormat();
