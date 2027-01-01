@@ -416,6 +416,8 @@ TEST_F(PrivateFolderTest, aLinkIsNoPlaceForTheFolders) {
     EXPECT_FALSE(PrivateFolder::create(link, ec));
     EXPECT_TRUE(ec);
     EXPECT_EQ(countIn(parent), 4U);
+    // Before its folder: that of GCC on Windows tries for ever to delete a link to a folder which is gone
+    EXPECT_TRUE(fs::remove(link, ec)) << ec.message();
 }
 
 /// The lock too: it was beside the folder only as long as the program stayed where it was started
