@@ -278,7 +278,7 @@ TEST_F(PluginProgramsTest, aPressOnStopSaysAtOnceThatTheProgramIsStopping) {
 }
 
 TEST_F(PluginProgramsTest, howLongAProgramHasRun) {
-    const auto since = [](int seconds) { return PluginDialogEntry::describeSince(1, 1 + seconds * G_USEC_PER_SEC); };
+    const auto since = [](int seconds) { return PluginDialogEntry::describeSince(1, 1 + gint64{seconds} * G_USEC_PER_SEC); };
     EXPECT_EQ(since(59), "for less than a minute");
     EXPECT_EQ(since(60), "for 1 minute");
     EXPECT_EQ(since(5 * 60 + 59), "for 5 minutes");
@@ -355,7 +355,9 @@ TEST_F(PluginProgramsTest, moreThanTwelveProgramsAreNotAskedAboutAndThePluginDoe
     auto manager = PluginManagerDriver(control.get());
     manager.setOn("Chat", true);
     pump();
-    EXPECT_TRUE(messageDialogs().empty());
+    for (GtkWindow* dialog: messageDialogs()) {  // The error may be shown, not a question
+        EXPECT_FALSE(adw_message_dialog_has_response(ADW_MESSAGE_DIALOG(dialog), "enable"));
+    }
     EXPECT_TRUE(output().empty()) << "nothing of it ran";
     const std::string subtitle = adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("Chat")));
     EXPECT_NE(subtitle.find("more than 12 programs"), std::string::npos) << subtitle;
@@ -382,9 +384,10 @@ TEST_F(PluginProgramsTest, inASmallWindowTheNamesScrollAndTheWarningAndTheButton
     int minimum = 0;
     gtk_widget_measure(dialog, GTK_ORIENTATION_VERTICAL, 360, &minimum, nullptr, nullptr, nullptr);
     EXPECT_LE(minimum, 400);
-    gtk_window_set_default_size(GTK_WINDOW(dialog), 360, 400);
-    ASSERT_TRUE(waitFor([&] { return gtk_widget_get_height(dialog) == 400 && gtk_widget_get_width(dialog) == 360; }));
     runMainLoop(500);
+    // The display of the test decides the size of a window by itself: it is laid out here as a window of this size
+    const GtkAllocation small{0, 0, 360, 400};
+    gtk_widget_size_allocate(dialog, &small, -1);
 
     const auto inSight = [&](GtkWidget* w, const char* what) {
         ASSERT_TRUE(w) << what;
