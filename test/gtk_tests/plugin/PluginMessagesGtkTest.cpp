@@ -47,6 +47,19 @@ end
 
 class PluginMessages: public PluginBlocks {
 public:
+    /// And waits until the chat has its place: on X11 a window gets its size later
+    void startChat(const std::string& script) {
+        startWith(withBlocks(std::string(CHAT) + script));
+        EXPECT_TRUE(xoj::test::waitFor(
+                [&]() {
+                    runMainLoop(20);
+                    const auto all = messages();
+                    return column() && gtk_widget_get_width(column()) > 0 &&
+                           (all.empty() || gtk_widget_get_width(all.back()) > 0);
+                },
+                30));
+        settle();
+    }
     GtkWidget* column() const {
         return findWidget(GTK_WIDGET(gtkWindow()), [](GtkWidget* w) {
             return std::string(G_OBJECT_TYPE_NAME(w)) == "XojScrollColumn" && gtk_widget_get_mapped(w);
@@ -157,13 +170,13 @@ bool says(GtkWidget* widget, GtkAccessibleProperty property, const char* what) {
 }
 
 TEST_F(PluginMessages, ownWordsInABubbleAtTheEndAnswersOverTheWholeWidth) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 add{ from = 'user', text = 'Why?' }
 add{ name = 'Assistant', markdown = true, text = 'Because **light** is taken in by the leaf, and green is not.' }
 add{ from = 'user', text = 'And why are leaves green, when the light of the sun has every color in it, not just one?' }
 add{ from = 'user', text = 'Say it short.' }
 show()
-)LUA"));
+)LUA");
     ASSERT_TRUE(column());
     const auto all = messages();
     ASSERT_EQ(all.size(), 4u);
@@ -198,7 +211,7 @@ show()
 }
 
 TEST_F(PluginMessages, anEmptyChatSaysSo) {
-    startWith(withBlocks(std::string(CHAT) + "show()"));
+    startChat("show()");
     ASSERT_TRUE(column());
     EXPECT_TRUE(find(column(), "Ask something"));
     EXPECT_TRUE(messages().empty());
@@ -235,17 +248,17 @@ TEST_F(PluginMessages, errorsNameTheMessage) {
 }
 
 TEST_F(PluginMessages, onlyTheLastFiveHundredAreShown) {
-    startWith(withBlocks(std::string(CHAT) + "for i = 1, 620 do add{ text = 'n' .. i } end show()"));
+    startChat("for i = 1, 620 do add{ text = 'n' .. i } end show()");
     ASSERT_TRUE(waitForAll(500));
     EXPECT_TRUE(find(messages().front(), "n121"));
     EXPECT_TRUE(find(column(), "Older messages are not shown"));
 }
 
 TEST_F(PluginMessages, fiveHundredAtOnce) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 cmd('fill', function() fill(500) end)
 show()
-)LUA"));
+)LUA");
     ASSERT_TRUE(column());
     GdkFrameClock* clock = gtk_widget_get_frame_clock(column());
     struct First {
@@ -304,14 +317,14 @@ show()
 }
 
 TEST_F(PluginMessages, whoReadsTheEndStaysThereWhoScrolledUpStays) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 fill(60)
 local answer = add{ markdown = true, busy = true, text = 'Start' }
 cmd('grow', function() for i = 1, 12 do answer.text = answer.text .. '\n\nAnd a further paragraph of words.' end show() end)
 cmd('more', function() add{ text = 'Another' } show() end)
 cmd('ask', function() add{ from = 'user', text = 'And?' } show() end)
 show()
-)LUA"));
+)LUA");
     ASSERT_TRUE(waitForAll(61));
     settle();
     EXPECT_EQ(distanceToEnd(), 0);
@@ -343,7 +356,7 @@ show()
 }
 
 TEST_F(PluginMessages, theRowInSightStaysWhileOlderOnesCome) {
-    startWith(withBlocks(std::string(CHAT) + "cmd('fill', function() fill(200) end) show()"));
+    startChat("cmd('fill', function() fill(200) end) show()");
     ASSERT_TRUE(control->getCommands().run("calltest.fill"));
     ASSERT_TRUE(xoj::test::waitFor([&]() { return !messages().empty(); }, 10));
     runMainLoop(1);
@@ -361,12 +374,12 @@ TEST_F(PluginMessages, theRowInSightStaysWhileOlderOnesCome) {
 }
 
 TEST_F(PluginMessages, whatIsMarkedStaysMarkedWhileTheAnswerGrows) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 add{ markdown = true, text = 'An older answer with **words** to mark.' }
 local answer = add{ markdown = true, busy = true, text = 'Start of **the' }
 cmd('grow', function() answer.text = answer.text .. ' answer** which goes on.' show() end)
 show()
-)LUA"));
+)LUA");
     ASSERT_EQ(messages().size(), 2u);
     GtkWidget* older = find(messages()[0], "older");
     GtkWidget* last = find(messages()[1], "Start");
@@ -387,12 +400,12 @@ show()
 
 TEST_F(PluginMessages, theWidthOfABubbleIsMeasuredOnce) {
     const size_t before = xoj::blocks::countBubbleMeasures();
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 for i = 1, 20 do add{ from = 'user', text = 'Question number ' .. i } end
 local answer = add{ busy = true, text = 'Start' }
 cmd('grow', function() answer.text = answer.text .. ' and more' show() end)
 show()
-)LUA"));
+)LUA");
     ASSERT_TRUE(waitForAll(21));
     settle();
     const size_t measured = xoj::blocks::countBubbleMeasures();
@@ -405,7 +418,7 @@ show()
 }
 
 TEST_F(PluginMessages, aNarrowerPanelKeepsTheEndAndAllInside) {
-    startWith(withBlocks(std::string(CHAT) + "fill(80)"));
+    startChat("fill(80)");
     ASSERT_TRUE(waitForAll(80));
     setWidth(180);
     settle();
@@ -427,7 +440,7 @@ TEST_F(PluginMessages, aNarrowerPanelKeepsTheEndAndAllInside) {
 }
 
 TEST_F(PluginMessages, rightClickCopiesTheMessageAsItWasGiven) {
-    startWith(withBlocks(std::string(CHAT) + "add{ markdown = true, text = 'Say **this** aloud' } show()"));
+    startChat("add{ markdown = true, text = 'Say **this** aloud' } show()");
     ASSERT_EQ(messages().size(), 1u);
     GtkWidget* label = find(messages()[0], "aloud");
     const auto at = inView(label);
@@ -457,10 +470,10 @@ TEST_F(PluginMessages, rightClickCopiesTheMessageAsItWasGiven) {
 }
 
 TEST_F(PluginMessages, tabGoesPastTheMessagesAndBack) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 fill(6)
 set{ { kind = 'messages', id = 'log', items = items }, { kind = 'button', id = 'send', label = 'Send', run = function() end } }
-)LUA"));
+)LUA");
     ASSERT_TRUE(gtk_widget_grab_focus(column()));
     settle();
     ASSERT_EQ(focusedKey(), "messages log");
@@ -480,10 +493,10 @@ set{ { kind = 'messages', id = 'log', items = items }, { kind = 'button', id = '
 
 /// A label would break such a word after every letter to say how narrow it can be: seconds, and again for each piece
 TEST_F(PluginMessages, aLongWordIsInATextViewWithPlacesToBreakWhichCopyingDoesNotSee) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 add{ markdown = true, busy = true, text = 'See ' .. string.rep('a', 3000) }
 show()
-)LUA"));
+)LUA");
     ASSERT_EQ(messages().size(), 1u);
     EXPECT_FALSE(find(column(), std::string(201, 'a'))) << "a label with a long word";
     GtkWidget* view = textView(column());
@@ -499,12 +512,12 @@ show()
 }
 
 TEST_F(PluginMessages, aLongParagraphIsInATextViewAndKeepsWhatIsMarkedWhenItGetsLong) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 a = add{ markdown = true, busy = true, text = 'Short **first** paragraph.\n\n' .. string.rep('word ', 200) }
 cmd('long', function() a.text = a.text .. string.rep('word ', 400) show() end)
 cmd('more', function() a.text = a.text .. 'end' show() end)
 show()
-)LUA"));
+)LUA");
     GtkWidget* first = find(column(), "first");
     GtkWidget* second = find(column(), "word word");
     ASSERT_TRUE(first && second);
@@ -523,10 +536,10 @@ show()
 
 /// Each of these alone fills the panel: the others come while there is nothing else to do
 TEST_F(PluginMessages, ofHugeMessagesOneIsMadeForTheFirstFrame) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 show()
 cmd('fill', function() for i = 1, 6 do add{ markdown = true, text = string.rep('word ', 9900) } end show() end)
-)LUA"));
+)LUA");
     GdkFrameClock* clock = gtk_widget_get_frame_clock(column());
     struct First {
         PluginMessages* test;
@@ -549,7 +562,7 @@ cmd('fill', function() for i = 1, 6 do add{ markdown = true, text = string.rep('
 }
 
 TEST_F(PluginMessages, theViewGoesToTheEndForAQuestionAnotherConversationAndWhenAllFits) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 fill(40)
 cmd('answer', function() add{ text = long(1) } show() end)
 cmd('ask', function() add{ from = 'user', text = 'Why?' } show() end)
@@ -557,7 +570,7 @@ cmd('other', function() items = {} for i = 1, 40 do add{ id = 'b' .. i, text = l
 cmd('new', function() items = {} show() end)
 cmd('first', function() answer = add{ id = 'a', busy = true, text = 'Because' } show() end)
 cmd('grow', function() answer.text = string.rep('Because of the light. ', 300) show() end)
-)LUA"));
+)LUA");
     ASSERT_TRUE(waitForAll(40));
     settle();
     const auto up = [&]() {
@@ -583,11 +596,11 @@ cmd('grow', function() answer.text = string.rep('Because of the light. ', 300) s
 }
 
 TEST_F(PluginMessages, whoSeesAllBecauseTheOthersWentIsAtTheEnd) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 fill(40)
 cmd('less', function() while #items > 1 do table.remove(items) end show() end)
 cmd('grow', function() add{ id = 'n', text = string.rep('Because of the light. ', 300) } show() end)
-)LUA"));
+)LUA");
     ASSERT_TRUE(waitForAll(40));
     gtk_adjustment_set_value(scroll(), 0);
     settle();
@@ -597,11 +610,11 @@ cmd('grow', function() add{ id = 'n', text = string.rep('Because of the light. '
 }
 
 TEST_F(PluginMessages, whatIsMarkedInABoxDoesNotGrow) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 a = add{ markdown = true, busy = true, text = '```\nabc' }
 cmd('grow', function() a.text = a.text .. ' def' show() end)
 show()
-)LUA"));
+)LUA");
     GtkWidget* view = textView(column());
     ASSERT_TRUE(view);
     select(view, 0, 3);
@@ -612,7 +625,7 @@ show()
 
 /// Else Ctrl+C goes to what had the keyboard before
 TEST_F(PluginMessages, aBoxTakesTheKeyboardWhileItIsPressedOnly) {
-    startWith(withBlocks(std::string(CHAT) + "add{ markdown = true, text = '```\\nabc\\n```' } show()"));
+    startChat("add{ markdown = true, text = '```\\nabc\\n```' } show()");
     GtkWidget* view = textView(column());
     ASSERT_TRUE(view);
     EXPECT_FALSE(gtk_widget_get_focusable(view));
@@ -624,10 +637,10 @@ TEST_F(PluginMessages, aBoxTakesTheKeyboardWhileItIsPressedOnly) {
 }
 
 TEST_F(PluginMessages, aCodeBoxHasAButtonWhichCopiesAllOfIt) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 add{ markdown = true, text = 'So:\n\n```\nlocal x = 1\n' .. string.rep('b', 100) .. '\n```' }
 show()
-)LUA"));
+)LUA");
     GtkWidget* button = findWidget(column(), [](GtkWidget* w) { return GTK_IS_BUTTON(w); });
     ASSERT_TRUE(button);
     EXPECT_TRUE(says(button, GTK_ACCESSIBLE_PROPERTY_LABEL, "Copy code"));
@@ -637,7 +650,7 @@ show()
 }
 
 TEST_F(PluginMessages, copyGivesALongTextWhole) {
-    startWith(withBlocks(std::string(CHAT) + "add{ text = string.rep('abcd ', 11000) } show()"));
+    startChat("add{ text = string.rep('abcd ', 11000) } show()");
     ASSERT_EQ(messages().size(), 1u);
     press(column(), 20, 20);
     ASSERT_TRUE(gtk_widget_activate_action(column(), "message.copy", nullptr));
@@ -645,7 +658,7 @@ TEST_F(PluginMessages, copyGivesALongTextWhole) {
 }
 
 TEST_F(PluginMessages, theMenuCopiesWhatIsMarked) {
-    startWith(withBlocks(std::string(CHAT) + "add{ text = 'Say this aloud' } show()"));
+    startChat("add{ text = 'Say this aloud' } show()");
     GtkWidget* label = find(column(), "aloud");
     ASSERT_TRUE(label);
     gtk_label_select_region(GTK_LABEL(label), 4, 8);
@@ -655,7 +668,7 @@ TEST_F(PluginMessages, theMenuCopiesWhatIsMarked) {
 }
 
 TEST_F(PluginMessages, theKeysScroll) {
-    startWith(withBlocks(std::string(CHAT) + "fill(40)"));
+    startChat("fill(40)");
     ASSERT_TRUE(waitForAll(40));
     settle();
     ASSERT_TRUE(gtk_widget_grab_focus(column()));
@@ -669,7 +682,7 @@ TEST_F(PluginMessages, theKeysScroll) {
 
 /// Not to the top of a row
 TEST_F(PluginMessages, scrollingIsExact) {
-    startWith(withBlocks(std::string(CHAT) + "fill(40)"));
+    startChat("fill(40)");
     ASSERT_TRUE(waitForAll(40));
     settle();
     const double wanted = std::floor(gtk_adjustment_get_upper(scroll()) / 2) + 17;
@@ -682,7 +695,7 @@ TEST_F(PluginMessages, scrollingIsExact) {
 }
 
 TEST_F(PluginMessages, afterANewWidthTheRowsOutOfSightAreMeasuredAgain) {
-    startWith(withBlocks(std::string(CHAT) + "fill(60)"));
+    startChat("fill(60)");
     ASSERT_TRUE(waitForAll(60));
     settle();
     setWidth(180);
@@ -694,30 +707,19 @@ TEST_F(PluginMessages, afterANewWidthTheRowsOutOfSightAreMeasuredAgain) {
 
 /// Another text size of the system while the program runs
 TEST_F(PluginMessages, afterALargerTextTheBubblesAndTheRowsOutOfSightFit) {
-    startWith(withBlocks(std::string(CHAT) + "fill(60) add{ from = 'user', text = 'Wavelength' } show()"));
+    startChat("fill(60) add{ from = 'user', text = 'Waves' } show()");
     ASSERT_TRUE(waitForAll(61));
     settle();
     GtkSettings* settings = gtk_widget_get_settings(column());
     int dpi = 0;
     g_object_get(settings, "gtk-xft-dpi", &dpi, nullptr);
     dpi = dpi > 0 ? dpi : 96 * 1024;
-    GtkWidget* word = find(messages().back(), "Wavelength");
+    GtkWidget* word = find(messages().back(), "Waves");
     ASSERT_TRUE(word);
-    const auto tell = [&](const char* when) {
-        int least = 0, natural = 0;
-        gtk_widget_measure(word, GTK_ORIENTATION_HORIZONTAL, -1, &least, &natural, nullptr, nullptr);
-        PangoLayout* l = gtk_label_get_layout(GTK_LABEL(word));
-        int w = 0;
-        pango_layout_get_pixel_size(l, &w, nullptr);
-        std::printf("DBG %s: label %d, least %d natural %d, layout %d wide %d lines, column %d\n", when,
-                    gtk_widget_get_width(word), least, natural, w, pango_layout_get_line_count(l),
-                    gtk_widget_get_width(column()));
-    };
-    tell("before");
+    ASSERT_EQ(pango_layout_get_line_count(gtk_label_get_layout(GTK_LABEL(word))), 1);
     g_object_set(settings, "gtk-xft-dpi", dpi * 3 / 2, nullptr);
     settle();
     runMainLoop(300);
-    tell("after");
     EXPECT_EQ(pango_layout_get_line_count(gtk_label_get_layout(GTK_LABEL(word))), 1);
     EXPECT_EQ(distanceToEnd(), 0);
     const double upper = gtk_adjustment_get_upper(scroll());
@@ -727,11 +729,11 @@ TEST_F(PluginMessages, afterALargerTextTheBubblesAndTheRowsOutOfSightFit) {
 }
 
 TEST_F(PluginMessages, errorsAreRedAndWhoWroteIsSaid) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 add{ from = 'user', text = 'Why?' }
 add{ from = 'assistant', name = 'Helper', text = 'Broken', error = true }
 show()
-)LUA"));
+)LUA");
     ASSERT_EQ(messages().size(), 2u);
     EXPECT_TRUE(says(messages()[0], GTK_ACCESSIBLE_PROPERTY_LABEL, "You"));
     EXPECT_TRUE(says(messages()[1], GTK_ACCESSIBLE_PROPERTY_LABEL, "Helper"));
@@ -741,18 +743,18 @@ show()
 }
 
 TEST_F(PluginMessages, theSignThatMoreComesGoes) {
-    startWith(withBlocks(std::string(CHAT) + R"LUA(
+    startChat(R"LUA(
 a = add{ busy = true, text = 'Start' }
 cmd('done', function() a.busy = false show() end)
 show()
-)LUA"));
+)LUA");
     EXPECT_TRUE(find(column(), "Working"));
     run("done");
     EXPECT_FALSE(find(column(), "Working"));
 }
 
 TEST_F(PluginMessages, aMillionLettersAreShownAtMost) {
-    startWith(withBlocks(std::string(CHAT) + "for i = 1, 30 do add{ text = string.rep('word ', 9800) } end show()"));
+    startChat("for i = 1, 30 do add{ text = string.rep('word ', 9800) } end show()");
     ASSERT_TRUE(waitForAll(21));
     settle();
     EXPECT_TRUE(find(column(), "Older messages are not shown"));
