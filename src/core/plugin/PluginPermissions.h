@@ -71,11 +71,18 @@ const std::array<PermissionInfo, 4>& permissionTable();
 class PermissionSet final {
 public:
     /// Parses the raw value of permissions= from plugin.ini. nullptr (key missing) counts as everything (unlisted).
-    static PermissionSet parse(const char* raw);
+    /// And of programs=, which limits what `processes` allows. nullptr (key missing) is no limit. environment= names
+    /// the variables which a plugin with programs= may set for them; it is shown, and never asked about
+    static PermissionSet parse(const char* raw, const char* rawPrograms = nullptr,
+                               const char* rawEnvironment = nullptr);
+    /// With more names, or longer ones, the question could not show what is allowed
+    static constexpr size_t MAX_PROGRAMS = 12;
+    static constexpr size_t MAX_PROGRAM_NAME = 64;
     static PermissionSet unlisted();
     static PermissionSet empty();
     static PermissionSet fromMask(Permission mask);
-    static PermissionSet fromStored(const std::string& stored);
+    static PermissionSet fromStored(const std::string& stored,
+                                    const std::optional<std::string>& programs = std::nullopt);
 
     /// Effective check: EVERYTHING grants every permission
     bool has(Permission required) const;
@@ -91,16 +98,34 @@ public:
 
     const std::vector<std::string>& unknownNames() const { return unknown; }
 
+    /// Why a plugin with this programs= line must not start, translated, or empty
+    std::string programsProblem() const;
+    /// What environment= names
+    const std::vector<std::string>& getEnvironment() const { return environment; }
+
+    /// Whether only the programs of getPrograms() can be started. With `everything` programs= only informs
+    bool limitsPrograms() const { return programs.has_value() && !isEverything(); }
+    /// What programs= names. Only if limitsPrograms()
+    const std::vector<std::string>& getPrograms() const { return *programs; }
+    /// The names for the settings, nothing if any program is allowed or none at all
+    std::optional<std::string> serializePrograms() const;
+
     /// Canonical comma-separated string for settings.xml ("", "files,processes", "everything")
     std::string serialize() const;
 
     /// Compact summary for the collapsed plugin manager row
     std::string describeShort() const;
+    /// The line of the question for this permission, which for `processes` names the programs, one on each line
+    std::string questionLine(const PermissionInfo& info) const;
+    /// A warning which belongs to this line, or empty
+    std::string questionNote(const PermissionInfo& info) const;
+    /// For what a plugin asks for in addition: describeShort() with the names of the programs, or "any program"
+    std::string describeAdded() const;
     /// One plain-English line per granted specific permission (files, processes, edit)
     std::vector<std::string> describeLines() const;
     /// Multi-line plain-English summary for the expanded details row
     std::string describeDetails() const;
-    /// Warning for unknown names in plugin.ini, or empty if all names were known
+    /// Warning for what is wrong under permissions= and programs=, or empty
     std::string describeUnknownWarning() const;
 
     bool sameGrant(const PermissionSet& other) const;
@@ -109,6 +134,12 @@ private:
     Permission mask = Permission::NONE;
     bool unlistedFlag = false;
     std::vector<std::string> unknown;
+    std::optional<std::vector<std::string>> programs;  ///< Nothing: programs= is not there
+    std::vector<std::string> badPrograms;              ///< Entries of programs= which are no names
+    std::vector<std::string> environment;
+    bool tooManyPrograms = false;
+    bool tooLongName = false;
+    bool nowAnyProgram = false;  ///< Of addedOver(): the names were a limit which is gone
 };
 
 /// Result of checking a path against the plugin's own folder

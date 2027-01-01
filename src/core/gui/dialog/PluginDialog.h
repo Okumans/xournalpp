@@ -19,6 +19,7 @@
 #include <vector>  // for vector
 
 #include "util/Registration.h"
+#include "util/raii/GSourceURef.h"
 #include "util/raii/GtkWindowUPtr.h"
 
 #include "PluginDialogEntry.h"  // for PluginDialogEntry
@@ -48,6 +49,8 @@ private:
     std::vector<std::unique_ptr<PluginDialogEntry>> entries;
     xoj::util::Registration listening;
     xoj::util::GtkWindowUPtr window;
+    /// So that what runs is what the rows show
+    xoj::util::GSourceURef refreshRunning;
 };
 
 #endif

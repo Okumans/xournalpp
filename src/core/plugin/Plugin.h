@@ -369,6 +369,20 @@ public:
      */
     int startProcess(const BackgroundProcess::Request& request, xoj::plugin::ScriptProcess::Functions functions,
                      std::string& error);
+    /**
+     * The one place which decides what this plugin may start: makes the request one under programs= of plugin.ini, if
+     * it has that line. xoj.process.run asks it, and so must everything else which starts a program for a plugin
+     * @return what is wrong, nothing if it may be started
+     */
+    std::optional<std::string> checkProgram(BackgroundProcess::Request& request) const;
+    /// What the plugin manager shows of a program which runs
+    struct RunningProgram {
+        int id;
+        std::string name;  ///< Of the file, without the arguments
+        gint64 since;      ///< g_get_monotonic_time()
+        bool stopping;     ///< Asked to end already
+    };
+    std::vector<RunningProgram> getRunningPrograms() const;
     /// Kills it. Does nothing for a process which is not there
     void cancelProcess(int process) { processes.erase(process); }
     /// CLOSED for a process which is over or was cancelled
@@ -560,7 +574,8 @@ private:
     std::map<int, Timer> timers;  ///< By their number
     int lastTimer = 0;
     std::map<int, std::unique_ptr<xoj::plugin::ScriptProcess>> processes;  ///< By their number
-    int lastProcess = 0;
+    /// Unique in the application: a reload makes a new plugin, and the manager tells programs apart by their number
+    static inline int lastProcess = 0;
     struct PictureAnswer {
         std::shared_ptr<const LuaFunction> run;
         bool readable = false;

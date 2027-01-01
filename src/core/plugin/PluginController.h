@@ -70,6 +70,8 @@ public:
     bool canBeSwitchedOn(const std::string& id) const;
     void setOn(const std::string& id, bool on);
     void setButtonsHidden(const std::string& id, bool hidden);
+    /// As process:stop() of the script: ends the program and what it started
+    void stopProgram(const std::string& id, int program);
     /// Loads a plugin which is on again, with what its folder has now
     void reload(const std::string& id);
     /// Whether the plugin had windows of its own when it was switched off, so that only a restart removes it all
