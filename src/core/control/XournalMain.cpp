@@ -37,11 +37,13 @@
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "pdf/popplerapi/PopplerRelease.h"   // for finishReleases
+#include "plugin/ScriptFiles.h"              // for ScriptFiles
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/GtkUtil.h"                    // for keepClosedChoosersUntilReported
 #include "util/LeavableThread.h"             // for LeavableThread
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
+#include "util/PrivateFolder.h"              // for PrivateFolder
 #include "util/StringUtils.h"                // for markup_escape, char_cast
 #include "util/Util.h"                       // for execInUiThread
 #include "util/VersionInfo.h"                // for getVersionInfo
@@ -322,6 +324,7 @@ struct XournalMainPrivate {
     std::unique_ptr<GladeSearchpath> gladePath;
     std::unique_ptr<Control> control;
     std::unique_ptr<MainWindow> win;
+    xoj::util::LeavableThread sweeper;  ///< Deletes what was left behind when the program was killed
 };
 using XMPtr = XournalMainPrivate*;
 
@@ -475,6 +478,12 @@ void on_startup(GApplication* application, XMPtr app_data) {
     // Do we want stuff in gtk_application_set_app_menu?
 
     app_data->win->show(nullptr);
+
+#ifdef ENABLE_PLUGINS
+    app_data->sweeper.start([parent = xoj::plugin::ScriptFiles::parentFolder()](auto& owner) {
+        (void)owner.workWithout([&]() { xoj::util::PrivateFolder::removeLeftovers(parent); });
+    });
+#endif
 
     fs::path p;
     if (app_data->optFilename) {
