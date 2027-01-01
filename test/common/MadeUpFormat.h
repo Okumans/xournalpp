@@ -70,7 +70,7 @@ public:
     const std::string id;
     const std::vector<std::string> extensions;
     const std::string name;
-    std::function<void()> atOnce;  ///< Called by start()
+    std::function<void()> atOnce;    ///< Called by start()
     std::function<void()> atCancel;  ///< Called by cancel()
     bool answersCancel = true;
     bool notebookAtCancel = false;  ///< A fault of the format: it has nothing to deliver any more

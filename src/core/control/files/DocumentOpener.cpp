@@ -41,7 +41,7 @@ DocumentOpener::DocumentOpener(ImportFormatRegistry& formats, std::shared_ptr<xo
         host(std::move(host)) {
     formats.setRemovalHandler(aliveFlag.bind([this](const ImportFormat& format) {
         if (this->current && this->current->readNumber != 0 && this->current->reader.get() == &format) {
-            // The format was cancelled and has not said so. Not once more
+            // The registry cancels it after this: what it answers then is too late
             this->current->readNumber = 0;
             cancelImport();
         }
@@ -61,7 +61,9 @@ void DocumentOpener::replaceByNewDocument() {
 }
 
 void DocumentOpener::newFile() {
-    cancelImport();
+    if (!cancelImport()) {
+        return;
+    }
     this->closer->close(aliveFlag.bind([this](bool closed) {
         if (closed) {
             replaceByNewDocument();
@@ -129,7 +131,10 @@ void DocumentOpener::openFile(fs::path filepath, std::function<void(bool)> callb
 void DocumentOpener::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool attachToDocument, int scrollToPage,
                                                              std::function<void(bool)> callback) {
     if (filepath.empty()) {
-        cancelImport();
+        if (!cancelImport()) {
+            callback(false);
+            return;
+        }
         this->closer->runWhenFree(aliveFlag.bind([this, callback = std::move(callback)](bool isFree) {
             if (isFree) {
                 host.opening({});
@@ -176,7 +181,11 @@ void DocumentOpener::stop(Opening& opening) {
 }
 
 void DocumentOpener::drop(Opening& opening) {
+    const auto alive = aliveFlag.token();
     stop(opening);
+    if (!alive) {
+        return;  // Ended by the format
+    }
     this->closer->withdraw(&opening);
     aliveFlag.post([this] { runIfIdle(); });
     if (const auto callback = std::exchange(opening.callback, nullptr)) {
@@ -191,9 +200,7 @@ void DocumentOpener::begin(const std::shared_ptr<Opening>& opening) {
 }
 
 void DocumentOpener::whenFree(const std::shared_ptr<Opening>& opening, std::function<void()> next) {
-    const auto isDone = std::make_shared<bool>(false);
-    this->closer->runWhenFree(aliveFlag.bind([this, opening, isDone, next = std::move(next)](bool isFree) {
-        *isDone = true;
+    this->closer->runWhenFree(aliveFlag.bind([this, opening, next = std::move(next)](bool isFree) {
         if (this->current != opening) {
             return;  // Dropped, and told so
         }
@@ -204,9 +211,9 @@ void DocumentOpener::whenFree(const std::shared_ptr<Opening>& opening, std::func
         }
     }),
                               opening.get());
-    if (!*isDone) {
-        opening->askAboutChanges = true;  // Whatever was answered before, the document may change meanwhile
-    }
+    // If it waits: whatever was answered or asked for before, the document may change meanwhile
+    opening->askAboutChanges = true;
+    opening->forceClose = false;
 }
 
 void DocumentOpener::openWhenFree(const std::shared_ptr<Opening>& opening) {
@@ -370,10 +377,7 @@ void DocumentOpener::closeAndReplace(const std::shared_ptr<Opening>& opening, Im
             replace(opening, std::move(*next));
         }
     });
-    // Not left to close(): that would ask for an opening which was dropped while the job was running
-    whenFree(opening, [this, opening, afterClosed = std::move(afterClosed)] {
-        this->closer->close(afterClosed, false, true, opening->forceClose, opening.get());
-    });
+    this->closer->close(std::move(afterClosed), false, true, opening->forceClose, opening.get());
     *hasWaited = true;
 }
 
@@ -423,6 +427,9 @@ void DocumentOpener::finish(const std::shared_ptr<Opening>& opening, Outcome out
 auto DocumentOpener::isIdle() const -> bool { return !this->current && !this->closer->hasRequest(); }
 
 void DocumentOpener::runWhenIdle(std::function<void()> fn) {
+    if (this->closer->isStopped()) {
+        return;
+    }
     if (isIdle()) {
         fn();
     } else {
@@ -431,18 +438,26 @@ void DocumentOpener::runWhenIdle(std::function<void()> fn) {
 }
 
 void DocumentOpener::runIfIdle() {
-    if (this->closer->isStopped() || !isIdle()) {
+    if (!isIdle()) {
         return;
     }
+    const auto alive = aliveFlag.token();
     for (const auto& fn: std::exchange(this->waitingForIdle, {})) {
-        runWhenIdle(fn);  // The one before may have begun something
+        if (!alive) {
+            return;
+        }
+        runWhenIdle(fn);  // The one before may have begun something, or ended the program
     }
 }
 
-void DocumentOpener::cancelImport() {
-    if (const auto last = std::exchange(this->current, nullptr)) {
-        drop(*last);
+auto DocumentOpener::cancelImport() -> bool {
+    const auto last = std::exchange(this->current, nullptr);
+    if (!last) {
+        return true;
     }
+    const auto alive = aliveFlag.token();
+    drop(*last);
+    return alive && isIdle();
 }
 
 auto DocumentOpener::getImportedFile() const -> fs::path {

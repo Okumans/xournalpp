@@ -98,11 +98,14 @@ public:
 
     /// Runs it now, or once no file is on its way and nobody is asked whether to close the document: for questions
     /// which must not lie over those
+    /// Never once the program ends.
     void runWhenIdle(std::function<void()> fn);
 
     /// The file on its way is not wanted any more, whether it is read, waits for a job or for an answer: the open
     /// notebook stays. Nothing happens if there is none.
-    void cancelImport();
+    /// @return false if who heard of that has begun something else, which is newer than what the caller is about to do,
+    /// or if this is gone
+    bool cancelImport();
     /// The file which is being read. Empty: none
     fs::path getImportedFile() const;
 

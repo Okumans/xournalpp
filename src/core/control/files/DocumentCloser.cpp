@@ -20,8 +20,6 @@ enum Answer { SAVE = 1, DISCARD, CANCEL };
 }
 
 struct DocumentCloser::Request {
-    enum class Phase { WAITING, ASKING, SAVING };
-
     std::function<void(bool)> callback;
     const void* owner = nullptr;
     bool isClose = true;  ///< Else it is done once the document is free
@@ -29,9 +27,9 @@ struct DocumentCloser::Request {
     bool allowCancel = true;
     bool forceClose = false;
 
-    Phase phase = Phase::WAITING;
-    uint64_t contentId = 0;               ///< Of the document which the question is about
-    bool savesAs = false;                 ///< What "Save" means for that document
+    bool isWaiting = false;  ///< For a job, or for its turn in the main loop after one. Else it asks or saves
+    uint64_t contentId = 0;  ///< Of the document which the question is about
+    bool savesAs = false;    ///< What "Save" means for that document
     std::function<void()> closeQuestion;  ///< While it asks
 };
 
@@ -88,30 +86,40 @@ void DocumentCloser::drop() {
         return;
     }
     aliveFlag.post([dropped] { dropped->callback(false); });
-    aliveFlag.post([this] {
-        if (!isWaiting() && host.nobodyWaits) {
-            host.nobodyWaits();
-        }
-    });
     tellRequestEnd();
     if (const auto close = std::exchange(dropped->closeQuestion, nullptr)) {
         close();
     }
 }
 
-auto DocumentCloser::isWaiting() const -> bool {
-    return this->pending && this->pending->phase == Request::Phase::WAITING;
+auto DocumentCloser::isWaiting() const -> bool { return this->pending && this->pending->isWaiting; }
+
+auto DocumentCloser::hasRequestOf(const void* owner) const -> bool {
+    return this->pending && this->pending->owner == owner;
+}
+
+auto DocumentCloser::mayCancel() const -> bool { return this->pending && this->pending->allowCancel; }
+
+void DocumentCloser::remind() {
+    if (isWaiting() && host.askWhileBlocked) {
+        host.askWhileBlocked(this->pending->allowCancel);
+    }
 }
 
 void DocumentCloser::runWaitingCloses() {
     if (isWaiting()) {
-        // Later, so that the job that just ended is done with the window first
-        aliveFlag.post([this, request = this->pending] {
-            if (request->phase == Request::Phase::WAITING) {
-                goOn(request);
-            }
-        });
+        goOnLater(this->pending);
     }
+}
+
+void DocumentCloser::goOnLater(const std::shared_ptr<Request>& request) {
+    request->isWaiting = true;  // Until then a failed job calls it off
+    // Later, so that the job that just ended is done with the window first, and has let the document go
+    aliveFlag.post([this, request] {
+        if (request->isWaiting) {
+            goOn(request);
+        }
+    });
 }
 
 void DocumentCloser::cancelWaitingCloses() {
@@ -126,12 +134,11 @@ void DocumentCloser::goOn(const std::shared_ptr<Request>& request) {
     }
     if (host.isBlocked()) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
-        request->phase = Request::Phase::WAITING;
-        if (host.askWhileBlocked) {
-            host.askWhileBlocked();
-        }
+        request->isWaiting = true;
+        remind();
         return;
     }
+    request->isWaiting = false;
     if (!request->isClose) {
         end(request, true);
         return;
@@ -154,7 +161,6 @@ void DocumentCloser::ask(const std::shared_ptr<Request>& request) {
     const fs::path path = doc->getFilepath();
     const bool fileRemoved = !path.empty() && !fs::exists(path);
     const auto message = fileRemoved ? _("Document file was removed.") : _("This document is not saved yet.");
-    request->phase = Request::Phase::ASKING;
     request->contentId = doc->getContentId();
     request->savesAs = fileRemoved || path.empty();
 
@@ -188,7 +194,6 @@ void DocumentCloser::answered(const std::shared_ptr<Request>& request, int respo
         end(request, true);
         return;
     }
-    request->phase = Request::Phase::SAVING;
     auto afterSave = aliveFlag.bind([this, request](bool ok) { saved(request, ok); });
     if (request->savesAs) {
         this->saver->saveAs(std::move(afterSave));
@@ -205,13 +210,9 @@ void DocumentCloser::saved(const std::shared_ptr<Request>& request, bool ok) {
         end(request, false);
         return;
     }
-    // Closing now would lose what was drawn or undone meanwhile: goOn() asks again then
-    if (host.isBlocked()) {
-        // By the job which has just saved, and which lets go after this. That is nothing to ask the user about
-        aliveFlag.post([this, request] { goOn(request); });
-        return;
-    }
-    goOn(request);
+    // The job which has saved lets go after this: that is nothing to ask the user about. Closing at once would also
+    // lose what was drawn or undone meanwhile: goOn() asks again then
+    goOnLater(request);
 }
 
 void DocumentCloser::end(const std::shared_ptr<Request>& request, bool ok) {
@@ -227,6 +228,9 @@ void DocumentCloser::end(const std::shared_ptr<Request>& request, bool ok) {
 
 void DocumentCloser::tellRequestEnd() {
     aliveFlag.post([this] {
+        if (!isWaiting() && host.nobodyWaits) {
+            host.nobodyWaits();
+        }
         if (onRequestEnd) {
             onRequestEnd();
         }

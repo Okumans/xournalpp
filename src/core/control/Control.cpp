@@ -287,7 +287,8 @@ void Control::createFileClasses() {
             *this->doc, *this->undoRedo, *this->documentSaver, *this->autosave, *this->dialogs,
             DocumentCloser::Host{[this] { return isBlocked(); }, [this] { clearSelectionEndText(); },
                                  [this] { leaveDocument(); }, [this] { beforeDocumentClear(); },
-                                 [this] { afterDocumentClear(); }, [this] { exports->askAboutClose(); },
+                                 [this] { afterDocumentClear(); },
+                                 [this](bool allowCancel) { exports->askAboutClose(allowCancel); },
                                  [this] { exports->dismissCloseQuestion(); }});
     this->exports = std::make_unique<xoj::exporting::ExportRunner>(*this);
 
@@ -1303,18 +1304,22 @@ void Control::reportUnreadableSettings() {
 }
 
 void Control::quit(bool allowCancel) {
-    if (this->quitPending) {
-        if (this->exports && this->exports->isRunning() && this->documentCloser->isWaiting()) {
-            this->exports->askAboutClose();
-        }
+    if (this->documentCloser->isStopped()) {
         return;
     }
-    this->quitPending = true;
+    // One is under way. Only one without "Cancel" takes the place of one which has it
+    if (this->documentCloser->hasRequestOf(this) && (allowCancel || !this->documentCloser->mayCancel())) {
+        this->documentCloser->remind();
+        return;
+    }
     g_message("Quitting");
-    this->documentOpener->cancelImport();
+    const auto alive = aliveFlag.token();
+    const bool isNewest = this->documentOpener->cancelImport();
+    if (!alive || (!isNewest && allowCancel)) {
+        return;
+    }
     auto afterClosed = [this, allowCancel](bool closed) {
         if (!closed) {
-            this->quitPending = false;
             g_message("Closing document failed or cancelled");
             if (!allowCancel) {
                 // Cancel is not allowed, and the user close or did not save
@@ -1351,7 +1356,10 @@ void Control::quit(bool allowCancel) {
         }
     };
 
-    this->documentCloser->close(std::move(afterClosed), true, allowCancel);
+    this->documentCloser->close(std::move(afterClosed), true, allowCancel, false, this);
+    if (!isNewest && alive) {
+        this->documentOpener->cancelImport();  // The system does not wait for it. The next one is refused
+    }
 }
 
 void Control::leaveDocument() {

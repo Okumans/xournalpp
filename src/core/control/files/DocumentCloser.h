@@ -36,8 +36,9 @@ public:
         std::function<void()> beforeClear;
         /// There is no document any more
         std::function<void()> afterClear;
-        /// A request has to wait. An export may take long: the user is told, and may stop it
-        std::function<void()> askWhileBlocked{};
+        /// A request has to wait. An export may take long: the user is told, and may stop it, or give up the request if
+        /// that may be cancelled
+        std::function<void(bool allowCancel)> askWhileBlocked{};
         /// No request waits any more: what askWhileBlocked() asked has no meaning
         std::function<void()> nobodyWaits{};
     };
@@ -88,6 +89,12 @@ public:
     bool hasRequest() const { return pending != nullptr; }
     /// The request cannot go on before a job is done
     bool isWaiting() const;
+    /// Whether the request is of this owner, see withdraw()
+    bool hasRequestOf(const void* owner) const;
+    /// Whether there is a request, and a newer one may take its place
+    bool mayCancel() const;
+    /// The user asks for the same again: if it waits, tells once more what for
+    void remind();
     /// Called from the main loop after a request has ended
     void setRequestEndHandler(std::function<void()> handler) { onRequestEnd = std::move(handler); }
 
@@ -103,10 +110,13 @@ private:
     /// The next step: waits if the document is not free, asks if there is something to ask about, else ends. Every
     /// step comes back here, so that whatever happened meanwhile is seen
     void goOn(const std::shared_ptr<Request>& request);
+    /// From the main loop, unless it is called off until then
+    void goOnLater(const std::shared_ptr<Request>& request);
     void ask(const std::shared_ptr<Request>& request);
     void answered(const std::shared_ptr<Request>& request, int response);
     void saved(const std::shared_ptr<Request>& request, bool ok);
     void end(const std::shared_ptr<Request>& request, bool ok);
+    /// From the main loop: to the host if nobody waits any more, and to the handler
     void tellRequestEnd();
 
     Document* doc;

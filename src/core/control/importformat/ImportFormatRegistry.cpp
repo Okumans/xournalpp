@@ -71,10 +71,11 @@ void ImportFormatRegistry::remove(const ImportFormat* format) {
     // First out of the list: who hears of the end must not find it again
     const auto removed = std::move(*it);
     this->formats.erase(it);
-    removed->cancel();
+    // Before it is cancelled: what it delivers then must not be taken any more
     if (this->onRemoved) {
         this->onRemoved(*removed);
     }
+    removed->cancel();
 }
 
 auto ImportFormatRegistry::find(std::string_view id) const -> std::shared_ptr<ImportFormat> {

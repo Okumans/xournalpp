@@ -66,7 +66,8 @@ public:
     fs::path suggestTarget(const ExportParameters& parameters, fs::path file) const;
 
     /// The window is to be closed while the export runs: the user decides whether to keep it open, wait, or cancel
-    void askAboutClose();
+    /// @param allowCancel Whether the notebook may stay open. If not, that is no answer
+    void askAboutClose(bool allowCancel);
     /// Nobody waits for the end of the export any more
     void dismissCloseQuestion();
 

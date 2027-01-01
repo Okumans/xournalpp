@@ -1306,15 +1306,16 @@ TEST_F(NewestRequest, anExportWhichFailsRightAfterTheSaveKeepsTheNotebook) {
             std::shared_ptr<xoj::test::HeldExport> exported;
             bool isPosted = false;
         } fail{exported};
-        const gulong handler = g_signal_connect(
-                control->getGtkWindow(), "notify::title", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer data) {
-                    auto* fail = static_cast<Fail*>(data);
-                    if (!std::exchange(fail->isPosted, true)) {
-                        Util::execInUiThread(
-                                [exported = fail->exported] { exported->end(ExportOutcome::Failed, "The disk is full"); });
-                    }
-                }),
-                &fail);
+        const gulong handler = g_signal_connect(control->getGtkWindow(), "notify::title",
+                                                G_CALLBACK(+[](GObject*, GParamSpec*, gpointer data) {
+                                                    auto* fail = static_cast<Fail*>(data);
+                                                    if (!std::exchange(fail->isPosted, true)) {
+                                                        Util::execInUiThread([exported = fail->exported] {
+                                                            exported->end(ExportOutcome::Failed, "The disk is full");
+                                                        });
+                                                    }
+                                                }),
+                                                &fail);
         letWorkerGo();
         EXPECT_TRUE(waitFor([&] { return !isExporting(); }));
         runMainLoop();
@@ -1432,8 +1433,8 @@ TEST_F(NewestRequest, whatBeginsAtTheEndOfAnImportIsTheNewest) {
     writeText(dir / "new.xoj", notebook("999", PLAIN));
     draw();
     const auto openBoth = [this] {
-        control->getDocumentOpener().openFile(
-                file, [this](bool) { control->getDocumentOpener().openFile(dir / "new.xoj"); });
+        control->getDocumentOpener().openFile(file,
+                                              [this](bool) { control->getDocumentOpener().openFile(dir / "new.xoj"); });
         ASSERT_TRUE(format->isReading());
     };
     for (const bool isQuit: {false, true}) {
@@ -1561,8 +1562,8 @@ TEST_F(RestoreMeetsOthers, restoringGivesWayToWhatTheEndOfAnImportBegins) {
     draw();
     control->getWorkRecovery().offerAll();
     expectOnly(RESTORE_QUESTION);
-    control->getDocumentOpener().openFile(
-            file, [this](bool) { control->getDocumentOpener().openFile(dir / "new.xoj"); });
+    control->getDocumentOpener().openFile(file,
+                                          [this](bool) { control->getDocumentOpener().openFile(dir / "new.xoj"); });
     answer(question(RESTORE_QUESTION), RESTORE);
     runMainLoop();
     expectOnly("File version mismatch");

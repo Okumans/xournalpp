@@ -118,9 +118,10 @@ protected:
         saver = std::make_unique<DocumentSaver>(
                 doc, undoRedo, *settings, *autosave, dialogs,
                 DocumentSaver::Host{[] {}, [](auto, auto, auto) {}, [] {}, [](const fs::path&) {}, [] {}});
-        closer = std::make_unique<DocumentCloser>(doc, undoRedo, *saver, *autosave, dialogs,
-                                                  DocumentCloser::Host{[this] { return blocked; }, [] {}, [] {}, [] {},
-                                                                       [] {}, [this](auto...) { ++askedWhileBlocked; }});
+        closer =
+                std::make_unique<DocumentCloser>(doc, undoRedo, *saver, *autosave, dialogs,
+                                                 DocumentCloser::Host{[this] { return blocked; }, [] {}, [] {}, [] {},
+                                                                      [] {}, [this](auto...) { ++askedWhileBlocked; }});
         replacer = std::make_unique<DocumentReplacer>(
                 doc, handler, *settings, zoom, *closer,
                 DocumentReplacer::Host{[] { return false; }, [](size_t) {}, [] {}, [](const Document&) {}, [] {}});
@@ -131,8 +132,10 @@ protected:
         registration = registry.add(format);
         opener = std::make_unique<DocumentOpener>(
                 registry, notebooks, *closer, *replacer, dialogs,
-                DocumentOpener::Host{[](bool) {}, [](const fs::path&) {},
-                                     [this](const fs::path& file) { heardOfOpened.push_back(file); }, {}});
+                DocumentOpener::Host{[](bool) {},
+                                     [](const fs::path&) {},
+                                     [this](const fs::path& file) { heardOfOpened.push_back(file); },
+                                     {}});
     }
     void TearDown() override {
         pump();
@@ -353,9 +356,10 @@ TEST_F(DocumentOpenerTest, whatBeginsAtTheEndOfAnImportIsNotOverlaid) {
 
 TEST_F(DocumentOpenerTest, theHostHearsOnlyOfWhatIsStillTheNewest) {
     // With an error, which is shown once it is open
-    std::ofstream(dir / "one.xopp") << R"(<?xml version="1.0"?><xournal creator="t" fileversion="4">)"
-                                       R"(<page width="150" height="100"><background type="pixmap" domain="absolute" filename="/nowhere.png"/><layer/></page>)"
-                                       R"(</xournal>)";
+    std::ofstream(dir / "one.xopp")
+            << R"(<?xml version="1.0"?><xournal creator="t" fileversion="4">)"
+               R"(<page width="150" height="100"><background type="pixmap" domain="absolute" filename="/nowhere.png"/><layer/></page>)"
+               R"(</xournal>)";
     opener->openFile(dir / "one.xopp");
     ASSERT_EQ(dialogs.errors.size(), 1U);
     EXPECT_EQ(heardOfOpened, std::vector{dir / "one.xopp"});
@@ -584,8 +588,8 @@ TEST_F(DocumentOpenerLifetimeTest, theEndOfAnImportMayEndTheOpenerBeforeAnEmptyO
 }
 
 TEST_F(DocumentOpenerLifetimeTest, theEndOfAnImportMayEndTheRecovery) {
-    auto recovery = std::make_unique<WorkRecovery>(
-            *closer, *opener, *autosave, dialogs, [] { return true; }, dir / "records");
+    auto recovery =
+            std::make_unique<WorkRecovery>(*closer, *opener, *autosave, dialogs, [] { return true; }, dir / "records");
     opener->openFile(write("lab.md"), [&recovery](bool) { recovery.reset(); });
     bool hasRun = false;
     recovery->restoreWork(RestoredWork{{write("left.xopp")}, {}, std::nullopt}, [&](RestoredWork*) { hasRun = true; });

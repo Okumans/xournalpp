@@ -194,7 +194,10 @@ void WorkRecovery::offerEmergencySave(const fs::path& file, std::vector<Autosave
 void WorkRecovery::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
     // Shared: a std::function has to be copyable
     auto shared = std::make_shared<RestoredWork>(std::move(work));
-    this->opener->cancelImport();
+    const auto alive = aliveFlag.token();
+    if (!this->opener->cancelImport() || !alive) {
+        return;
+    }
     this->closer->close(aliveFlag.bind([this, shared, callback = std::move(callback)](bool closed) {
         if (!closed) {
             return;

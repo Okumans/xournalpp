@@ -37,7 +37,7 @@ public:
      */
     [[nodiscard]] xoj::util::Registration add(std::shared_ptr<ImportFormat> format);
 
-    /// Hears of each format which was taken away, after it was cancelled
+    /// Hears of each format which was taken away, before it is cancelled: what it delivers then is of no use
     void setRemovalHandler(std::function<void(const ImportFormat&)> handler) { onRemoved = std::move(handler); }
 
     const std::vector<std::shared_ptr<ImportFormat>>& getFormats() const { return formats; }

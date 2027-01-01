@@ -487,7 +487,6 @@ private:
     std::vector<std::function<void()>> waitingForWindow;   ///< See runWhenWindowIsShown()
     bool isWindowShown = false;
     /// A quit is waiting for a job or for the user's answer: further requests change nothing
-    bool quitPending = false;
 
     GladeSearchpath* gladeSearchPath;
 
