@@ -97,6 +97,8 @@ void writeNotebook(const fs::path& path, size_t pages) {
     ASSERT_EQ(saver.getErrorMessage(), "");
 }
 
+void writeText(const fs::path& path, const std::string& text) { std::ofstream(path) << text; }
+
 /// Of a callback which may come after the test
 using Result = std::shared_ptr<std::optional<bool>>;
 Result makeResult() { return std::make_shared<std::optional<bool>>(); }
@@ -242,6 +244,102 @@ TEST_F(FileQuestionsGtk, openingDuringASaveWaitsForIt) {
     EXPECT_TRUE(fs::exists(dir / "own.xopp"));
 }
 
+/// The file which is open is opened again: what was saved a moment ago is what is read
+TEST_F(FileQuestionsGtk, openingTheOpenFileAgainAfterSavingShowsWhatWasSaved) {
+    const fs::path file = dir / "own.xopp";
+    writeNotebook(file, 1);
+    const auto first = makeResult();
+    control->getDocumentOpener().openFile(file, into(first));
+    ASSERT_EQ(*first, true);
+    draw();
+    const auto again = makeResult();
+    control->getDocumentOpener().openFile(file, into(again));
+    ASSERT_TRUE(waitFor([] { return question("not saved yet") != nullptr; }));
+    answer(question("not saved yet"), SAVE);
+    ASSERT_TRUE(waitFor([&] { return again->has_value(); }));
+    EXPECT_EQ(*again, true);
+    EXPECT_EQ(openFile(), file);
+    EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElementsView().size(), 1U);
+    EXPECT_FALSE(control->getUndoRedoHandler()->isChanged());
+}
+
+/// The notebook beside a PDF is opened in its place, also if it is the one being saved
+TEST_F(FileQuestionsGtk, openingThePdfOfTheOpenNotebookAfterSavingShowsWhatWasSaved) {
+    writeNotebook(dir / "lecture.xopp", 1);
+    writeText(dir / "lecture.pdf", "never read");
+    const auto first = makeResult();
+    control->getDocumentOpener().openFile(dir / "lecture.pdf", into(first));
+    ASSERT_EQ(*first, true);
+    EXPECT_EQ(openFile(), dir / "lecture.xopp");
+    draw();
+    const auto again = makeResult();
+    control->getDocumentOpener().openFile(dir / "lecture.pdf", into(again));
+    ASSERT_TRUE(waitFor([] { return question("not saved yet") != nullptr; }));
+    answer(question("not saved yet"), SAVE);
+    ASSERT_TRUE(waitFor([&] { return again->has_value(); }));
+    EXPECT_EQ(*again, true);
+    EXPECT_EQ(openFile(), dir / "lecture.xopp");
+    EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElementsView().size(), 1U);
+}
+
+/// A fault (F-5): the question comes before the file is read, so a damaged file costs one
+TEST_F(FileQuestionsGtk, aDamagedFileCostsAQuestionAndNothingElse) {
+    writeText(dir / "damaged.xopp", "no notebook");
+    draw();
+    const auto result = makeResult();
+    control->getDocumentOpener().openFile(dir / "damaged.xopp", into(result));
+    EXPECT_NE(question("not saved yet"), nullptr);
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, false);
+    EXPECT_NE(question("damaged.xopp"), nullptr);
+    EXPECT_EQ(pageCount(), 1U);
+    EXPECT_TRUE(control->getUndoRedoHandler()->isChanged());
+}
+
+/// A fault (F-5): the question comes before the file is chosen
+TEST_F(FileQuestionsGtk, openAsksAboutTheChangesBeforeTheFileIsChosen) {
+    draw();
+    control->getDocumentOpener().askToOpenFile();
+    EXPECT_NE(question("not saved yet"), nullptr);
+    EXPECT_TRUE(choosers().empty());
+    answer(question("not saved yet"), CANCEL);
+    EXPECT_TRUE(choosers().empty());
+}
+
+TEST_F(FileQuestionsGtk, openingByForceAsksNothing) {
+    writeNotebook(dir / "two.xopp", 2);
+    draw();
+    const auto result = makeResult();
+    control->getDocumentOpener().openFile(dir / "two.xopp", into(result), -1, true);
+    EXPECT_EQ(*result, true);
+    EXPECT_TRUE(questions().empty());
+    EXPECT_EQ(pageCount(), 2U);
+
+    // and a file which cannot be read leaves the changes
+    draw();
+    writeText(dir / "damaged.xopp", "no notebook");
+    control->getDocumentOpener().openFile(dir / "damaged.xopp", into(result), -1, true);
+    EXPECT_EQ(*result, false);
+    EXPECT_EQ(pageCount(), 2U);
+    EXPECT_TRUE(control->getUndoRedoHandler()->isChanged());
+}
+
+/// Notebooks are also read under these names
+TEST_F(FileQuestionsGtk, aNotebookIsOpenedWithCapitalsAsABackupAndWithoutAnEnding) {
+    for (const char* name: {"CAPITALS.XOPP", "backup.xopp~", "backup.xoj~", "without", "writer.moj"}) {
+        SCOPED_TRACE(name);
+        writeNotebook(dir / "two.xopp", 2);
+        fs::rename(dir / "two.xopp", dir / name);
+        control->getDocumentOpener().newFile();
+        EXPECT_EQ(pageCount(), 1U);
+        const auto result = makeResult();
+        control->getDocumentOpener().openFile(dir / name, into(result));
+        EXPECT_EQ(*result, true);
+        EXPECT_EQ(pageCount(), 2U);
+        closeQuestions();
+    }
+}
+
 // --- closing during a save
 
 class CloseDuringSave: public FileQuestionsGtk, public ::testing::WithParamInterface<const char*> {};
@@ -322,8 +420,6 @@ struct Question {
     /// Of the question; empty: it is a file chooser
     const char* heading;
 };
-
-void writeText(const fs::path& path, const std::string& text) { std::ofstream(path) << text; }
 
 std::string notebook(const std::string& version, const std::string& background) {
     return "<?xml version=\"1.0\" standalone=\"no\"?>\n<xournal creator=\"test\" fileversion=\"" + version +
