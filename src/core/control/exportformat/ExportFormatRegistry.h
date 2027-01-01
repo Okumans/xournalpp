@@ -41,7 +41,8 @@ public:
      */
     [[nodiscard]] xoj::util::Registration add(std::shared_ptr<const ExportFormat> format);
 
-    const Formats& getFormats() const { return state->formats; }
+    const Formats& getFormats() const& { return state->formats; }
+    Formats getFormats() const&& { return state->formats; }
     /// nullptr if there is no format with this id
     std::shared_ptr<const ExportFormat> find(std::string_view id) const;
 

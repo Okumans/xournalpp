@@ -52,15 +52,32 @@ AdwMessageDialog* openDialog() {
     return nullptr;
 }
 
+/// Plain text of the dialog's heading, decoding Pango markup when enabled
+std::string headingOf(AdwMessageDialog* dialog) {
+    const char* heading = adw_message_dialog_get_heading(dialog);
+    if (!heading) {
+        return "";
+    }
+    if (adw_message_dialog_get_heading_use_markup(dialog)) {
+        char* plain = nullptr;
+        EXPECT_TRUE(pango_parse_markup(heading, -1, 0, nullptr, &plain, nullptr, nullptr)) << heading;
+        if (plain) {
+            std::string result(plain);
+            g_free(plain);
+            return result;
+        }
+    }
+    return heading;
+}
+
 /// Heading and body of the open message, which is closed; "" if there is none
 std::string takeDialog() {
     AdwMessageDialog* dialog = openDialog();
     if (!dialog) {
         return "";
     }
-    const char* heading = adw_message_dialog_get_heading(dialog);
     const char* body = adw_message_dialog_get_body(dialog);
-    std::string text = std::string(heading ? heading : "") + "\n" + (body ? body : "");
+    std::string text = headingOf(dialog) + "\n" + (body ? body : "");
     gtk_window_destroy(GTK_WINDOW(dialog));
     return text;
 }
@@ -260,7 +277,7 @@ TEST_F(ExportRunnerGtk, closingCanCancelTheExportAndCloseAtOnce) {
     control->getDocumentCloser().close([](bool) {}, false, true, true);  // One question, however often
     ASSERT_NE(openDialog(), nullptr);
     AdwMessageDialog* question = openDialog();
-    EXPECT_STREQ(adw_message_dialog_get_heading(question), "\"notes.txt\" is still being written");
+    EXPECT_EQ(headingOf(question), "\"notes.txt\" is still being written");
     adw_message_dialog_response(question, "2");  // Cancel Export
     EXPECT_TRUE(waitFor([&] { return closed; }));
     EXPECT_EQ(format->cancels, 1);

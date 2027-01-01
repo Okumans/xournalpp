@@ -98,7 +98,8 @@ protected:
 
     static std::vector<Export> exports() {
         std::vector<Export> out;
-        for (const auto& format: xoj::exporting::ExportFormatRegistry().getFormats()) {
+        const xoj::exporting::ExportFormatRegistry registry;
+        for (const auto& format: registry.getFormats()) {
             out.push_back({format, PdfExportBackend::DEFAULT, format->getId()});
             if (format->getCapabilities().pdfBackend) {
                 out.push_back({format, PdfExportBackend::CAIRO, std::string(format->getId()) + " (cairo)"});
