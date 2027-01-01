@@ -161,52 +161,29 @@ private:
                 g_signal_connect_swapped(from, signal, G_CALLBACK(+[](Area* self) { self->poke(); }), this));
     }
 
-    /// Scrolling brings an area into sight and out of it
+    /**
+     * An area comes into sight and goes out of it by scrolling, by a tab which slides in, by anything above it which
+     * changes its place without its size: none of these says anything to the area. Each of them paints a frame.
+     */
     void watch() {
         unwatch();
-        for (GtkWidget* w = gtk_widget_get_parent(widget); w; w = gtk_widget_get_parent(w)) {
-            if (GTK_IS_SCROLLED_WINDOW(w)) {
-                auto* scrolled = GTK_SCROLLED_WINDOW(w);
-                for (GtkAdjustment* a:
-                     {gtk_scrolled_window_get_vadjustment(scrolled), gtk_scrolled_window_get_hadjustment(scrolled)}) {
-                    for (const char* signal: {"value-changed", "changed"}) {
-                        watched.emplace_back(
-                                xoj::util::GObjectSPtr<GObject>(G_OBJECT(a), xoj::util::ref),
-                                g_signal_connect_swapped(
-                                        a, signal, G_CALLBACK(+[](Area* self) { self->pokeAfterFrame(); }), this));
-                    }
-                }
-            }
+        if (GdkFrameClock* clock = gtk_widget_get_frame_clock(widget)) {
+            frameClock = xoj::util::GObjectSPtr<GdkFrameClock>(clock, xoj::util::ref);
+            frameSignal = g_signal_connect_swapped(clock, "after-paint", G_CALLBACK(+[](Area* self) {
+                                                       if (self->isInSight() != self->wasInSight) {
+                                                           self->poke();
+                                                       }
+                                                   }),
+                                                   this);
         }
     }
-    /// Where the area is after a scroll is known once the next frame is laid out
-    void pokeAfterFrame() {
-        GdkFrameClock* clock = gtk_widget_get_frame_clock(widget);
-        if (!clock || frameSignal) {
-            return;
-        }
-        frameClock = xoj::util::GObjectSPtr<GdkFrameClock>(clock, xoj::util::ref);
-        frameSignal = g_signal_connect_swapped(clock, "after-paint", G_CALLBACK(+[](Area* self) {
-                                                   self->forgetFrame();
-                                                   self->poke();
-                                               }),
-                                               this);
-        gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_AFTER_PAINT);
-    }
-    void forgetFrame() {
+    void unwatch() {
         if (frameSignal) {
             g_signal_handler_disconnect(frameClock.get(), frameSignal);
             frameSignal = 0;
             frameClock.reset();
         }
-    }
-
-    void unwatch() {
-        forgetFrame();
-        for (const auto& [from, id]: watched) {
-            g_signal_handler_disconnect(from.get(), id);
-        }
-        watched.clear();
+        wasInSight = false;
     }
 
     bool isInSight() const {
@@ -266,7 +243,8 @@ private:
     }
 
     void run() {
-        if (!isInSight()) {
+        wasInSight = isInSight();
+        if (!wasInSight) {
             unseen();
             return;
         }
@@ -524,7 +502,7 @@ private:
     xoj::util::GSourceURef giveUp;
     xoj::util::GSourceURef forget;
     std::vector<std::pair<xoj::util::GObjectSPtr<GObject>, gulong>> signals;
-    std::vector<std::pair<xoj::util::GObjectSPtr<GObject>, gulong>> watched;
+    bool wasInSight = false;
     xoj::util::GObjectSPtr<GdkFrameClock> frameClock;
     gulong frameSignal = 0;
     xoj::util::AliveFlag alive;
