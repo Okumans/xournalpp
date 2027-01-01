@@ -20,6 +20,7 @@
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "util/PathUtil.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "InstalledPluginFixture.h"
 #include "PluginManagerDriver.h"
@@ -116,10 +117,39 @@ TEST_F(PluginProgramsTest, theIconsOfTheQuestionStandBesideTheFirstLine) {
     auto manager = PluginManagerDriver(control.get());
     manager.setOn("Chat", true);
     GtkWidget* extra = adw_message_dialog_get_extra_child(question());
-    auto middle = [](GtkWidget* w, GtkWidget* in) {
-        graphene_rect_t bounds;
-        EXPECT_TRUE(gtk_widget_compute_bounds(w, in, &bounds));
-        return bounds.origin.y + bounds.size.height / 2;
+    // Where the icon is drawn: its widget is as high as the whole text
+    auto middleOfIcon = [](GtkWidget* icon, GtkWidget* row) {
+        xoj::util::GObjectSPtr<GdkPaintable> look(gtk_widget_paintable_new(icon), xoj::util::adopt);
+        const int w = gtk_widget_get_width(icon), h = gtk_widget_get_height(icon);
+        GtkSnapshot* snapshot = gtk_snapshot_new();
+        gdk_paintable_snapshot(look.get(), snapshot, w, h);
+        GskRenderNode* node = gtk_snapshot_free_to_node(snapshot);
+        EXPECT_TRUE(node);
+        if (!node) {
+            return -1.F;
+        }
+        graphene_rect_t area;
+        graphene_rect_init(&area, 0, 0, static_cast<float>(w), static_cast<float>(h));
+        xoj::util::GObjectSPtr<GdkTexture> texture(
+                gsk_renderer_render_texture(gtk_native_get_renderer(gtk_widget_get_native(icon)), node, &area),
+                xoj::util::adopt);
+        gsk_render_node_unref(node);
+        const int tw = gdk_texture_get_width(texture.get()), th = gdk_texture_get_height(texture.get());
+        std::vector<guint32> pixels(static_cast<size_t>(tw) * static_cast<size_t>(th));
+        gdk_texture_download(texture.get(), reinterpret_cast<guchar*>(pixels.data()), static_cast<gsize>(tw) * 4);
+        int top = -1, bottom = -1;
+        for (int i = 0; i < tw * th; ++i) {
+            if (pixels[static_cast<size_t>(i)] >> 24) {
+                top = top < 0 ? i / tw : top;
+                bottom = i / tw;
+            }
+        }
+        EXPECT_GE(top, 0) << "nothing is drawn";
+        const graphene_point_t inIcon = GRAPHENE_POINT_INIT(
+                0, static_cast<float>(top + bottom + 1) / 2 * static_cast<float>(h) / static_cast<float>(th));
+        graphene_point_t inRow;
+        EXPECT_TRUE(gtk_widget_compute_point(icon, row, &inIcon, &inRow));
+        return inRow.y;
     };
     for (const auto& [text, lines]:
          {std::pair{"Read and write your files", 1}, std::pair{"Run other programs:\ntalker\npdftoppm\ngit", 4}}) {
@@ -140,9 +170,9 @@ TEST_F(PluginProgramsTest, theIconsOfTheQuestionStandBesideTheFirstLine) {
         const graphene_point_t inLabel =
                 GRAPHENE_POINT_INIT(0, static_cast<float>(y + PANGO_PIXELS(first.height) / 2.));
         ASSERT_TRUE(gtk_widget_compute_point(label, row, &inLabel, &inRow));
-        EXPECT_NEAR(middle(icon, row), inRow.y, 2) << text;
+        EXPECT_NEAR(middleOfIcon(icon, row), inRow.y, 2) << text;
         if (lines == 1) {
-            EXPECT_NEAR(middle(icon, row), gtk_widget_get_height(row) / 2., 2) << "one line looks centered";
+            EXPECT_NEAR(middleOfIcon(icon, row), gtk_widget_get_height(row) / 2., 2) << "one line looks centered";
         }
     }
     adw_message_dialog_response(question(), "cancel");

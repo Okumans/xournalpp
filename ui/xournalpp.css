@@ -1079,3 +1079,4 @@ preferencesgroup.invalid-range .labels > .body {
 .blocks-field .error > * { color: inherit; }
 /* The list in the question which a plugin with permissions asks: the card around it has the background and the corners */
 list.permission-list { background: none; }
+list.permission-list > row:last-child { border-bottom: none; }

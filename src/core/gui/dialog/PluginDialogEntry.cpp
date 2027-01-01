@@ -154,7 +154,7 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
         gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroller), false);
         gtk_widget_add_css_class(scroller, "card");
         gtk_widget_set_overflow(scroller, GTK_OVERFLOW_HIDDEN);
-        gtk_widget_set_valign(list, GTK_ALIGN_START);
+        gtk_widget_set_valign(list, GTK_ALIGN_CENTER);  // One line is less high than the bar makes the card
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
         GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
