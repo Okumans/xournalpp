@@ -110,6 +110,44 @@ TEST_F(PluginProgramsTest, theQuestionNamesTheProgramsAndNothingRunsBeforeTheAns
     EXPECT_EQ(output(), (Lines{"ran", "started"}));
 }
 
+TEST_F(PluginProgramsTest, theIconsOfTheQuestionStandBesideTheFirstLine) {
+    addUserPlugin("Chat", "", "permissions=processes,files\nprograms=talker, pdftoppm, git");
+    start();
+    auto manager = PluginManagerDriver(control.get());
+    manager.setOn("Chat", true);
+    GtkWidget* extra = adw_message_dialog_get_extra_child(question());
+    auto middle = [](GtkWidget* w, GtkWidget* in) {
+        graphene_rect_t bounds;
+        EXPECT_TRUE(gtk_widget_compute_bounds(w, in, &bounds));
+        return bounds.origin.y + bounds.size.height / 2;
+    };
+    for (const auto& [text, lines]: {std::pair{"Read and write your files", 1},
+                                     std::pair{"Run other programs:\ntalker\npdftoppm\ngit", 4}}) {
+        GtkWidget* label = withText(extra, text);
+        ASSERT_TRUE(label) << text;
+        GtkWidget* row = gtk_widget_get_ancestor(label, GTK_TYPE_LIST_BOX_ROW);
+        ASSERT_TRUE(row);
+        GtkWidget* icon = findWidget(row, [](GtkWidget* w) { return GTK_IS_IMAGE(w); });
+        ASSERT_TRUE(icon);
+        ASSERT_TRUE(waitFor([&] { return gtk_widget_get_height(row) > 0; }));
+        ASSERT_EQ(pango_layout_get_line_count(gtk_label_get_layout(GTK_LABEL(label))), lines);
+
+        PangoRectangle first;
+        pango_layout_index_to_pos(gtk_label_get_layout(GTK_LABEL(label)), 0, &first);
+        int x = 0, y = 0;
+        gtk_label_get_layout_offsets(GTK_LABEL(label), &x, &y);
+        graphene_point_t inRow;
+        const graphene_point_t inLabel = GRAPHENE_POINT_INIT(0, static_cast<float>(y + PANGO_PIXELS(first.height) / 2.));
+        ASSERT_TRUE(gtk_widget_compute_point(label, row, &inLabel, &inRow));
+        EXPECT_NEAR(middle(icon, row), inRow.y, 2) << text;
+        if (lines == 1) {
+            EXPECT_NEAR(middle(icon, row), gtk_widget_get_height(row) / 2., 2) << "one line looks centered";
+        }
+    }
+    adw_message_dialog_response(question(), "cancel");
+    pump();
+}
+
 TEST_F(PluginProgramsTest, onlyTheNamedProgramsAndNoOtherWayToStartOne) {
     addUserPlugin("Chat",
                   "report(os.execute == nil) report(io.popen == nil)\n" + tryToRun("{'git'}") +

@@ -21,6 +21,35 @@ constexpr auto UI_WIDGET_NAME = "pluginRow";
 /// Of the list of the question: more of it scrolls. A small window makes it smaller
 constexpr int QUESTION_LIST_HEIGHT = 240;
 
+/// A line of the question. Not an AdwActionRow: that centers the icon beside a text of many lines
+static GtkWidget* questionRow(const char* iconName, const std::string& text) {
+    GtkWidget* icon = gtk_image_new_from_icon_name(iconName);
+    GtkWidget* label = gtk_label_new(text.c_str());
+    gtk_label_set_wrap(GTK_LABEL(label), true);
+    gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_widget_set_hexpand(label, true);
+    // The icon stands beside the first line, in any size of the font
+    gtk_widget_set_valign(icon, GTK_ALIGN_BASELINE);
+    gtk_widget_set_valign(label, GTK_ALIGN_BASELINE);
+
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_start(box, 12);
+    gtk_widget_set_margin_end(box, 12);
+    gtk_widget_set_margin_top(box, 12);
+    gtk_widget_set_margin_bottom(box, 12);
+    gtk_box_append(GTK_BOX(box), icon);
+    gtk_box_append(GTK_BOX(box), label);
+
+    GtkWidget* item = gtk_list_box_row_new();
+    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(item), false);
+    gtk_widget_set_size_request(item, -1, 50);  // As the rows of libadwaita
+    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(item), box);
+    gtk_accessible_update_relation(GTK_ACCESSIBLE(item), GTK_ACCESSIBLE_RELATION_LABELLED_BY, label, nullptr, -1);
+    return item;
+}
+
 /// Sets the value of a "property" row, hides the row if there is nothing to show
 static void setRowValue(Builder& builder, const char* id, const std::string& value) {
     auto* row = ADW_ACTION_ROW(builder.get(id));
@@ -106,16 +135,13 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
         GtkWidget* list = gtk_list_box_new();
         gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
         gtk_widget_set_can_focus(list, false);  // Nothing to press: the keyboard starts at "Cancel"
-        gtk_widget_add_css_class(list, "boxed-list");
+        gtk_list_box_set_show_separators(GTK_LIST_BOX(list), true);
+        gtk_widget_add_css_class(list, "permission-list");  // The card around it has the background and the corners
         for (const auto& info: xoj::plugin::permissionTable()) {
             if (info.permission != xoj::plugin::Permission::EVERYTHING && requested.has(info.permission)) {
-                AdwActionRow* item = ADW_ACTION_ROW(adw_action_row_new());
-                adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(item), false);
-                adw_preferences_row_set_title(ADW_PREFERENCES_ROW(item), requested.questionLine(info).c_str());
-                adw_action_row_set_title_lines(item, 0);
                 note += requested.questionNote(info);
-                adw_action_row_add_prefix(item, gtk_image_new_from_icon_name(info.iconName));
-                gtk_list_box_append(GTK_LIST_BOX(list), GTK_WIDGET(item));
+                GtkWidget* item = questionRow(info.iconName, requested.questionLine(info));
+                gtk_list_box_append(GTK_LIST_BOX(list), item);
             }
         }
         // Many programs scroll: the warning below and the buttons stay in sight, also on a small screen
@@ -124,7 +150,7 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
         gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
         gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), QUESTION_LIST_HEIGHT);
         gtk_widget_set_focusable(scroller, true);  // The keyboard scrolls it
-        // A bar which stays, so that one sees that there is more, and corners as the list has them
+        // A bar which stays, so that one sees that there is more
         gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroller), false);
         gtk_widget_add_css_class(scroller, "card");
         gtk_widget_set_overflow(scroller, GTK_OVERFLOW_HIDDEN);
