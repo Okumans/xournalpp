@@ -32,6 +32,7 @@ constexpr int REMOVE_TRIES = 3;
 constexpr auto REMOVE_PAUSE = std::chrono::milliseconds(50);
 /// Each takes one level of folders away. Somebody who goes on writing into the folder is not waited for
 constexpr int MAX_ROUNDS = 10000;
+constexpr int CREATE_TRIES = 10;
 
 fs::path toPath(std::string_view name) {
 #ifdef _WIN32
@@ -39,6 +40,11 @@ fs::path toPath(std::string_view name) {
 #else
     return fs::path(name);
 #endif
+}
+
+/// Only such a name is one which create() has given
+bool isNameOfFolder(const std::string& name) {
+    return name.starts_with(PREFIX) && g_uuid_string_is_valid(name.c_str() + std::string_view(PREFIX).size());
 }
 
 /// Nothing if it cannot be a text, which Windows allows
@@ -145,6 +151,30 @@ auto untilDone(Fn call) {
     return result;
 }
 
+/// Where a folder comes from: a disk, a drive of the network, an archive which a program shows as a folder
+struct Mount {
+    dev_t device = 0;
+    std::uint64_t id = 0;  ///< 0 if the system does not tell it
+    bool operator==(const Mount&) const = default;
+};
+
+/// @param name in `folder`. No link is followed
+std::optional<Mount> mountOf(int folder, const char* name) {
+    struct stat info{};
+    if (::fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) != 0) {
+        return std::nullopt;
+    }
+    Mount mount{info.st_dev};
+#ifdef STATX_MNT_ID
+    // Another folder of the same disk can be mounted as well ("bind"). Linux tells that since 5.8
+    struct statx more{};
+    if (::statx(folder, name, AT_SYMLINK_NOFOLLOW, STATX_MNT_ID, &more) == 0 && (more.stx_mask & STATX_MNT_ID)) {
+        mount.id = more.stx_mnt_id;
+    }
+#endif
+    return mount;
+}
+
 #endif
 }  // namespace
 
@@ -187,23 +217,25 @@ public:
         Kind kind;
     };
 
-    /// Nothing if there is none, or a link
+    /// Nothing if there is none, or a link. Folders on the way to it may be links
     static std::unique_ptr<Directory> open(const fs::path& path);
     ~Directory();
     Directory(const Directory&) = delete;
     Directory& operator=(const Directory&) = delete;
 
+    /// Nothing if there is none, or a link, or if something else is mounted there, such as a drive of the network
     std::unique_ptr<Directory> sub(const fs::path& name) const;
     bool makeSub(const fs::path& name) const;
     std::optional<OpenFile> file(const fs::path& name, bool write, std::error_code& error) const;
     std::vector<Entry> entries() const;
     /// A file, an empty folder, or a link and not what it leads to
+    /// @return whether there is nothing any more
     bool remove(const fs::path& name) const;
     /// Gives this user all rights to a folder in it: an archive may bring one without
     void unlockSub(const fs::path& name) const;
     bool moveTo(const fs::path& name, const Directory& other, const fs::path& newName) const;
     /// Deletes all that is in it
-    void clear() const;
+    void clear(const std::atomic<bool>& stop) const;
 
 #ifdef _WIN32
     /// Whether the opened file is the one with these names below this folder, which is the first one
@@ -221,10 +253,11 @@ private:
     HANDLE handle;
     std::wstring path;  ///< As longPath()
 #else
-    explicit Directory(int fd): fd(fd) {}
+    Directory(int fd, Mount mount): fd(fd), mount(mount) {}
     static std::unique_ptr<Directory> openAt(int folder, const char* name);
 
     int fd;
+    Mount mount;
 #endif
 };
 
@@ -384,7 +417,7 @@ bool PrivateFolder::Directory::remove(const fs::path& name) const {
     const HANDLE file = CreateFileW(at(name).c_str(), DELETE, SHARE_ALL, nullptr, OPEN_EXISTING,
                                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
-        return false;
+        return lastError() == std::errc::no_such_file_or_directory;
     }
     // FileDispositionInfoEx, which not all headers have: the name is free at once, and a file which is read only is
     // deleted without changing its attributes, which would be those of all its names
@@ -469,7 +502,15 @@ std::error_code OpenFile::append(const char* data, size_t size) const {
 
 auto PrivateFolder::Directory::openAt(int folder, const char* name) -> std::unique_ptr<Directory> {
     const int fd = untilDone([&]() { return ::openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC); });
-    return fd == -1 ? nullptr : std::unique_ptr<Directory>(new Directory(fd));
+    if (fd == -1) {
+        return nullptr;
+    }
+    const auto mount = mountOf(fd, ".");
+    if (!mount) {
+        ::close(fd);
+        return nullptr;
+    }
+    return std::unique_ptr<Directory>(new Directory(fd, *mount));
 }
 
 auto PrivateFolder::Directory::open(const fs::path& path) -> std::unique_ptr<Directory> {
@@ -478,7 +519,8 @@ auto PrivateFolder::Directory::open(const fs::path& path) -> std::unique_ptr<Dir
 PrivateFolder::Directory::~Directory() { ::close(fd); }
 
 auto PrivateFolder::Directory::sub(const fs::path& name) const -> std::unique_ptr<Directory> {
-    return openAt(fd, name.c_str());
+    auto result = openAt(fd, name.c_str());
+    return result && result->mount == mount ? std::move(result) : nullptr;
 }
 bool PrivateFolder::Directory::makeSub(const fs::path& name) const {
     return ::mkdirat(fd, name.c_str(), 0700) == 0 || errno == EEXIST;
@@ -527,11 +569,13 @@ auto PrivateFolder::Directory::entries() const -> std::vector<Entry> {
 }
 
 bool PrivateFolder::Directory::remove(const fs::path& name) const {
-    return ::unlinkat(fd, name.c_str(), 0) == 0 || ::unlinkat(fd, name.c_str(), AT_REMOVEDIR) == 0;
+    return ::unlinkat(fd, name.c_str(), 0) == 0 || ::unlinkat(fd, name.c_str(), AT_REMOVEDIR) == 0 || errno == ENOENT;
 }
 
 void PrivateFolder::Directory::unlockSub(const fs::path& name) const {
-    (void)!::fchmodat(fd, name.c_str(), 0700, AT_SYMLINK_NOFOLLOW);
+    if (mountOf(fd, name.c_str()) == mount) {
+        (void)!::fchmodat(fd, name.c_str(), 0700, AT_SYMLINK_NOFOLLOW);
+    }
 }
 
 bool PrivateFolder::Directory::moveTo(const fs::path& name, const Directory& other, const fs::path& newName) const {
@@ -540,7 +584,7 @@ bool PrivateFolder::Directory::moveTo(const fs::path& name, const Directory& oth
 
 #endif
 
-void PrivateFolder::Directory::clear() const {
+void PrivateFolder::Directory::clear(const std::atomic<bool>& stop) const {
     // Folders inside of others are moved up here first. So it does not matter how deep they are: an archive can have
     // more of them in each other than files can be open
     const std::string prefix = randomName() + '-';
@@ -549,6 +593,9 @@ void PrivateFolder::Directory::clear() const {
     for (int round = 0; progress && round < MAX_ROUNDS; ++round) {
         progress = false;
         for (const Entry& entry: entries()) {
+            if (stop) {
+                return;
+            }
             if (remove(entry.name)) {
                 progress = true;
                 continue;
@@ -559,6 +606,9 @@ void PrivateFolder::Directory::clear() const {
             unlockSub(entry.name);
             if (const auto folder = sub(entry.name)) {
                 for (const Entry& inner: folder->entries()) {
+                    if (stop) {
+                        return;
+                    }
                     if (folder->remove(inner.name)) {
                         progress = true;
                     } else if (inner.kind == Kind::FOLDER) {
@@ -576,86 +626,85 @@ PrivateFolder::PrivateFolder(fs::path folder, std::unique_ptr<Directory> root, F
         folder(std::move(folder)), root(std::move(root)), lock(std::move(lock)) {}
 
 auto PrivateFolder::create(const fs::path& parent, std::error_code& error) -> std::unique_ptr<PrivateFolder> {
-    fs::create_directories(parent, error);
+    const fs::path where = fs::absolute(parent);
+    fs::create_directories(where, error);
     if (error) {
         return nullptr;
     }
-    const std::string name = PREFIX + randomName();
-    const fs::path folder = fs::absolute(parent) / name;
-    // First: without its lock it would look like one which was left behind
-    auto lock = FileLock::tryAcquire(parent / (name + LOCK_EXTENSION));
-    if (!lock) {
-        error = std::make_error_code(std::errc::no_lock_available);
+    const auto all = Directory::open(where);
+    if (!all) {
+        error = std::make_error_code(std::errc::not_a_directory);
         return nullptr;
     }
-#ifdef _WIN32
-    const bool made = CreateDirectoryW(longPath(folder).c_str(), nullptr);  // Below the folders of this user
-#else
-    const bool made = ::mkdir(folder.c_str(), 0700) == 0;
-#endif
-    error = made ? std::error_code() : lastError();
-    auto root = made ? Directory::open(folder) : nullptr;
-    if (!root) {
-        if (made) {
-            error = lastError();
-            remove(folder);
+    for (int i = 0; i < CREATE_TRIES; ++i) {
+        const std::string name = PREFIX + randomName();
+        // First: without its lock the folder would look like one which was left behind
+        auto lock = FileLock::tryAcquire(where / (name + LOCK_EXTENSION));
+        if (!lock) {
+            continue;  // Another program which starts may have it for a moment, see removeLeftovers()
         }
-        std::move(*lock).remove();
-        return nullptr;
+        auto root = all->makeSub(name) ? all->sub(name) : nullptr;
+        if (!root) {
+            error = lastError();
+            (void)all->remove(name);
+            std::move(*lock).remove();
+            return nullptr;
+        }
+        return std::unique_ptr<PrivateFolder>(new PrivateFolder(where / name, std::move(root), std::move(*lock)));
     }
-    return std::unique_ptr<PrivateFolder>(new PrivateFolder(folder, std::move(root), std::move(*lock)));
+    error = std::make_error_code(std::errc::no_lock_available);
+    return nullptr;
 }
 
 PrivateFolder::~PrivateFolder() {
     root.reset();  // Or Windows does not delete it
-    if (!remove(folder)) {
+    const auto parent = Directory::open(folder.parent_path());
+    if (!parent || !remove(*parent, folder.filename(), false)) {
         g_warning("Could not delete %s: the next start tries it again", char_cast(folder.u8string().c_str()));
     }
     std::move(lock).remove();
 }
 
-bool PrivateFolder::remove(const fs::path& folder) {
-    const auto parent = Directory::open(folder.parent_path());
-    if (!parent) {
-        return false;
-    }
-    const fs::path name = folder.filename();
-    for (int i = 0; i < REMOVE_TRIES; ++i) {
+bool PrivateFolder::remove(const Directory& parent, const fs::path& name, const std::atomic<bool>& stop) {
+    for (int i = 0; i < REMOVE_TRIES && !stop; ++i) {
         if (i > 0) {
             std::this_thread::sleep_for(REMOVE_PAUSE);
         }
-        std::error_code ec;
-        if (parent->remove(name) || !fs::exists(fs::symlink_status(folder, ec))) {
-            return true;
+        parent.unlockSub(name);
+        if (const auto inside = parent.sub(name)) {
+            inside->clear(stop);
         }
-        parent->unlockSub(name);
-        if (const auto inside = parent->sub(name)) {
-            inside->clear();
-        }
-        if (parent->remove(name)) {
+        if (parent.remove(name)) {
             return true;
         }
     }
     return false;
 }
 
-void PrivateFolder::removeLeftovers(const fs::path& parent) {
+void PrivateFolder::removeLeftovers(const fs::path& parent, const std::atomic<bool>& stop) {
+    const fs::path where = fs::absolute(parent);
+    const auto all = Directory::open(where);
+    if (!all) {
+        return;
+    }
     std::set<std::string> names;
-    std::error_code ec;
-    for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec)) {
-        const fs::path file = it->path().filename();
+    for (const auto& entry: all->entries()) {
         // Also a lock without a folder: its program was killed right before it made the folder, or after deleting it
-        const auto name = toName(file.extension() == LOCK_EXTENSION ? file.stem() : file);
-        if (name && name->starts_with(PREFIX)) {
+        const bool isLock = entry.kind == Directory::Kind::FILE && entry.name.extension() == LOCK_EXTENSION;
+        const auto name = toName(isLock ? entry.name.stem() : entry.name);
+        if (name && isNameOfFolder(*name) && (isLock || entry.kind == Directory::Kind::FOLDER)) {
             names.insert(*name);
         }
     }
     for (const std::string& name: names) {
-        auto lock = FileLock::tryAcquire(parent / (name + LOCK_EXTENSION));
+        if (stop) {
+            return;
+        }
+        auto lock = FileLock::tryAcquire(where / (name + LOCK_EXTENSION));
         if (!lock) {
             continue;  // Its program is running
         }
-        if (!remove(parent / name)) {
+        if (!remove(*all, name, stop) && !stop) {
             g_warning("Could not delete %s", name.c_str());
         }
         std::move(*lock).remove();
@@ -708,17 +757,13 @@ auto PrivateFolder::openFile(std::string_view name, bool write, std::error_code&
 std::vector<std::string> PrivateFolder::list(const std::atomic<bool>& stop) const {
     std::vector<std::string> files;
     std::vector<std::string> folders{""};
-    std::unique_ptr<Directory> opened;
-    std::string openedName;
     while (!folders.empty() && !stop) {
         const std::string folder = std::move(folders.back());
         folders.pop_back();
-        // From the top, unless it is in the one before: with one left open for each level there could be too many
-        const size_t slash = folder.rfind('/');
-        const bool isBelow = opened && slash != std::string::npos && folder.compare(0, slash, openedName) == 0;
-        const Directory* current = isBelow ? opened.get() : root.get();
-        const std::string_view way = isBelow ? std::string_view(folder).substr(slash + 1) : folder;
-        for (const fs::path& part: way.empty() ? std::vector<fs::path>() : partsOf(way)) {
+        // Always from the top: with one left open for each level there could be too many
+        std::unique_ptr<Directory> opened;
+        const Directory* current = root.get();
+        for (const fs::path& part: folder.empty() ? std::vector<fs::path>() : partsOf(folder)) {
             opened = current->sub(part);
             current = opened.get();
             if (!current) {
@@ -728,10 +773,10 @@ std::vector<std::string> PrivateFolder::list(const std::atomic<bool>& stop) cons
         if (!current) {
             continue;
         }
-        openedName = folder;
         for (const auto& entry: current->entries()) {
             const auto last = toName(entry.name);
-            if (!last || entry.kind == Directory::Kind::OTHER) {
+            // Programs can make names on Windows which open() refuses, such as "aux"
+            if (!last || partsOf(*last).empty() || entry.kind == Directory::Kind::OTHER) {
                 continue;
             }
             std::string name = folder.empty() ? *last : folder + '/' + *last;

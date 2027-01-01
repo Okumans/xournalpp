@@ -72,16 +72,29 @@ private:
  * asked about the name before, but ensured while opening and checked on what was opened. On Windows a name must be
  * written as the file is, capitals included: elsewhere the other name would be another file.
  *
- * Each folder has a file "<name>.lock" beside it which its program holds, see removeLeftovers().
+ * A hard link is refused even if the other name is in the folder too: some archives have such files, and they count as
+ * files which do not exist.
+ *
+ * What a program has mounted in the folder (a drive of the network, an archive, on Linux since 5.8 also another folder
+ * of the same disk) is another place as well: it is not read, written, or listed, and nothing in it is deleted. The
+ * folder stays then, until a start at which the mount is gone. A single file which is mounted is not told from others.
+ * It is not deleted either, as the system does not do that, but it is read. Only an administrator can mount one.
+ *
+ * Each folder has a file "<name>.lock" beside it which its program holds, see removeLeftovers(). If the folders are on
+ * a drive of the network whose locks count on one computer only (NFS with "local_lock"), a start on another computer
+ * deletes what is in use. Where there are no locks at all, no folder is made, and none is deleted.
  *
  * It may be used from several threads. Its destructor deletes the folder, which takes a while if there is much in it.
  */
 class PrivateFolder final {
 public:
-    /// Makes a new one, only for this user, in `parent`, which is made as well
+    /// Makes a new one, only for this user, in `parent`, which is made as well. It may not be a link: what somebody
+    /// else keeps where it leads to could look like something of ours
     static std::unique_ptr<PrivateFolder> create(const fs::path& parent, std::error_code& error);
-    /// Deletes the folders in `parent` whose program has ended without doing so: it was killed, or has crashed
-    static void removeLeftovers(const fs::path& parent);
+    /// Deletes the folders in `parent` whose program has ended without doing so: it was killed, or has crashed. This is
+    /// done at every start. So what has not a name as create() gives it stays, and everything if `parent` is a link
+    /// @param stop ends it early if it becomes true. The next start goes on
+    static void removeLeftovers(const fs::path& parent, const std::atomic<bool>& stop);
 
     ~PrivateFolder();
     PrivateFolder(const PrivateFolder&) = delete;
@@ -103,7 +116,7 @@ private:
     class Directory;
     PrivateFolder(fs::path folder, std::unique_ptr<Directory> root, FileLock lock);
     std::optional<OpenFile> openFile(std::string_view name, bool write, std::error_code& error) const;
-    static bool remove(const fs::path& folder);
+    static bool remove(const Directory& parent, const fs::path& name, const std::atomic<bool>& stop);
 
     fs::path folder;
     std::unique_ptr<Directory> root;  ///< Open: nobody can put another one in its place
