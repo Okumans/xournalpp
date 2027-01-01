@@ -39,7 +39,7 @@ struct Column {
     GtkWidget* anchor = nullptr;
     int anchorOffset = 0;
     bool configuring = false;
-    int width = 0;  ///< Of the rows
+    int width = 0;   ///< Of the rows
     guint font = 0;  ///< Of the text: the serial of its context, which changes with the font and its size
     std::function<void()> stale;
 
