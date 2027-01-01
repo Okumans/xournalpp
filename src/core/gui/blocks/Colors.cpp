@@ -141,6 +141,33 @@ AccentShades accentShades(const GdkRGBA& accent, bool dark, bool highContrast) {
     return {background, text};
 }
 
+std::optional<GdkRGBA> namedColor(std::string_view name, bool dark, bool highContrast) {
+    const GdkRGBA panel = dark ? DARK_PANEL : LIGHT_PANEL;
+    // The text of the interface, and what of it is left in the panel
+    const GdkRGBA text = highContrast ? (dark ? GdkRGBA{1, 1, 1, 1} : GdkRGBA{0, 0, 0, 1}) :
+                                        (dark ? GdkRGBA{1, 1, 1, 1} : GdkRGBA{0.196F, 0.196F, 0.216F, 1});
+    if (name == "text") {
+        return text;
+    }
+    if (name == "dimmed") {
+        return mix(text, panel, highContrast ? 0.85F : 0.7F);
+    }
+    if (name == "line") {
+        return mix(text, panel, highContrast ? 0.6F : 0.2F);
+    }
+    if (name == "panel") {
+        return panel;
+    }
+    for (const Hue& hue: HUES) {
+        if (name == hue.name) {
+            const Shades& s = dark ? hue.dark : hue.light;
+            return s.text ? parsed(highContrast ? s.strong : s.text) :
+                            accentShades(systemAccent(), dark, highContrast).text;
+        }
+    }
+    return std::nullopt;
+}
+
 bool isOwnColor(const std::string& color) {
     return color.size() == 7 && color[0] == '#' && color.find_first_not_of("0123456789abcdefABCDEF", 1) == color.npos;
 }

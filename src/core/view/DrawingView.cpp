@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <numbers>
 #include <string>
@@ -101,7 +102,7 @@ std::vector<PathStep> thinned(cairo_t* cr, const std::vector<PathStep>& path, do
  * Strokes the path in pieces which share a point, where the round caps make the joint. Cairo takes much longer than
  * the length for a line which crosses itself often. Only for a line which is opaque: the pieces lie over each other.
  */
-void strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path) {
+bool strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path, const std::function<bool()>& goOn) {
     xoj::util::Point<double> start;
     xoj::util::Point<double> current;
     size_t inPiece = 0;
@@ -109,6 +110,9 @@ void strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path) {
     for (const auto& step: path) {
         if (inPiece >= PIECE && step.type != PathStep::Type::Move) {
             cairo_stroke(cr);
+            if (goOn && !goOn()) {
+                return false;
+            }
             cairo_move_to(cr, current.x, current.y);
             inPiece = 0;
             split = true;
@@ -140,6 +144,7 @@ void strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path) {
         }
     }
     cairo_stroke(cr);
+    return true;
 }
 
 /// Sets the gradient as the source, in the coordinates of `cr` as they are now
@@ -262,9 +267,9 @@ bool canShow(cairo_t* cr, PangoLayout* layout, double fontSize) {
     return cairo_status(probe.get()) == CAIRO_STATUS_SUCCESS;
 }
 
-void paintPathItem(cairo_t* cr, const DrawingItem& item, double scale) {
+bool paintPathItem(cairo_t* cr, const DrawingItem& item, double scale, const std::function<bool()>& goOn) {
     if (!item.fill && !item.stroke && !item.gradient) {
-        return;
+        return true;
     }
     std::vector<PathStep> fewer;
     const std::vector<PathStep>* path = &item.path;
@@ -276,11 +281,11 @@ void paintPathItem(cairo_t* cr, const DrawingItem& item, double scale) {
     if (item.stroke && item.stroke->alpha == 0xff && !item.fill && !item.gradient && path->size() > PIECE) {
         setColour(cr, *item.stroke);
         cairo_set_line_width(cr, item.width);
-        strokeInPieces(cr, *path);
-    } else {
-        appendPath(cr, *path);
-        paintPath(cr, item);
+        return strokeInPieces(cr, *path, goOn);
     }
+    appendPath(cr, *path);
+    paintPath(cr, item);
+    return true;
 }
 
 /// Clips and transforms `cr`, whose matrix is `base`, for the items of a group
@@ -301,7 +306,7 @@ bool hasSize(const xoj::util::Rectangle<double>& box) { return box.width > 1e-6 
 
 }  // namespace
 
-void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
+bool xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx, const std::function<bool()>& goOn) {
     cairo_t* cr = ctx.cr;
     xoj::util::CairoSaveGuard guard(cr);
     // Like every element, a drawing without audio is faded while elements with audio are highlighted
@@ -320,7 +325,12 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
     cairo_matrix_t base;
     cairo_get_matrix(cr, &base);
     const DrawingPlace* place = nullptr;  ///< what `cr` is set to: the items of one group follow each other
-    for (size_t i = 0; i < items.size(); ++i) {
+    bool finished = true;
+    for (size_t i = 0; i < items.size() && finished; ++i) {
+        if (goOn && !goOn()) {
+            finished = false;
+            break;
+        }
         const DrawingItem& item = items[i];
         if (item.place && item.place->hidden) {
             continue;
@@ -337,7 +347,7 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
         }
         switch (item.type) {
             case DrawingItem::Type::Path:
-                paintPathItem(cr, item, scale);
+                finished = paintPathItem(cr, item, scale, goOn);
                 break;
             case DrawingItem::Type::Ellipse:
                 if (hasSize(item.box) && (item.fill || item.stroke)) {
@@ -378,4 +388,5 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
         cairo_pop_group_to_source(cr);
         cairo_paint_with_alpha(cr, OPACITY_NO_AUDIO);
     }
+    return finished;
 }
