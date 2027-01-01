@@ -178,10 +178,9 @@ const Way WAYS[] = {
              gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
              G_GNUC_END_IGNORE_DEPRECATIONS
          }},
-        {"buttonRemoved", [](GtkWindow*, GtkWindow*, GtkWidget* box,
-                             GtkWidget* button) { gtk_box_remove(GTK_BOX(box), button); }},
-        {"parentDestroyed",
-         [](GtkWindow*, GtkWindow* parent, GtkWidget*, GtkWidget*) { gtk_window_destroy(parent); }},
+        {"buttonRemoved",
+         [](GtkWindow*, GtkWindow*, GtkWidget* box, GtkWidget* button) { gtk_box_remove(GTK_BOX(box), button); }},
+        {"parentDestroyed", [](GtkWindow*, GtkWindow* parent, GtkWidget*, GtkWidget*) { gtk_window_destroy(parent); }},
 };
 
 class DialogButtonsClosed: public ::testing::TestWithParam<std::tuple<Kind, Way>> {
