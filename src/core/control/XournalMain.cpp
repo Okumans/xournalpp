@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for copy, sort, max
 #include <array>      // for array
+#include <atomic>     // for atomic
 #include <chrono>     // for time_point, duration, hours...
 #include <clocale>    // for setlocale, LC_NUMERIC
 #include <cstdio>     // for printf
@@ -325,6 +326,7 @@ struct XournalMainPrivate {
     std::unique_ptr<Control> control;
     std::unique_ptr<MainWindow> win;
     xoj::util::LeavableThread sweeper;  ///< Deletes what was left behind when the program was killed
+    std::shared_ptr<std::atomic<bool>> stopSweeping = std::make_shared<std::atomic<bool>>(false);
 };
 using XMPtr = XournalMainPrivate*;
 
@@ -480,9 +482,10 @@ void on_startup(GApplication* application, XMPtr app_data) {
     app_data->win->show(nullptr);
 
 #ifdef ENABLE_PLUGINS
-    app_data->sweeper.start([parent = xoj::plugin::ScriptFiles::parentFolder()](auto& owner) {
-        (void)owner.workWithout([&]() { xoj::util::PrivateFolder::removeLeftovers(parent); });
-    });
+    app_data->sweeper.start(
+            [parent = xoj::plugin::ScriptFiles::parentFolder(), stop = app_data->stopSweeping](auto& owner) {
+                (void)owner.workWithout([&]() { xoj::util::PrivateFolder::removeLeftovers(parent, *stop); });
+            });
 #endif
 
     fs::path p;
@@ -619,6 +622,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
 }
 
 void on_shutdown(GApplication*, XMPtr app_data) {
+    *app_data->stopSweeping = true;  // The program waits for the thread
     app_data->control->saveSettings();
     app_data->win->getXournal()->clearSelection();
     app_data->control->getScheduler()->stop();

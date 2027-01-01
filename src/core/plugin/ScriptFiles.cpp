@@ -47,9 +47,10 @@ constexpr const char* FIND_KEY = "Xournalpp_FindInName";
 /// What the thread reads or copies before it looks whether the job has ended
 constexpr size_t CHUNK = size_t{4} << 20;
 constexpr size_t SMALL_CHUNK = size_t{1} << 16;
-/// So much is read ahead for a script which takes small pieces, for so many files
+/// So much is read ahead for a script which takes small pieces
 constexpr size_t AHEAD = size_t{1} << 20;
-constexpr size_t MAX_AHEAD = 8;
+/// What a file costs which waits to be written, beside its name and text
+constexpr size_t FILE_COST = 64;
 /// So many files are given to Lua before the window gets its turn
 constexpr size_t FILES_AT_ONCE = 200;
 constexpr size_t MAX_NAME = 200;
@@ -65,6 +66,10 @@ std::string writeProblem(const std::string& name, const std::error_code& error) 
         return _("There is no space left on the disk for the files of the plugin.");
     }
     return FS(_F("\"{1}\" cannot be written in the folder of the plugin: {2}") % shown(name) % shown(error.message()));
+}
+
+std::string readProblem(const std::string& name, const std::error_code& error) {
+    return FS(_F("\"{1}\" cannot be read: {2}") % shown(name) % shown(error.message()));
 }
 
 std::string changedProblem(const std::string& name) {
@@ -156,7 +161,7 @@ struct ScriptFiles::Shared {
         if (!file) {
             problem = error == std::errc::no_such_file_or_directory ?
                               FS(_F("There is no file \"{1}\".") % shown(name)) :
-                              FS(_F("\"{1}\" cannot be read: {2}") % shown(name) % shown(error.message()));
+                              readProblem(name, error);
         }
         return file;
     }
@@ -195,13 +200,13 @@ struct ScriptFiles::File {
     std::shared_ptr<Position> position = std::make_shared<Position>();
 };
 
-/// Does one work after the other in a thread
+/// Does one work after the other in a thread. Only the thread has the folder, so it is the one which deletes it
 class ScriptFiles::Worker {
 public:
     explicit Worker(std::shared_ptr<Shared> shared) {
         thread.start([queue = queue, shared = std::move(shared)](util::LeavableThread::Owner& owner) mutable {
             (void)owner.workWithout([&]() {
-                queue->run();
+                queue->run(*shared);
                 // Here: whoever leaves the thread would wait for it afterwards
                 shared.reset();
             });
@@ -219,7 +224,7 @@ public:
     Worker(const Worker&) = delete;
     Worker& operator=(const Worker&) = delete;
 
-    void add(std::function<void()> work) {
+    void add(std::function<void(Shared&)> work) {
         {
             std::lock_guard lock(queue->mutex);
             queue->works.push_back(std::move(work));
@@ -231,22 +236,21 @@ private:
     struct Queue {
         std::mutex mutex;
         std::condition_variable changed;
-        std::deque<std::function<void()>> works;
+        std::deque<std::function<void(Shared&)>> works;
         bool closed = false;
 
-        void run() {
+        void run(Shared& shared) {
             std::unique_lock lock(mutex);
             while (true) {
                 changed.wait(lock, [this]() { return closed || !works.empty(); });
                 if (closed) {
-                    works.clear();  // They hold the folder
                     return;
                 }
                 auto work = std::move(works.front());
                 works.pop_front();
                 lock.unlock();
-                work();
-                work = nullptr;
+                work(shared);
+                work = nullptr;  // What it holds is for the main thread
                 lock.lock();
             }
         }
@@ -279,12 +283,15 @@ void ScriptFiles::Shared::read(const std::string& name, const fs::path& chosen, 
         const size_t got = file->read(offset + had, found.bytes.data() + had, wanted, error);
         found.bytes.resize(had + got);
         if (error) {
-            found.problem = FS(_F("\"{1}\" cannot be read: {2}") % shown(name) % shown(error.message()));
+            found.problem = readProblem(name, error);
             return;
         }
         if (got == 0) {
             found.atEnd = true;
             break;
+        }
+        if (found.bytes.size() > left && file->stamp() != before) {
+            break;  // It has grown. Somebody who goes on writing could keep the thread here
         }
     }
     if (file->stamp() != before) {
@@ -313,7 +320,7 @@ std::string ScriptFiles::Shared::copy(const std::string& name, const fs::path& c
         const size_t wanted = static_cast<size_t>(std::min<std::uint64_t>(chunk.size(), before->size - offset));
         const size_t got = from->read(offset, chunk.data(), wanted, error);
         if (error) {
-            return FS(_F("\"{1}\" cannot be read: {2}") % shown(name) % shown(error.message()));
+            return readProblem(name, error);
         }
         if (got == 0) {
             return changedProblem(name);
@@ -327,16 +334,16 @@ std::string ScriptFiles::Shared::copy(const std::string& name, const fs::path& c
     return toItself || from->stamp() == before ? "" : changedProblem(name);
 }
 
-ScriptFiles::ScriptFiles(std::shared_ptr<Shared> shared, Limits limits):
-        shared(std::move(shared)), worker(std::make_unique<Worker>(this->shared)), limits(limits) {}
+ScriptFiles::ScriptFiles(std::shared_ptr<Shared> files, Limits limits):
+        shared(*files), worker(std::make_unique<Worker>(std::move(files))), limits(limits) {}
 
-ScriptFiles::~ScriptFiles() {
-    shared->stop = true;
-    // Before the thread ends, so that it is the one which deletes the folder
-    shared.reset();
+ScriptFiles::~ScriptFiles() { shared.stop = true; }
+
+fs::path ScriptFiles::parentFolder() {
+    // Once: XDG_CACHE_HOME may be relative to the folder in which the program was started
+    static const fs::path folder = fs::absolute(Util::getCacheSubfolder("")) / "plugin-jobs";
+    return folder;
 }
-
-fs::path ScriptFiles::parentFolder() { return Util::getCacheSubfolder("") / "plugin-jobs"; }
 
 std::shared_ptr<ScriptFiles> ScriptFiles::create(const fs::path& parent, Limits limits, std::string& error) {
     std::string reason;
@@ -356,7 +363,7 @@ std::shared_ptr<ScriptFiles> ScriptFiles::create(const fs::path& parent, Limits 
     return nullptr;
 }
 
-const fs::path& ScriptFiles::getFolder() const { return shared->folder->path(); }
+const fs::path& ScriptFiles::getFolder() const { return shared.folder->path(); }
 
 void ScriptFiles::open(lua_State* L) {
     const auto pushGuarded = [L](lua_CFunction function) {
@@ -398,27 +405,29 @@ int ScriptFiles::perform(lua_State* L, const char* name, bool canBlock, Work wor
         task->texts = std::exchange(waiting, {});
         task->work = std::move(work);
         waitingBytes = 0;
-        worker->add([task, shared = shared, done = std::move(done)]() mutable {
+        worker->add([task, done = std::move(done)](Shared& shared) {
             try {
                 for (const auto& [file, text]: task->texts) {
+                    if (shared.stop) {
+                        break;
+                    }
                     std::error_code error;
-                    const auto opened = shared->folder->openForWriting(file, error);
+                    const auto opened = shared.folder->openForWriting(file, error);
                     if (opened) {
-                        error = shared->append(*opened, text.data(), text.size());
+                        error = shared.append(*opened, text.data(), text.size());
                     }
                     if (error) {
                         task->problem = writeProblem(file, error);
                         break;
                     }
                 }
-                if (task->problem.empty() && task->work) {
-                    task->problem = task->work(*shared);
+                if (task->problem.empty() && task->work && !shared.stop) {
+                    task->problem = task->work(shared);
                 }
             } catch (const std::exception& e) {
                 task->problem = e.what();  // No memory is left
             }
             task->texts.clear();
-            shared.reset();
             done();
         });
     };
@@ -443,12 +452,14 @@ int ScriptFiles::flush(lua_State* L, const char* name, std::function<int(lua_Sta
 
 auto ScriptFiles::toFile(lua_State* L) -> File& { return *static_cast<File*>(luaL_checkudata(L, 1, METATABLE)); }
 
-std::shared_ptr<ScriptFiles> ScriptFiles::filesOf(const File& file) {
-    auto files = file.files.lock();
+ScriptFiles& ScriptFiles::filesOf(const File& file) {
+    // Not the pointer: an error of Lua skips destructors, and the folder would stay. Whoever owns it lets go of it
+    // between two calls of the script only
+    auto* files = file.files.lock().get();
     if (!files) {
         throw ScriptError("this job has ended");
     }
-    return files;
+    return *files;
 }
 
 void ScriptFiles::push(lua_State* L, std::string name, fs::path chosen) {
@@ -509,29 +520,27 @@ int ScriptFiles::pushFound(lua_State* L, int index, const std::shared_ptr<std::v
 /// file.name and so on. The second upvalue is the table of the methods
 int ScriptFiles::index(lua_State* L) {
     const File& file = toFile(L);
-    const char* field = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
+    const char* field = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : luaL_typename(L, 2);
     lua_pushvalue(L, 2);
     if (lua_rawget(L, lua_upvalueindex(2)) != LUA_TNIL) {
         return 1;
     }
-    const auto files = filesOf(file);
+    ScriptFiles& files = filesOf(file);
     if (std::strcmp(field, "size") == 0) {
-        return files->size(L, file);
+        return files.size(L, file);
     }
-    std::optional<std::string> text;
-    const fs::path path = file.chosen.empty() ? files->shared->folder->pathOf(file.name) : file.chosen;
+    std::string text;
+    const fs::path path = file.chosen.empty() ? files.shared.folder->pathOf(file.name) : file.chosen;
     if (std::strcmp(field, "name") == 0) {
         text = file.name;
     } else if (std::strcmp(field, "path") == 0) {
         text = Util::toGFilename(path).c_str();
     } else if (std::strcmp(field, "uri") == 0) {
-        text = Util::toUri(path);
-    }
-    if (text) {
-        lua_pushlstring(L, text->data(), text->size());
+        text = Util::toUri(path).value_or("");
     } else {
-        lua_pushnil(L);
+        throw ScriptError("a file has no \"" + shown(field) + "\"");
     }
+    lua_pushlstring(L, text.data(), text.size());
     return 1;
 }
 
@@ -559,16 +568,19 @@ int ScriptFiles::size(lua_State* L, const File& file) {
 
 int ScriptFiles::read(lua_State* L) {
     const File& file = toFile(L);
+    if (lua_gettop(L) > 2) {
+        throw ScriptError("file:read takes one number, or nothing");
+    }
     const bool all = lua_isnoneornil(L, 2);
     const lua_Integer count = all ? 0 : luaL_checkinteger(L, 2);
-    const auto files = filesOf(file);
+    ScriptFiles& files = filesOf(file);
     if (all) {
-        return files->readAll(L, file);
+        return files.readAll(L, file);
     }
-    if (count < 1 || static_cast<std::uint64_t>(count) > files->limits.readAtOnce) {
-        throw ScriptError("file:read: the number of bytes is from 1 to " + std::to_string(files->limits.readAtOnce));
+    if (count < 1 || static_cast<std::uint64_t>(count) > files.limits.readAtOnce) {
+        throw ScriptError("file:read: the number of bytes is from 1 to " + std::to_string(files.limits.readAtOnce));
     }
-    return files->readPiece(L, file, static_cast<size_t>(count));
+    return files.readPiece(L, file, static_cast<size_t>(count));
 }
 
 int ScriptFiles::readAll(lua_State* L, const File& file) {
@@ -592,38 +604,43 @@ int ScriptFiles::readAll(lua_State* L, const File& file) {
             });
 }
 
-int ScriptFiles::readPiece(lua_State* L, const File& file, size_t count) {
-    const auto position = file.position;
-    if (const size_t now = writes[file.name]; file.chosen.empty() && position->writes != now) {
-        // The script itself has added something
-        position->writes = now;
-        position->seen.reset();
-        position->atEnd = false;
-    }
-    const auto give = [position, count](lua_State* state) {
-        const size_t size = std::min(count, position->available());
-        if (size == 0) {
-            lua_pushnil(state);
-            return 1;
-        }
-        lua_pushlstring(state, position->ahead.data() + position->used, size);
-        position->used += size;
+int ScriptFiles::pushPiece(lua_State* L, Position& position, size_t count) {
+    const size_t size = std::min(count, position.available());
+    if (size == 0) {
+        lua_pushnil(L);
         return 1;
-    };
-    if (position->available() >= count || (position->atEnd && position->available() > 0)) {
-        return give(L);
     }
-    keepAhead(position);
+    lua_pushlstring(L, position.ahead.data() + position.used, size);
+    position.used += size;
+    return 1;
+}
+
+int ScriptFiles::readPiece(lua_State* L, const File& file, size_t count) {
+    Position& position = *file.position;
+    if (const size_t now = writes[file.name]; file.chosen.empty() && position.writes != now) {
+        // The script itself has added something
+        position.writes = now;
+        position.seen.reset();
+        position.atEnd = false;
+    }
+    if (position.available() >= count || (position.atEnd && position.available() > 0)) {
+        return pushPiece(L, position, count);
+    }
+    // Only the file which was read last keeps what was read ahead
+    if (const auto last = ahead.lock(); last && last != file.position) {
+        last->forgetAhead();
+    }
+    ahead = file.position;
     auto found = std::make_shared<Found>();
-    found->seen = position->seen;
-    const size_t missing = std::max(count, std::min(AHEAD, limits.readAtOnce)) - position->available();
+    found->seen = position.seen;
+    const size_t missing = std::max(count, std::min(AHEAD, limits.readAtOnce)) - position.available();
     return perform(
             L, "file:read", false,
-            [found, name = file.name, chosen = file.chosen, offset = position->offset, missing](Shared& files) {
+            [found, name = file.name, chosen = file.chosen, offset = position.offset, missing](Shared& files) {
                 files.read(name, chosen, offset, missing, *found);
                 return std::string();
             },
-            [found, position, give](lua_State* state) {
+            [found, position = file.position, count](lua_State* state) {
                 if (!found->problem.empty()) {
                     *position = Position{.writes = position->writes};  // The next one begins at the front
                     return pushProblem(state, found->problem);
@@ -634,32 +651,26 @@ int ScriptFiles::readPiece(lua_State* L, const File& file, size_t count) {
                 position->atEnd = found->atEnd;
                 position->seen = found->seen;
                 std::string().swap(found->bytes);
-                return give(state);
+                return pushPiece(state, *position, count);
             });
-}
-
-void ScriptFiles::keepAhead(const std::shared_ptr<Position>& position) {
-    std::erase_if(ahead, [&](const auto& other) { return other.expired() || other.lock() == position; });
-    ahead.push_back(position);
-    if (ahead.size() > MAX_AHEAD) {
-        ahead.front().lock()->forgetAhead();
-        ahead.erase(ahead.begin());
-    }
 }
 
 int ScriptFiles::write(lua_State* L) {
     const File& file = toFile(L);
+    if (lua_gettop(L) > 2) {
+        throw ScriptError("file:write takes one value");
+    }
     lua_settop(L, 2);
-    const auto files = filesOf(file);
+    ScriptFiles& files = filesOf(file);
     if (!file.chosen.empty()) {
         throw ScriptError("file:write: the source cannot be changed");
     }
     if (const auto* from = static_cast<const File*>(luaL_testudata(L, 2, METATABLE))) {
-        if (filesOf(*from) != files) {
+        if (&filesOf(*from) != &files) {
             throw ScriptError("file:write: the file is one of another job");
         }
-        files->claim(file.name);
-        return files->writeFile(L, file.name, *from);
+        files.claim(file.name);
+        return files.writeFile(L, file.name, *from);
     }
     Bytes bytes{};
     if (const auto* image = api::toImage(L, 2)) {
@@ -669,8 +680,8 @@ int ScriptFiles::write(lua_State* L) {
     } else {
         throw ScriptError("file:write takes a text, a picture or a file");
     }
-    files->claim(file.name);
-    return files->writeBytes(L, file.name, std::move(bytes), 0);
+    files.claim(file.name);
+    return files.writeBytes(L, file.name, std::move(bytes), 0);
 }
 
 int ScriptFiles::writeFile(lua_State* L, const std::string& name, const File& from) {
@@ -681,10 +692,10 @@ int ScriptFiles::writeFile(lua_State* L, const std::string& name, const File& fr
 }
 
 int ScriptFiles::writeBytes(lua_State* L, const std::string& name, Bytes bytes, size_t from) {
-    std::string& text = waiting[name];  // Also an empty text makes the file
+    const auto [text, isNew] = waiting.try_emplace(name);  // Also an empty text makes the file
     const size_t size = std::min(bytes.size - from, limits.buffer - waitingBytes);
-    text.append(bytes.data + from, size);
-    waitingBytes += size;
+    text->second.append(bytes.data + from, size);
+    waitingBytes += size + (isNew ? name.size() + FILE_COST : 0);
     from += size;
     if (waitingBytes < limits.buffer) {
         return 0;
@@ -702,12 +713,15 @@ void ScriptFiles::claim(const std::string& name) {
         const std::string part = name.substr(0, end);
         std::string small = part;
         if (g_utf8_validate(part.data(), static_cast<gssize>(part.size()), nullptr)) {
-            small = util::OwnedCString::assumeOwnership(g_utf8_casefold(part.data(), static_cast<gssize>(part.size())))
-                            .get();
+            // An accent can be a letter of its own or not: on macOS that is the same name
+            const auto split = util::OwnedCString::assumeOwnership(
+                    g_utf8_normalize(part.data(), static_cast<gssize>(part.size()), G_NORMALIZE_DEFAULT));
+            small = util::OwnedCString::assumeOwnership(g_utf8_casefold(split.get(), -1)).get();
         }
         const auto [known, isNew] = spellings.emplace(std::move(small), part);
         if (!isNew && known->second != part) {
-            throw ScriptError("file:write: \"" + part + "\" and \"" + known->second + "\" are the same on Windows");
+            throw ScriptError("file:write: \"" + part + "\" and \"" + known->second +
+                              "\" are the same on Windows or macOS");
         }
     }
     ++writes[name];

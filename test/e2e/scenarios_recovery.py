@@ -115,3 +115,18 @@ def killed_while_typing(t: T) -> None:
     t.check(t.save(), "Ctrl+S saves without a question")
     texts = [x.text for x in t.doc().texts]
     t.check(texts == ["Not finished"], "the text of the autosave is in the document", str(texts))
+
+
+@scenario("file.start_deletes_what_killed_jobs_left", "file")
+def jobs_of_killed_program(t: T) -> None:
+    """A folder of a plugin's job whose program was killed is deleted at the next start, and nothing beside it."""
+    jobs = t.xdg / "cache" / "xournalpp" / "plugin-jobs"
+    left = jobs / "job-6f1c3a52-7d0e-4b43-9a53-0c1f6a2f9b11"
+    (left / "media").mkdir(parents=True)
+    (left / "media" / "a.txt").write_text("x")
+    (jobs / (left.name + ".lock")).touch()
+    other = jobs / "job-application"
+    other.mkdir()
+    t.launch()
+    t.check(t.wait_for(lambda: [p.name for p in jobs.iterdir()] == [other.name], 10), "the folder and its lock are gone",
+            str(sorted(p.name for p in jobs.iterdir())))

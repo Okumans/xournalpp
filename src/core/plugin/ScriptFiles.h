@@ -87,30 +87,30 @@ private:
     using Work = std::function<std::string(Shared&)>;
     using Then = std::function<int(lua_State*)>;
 
-    ScriptFiles(std::shared_ptr<Shared> shared, Limits limits);
+    ScriptFiles(std::shared_ptr<Shared> files, Limits limits);
 
     /// First writes what waits, then does `work`, and goes on with `then`
     /// @param canBlock where the script cannot wait, the program stands still instead
     int perform(lua_State* L, const char* name, bool canBlock, Work work, Then then);
 
     static File& toFile(lua_State* L);
-    static std::shared_ptr<ScriptFiles> filesOf(const File& file);
+    /// @throw ScriptError if the job has ended
+    static ScriptFiles& filesOf(const File& file);
     static int index(lua_State* L);
     static int read(lua_State* L);
     static int write(lua_State* L);
     void push(lua_State* L, std::string name, fs::path chosen = {});
     int readAll(lua_State* L, const File& file);
     int readPiece(lua_State* L, const File& file, size_t count);
+    static int pushPiece(lua_State* L, Position& position, size_t count);
     int size(lua_State* L, const File& file);
     int writeBytes(lua_State* L, const std::string& name, Bytes bytes, size_t from);
     int writeFile(lua_State* L, const std::string& name, const File& from);
     int pushFound(lua_State* L, int index, const std::shared_ptr<std::vector<std::string>>& names, size_t from);
-    /// The script writes to this file. @throw ScriptError if it is the same as another one on Windows
+    /// The script writes to this file. @throw ScriptError if it is the same as another one on Windows or macOS
     void claim(const std::string& name);
-    /// Only a few files keep what was read ahead
-    void keepAhead(const std::shared_ptr<Position>& position);
 
-    std::shared_ptr<Shared> shared;  ///< With the thread. Whoever lets go last deletes the folder
+    Shared& shared;  ///< Of the thread, which has it until the worker is gone
     std::unique_ptr<Worker> worker;
     const Limits limits;
 
@@ -118,7 +118,7 @@ private:
     size_t waitingBytes = 0;
     std::map<std::string, std::string> spellings;  ///< Of files and folders which the script made, by the name in small
     std::map<std::string, size_t> writes;          ///< How often the script has written to a file
-    std::vector<std::weak_ptr<Position>> ahead;    ///< The last one was used last
+    std::weak_ptr<Position> ahead;                 ///< Of the file which was read last in pieces
 };
 
 }  // namespace xoj::plugin
