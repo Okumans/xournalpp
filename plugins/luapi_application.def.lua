@@ -1413,6 +1413,14 @@ function Page:remove() end
 --- Example: panel:focus("formula")
 function Panel:focus(id) end
 
+--- Has a drawing area draw again, before the next frame in which it is seen. Many calls before that frame are one
+--- drawing. An unknown id, or a block which is no drawing, is an error.
+--- 
+--- @param id string the id of a block of kind "drawing"
+--- 
+--- Example: panel:redraw("graph")
+function Panel:redraw(id) end
+
 --- Takes the panel away. Calling this again does nothing.
 --- 
 --- Example: panel:remove()
@@ -1461,6 +1469,11 @@ function Panel:select(row) end
 ---  - column: blocks below each other. gap, padding, align, and grow: it takes the room which is left, and scrolls
 ---  - space: free room. One above and one below bring a block to the middle
 ---  - list: id (needed), label (for screen readers), rows as of panel:setRows(), run, toggle, empty
+---  - drawing: an area into which the plugin draws, see docs/plugins/drawing.md. id, label (the name for a screen
+---    reader) and draw (all needed). height (20 to 2000 pixels) or aspect (width divided by height, 0.1 to 10); without
+---    both it takes the room which is left. draw = function(a) returns the items, as a preview of a tool, and what is
+---    to be seen as a text. a has width, height (pixels of the interface), font = {name, size}, dark, highContrast,
+---    reducedMotion. Items may name colors: "text", "dimmed", "line", "panel" and the hues. draw only reads and draws
 --- 
 --- A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
 --- system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;

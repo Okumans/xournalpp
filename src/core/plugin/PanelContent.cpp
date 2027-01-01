@@ -28,7 +28,8 @@
 #include "plugin/Plugin.h"           // for Plugin, LuaFunction
 #include "util/StringUtils.h"        // for StringUtils
 
-#include "ShownText.h"  // for shownText
+#include "ScriptPainter.h"  // for ScriptPainter
+#include "ShownText.h"      // for shownText
 
 namespace {
 
@@ -240,6 +241,24 @@ public:
         }
         const std::string text = popString();
         return shownText(text.data(), text.size(), maxLetters, keepLines);
+    }
+
+    std::optional<double> takeNumber(std::string_view name) override {
+        const int type = take(name);
+        if (type == LUA_TNIL) {
+            return std::nullopt;
+        }
+        if (type != LUA_TNUMBER) {
+            throw wrong(name, "a number");
+        }
+        const double value = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+        return value;
+    }
+
+    std::shared_ptr<const xoj::blocks::AreaPainter> takePainter(std::string_view name) override {
+        auto function = takeFunction(name);
+        return function ? std::make_shared<xoj::plugin::ScriptPainter>(plugin, owner, std::move(function)) : nullptr;
     }
 
     std::optional<bool> takeBool(std::string_view name) override {

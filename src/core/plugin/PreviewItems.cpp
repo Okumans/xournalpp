@@ -413,15 +413,15 @@ void readPath(Reading& r, int table) {
     r.add(std::move(item));
 }
 
-DrawingItem itemOfShape(const Shape& shape) {
+DrawingItem itemOfShape(const Shape& shape, const char* place) {
     const ShapeStyle& style = shape.getStyle();
     const ShapeKind kind = shape.getKind();
     if (kind != ShapeKind::Rectangle && kind != ShapeKind::Ellipse) {
-        throw ScriptError("the preview draws the shapes \"rectangle\" and \"ellipse\", not " +
+        throw ScriptError("the " + std::string(place) + " draws the shapes \"rectangle\" and \"ellipse\", not " +
                           inQuotes(toString(kind)));
     }
     if (style.lineStyle.hasDashes()) {
-        throw ScriptError("the preview cannot draw dashed lines (\"lineStyle\")");
+        throw ScriptError("the " + std::string(place) + " cannot draw dashed lines (\"lineStyle\")");
     }
     DrawingItem item;
     const auto& frame = shape.getFrame();
@@ -511,7 +511,7 @@ void readElement(Reading& r, int table) {
     const ElementPtr element = api::readNewElement(L, asElement(r, table, false, {}));
     switch (element->getType()) {
         case ELEMENT_SHAPE: {
-            DrawingItem item = itemOfShape(static_cast<const Shape&>(*element));
+            DrawingItem item = itemOfShape(static_cast<const Shape&>(*element), r.rules.place);
             r.takeSteps(item.path.size());
             r.add(std::move(item));
             return;
@@ -529,7 +529,7 @@ void readElement(Reading& r, int table) {
             return;
         }
         default:
-            throw ScriptError("the preview draws paths, shapes, texts and images");
+            throw ScriptError("the " + std::string(r.rules.place) + " draws paths, shapes, texts and images");
     }
 }
 
@@ -586,7 +586,8 @@ void readWords(Reading& r, int table) {
     lua_pop(L, 1);
     const int given = asElement(r, table, true, {"anchor", "width"});
     const ElementPtr element = api::readNewElement(L, given);
-    checkFields(L, given, {"kind", "data", "text", "x", "y", "font", "color"}, "the preview of a text cannot draw");
+    checkFields(L, given, {"kind", "data", "text", "x", "y", "font", "color"},
+                "the " + std::string(r.rules.place) + " of a text cannot draw");
     const auto& text = static_cast<const Text&>(*element);
     item.text = text.getText();
     item.font = text.getFont();
@@ -750,13 +751,14 @@ std::optional<std::shared_ptr<const Drawing>> readPreview(lua_State* L, int inde
         return std::shared_ptr<const Drawing>();
     }
     if (!lua_istable(L, index)) {
-        throw ScriptError("the preview is a list of items, nil or false");
+        throw ScriptError("the " + std::string(rules.place) + " is a list of items, nil or false");
     }
     const size_t count = lua_rawlen(L, index);
     if (count == 0) {
         lua_pushnil(L);
         if (lua_next(L, index) != 0) {
-            throw ScriptError("the preview is a list of items: put an item into braces, as in { item }");
+            throw ScriptError("the " + std::string(rules.place) +
+                              " is a list of items: put an item into braces, as in { item }");
         }
         return std::shared_ptr<const Drawing>();
     }

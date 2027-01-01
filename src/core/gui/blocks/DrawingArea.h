@@ -1,0 +1,74 @@
+/*
+ * Xournal++
+ *
+ * The widget of a drawing area: it asks for the drawing before a frame, only while it is in sight, and keeps the pixels
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+#include <chrono>    // for milliseconds
+#include <memory>    // for shared_ptr
+#include <optional>  // for optional
+#include <string>    // for string
+
+#include <gtk/gtk.h>  // for GtkWidget, GdkTexture
+
+#include "model/Drawing.h"  // for Drawing
+
+#include "AreaPainter.h"  // for AreaLook, AreaPainter
+#include "Block.h"        // for BlockState
+
+namespace xoj::blocks {
+
+/// What the author has said about the size. Without both the area takes the room which is left
+struct AreaSize {
+    std::optional<double> height;
+    std::optional<double> aspect;  ///< Width divided by height
+};
+
+/// What an area keeps while its block is there, also without a widget: a new one paints it without asking again
+class AreaState final: public BlockState {
+public:
+    std::shared_ptr<const AreaPainter> painter;
+    std::shared_ptr<const Drawing> drawing;
+    std::string words;
+    std::string error;
+    bool wanted = true;  ///< The content was set or a redraw asked for: it is to be drawn again
+    /// It could not be drawn or painted. Nothing is tried again until it is wanted
+    bool failed = false;
+    std::optional<AreaLook> look;  ///< What it was drawn for
+    std::chrono::milliseconds lastPaint{0};
+    bool notedNoWords = false;
+    bool notedSlow = false;
+
+    bool redraw() override {
+        wanted = true;
+        return true;
+    }
+};
+
+GtkWidget* newDrawingArea(std::shared_ptr<AreaState> state);
+/// The block says something new: its label, its size, or the state is wanted
+void updateDrawingArea(GtkWidget* area, const std::string& label, const AreaSize& size);
+/// Looks before the next frame whether something is to be drawn or painted
+void pokeDrawingArea(GtkWidget* area);
+
+/// For tests
+namespace test {
+/// The pixels which the area shows, or nullptr
+GdkTexture* areaTexture(GtkWidget* area);
+/// The message shown in place of the drawing, or empty
+std::string areaError(GtkWidget* area);
+bool areaIsPainting(GtkWidget* area);
+/// Areas which exist, on screen or not
+size_t countAreas();
+/// As on a screen with this scale. 0: the real one
+void setAreaScale(double scale);
+/// How long an area out of sight keeps its pixels
+void setKeepUnseen(std::chrono::milliseconds time);
+void setMaxTextureBytes(size_t bytes);
+}  // namespace test
+
+}  // namespace xoj::blocks
