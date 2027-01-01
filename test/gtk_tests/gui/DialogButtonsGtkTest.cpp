@@ -12,6 +12,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <tuple>
 
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
@@ -25,6 +26,7 @@
 #include "filesystem.h"
 
 using xoj::test::runMainLoop;
+using xoj::test::waitFor;
 
 namespace {
 
@@ -142,6 +144,85 @@ TEST_P(DialogButtons, goesWithItsWindowWhileTheOtherIsOpen) {
 
 INSTANTIATE_TEST_SUITE_P(, DialogButtons, ::testing::Values(COLOR, FONT),
                          [](const auto& info) { return std::string(info.param.name); });
+
+/// A way in which the window of a dialog button goes. The first argument is the window of the dialog
+struct Way {
+    const char* name;
+    void (*close)(GtkWindow* dialog, GtkWindow* parent, GtkWidget* box, GtkWidget* button);
+};
+
+/// What the close button and Escape of the window do. A user does it from a source of the main loop: GTK then reports
+/// at once, while it still holds the window. Done from anywhere else, as a test does, the report comes later, after
+/// GTK has destroyed the window, and destroys it a second time: see keepClosedChoosersUntilReported()
+void closeButton(GtkWindow* dialog) { gtk_widget_activate_action(GTK_WIDGET(dialog), "window.close", nullptr); }
+void escape(GtkWindow* dialog) { g_signal_emit_by_name(dialog, "close"); }
+
+template <void (*close)(GtkWindow*)>
+void fromTheMainLoop(GtkWindow* dialog, GtkWindow*, GtkWidget*, GtkWidget*) {
+    // A timeout, not an idle: an idle waits for as long as the window draws itself
+    g_timeout_add_once(0, +[](gpointer d) { close(GTK_WINDOW(d)); }, dialog);
+}
+template <void (*close)(GtkWindow*)>
+void fromOutside(GtkWindow* dialog, GtkWindow*, GtkWidget*, GtkWidget*) {
+    close(dialog);
+}
+
+const Way WAYS[] = {
+        {"closeButton", &fromTheMainLoop<closeButton>},
+        {"closeButtonOutsideTheMainLoop", &fromOutside<closeButton>},
+        {"escape", &fromTheMainLoop<escape>},
+        {"escapeOutsideTheMainLoop", &fromOutside<escape>},
+        {"cancelButton",
+         [](GtkWindow* dialog, GtkWindow*, GtkWidget*, GtkWidget*) {
+             G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+             gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+             G_GNUC_END_IGNORE_DEPRECATIONS
+         }},
+        {"buttonRemoved",
+         [](GtkWindow*, GtkWindow*, GtkWidget* box, GtkWidget* button) { gtk_box_remove(GTK_BOX(box), button); }},
+        {"parentDestroyed", [](GtkWindow*, GtkWindow* parent, GtkWidget*, GtkWidget*) { gtk_window_destroy(parent); }},
+};
+
+class DialogButtonsClosed: public ::testing::TestWithParam<std::tuple<Kind, Way>> {
+protected:
+    static void SetUpTestSuite() { ASSERT_TRUE(gtk_init_check()); }
+};
+
+TEST_P(DialogButtonsClosed, leavesNoWindowBehind) {
+    const auto& [kind, way] = GetParam();
+    const guint before = windows();
+    auto* parent = GTK_WINDOW(gtk_window_new());
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_window_set_child(parent, box);
+    GtkWidget* button = kind.make();
+    gtk_box_append(GTK_BOX(box), button);
+    gtk_window_present(parent);
+    runMainLoop(200);
+    g_signal_emit_by_name(gtk_widget_get_first_child(button), "clicked");
+    runMainLoop(300);
+    ASSERT_EQ(windows(), before + 2);
+    GtkWindow* dialog = otherWindow(parent);
+    ASSERT_TRUE(dialog);
+    // Data of an object goes when it is finalized, a weak pointer already at its first dispose
+    bool freed = false;
+    g_object_set_data_full(G_OBJECT(dialog), "freed", &freed, +[](gpointer d) { *static_cast<bool*>(d) = true; });
+
+    way.close(dialog, parent, box, button);
+
+    EXPECT_TRUE(waitFor([&] { return freed; }));
+    if (std::string(way.name) != "parentDestroyed") {
+        EXPECT_EQ(windows(), before + 1);
+        gtk_window_destroy(parent);
+        runMainLoop(200);
+    }
+    EXPECT_EQ(windows(), before);
+}
+
+INSTANTIATE_TEST_SUITE_P(, DialogButtonsClosed,
+                         ::testing::Combine(::testing::Values(COLOR, FONT), ::testing::ValuesIn(WAYS)),
+                         [](const auto& info) {
+                             return std::string(std::get<0>(info.param).name) + "_" + std::get<1>(info.param).name;
+                         });
 
 /**
  * Every button for a color or a font of every .ui file is made safe by the loading itself, so that a new one cannot
