@@ -146,10 +146,12 @@ public:
         return result;
     }
 
-    /// The paste of these bytes, as it happens once they have arrived
+    /// The paste of these bytes, as it happens once they have arrived. It goes to the current page, which a late scroll
+    /// may have changed: the first one here
     void pasteBytes(const std::string& data) {
         ObjectInputStream in;
         ASSERT_TRUE(in.read(data.data(), data.size()));
+        control->firePageSelected(size_t(0));
         control->getClipboardController().clipboardPasteXournal(in);
         pump();
     }

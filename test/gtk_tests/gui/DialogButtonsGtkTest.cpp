@@ -8,14 +8,21 @@
  * @license GNU GPLv2 or later
  */
 
+#include <fstream>
+#include <regex>
+#include <sstream>
 #include <string>
 
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
+#include "gui/Builder.h"
+#include "gui/GladeSearchpath.h"
 #include "gui/widgets/DialogButtons.h"
 
 #include "WaitFor.h"
+#include "config-test.h"
+#include "filesystem.h"
 
 using xoj::test::runMainLoop;
 
@@ -135,5 +142,54 @@ TEST_P(DialogButtons, goesWithItsWindowWhileTheOtherIsOpen) {
 
 INSTANTIATE_TEST_SUITE_P(, DialogButtons, ::testing::Values(COLOR, FONT),
                          [](const auto& info) { return std::string(info.param.name); });
+
+/**
+ * Every button for a color or a font of every .ui file is made safe by the loading itself, so that a new one cannot
+ * be forgotten. GTK's own click asks without holding the button; ours holds it, which is what shows it here
+ */
+TEST(DialogButtonsOfUiFiles, holdTheirButtonWhileTheWindowIsOpen) {
+    ASSERT_TRUE(gtk_init_check());
+    GladeSearchpath paths;
+    paths.addSearchDirectory(fs::path(PROJECT_SOURCE_DIR) / "ui");
+    const std::regex any("class=\"Gtk(Color|Font)DialogButton\"");
+    const std::regex named("class=\"Gtk(?:Color|Font)DialogButton\" id=\"([^\"]+)\"");
+    int checked = 0;
+    for (const auto& entry: fs::directory_iterator(fs::path(PROJECT_SOURCE_DIR) / "ui")) {
+        if (entry.path().extension() != ".ui") {
+            continue;
+        }
+        std::stringstream content;
+        content << std::ifstream(entry.path()).rdbuf();
+        const std::string text = content.str();
+        const auto count = std::distance(std::sregex_iterator(text.begin(), text.end(), any), std::sregex_iterator());
+        if (count == 0) {
+            continue;
+        }
+        const std::string file = entry.path().filename().string();
+        SCOPED_TRACE(file);
+        ASSERT_EQ(std::distance(std::sregex_iterator(text.begin(), text.end(), named), std::sregex_iterator()), count)
+                << "a button without an id";
+        Builder builder(&paths, file);
+        for (auto it = std::sregex_iterator(text.begin(), text.end(), named); it != std::sregex_iterator(); ++it) {
+            const std::string id = (*it)[1];
+            SCOPED_TRACE(id);
+            GtkWidget* button = builder.get(id);
+            const guint before = G_OBJECT(button)->ref_count;
+            const guint open = windows();
+            g_signal_emit_by_name(gtk_widget_get_first_child(button), "clicked");
+            runMainLoop(300);
+            ASSERT_GT(windows(), open);
+            EXPECT_GT(G_OBJECT(button)->ref_count, before) << "asked by GTK, which does not hold it";
+            GtkWindow* dialog = otherWindow(nullptr);
+            ASSERT_TRUE(dialog);
+            G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+            gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+            G_GNUC_END_IGNORE_DEPRECATIONS
+            runMainLoop(300);
+            checked++;
+        }
+    }
+    EXPECT_GE(checked, 12);
+}
 
 }  // namespace

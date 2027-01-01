@@ -20,6 +20,18 @@ namespace xoj::json {
 
 /// How deep arrays and objects may be nested: `[[1]]` has depth 2
 inline constexpr size_t MAX_DEPTH = 32;
+/// For parse(): as many values as a text of any size may hold
+inline constexpr size_t NO_LIMIT = static_cast<size_t>(-1);
+
+/// What parse() does with an escaped surrogate which has no partner. JavaScript writes them when it cuts a text
+enum class HalfPairs { REFUSE, REPLACE };
+
+/// What parse() accepts. What is kept in documents has the defaults: older versions must read it
+struct Limits {
+    size_t values = NO_LIMIT;
+    size_t depth = MAX_DEPTH;
+    HalfPairs halfPairs = HalfPairs::REFUSE;
+};
 
 struct Value;
 struct Member;
@@ -45,19 +57,20 @@ bool isUtf8(std::string_view text);
 
 /**
  * Reads one value, which may have white space around it and nothing else. Refused: anything which the standard does not
- * allow, invalid UTF-8 (also a surrogate which has no partner), two members of the same name, a number which is too
- * large for a double, and more than MAX_DEPTH levels.
- * @param error if given, gets what was wrong and where
+ * allow, invalid UTF-8, two members of the same name, a number which is too large for a double, more levels and
+ * values than the limits allow, and an escaped surrogate which has no partner (which the limits may replace by U+FFFD).
+ * @param error if given, gets what was wrong and where: the bytes are counted from 1
+ * @param limits more values than these are for text of others, whose values would take many times its size
  */
-std::optional<Value> parse(std::string_view text, std::string* error = nullptr);
+std::optional<Value> parse(std::string_view text, std::string* error = nullptr, const Limits& limits = {});
 
 /**
  * Writes the value without white space. Members come in their order. All control characters and the two characters
  * which XML does not allow (U+FFFE, U+FFFF) are escaped, so that the result can be put in an XML attribute. A double
  * always has a fraction or an exponent, so it is read as a double again.
  * @return nothing for what parse() would refuse: invalid UTF-8, NaN, infinity, two members of the same name, more than
- *         MAX_DEPTH levels
+ *         maxDepth levels
  */
-std::optional<std::string> write(const Value& value);
+std::optional<std::string> write(const Value& value, size_t maxDepth = MAX_DEPTH);
 
 }  // namespace xoj::json

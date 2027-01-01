@@ -37,20 +37,10 @@ inline std::vector<std::string> refusedBy138(const std::string& xml) {
             if (tag.attributes.contains(name)) {
                 continue;
             }
-            // THE ONE EXCEPTION, present state: an element with a box which is turned, mirrored or stretched unevenly
-            // (a text only) has `matrix` instead of its place, and 1.3.8 refuses the file. The branch fix/notes-jan1
-            // (T331) repairs it: then remove this `if` and KNOWN_REFUSAL below
-            if (tag.attributes.contains("matrix")) {
-                refused.push_back(tag.name + " with matrix");
-                break;
-            }
             refused.push_back(tag.name + ": " + name);
         }
     }
     return refused;
 }
-
-/// Whether a line of refusedBy138() is the exception of today
-inline bool isKnownRefusal(const std::string& line) { return line.ends_with(" with matrix"); }
 
 }  // namespace xoj::test

@@ -1213,6 +1213,13 @@ local Process = {}
 
 xoj.process = {}
 
+---Reads and writes JSON
+xoj.json = {}
+
+---Stands for null: written as null, and read where a list or the text itself says null.
+---@type userdata
+xoj.json.NULL = nil
+
 ---What the plugin keeps between starts of Xournal++
 xoj.settings = {}
 
@@ -1538,13 +1545,35 @@ function Panel:value(id) end
 --- Example: process:cancel()
 function Process:cancel() end
 
+--- Says that nothing more comes: the input is closed once all which was written is in. Most programs finish their work
+--- then, and all they still write arrives. Does nothing for a program without keepInput, or one which has ended.
+--- 
+--- Example: process:closeInput()
+function Process:closeInput() end
+
 --- Asks the program and everything it started to end, and kills after 2 seconds what is left (Windows has no way to
 --- ask: only the input is closed). What they still write is thrown away, and no more lines are handed on. `onDone` is
 --- called, with `stopped = true`, once nothing of them is left and nothing holds the output; also for a program which
---- has ended by then. Calling it again, or after onDone, does nothing.
+--- has ended by then. Calling it again, or after onDone, does nothing. A script which starts a new program at once gets
+--- the onDone of the old one later: use cancel() then, or check which program it is.
 --- 
 --- Example: process:stop()
 function Process:stop() end
+
+--- Writes to the input of a program which was started with keepInput = true, after what was written before. It returns
+--- at once, also while the program is not reading: true says that the text is accepted, not that the program has read
+--- it. Add the line end yourself if the program reads lines. The programs are killed right after onUnload(): what is
+--- written there may not arrive any more.
+--- 
+--- nil, "closed": the program has ended or was stopped or cancelled, has closed its input, or closeInput() was called.
+--- That it closed its input may only show at a later call. nil, "full": more than 32 MiB would wait for the program;
+--- nothing of this text was taken. One text of more than 32 MiB is an error, and so is a process without keepInput.
+--- 
+--- @param text string
+--- @return boolean|nil, string|nil problem
+--- 
+--- Example: process:write("2 ^ 100\n")
+function Process:write(text) end
 
 --- Takes the settings off the page. The stored values stay. Does nothing if that was done before.
 --- 
@@ -1805,6 +1834,51 @@ function xoj.events.on(event, run) end
 --- Example: local stamp = xoj.image("stamp.png", { onReady = function(ok, why) print(ok, why) end })
 function xoj.image(name, opts?) end
 
+--- The value of a JSON text. Never an error for what is wrong with the text, as it comes from others: nil and what is
+--- wrong, with the place (the bytes are counted from 1).
+--- 
+--- An object gives a table, a list a table which xoj.json.list() has marked. null in an object is not there (so
+--- {"result":null} looks like {}); null in a list, or by itself, is xoj.json.NULL, which counts as true in an `if`:
+--- compare with it. Half of a surrogate pair, which JavaScript writes when it cuts a text, becomes U+FFFD. A number
+--- without fraction and exponent which fits into 64 bits is an integer, any other one a float, which keeps about 17
+--- digits. Refused are what JSON does not allow (also NaN and Infinity), text which is no UTF-8 (also one which begins
+--- with a byte order mark), two members of the same name, a number too large for a float, more than 128 levels, more
+--- than 32 MiB and more than 1,000,000 values.
+--- 
+--- @param text string
+--- @return any value, string|nil problem
+--- 
+--- Example:
+--- local message, problem = xoj.json.decode(line)
+--- if message == nil then xoj.toast(problem) end
+function xoj.json.decode(text) end
+
+--- The value as JSON, without line breaks: so one message is one line.
+--- 
+--- Possible are texts of valid UTF-8, finite numbers, true, false, xoj.json.NULL and tables of these. A table with the
+--- keys 1 to n is a list, one with texts as keys an object. An empty table is an object, {}; mark it with
+--- xoj.json.list() to write []. Metatables are not asked. A whole number stays one; a float is written with a fraction
+--- (7 / 1 gives 7.0). The members of an object come in the order of their names. A member which is nil is not there:
+--- to write "id":null, set it to xoj.json.NULL.
+--- 
+--- An error for anything else: a function, a text which is no UTF-8, NaN or infinity, a list with gaps, a table which
+--- contains itself, more than 128 levels, more than 32 MiB, more than 1,000,000 values. What it writes, decode() reads.
+--- 
+--- @param value any
+--- @return string
+--- 
+--- Example: process:write(xoj.json.encode{ type = "question", text = "Why?" } .. "\n")
+function xoj.json.encode(value) end
+
+--- Marks the table as a list and gives it back: so an empty one is written as [] and not as {}. A table with another
+--- metatable is an error.
+--- 
+--- @param list table|nil a new one if none is given
+--- @return table
+--- 
+--- Example: xoj.json.encode{ tools = xoj.json.list{} }  -- {"tools":[]}
+function xoj.json.list(list) end
+
 --- Adds a panel: a tab of the sidebar. What it shows is given with panel:setContent(), or for a
 --- list alone with panel:setRows(), as often as something changes. A plugin has at most 4 panels.
 --- 
@@ -1873,15 +1947,23 @@ function xoj.plugin.reload() end
 
 --- Starts a program and lets it run beside the application. No shell is involved: every entry of `argv` reaches the
 --- program as it is. The program is looked for as a shell would, in PATH. It is killed, and everything it started with
---- it, when the plugin ends (switched off, loaded again, the application closed), so one which onUnload() starts does
---- not get far. A plugin can run 8 programs at once.
+--- it, when the plugin ends (switched off, loaded again, the application closed), right after onUnload(): a program
+--- which is started there does not get far, and what is written there may not arrive. A plugin can run 8 programs at
+--- once.
 --- 
---- @param opts {argv:string[], input:string, cwd:string, onDone:function, onLine:function, onOutput:function,
----   onErrorLine:function}
+--- @param opts {argv:string[], input:string, keepInput:boolean, env:table, cwd:string, onDone:function, onLine:function,
+---   onOutput:function, onErrorLine:function}
 ---   only `argv` is needed. An option which does not exist is an error
 ---  - argv: the program and its arguments
 ---  - input: written to the program's input, which is closed then. Without it the input is empty. A program which does
 ---    not read it is no problem
+---  - keepInput: true leaves the input open for process:write(), after `input` if that is given. The program then waits
+---    for more until process:closeInput(), and is closed when the program ends
+---  - env: variables which the program gets beside those of Xournal++, such as { LANG = "C", DEBUG = false }; false
+---    takes one away. The program itself is looked for in the PATH of Xournal++, also when env gives another one. Put
+---    a key here and never into `argv`, which every user of the computer can read. Names which load code into the
+---    program are an error: LD_PRELOAD, LD_AUDIT, LD_LIBRARY_PATH and all which begin with DYLD_ (more may be refused
+---    later). On Windows capitals do not count in names, so do not give two which differ only in them
 ---  - cwd: the working folder. A relative one is in the folder of the plugin, which is the default
 ---  - onLine: function(line, cut), called for each line of the output as soon as it is complete, without its end (\n,
 ---    \r\n or \r). What is left at the end without one is a line too. A line of more than 4 MiB gives its first 4 MiB,
@@ -1907,9 +1989,16 @@ function xoj.plugin.reload() end
 --- a row the program is stopped, as with process:stop().
 --- 
 --- Most programs keep their output back in blocks while nobody sits at a terminal. If nothing arrives, tell the program
---- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program.
+--- to write at once: `python3 -u`, `flush=True`, `stdbuf -oL`, an option of the program. If it reads lines, see that
+--- each write() ends with "\n": without it both wait for the other.
 --- 
---- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error.
+--- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error. On Windows
+--- a .bat or .cmd file is run by cmd.exe, which reads the arguments again: one with " % ! ^ & | < > or a line break
+--- is an error for such a program. Give such text to it through its input. A batch file also splits an argument without
+--- a space at , ; and =.
+--- 
+--- What a user wrote, or a PDF, goes through `input` or write() and not into `argv`: there a text which begins with "-"
+--- is taken for an option.
 --- 
 --- Example:
 --- local process = xoj.process.run{ argv = { "ping", "-c", "3", "example.org" },
