@@ -207,4 +207,32 @@ TEST_F(LayoutScrollClampGtkTest, thePageSeenMostIsTheCurrentOne) {
     EXPECT_EQ(control->getCurrentPageNo(), 1U);
 }
 
+/// Passing page 0 to updateZoomFitValue() computes fit-width for page 0, not for the current page.
+TEST_F(LayoutScrollClampGtkTest, updateZoomFitValueForPageZeroUsesPageZero) {
+    XournalView* xournal = window->getXournal();
+    ZoomControl* zoom = control->getZoomControl();
+    zoom->setZoomFitMode(false);
+    zoom->setZoom100Value(1);
+    control->getPageBackgroundChangeController()->insertNewPage(1, true);
+    auto* doc = control->getDocument();
+    ASSERT_EQ(doc->getPageCount(), 2U);
+    control->getPageController().setPageSize({doc->getPage(0)}, {1000, 600});
+    control->getPageController().setPageSize({doc->getPage(1)}, {400, 600});
+    pump();
+
+    xournal->scrollTo(1);
+    pump();
+    ASSERT_EQ(xournal->getCurrentPage(), 1U);
+
+    ASSERT_TRUE(zoom->updateZoomFitValue(1));
+    const double fitPage1 = zoom->getZoomFitValue();
+    ASSERT_TRUE(zoom->updateZoomFitValue(0));
+    const double fitPage0 = zoom->getZoomFitValue();
+    EXPECT_LT(fitPage0, fitPage1 * 0.7) << "page 0 is much wider than page 1";
+
+    // Without an argument, it uses the current page (page 1)
+    ASSERT_TRUE(zoom->updateZoomFitValue());
+    EXPECT_DOUBLE_EQ(zoom->getZoomFitValue(), fitPage1);
+}
+
 }  // namespace

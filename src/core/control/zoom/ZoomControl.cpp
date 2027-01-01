@@ -378,7 +378,7 @@ void ZoomControl::setZoom100Value(double zoom100Val) {
 }
 
 auto ZoomControl::updateZoomFitValue(size_t pageNo) -> bool {
-    if (pageNo == 0) {
+    if (pageNo == npos) {
         pageNo = view->getCurrentPage();
     }
     XojPageView* page = view->getViewFor(pageNo);
