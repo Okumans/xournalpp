@@ -42,6 +42,9 @@ public:
     }
     void cancel() override {
         ++cancelled;
+        if (atCancel) {
+            atCancel();
+        }
         if (done && notebookAtCancel) {
             finish(3);
         } else if (done && answersCancel) {
@@ -68,6 +71,7 @@ public:
     const std::vector<std::string> extensions;
     const std::string name;
     std::function<void()> atOnce;  ///< Called by start()
+    std::function<void()> atCancel;  ///< Called by cancel()
     bool answersCancel = true;
     bool notebookAtCancel = false;  ///< A fault of the format: it has nothing to deliver any more
     std::vector<fs::path> started;

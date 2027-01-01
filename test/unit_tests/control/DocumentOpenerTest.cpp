@@ -6,6 +6,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -65,7 +66,12 @@ public:
         return [q = asked.back()] { q->isOpen = false; };
     }
     void showError(const std::string& message) override { errors.push_back(message); }
-    void showMarkup(const std::string& message, GtkMessageType) override { errors.push_back(message); }
+    void showMarkup(const std::string& message, GtkMessageType) override {
+        errors.push_back(message);
+        if (onMarkup) {
+            onMarkup();
+        }
+    }
     void chooseFileToOpen(const std::vector<xoj::importing::ImportFileType>&,
                           std::function<void(fs::path)> callback) override {
         openChooser = std::move(callback);
@@ -83,7 +89,12 @@ public:
     }
 
     std::vector<std::shared_ptr<Question>> asked;
+    size_t countOpen() const {
+        return static_cast<size_t>(std::ranges::count_if(asked, [](const auto& q) { return q->isOpen; }));
+    }
+
     std::vector<std::string> errors;
+    std::function<void()> onMarkup;
     std::function<void(fs::path)> openChooser;
     xoj::util::move_only_function<void(std::optional<fs::path>)> saveChooser;
 };
@@ -109,7 +120,7 @@ protected:
                 DocumentSaver::Host{[] {}, [](auto, auto, auto) {}, [] {}, [](const fs::path&) {}, [] {}});
         closer = std::make_unique<DocumentCloser>(doc, undoRedo, *saver, *autosave, dialogs,
                                                   DocumentCloser::Host{[this] { return blocked; }, [] {}, [] {}, [] {},
-                                                                       [] {}, [this] { ++askedWhileBlocked; }});
+                                                                       [] {}, [this](auto...) { ++askedWhileBlocked; }});
         replacer = std::make_unique<DocumentReplacer>(
                 doc, handler, *settings, zoom, *closer,
                 DocumentReplacer::Host{[] { return false; }, [](size_t) {}, [] {}, [](const Document&) {}, [] {}});
@@ -120,7 +131,8 @@ protected:
         registration = registry.add(format);
         opener = std::make_unique<DocumentOpener>(
                 registry, notebooks, *closer, *replacer, dialogs,
-                DocumentOpener::Host{[](bool) {}, [](const fs::path&) {}, [](const fs::path&) {}, {}});
+                DocumentOpener::Host{[](bool) {}, [](const fs::path&) {},
+                                     [this](const fs::path& file) { heardOfOpened.push_back(file); }, {}});
     }
     void TearDown() override {
         pump();
@@ -174,6 +186,7 @@ protected:
     std::unique_ptr<DocumentOpener> opener;
     bool blocked = false;
     int askedWhileBlocked = 0;
+    std::vector<fs::path> heardOfOpened;  ///< By the host: notebooks only
 };
 
 /// The system ends the program, and does not wait for anything else
@@ -291,6 +304,71 @@ TEST_F(DocumentOpenerTest, whatHasWaitedForAJobAsksAboutWhatWasDrawnMeanwhile) {
     EXPECT_EQ(pageWidth(), 100);
 }
 
+/// Also of one which was to replace the document by force
+TEST_F(DocumentOpenerTest, forceDoesNotCountForWhatWasDrawnDuringAJob) {
+    blocked = true;
+    std::vector<bool> opened;
+    opener->openFile(write("lab.md"), hearInto(opened), -1, true);
+    change();
+    format->atOnce = [this] { finish(150); };
+    blocked = false;
+    closer->runWaitingCloses();
+    pump();
+    ASSERT_EQ(dialogs.countOpen(), 1U);
+    EXPECT_EQ(pageWidth(), 100);
+    dialogs.answer(0, CANCEL);
+    EXPECT_EQ(opened, std::vector{false});
+
+    // It counts as long as nothing could be drawn
+    opener->openFile(dir / "lab.md", hearInto(opened), -1, true);
+    EXPECT_EQ(opened, (std::vector{false, true}));
+    EXPECT_EQ(pageWidth(), 150);
+}
+
+/// Whoever hears of the end of the import is the newest
+TEST_F(DocumentOpenerTest, whatBeginsAtTheEndOfAnImportIsNotOverlaid) {
+    const auto other = std::make_shared<MadeUpFormat>("other");
+    const auto otherRegistration = registry.add(other);
+    change();
+    std::vector<bool> second, third;
+    const std::function<void()> ways[] = {
+            [&] { opener->newFile(); },
+            [&] { opener->openFileWithoutSavingTheCurrentDocument({}, false, -1, hearInto(third)); }};
+    for (const auto& comeBetween: ways) {
+        second.clear();
+        opener->openFile(write("one.md"), [&](bool) { opener->openFile(write("two.md"), hearInto(second)); });
+        ASSERT_EQ(dialogs.countOpen(), 1U);
+        comeBetween();
+        pump();
+        ASSERT_EQ(dialogs.countOpen(), 1U);
+        EXPECT_EQ(dialogs.asked.back()->text, "Open two.md with");
+        EXPECT_TRUE(second.empty());
+        opener->cancelImport();
+        pump();
+        EXPECT_EQ(second, std::vector{false});
+        EXPECT_EQ(pageWidth(), 100);
+    }
+    EXPECT_EQ(third, std::vector{false});
+}
+
+TEST_F(DocumentOpenerTest, theHostHearsOnlyOfWhatIsStillTheNewest) {
+    // With an error, which is shown once it is open
+    std::ofstream(dir / "one.xopp") << R"(<?xml version="1.0"?><xournal creator="t" fileversion="4">)"
+                                       R"(<page width="150" height="100"><background type="pixmap" domain="absolute" filename="/nowhere.png"/><layer/></page>)"
+                                       R"(</xournal>)";
+    opener->openFile(dir / "one.xopp");
+    ASSERT_EQ(dialogs.errors.size(), 1U);
+    EXPECT_EQ(heardOfOpened, std::vector{dir / "one.xopp"});
+
+    heardOfOpened.clear();
+    dialogs.onMarkup = [this] { opener->openFile(write("lab.md")); };
+    std::vector<bool> opened;
+    opener->openFile(dir / "one.xopp", hearInto(opened));
+    EXPECT_EQ(opened, std::vector{true});
+    EXPECT_TRUE(heardOfOpened.empty());
+    EXPECT_EQ(opener->getImportedFile(), dir / "lab.md");
+}
+
 TEST_F(DocumentOpenerTest, theAnswerToAQuestionWhichWasTakenAwayMeansNothing) {
     change();
     std::vector<bool> first, second;
@@ -374,6 +452,38 @@ TEST_F(DocumentOpenerTest, whatIsNotUrgentWaitsForOpeningsAndQuestions) {
     EXPECT_EQ(ran, 4);
 }
 
+TEST_F(DocumentOpenerTest, theEndOfARequestLetsWaitingOnesRun) {
+    int ran = 0;
+    const int owner = 0;
+    change();
+    closer->close([](bool) {}, false, true, false, &owner);
+    opener->runWhenIdle([&ran] { ++ran; });
+    closer->withdraw(&owner);
+    pump();
+    EXPECT_EQ(ran, 1);
+
+    opener->openFile(write("lab.md"));
+    pump();  // Its request to wait for jobs is over
+    opener->runWhenIdle([&ran] { ++ran; });
+    format->finish(xoj::importing::ImportFailure{"Line 3"});
+    pump();
+    EXPECT_EQ(ran, 2);
+}
+
+TEST_F(DocumentOpenerTest, nothingBeginsOnceTheProgramEnds) {
+    int ran = 0;
+    opener->openFile(write("lab.md"));
+    opener->runWhenIdle([this] { closer->stop(); });
+    opener->runWhenIdle([&ran] { ++ran; });
+    opener->cancelImport();
+    pump();
+    EXPECT_TRUE(closer->isStopped());
+    EXPECT_EQ(ran, 0);
+    opener->runWhenIdle([&ran] { ++ran; });
+    pump();
+    EXPECT_EQ(ran, 0);
+}
+
 /// Clocks of file systems are coarse
 TEST_F(DocumentOpenerTest, aFileOfAnotherSizeHasChangedWhateverItsTime) {
     change();
@@ -443,6 +553,53 @@ TEST_F(DocumentOpenerLifetimeTest, whoHearsThatItIsOpenMayEndTheOpener) {
     finish(150, [this] { opener.reset(); });
     EXPECT_FALSE(opener);
     EXPECT_EQ(pageWidth(), 150);
+}
+
+TEST_F(DocumentOpenerLifetimeTest, whatWaitedMayEndTheOpener) {
+    opener->openFile(write("lab.md"));
+    int ran = 0;
+    opener->runWhenIdle([this] { opener.reset(); });
+    opener->runWhenIdle([&ran] { ++ran; });
+    opener->cancelImport();
+    pump();
+    EXPECT_FALSE(opener);
+    EXPECT_EQ(ran, 0);
+}
+
+TEST_F(DocumentOpenerLifetimeTest, theEndOfAnImportMayEndTheOpenerBeforeANewFile) {
+    opener->openFile(write("lab.md"), [this](bool) { opener.reset(); });
+    opener->newFile();
+    pump();
+    EXPECT_FALSE(opener);
+    EXPECT_EQ(doc.getPageCount(), 1U);
+}
+
+TEST_F(DocumentOpenerLifetimeTest, theEndOfAnImportMayEndTheOpenerBeforeAnEmptyOne) {
+    std::vector<bool> heard;
+    opener->openFile(write("lab.md"), [this](bool) { opener.reset(); });
+    opener->openFileWithoutSavingTheCurrentDocument({}, false, -1, hearInto(heard));
+    pump();
+    EXPECT_FALSE(opener);
+    EXPECT_EQ(heard, std::vector{false});
+}
+
+TEST_F(DocumentOpenerLifetimeTest, theEndOfAnImportMayEndTheRecovery) {
+    auto recovery = std::make_unique<WorkRecovery>(
+            *closer, *opener, *autosave, dialogs, [] { return true; }, dir / "records");
+    opener->openFile(write("lab.md"), [&recovery](bool) { recovery.reset(); });
+    bool hasRun = false;
+    recovery->restoreWork(RestoredWork{{write("left.xopp")}, {}, std::nullopt}, [&](RestoredWork*) { hasRun = true; });
+    pump();
+    EXPECT_FALSE(recovery);
+    EXPECT_FALSE(hasRun);
+}
+
+TEST_F(DocumentOpenerLifetimeTest, aFormatMayEndTheOpenerWhenItIsCancelled) {
+    format->atCancel = [this] { opener.reset(); };
+    opener->openFile(write("lab.md"));
+    opener->cancelImport();
+    pump();
+    EXPECT_FALSE(opener);
 }
 
 }  // namespace

@@ -120,7 +120,7 @@ protected:
                 doc, undoRedo, *saver, *autosave, dialogs,
                 DocumentCloser::Host{[this] { return blocked; }, [this] { log += "end "; }, [this] { log += "leave "; },
                                      [this] { log += "before "; }, [this] { log += "after "; },
-                                     [this] { ++askedWhileBlocked; }, [this] { ++toldThatNobodyWaits; }});
+                                     [this](auto...) { ++askedWhileBlocked; }, [this] { ++toldThatNobodyWaits; }});
     }
     void TearDown() override {
         closer.reset();
@@ -211,6 +211,7 @@ TEST_F(DocumentFilesTest, savingBeforeClosingAsksAgainIfSomethingChangedMeanwhil
     auto job = std::move(jobs.front());
     jobs.clear();
     job.callback(true);
+    pump();
     EXPECT_FALSE(closed);
     ASSERT_EQ(dialogs.questions.size(), 1U);
 
@@ -222,6 +223,7 @@ TEST_F(DocumentFilesTest, savingBeforeClosingAsksAgainIfSomethingChangedMeanwhil
     close();
     dialogs.answer(SAVE);
     finishJob(true);
+    pump();
     EXPECT_EQ(closed, true);
     EXPECT_EQ(doc.getPageCount(), 0U);
 }
@@ -454,6 +456,36 @@ TEST_F(DocumentFilesTest, afterItsSaveACloseWaitsForNothingButOtherJobs) {
     }
 }
 
+/// An export, which fails right after the save: closing would hide its message
+TEST_F(DocumentFilesTest, aFailedJobCallsOffWhatIsToFollowASave) {
+    std::ofstream(dir / "own.xopp") << "old";
+    doc.setFilepath(dir / "own.xopp");
+    change();
+    close();
+    dialogs.answer(SAVE);
+    blocked = true;
+    finishJob(true);
+    EXPECT_FALSE(closed);
+    closer->cancelWaitingCloses();
+    EXPECT_EQ(closed, false);
+    blocked = false;
+    closer->runWaitingCloses();
+    pump();
+    EXPECT_EQ(closed, false);
+    EXPECT_EQ(doc.getPageCount(), 1U);
+}
+
+/// However it ends
+TEST_F(DocumentFilesTest, theLastWhichWaitsTakesTheQuestionAboutTheJobAlong) {
+    blocked = true;
+    close();
+    const int told = toldThatNobodyWaits;
+    closer->cancelWaitingCloses();
+    EXPECT_EQ(closed, false);
+    pump();
+    EXPECT_EQ(toldThatNobodyWaits, told + 1);
+}
+
 /// Another document has come while the save ran, and has changes of its own
 TEST_F(DocumentFilesTest, aSaveCountsOnlyForTheDocumentItWasOf) {
     std::ofstream(dir / "own.xopp") << "old";
@@ -468,6 +500,7 @@ TEST_F(DocumentFilesTest, aSaveCountsOnlyForTheDocumentItWasOf) {
     auto job = std::move(jobs.front());
     jobs.clear();
     job.callback(true);
+    pump();
     EXPECT_FALSE(closed);
     EXPECT_EQ(doc.getPageCount(), 1U);
     ASSERT_EQ(dialogs.questions.size(), 1U);
