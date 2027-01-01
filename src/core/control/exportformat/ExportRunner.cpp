@@ -1,5 +1,6 @@
 #include "ExportRunner.h"
 
+#include <algorithm>     // for clamp
 #include <optional>      // for optional
 #include <system_error>  // for error_code
 #include <utility>       // for move, exchange
@@ -96,9 +97,36 @@ ExportRunner::ExportRunner(Control& control): control(control) {
     });
 }
 
-ExportRunner::~ExportRunner() { dismissCloseQuestion(); }
+ExportRunner::~ExportRunner() {
+    dismissCloseQuestion();
+    if (cancelClicked != 0) {
+        if (MainWindow* win = control.getWindow()) {
+            g_signal_handler_disconnect(win->get("btCancelExport"), std::exchange(cancelClicked, 0));
+        }
+    }
+}
+
+bool ExportRunner::canStart(const std::shared_ptr<const ExportFormat>& format) {
+    if (running) {
+        XojMsgBox::showErrorToUser(
+                control.getGtkWindow(),
+                FS(_F("\"{1}\" is still being written. Export again once it is done.") %
+                   Util::toDisplayName(running->target.filename())));
+        return false;
+    }
+    if (!format || formats.find(format->getId()) != format) {
+        XojMsgBox::showErrorToUser(
+                control.getGtkWindow(),
+                FS(_F("{1} is not there any more.") % (format ? format->getName() : _("This format"))));
+        return false;
+    }
+    return true;
+}
 
 void ExportRunner::askAndStart(fs::path target, std::unique_ptr<ExportParameters> parameters) {
+    if (!canStart(parameters->format)) {
+        return;
+    }
     // What is exported is what there is now, however long the question below takes to answer
     OutputSource source = control.handToOutput();
     const auto files = parameters->format->getOutputFiles(source, target, *parameters);
@@ -112,26 +140,18 @@ void ExportRunner::askAndStart(fs::path target, std::unique_ptr<ExportParameters
 
 void ExportRunner::start(OutputSource source, fs::path target, std::unique_ptr<ExportParameters> parameters) {
     const std::shared_ptr<const ExportFormat> format = parameters->format;
-    if (running) {
-        XojMsgBox::showErrorToUser(
-                control.getGtkWindow(),
-                FS(_F("\"{1}\" is still being written. Export again once it is done.") %
-                   Util::toDisplayName(running->target.filename())));
-        return;
-    }
-    if (formats.find(format->getId()) != format) {
-        XojMsgBox::showErrorToUser(control.getGtkWindow(),
-                                   FS(_F("{1} is not there any more.") % format->getName()));
+    if (!canStart(format)) {
         return;
     }
 
+    const uint64_t seq = ++exportSeq;
     const bool countsPages = format->getCapabilities().pageRanges;
     const auto files = format->getOutputFiles(source, target, *parameters);
     label = FS(_F("Exporting \"{1}\"") % Util::toDisplayName(target.filename()));
     ExportTask::Listener listener;
-    listener.progress = [this, alive = control.getAliveToken(), countsPages](size_t state, size_t maximum) {
-        alive.post([this, state, maximum = countsPages ? maximum : 0, all = maximum]() {
-            showState(state, maximum ? maximum : all);
+    listener.progress = [this, alive = control.getAliveToken(), seq, countsPages](size_t state, size_t maximum) {
+        alive.post([this, seq, state, maximum = countsPages ? maximum : 0, all = maximum]() {
+            showState(seq, state, maximum ? maximum : all);
         });
     };
     listener.finished = [this, files](std::string error) {
@@ -174,13 +194,13 @@ void ExportRunner::cancel() {
     task->cancel();
 }
 
-void ExportRunner::showState(size_t state, size_t maximum) {
+void ExportRunner::showState(uint64_t seq, size_t state, size_t maximum) {
     MainWindow* win = control.getWindow();
-    if (!running || !win || maximum == 0) {
+    if (!running || seq != exportSeq || !win || maximum == 0) {
         return;
     }
-    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(win->get("pgState")),
-                                  static_cast<double>(state) / static_cast<double>(maximum));
+    const double fraction = std::clamp(static_cast<double>(state) / static_cast<double>(maximum), 0.0, 1.0);
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(win->get("pgState")), fraction);
     // A format which counts pages says which one it is at
     if (running->parameters->format->getCapabilities().pageRanges) {
         gtk_label_set_text(GTK_LABEL(win->get("lbState")),

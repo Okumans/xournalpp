@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include <memory>  // for unique_ptr, shared_ptr
+#include <cstdint>  // for uint64_t
+#include <memory>   // for unique_ptr, shared_ptr
 #include <set>     // for set
 #include <string>  // for string
 
@@ -63,14 +64,16 @@ public:
     void askAboutClose();
 
 private:
+    bool canStart(const std::shared_ptr<const ExportFormat>& format);
     void finished(const std::string& error);
-    void showState(size_t state, size_t maximum);
+    void showState(uint64_t seq, size_t state, size_t maximum);
     void dismissCloseQuestion();
 
     Control& control;
     ExportFormatRegistry formats;
 
     std::shared_ptr<ExportTask> running;
+    uint64_t exportSeq = 0;            ///< Guards against progress posted by an earlier export
     std::string label;                 ///< Of the running export in the status bar
     GtkWindow* question = nullptr;     ///< Of askAboutClose(), while it is open
     unsigned long cancelClicked = 0;   ///< The handler of the Cancel button

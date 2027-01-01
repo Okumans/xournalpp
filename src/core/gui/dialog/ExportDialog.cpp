@@ -203,6 +203,7 @@ void ExportDialog::showFormat() {
     }
     auto fields = format.getOptions();
     if (fields.empty()) {
+        this->formFormat.clear();
         return;
     }
     this->formFormat = format.getId();
@@ -216,11 +217,16 @@ void ExportDialog::showFormat() {
         }
     }
     this->form = std::make_unique<xoj::form::Form>(std::move(fields), this->lastValues[this->formFormat]);
+    this->form->setListener({.submitted = [this] {
+        if (gtk_widget_get_sensitive(this->builder.get("btOk"))) {
+            onSuccessCallback(this);
+        }
+    }});
     this->formGroup = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     // Under "Options" with the rows of the app, where the format has any of those
     const auto capabilities = format.getCapabilities();
     if (!capabilities.background && !capabilities.imageQuality && !capabilities.progressiveLayers &&
-        !capabilities.pdfBackend) {
+        !(capabilities.pdfBackend && this->hasPdfBackground)) {
         adw_preferences_group_set_title(this->formGroup, _("Options"));
     }
     this->form->addTo(this->formGroup);

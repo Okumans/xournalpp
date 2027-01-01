@@ -20,7 +20,7 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
-#include "control/ExportStart.h"
+#include "ExportStart.h"
 #include "control/ExportHelper.h"
 #include "control/RecentManager.h"
 #include "control/exportformat/ExportFormat.h"

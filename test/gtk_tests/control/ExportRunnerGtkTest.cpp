@@ -80,8 +80,10 @@ xoj::form::FormField field(const char* kind, const char* id, const char* label) 
 /// As a format of a plugin: works in the main loop, and ends when the test says so
 class ScriptedFormat: public ExportFormat {
 public:
-    const char* getId() const override { return "test/scripted"; }
-    const char* getName() const override { return "Scripted"; }
+    explicit ScriptedFormat(std::string id = "test/scripted", std::string name = "Scripted"):
+            id(std::move(id)), name(std::move(name)) {}
+    const char* getId() const override { return id.c_str(); }
+    const char* getName() const override { return name.c_str(); }
     const xoj::FileType& getFileType() const override {
         static constexpr xoj::FileType type = {"txt", "text/plain", "Text files"};
         return type;
@@ -90,7 +92,12 @@ public:
         return {.pageRanges = true, .background = false};
     }
     std::string getDescription() const override { return "Words <only>"; }
-    std::vector<xoj::form::FormField> getOptions() const override { return {field("switch", "line", "A line")}; }
+    std::vector<xoj::form::FormField> getOptions() const override {
+        if (!customOptions.empty()) {
+            return customOptions;
+        }
+        return {field("switch", "line", "A line")};
+    }
     bool suggestsUnusedName() const override { return true; }
     std::string run(Control*, const OutputSource&, const fs::path&, const ExportParameters&,
                     ProgressListener&) const override {
@@ -104,6 +111,9 @@ public:
         });
     }
 
+    std::string id;
+    std::string name;
+    std::vector<xoj::form::FormField> customOptions;
     mutable std::shared_ptr<ExportTask> task;
     mutable int cancels = 0;
 };
@@ -403,6 +413,145 @@ TEST_F(ExportRunnerGtk, theDialogShowsTheFieldsOfAFormatAndRemembersThem) {
     EXPECT_TRUE(adw_switch_row_get_active(ADW_SWITCH_ROW(switchRow(dialog->getWindow())))) << "not remembered";
     gtk_window_destroy(dialog->getWindow());
     pump();
+}
+
+TEST_F(ExportRunnerGtk, theDialogKeepsItsOwnListWhenAFormatGoesAway) {
+    addFormat();
+    auto second = std::make_shared<ScriptedFormat>("test/second", "Second");
+    auto secondReg = exports().getFormats().add(second);
+    const auto firstRow = static_cast<guint>(exports().getFormats().getFormats().size() - 2);
+    const auto secondRow = firstRow + 1;
+
+    const auto find = [](GtkWidget* root, const auto& self, const char* name) -> GtkWidget* {
+        if (GTK_IS_BUILDABLE(root) && g_strcmp0(gtk_buildable_get_buildable_id(GTK_BUILDABLE(root)), name) == 0) {
+            return root;
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            if (GtkWidget* found = self(c, self, name)) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+
+    // Removing the first format while the dialog is open must not shift the row of the second format
+    std::unique_ptr<ExportParameters> pickedSecond;
+    {
+        xoj::popup::ExportDialog dialog(
+                control->getGladeSearchPath(), exports().getFormats(), 1, 3, false,
+                [&](std::unique_ptr<ExportParameters> p) { pickedSecond = std::move(p); }, control->getDocument(),
+                control->getSettings());
+        registration.reset();
+        GtkWindow* win = dialog.getWindow();
+        adw_combo_row_set_selected(ADW_COMBO_ROW(find(GTK_WIDGET(win), find, "cbtExportFormat")), secondRow);
+        gtk_window_present(win);
+        pump();
+        g_signal_emit_by_name(find(GTK_WIDGET(win), find, "btOk"), "clicked");
+        pump();
+    }
+    ASSERT_TRUE(pickedSecond);
+    EXPECT_EQ(pickedSecond->format, second);
+
+    // Selecting a format that was removed while the dialog was open still identifies it, and askAndStart refuses it
+    // without asking an overwrite question
+    std::unique_ptr<ExportParameters> pickedGone;
+    {
+        xoj::popup::ExportDialog dialog(
+                control->getGladeSearchPath(), exports().getFormats(), 1, 3, false,
+                [&](std::unique_ptr<ExportParameters> p) { pickedGone = std::move(p); }, control->getDocument(),
+                control->getSettings());
+        secondReg.reset();
+        GtkWindow* win = dialog.getWindow();
+        adw_combo_row_set_selected(ADW_COMBO_ROW(find(GTK_WIDGET(win), find, "cbtExportFormat")), firstRow);
+        gtk_window_present(win);
+        pump();
+        g_signal_emit_by_name(find(GTK_WIDGET(win), find, "btOk"), "clicked");
+        pump();
+    }
+    ASSERT_TRUE(pickedGone);
+    EXPECT_EQ(pickedGone->format, second);
+
+    const fs::path sourceFile = dir / "origin.txt";
+    std::ofstream(sourceFile) << "keep";
+    control->getDocument()->setMadeFrom(sourceFile);
+    exports().askAndStart(sourceFile, std::move(pickedGone));
+    EXPECT_NE(takeDialog().find("Second is not there any more."), std::string::npos);
+    EXPECT_EQ(content(sourceFile), "keep");
+}
+
+TEST_F(ExportRunnerGtk, theDialogRefusesInvalidFormatOptions) {
+    xoj::form::FormField checked = field("text", "prefix", "Prefix");
+    checked.check = [](const xoj::json::Value& value, const xoj::json::Object&) -> std::string {
+        const auto* text = std::get_if<std::string>(&value.data);
+        return (!text || text->empty()) ? "Give a prefix." : "";
+    };
+    format->customOptions = {std::move(checked)};
+    addFormat();
+    const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
+
+    const auto find = [](GtkWidget* root, const auto& self, const std::function<bool(GtkWidget*)>& is) -> GtkWidget* {
+        if (is(root)) {
+            return root;
+        }
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            if (GtkWidget* found = self(c, self, is)) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+    const auto named = [&](GtkWindow* win, const char* name) {
+        return find(GTK_WIDGET(win), find, [name](GtkWidget* w) {
+            return GTK_IS_BUILDABLE(w) && g_strcmp0(gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)), name) == 0;
+        });
+    };
+
+    std::unique_ptr<ExportParameters> result;
+    {
+        xoj::popup::ExportDialog dialog(
+                control->getGladeSearchPath(), exports().getFormats(), 1, 3, false,
+                [&](std::unique_ptr<ExportParameters> p) { result = std::move(p); }, control->getDocument(),
+                control->getSettings());
+        GtkWindow* win = dialog.getWindow();
+        adw_combo_row_set_selected(ADW_COMBO_ROW(named(win, "cbtExportFormat")), row);
+        gtk_window_present(win);
+        pump();
+        g_signal_emit_by_name(named(win, "btOk"), "clicked");
+        pump();
+        EXPECT_EQ(result, nullptr) << "accepted an empty required option";
+
+        GtkWidget* entry = find(GTK_WIDGET(win), find, [](GtkWidget* w) {
+            return ADW_IS_ENTRY_ROW(w) &&
+                   std::string(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w))) == "Prefix";
+        });
+        ASSERT_NE(entry, nullptr);
+        gtk_editable_set_text(GTK_EDITABLE(entry), "ch1");
+        g_signal_emit_by_name(named(win, "btOk"), "clicked");
+        pump();
+    }
+    ASSERT_TRUE(result);
+    const auto* value = xoj::json::find(result->options, "prefix");
+    ASSERT_NE(value, nullptr);
+    EXPECT_EQ(std::get<std::string>(value->data), "ch1");
+}
+
+TEST_F(ExportRunnerGtk, staleProgressDoesNotOverwriteANewExport) {
+    addFormat();
+    startScripted("first.txt");
+    format->task->setMaximumState(4);
+    format->task->setCurrentState(5);  // Beyond maximum: clamped, and queued for the main loop
+    format->task->finish({});
+    format->task.reset();
+
+    startScripted("second.txt");
+    pump();
+    EXPECT_STREQ(barText(), "Exporting \"second.txt\"");
+    EXPECT_NEAR(gtk_progress_bar_get_fraction(GTK_PROGRESS_BAR(byId("pgState"))), 0.0, 1e-9);
+
+    format->task->setMaximumState(2);
+    format->task->setCurrentState(5);  // Clamped to 1.0
+    pump();
+    EXPECT_NEAR(gtk_progress_bar_get_fraction(GTK_PROGRESS_BAR(byId("pgState"))), 1.0, 1e-9);
 }
 
 }  // namespace

@@ -224,11 +224,13 @@ TEST_F(PdfOpsGtkTest, ImportPdfPagesDialogSyncsRangeAndGridAndClosesMidRender) {
 }
 
 TEST_F(PdfOpsGtkTest, ExportDialogThreeWaySyncPreselectionAndFormatSensitivity) {
+    const xoj::exporting::ExportFormatRegistry formats;
     std::unique_ptr<ExportParameters> outParams;
     {
         xoj::popup::ExportDialog dlg(
-                gladePath.get(), 2, 5, false, [&](std::unique_ptr<ExportParameters> p) { outParams = std::move(p); },
-                nullptr, nullptr, std::vector<size_t>{1, 3, 4});
+                gladePath.get(), formats, 2, 5, false,
+                [&](std::unique_ptr<ExportParameters> p) { outParams = std::move(p); }, nullptr, nullptr,
+                std::vector<size_t>{1, 3, 4});
         const DialogWidgets ui{dlg.getWindow()};
         const char* grid = "exportFlowBox";
         EXPECT_TRUE(gtk_widget_get_visible(ui.get("exportPagePickerPane")));
@@ -279,8 +281,9 @@ TEST_F(PdfOpsGtkTest, ExportDialogThreeWaySyncPreselectionAndFormatSensitivity) 
 
 /// What is exported is the range as typed, not the selection of the thumbnails
 TEST_F(PdfOpsGtkTest, ExportDialogExportsTheRangeAsTyped) {
+    const xoj::exporting::ExportFormatRegistry formats;
     std::unique_ptr<ExportParameters> outParams;
-    xoj::popup::ExportDialog dlg(gladePath.get(), 1, 5, false,
+    xoj::popup::ExportDialog dlg(gladePath.get(), formats, 1, 5, false,
                                  [&](std::unique_ptr<ExportParameters> p) { outParams = std::move(p); });
     const DialogWidgets ui{dlg.getWindow()};
     gtk_window_present(dlg.getWindow());
@@ -345,8 +348,9 @@ TEST_F(PdfOpsGtkTest, PdfBackgroundPickerClosesCleanly) {
 }
 
 TEST_F(PdfOpsGtkTest, ExportDialogScrollsToTheFirstSelectedPage) {
+    const xoj::exporting::ExportFormatRegistry formats;
     xoj::popup::ExportDialog dlg(
-            gladePath.get(), 1, 60, false, [](std::unique_ptr<ExportParameters>) {}, nullptr, nullptr,
+            gladePath.get(), formats, 1, 60, false, [](std::unique_ptr<ExportParameters>) {}, nullptr, nullptr,
             std::vector<size_t>{47, 45});
     const DialogWidgets ui{dlg.getWindow()};
     gtk_window_present(dlg.getWindow());
@@ -370,7 +374,8 @@ TEST_F(PdfOpsGtkTest, ExportDialogScrollsToTheFirstSelectedPage) {
 }
 
 TEST_F(PdfOpsGtkTest, ExportDialogHidesPickerForSinglePageDocument) {
-    xoj::popup::ExportDialog dlg(gladePath.get(), 1, 1, false, [](std::unique_ptr<ExportParameters>) {});
+    const xoj::exporting::ExportFormatRegistry formats;
+    xoj::popup::ExportDialog dlg(gladePath.get(), formats, 1, 1, false, [](std::unique_ptr<ExportParameters>) {});
     const DialogWidgets ui{dlg.getWindow()};
     EXPECT_FALSE(gtk_widget_get_visible(ui.get("exportPagePickerPane")));
     EXPECT_FALSE(gtk_widget_get_visible(ui.get("groupPages")));
@@ -385,7 +390,8 @@ TEST_F(PdfOpsGtkTest, ExportDialogHidesPickerForSinglePageDocument) {
 
 /// The count is that of the thumbnails, which an unfinished range leaves as they are
 TEST_F(PdfOpsGtkTest, ExportDialogCountMatchesTheThumbnailsForAnInvalidRange) {
-    xoj::popup::ExportDialog dlg(gladePath.get(), 1, 5, false, [](std::unique_ptr<ExportParameters>) {});
+    const xoj::exporting::ExportFormatRegistry formats;
+    xoj::popup::ExportDialog dlg(gladePath.get(), formats, 1, 5, false, [](std::unique_ptr<ExportParameters>) {});
     const DialogWidgets ui{dlg.getWindow()};
     ui.type("txtPages", "3-4");
     // Not type(): that empties the entry first

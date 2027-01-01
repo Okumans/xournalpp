@@ -399,6 +399,7 @@
                     <property name="name">lbState</property>
                     <property name="margin-start">5</property>
                     <property name="margin-end">5</property>
+                    <property name="ellipsize">middle</property>
                     <property name="label">State PLACEHOLDER</property>
                   </object>
                 </child>

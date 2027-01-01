@@ -16,7 +16,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "control/ExportStart.h"
+#include "ExportStart.h"
 #include "../TextEditorTestPeer.h"
 #include "control/GtkUnixPrint.h"
 #include "control/PrintHandler.h"

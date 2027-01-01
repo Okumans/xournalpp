@@ -22,7 +22,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "control/ExportStart.h"
+#include "ExportStart.h"
 #include "../../unit_tests/control/XoppXml.h"
 #include "../PageViewTestPeer.h"
 #include "../plugin/LuaApiFixture.h"

@@ -14,7 +14,7 @@
 #include <gtk/gtk.h>
 #include <zip.h>
 
-#include "control/ExportStart.h"
+#include "../control/ExportStart.h"
 #include "../TextEditorTestPeer.h"
 #include "../control/ToolFixture.h"
 #include "../plugin/LuaApiFixture.h"

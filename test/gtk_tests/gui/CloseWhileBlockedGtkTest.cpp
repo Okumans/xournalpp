@@ -20,7 +20,7 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "control/ExportStart.h"
+#include "../control/ExportStart.h"
 #include "control/Control.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/BlockingJob.h"

@@ -264,7 +264,8 @@ protected:
 using Names = std::vector<std::string>;
 
 TEST_F(ExportFormatsGtkTest, DialogOffersTheFiveFormatsAndStartsWithPdf) {
-    xoj::popup::ExportDialog dialog(&paths, 1, 3, true, [](std::unique_ptr<ExportParameters>) {});
+    xoj::popup::ExportDialog dialog(&paths, control->getExports().getFormats(), 1, 3, true,
+                                    [](std::unique_ptr<ExportParameters>) {});
     GtkWindow* win = dialog.getWindow();
     EXPECT_EQ(formatNames(win), (Names{"PDF", "PNG", "SVG", "XOJ", "Xournal++ legacy (shapes as strokes)"}));
     EXPECT_EQ(adw_combo_row_get_selected(ADW_COMBO_ROW(byId(win, "cbtExportFormat"))), 0U);
@@ -277,7 +278,8 @@ TEST_F(ExportFormatsGtkTest, DialogShowsTheOptionsOfTheFormat) {
         bool quality, progressive, backend, ranges;
     };
     for (const bool hasPdf: {false, true}) {
-        xoj::popup::ExportDialog dialog(&paths, 1, 3, hasPdf, [](std::unique_ptr<ExportParameters>) {});
+        xoj::popup::ExportDialog dialog(&paths, control->getExports().getFormats(), 1, 3, hasPdf,
+                                        [](std::unique_ptr<ExportParameters>) {});
         GtkWindow* win = dialog.getWindow();
         // PDF last: selecting the row that is already selected notifies nothing
         for (const auto& e: {Expected{PNG, true, false, false, true}, Expected{SVG, false, false, false, true},
@@ -307,7 +309,8 @@ TEST_F(ExportFormatsGtkTest, DialogDefaultsAndCancel) {
     EXPECT_EQ(parameters->pageRanges[0].last, 2U);
 
     bool called = false;
-    xoj::popup::ExportDialog dialog(&paths, 1, 3, false, [&](std::unique_ptr<ExportParameters>) { called = true; });
+    xoj::popup::ExportDialog dialog(&paths, control->getExports().getFormats(), 1, 3, false,
+                                    [&](std::unique_ptr<ExportParameters>) { called = true; });
     gtk_window_present(dialog.getWindow());
     gtk_window_close(dialog.getWindow());
     runMainLoop(50);
