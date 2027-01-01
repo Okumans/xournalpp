@@ -341,7 +341,7 @@ TEST_F(FormatsToday, aDropDuringAnExportIsRefusedAndAsksNothing) {
     EXPECT_TRUE(format->started.empty()) << "it was refused, not put off";
     EXPECT_EQ(pageCount(), before);
     drop({dir / "lab.md"});
-    EXPECT_TRUE(format->isReading());
+    EXPECT_TRUE(waitFor([&] { return format->isReading(); }));
     registration.reset();
 }
 

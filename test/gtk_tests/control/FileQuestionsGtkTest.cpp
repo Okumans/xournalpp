@@ -848,8 +848,8 @@ protected:
     }
     bool isExporting() { return control->getExports().isRunning(); }
     static void expectOnly(const char* text) {
+        EXPECT_TRUE(waitFor([&] { return question(text) != nullptr; })) << text;
         EXPECT_EQ(questions().size(), 1U);
-        EXPECT_NE(question(text), nullptr) << text;
     }
     /// Answers the question about the export. Afterwards the export has ended, unless it was "Keep Open"
     void answerExport(const char* response) {
@@ -888,7 +888,7 @@ TEST_P(OpeningDuringExportAnswers, aNotebookIsReadOnceTheExportHasEnded) {
     EXPECT_FALSE(*result);
     expectOnly("not saved yet");
     answer(question("not saved yet"), DISCARD);
-    EXPECT_EQ(*result, true);
+    EXPECT_TRUE(waitFor([&] { return *result == true; }));
     EXPECT_EQ(openFile(), dir / "two.xopp");
 }
 
@@ -908,12 +908,12 @@ TEST_P(OpeningDuringExportAnswers, aSlowImportBeginsOnceTheExportHasEnded) {
         expectTheOpenNotebookWithItsChanges();
         return;
     }
-    ASSERT_TRUE(format->isReading());
+    ASSERT_TRUE(waitFor([&] { return format->isReading(); }));
     EXPECT_TRUE(questions().empty());
     format->finish(3, file);
     expectOnly("not saved yet");
     answer(question("not saved yet"), DISCARD);
-    EXPECT_EQ(*result, true);
+    EXPECT_TRUE(waitFor([&] { return *result == true; }));
     EXPECT_EQ(pageCount(), 3U);
 }
 
@@ -923,7 +923,7 @@ TEST_P(OpeningDuringExportAnswers, anImportWhichEndsDuringTheExportWaits) {
         draw();
         const size_t pages = pageCount();
         const auto result = open(file);
-        ASSERT_TRUE(format->isReading());
+        ASSERT_TRUE(waitFor([&] { return format->isReading(); }));
         startExport();
         const auto closed = makeResult();
         if (isAskedBefore) {
@@ -946,10 +946,11 @@ TEST_P(OpeningDuringExportAnswers, anImportWhichEndsDuringTheExportWaits) {
             expectTheOpenNotebookWithItsChanges();
             continue;
         }
+        EXPECT_TRUE(waitFor([&] { return question("not saved yet") && closed->has_value() == isAskedBefore; }));
         expectOnly("not saved yet");
         EXPECT_EQ(*closed, isAskedBefore ? std::optional(false) : std::nullopt) << "the newer one asks";
         answer(question("not saved yet"), DISCARD);
-        EXPECT_EQ(*result, true);
+        EXPECT_TRUE(waitFor([&] { return *result == true; }));
         EXPECT_EQ(pageCount(), 3U);
         EXPECT_TRUE(questions().empty());
     }
@@ -1004,7 +1005,7 @@ TEST_F(OpeningDuringExport, anAnswerWaitsForAnExportWhichStartedMeanwhile) {
     answerExport(CLOSE_WHEN_DONE);
     expectOnly("not saved yet");
     answer(question("not saved yet"), DISCARD);
-    EXPECT_EQ(*result, true);
+    EXPECT_TRUE(waitFor([&] { return *result == true; }));
     EXPECT_EQ(openFile(), dir / "two.xopp");
 }
 
@@ -1023,10 +1024,10 @@ TEST_F(OpeningDuringExport, quittingDuringBothAsksAboutTheExportOnly) {
     const auto again = open(file);
     expectOnly(STILL_WRITTEN);
     answerExport(CLOSE_WHEN_DONE);
-    ASSERT_TRUE(format->isReading());
+    ASSERT_TRUE(waitFor([&] { return format->isReading(); }));
     format->finish(3, file);
     answer(question("not saved yet"), DISCARD);
-    EXPECT_EQ(*again, true);
+    EXPECT_TRUE(waitFor([&] { return *again == true; }));
 }
 
 // --- what else belongs to opening

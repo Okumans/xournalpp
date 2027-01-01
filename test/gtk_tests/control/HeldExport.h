@@ -53,11 +53,12 @@ public:
     void end(xoj::exporting::ExportOutcome outcome, std::string error = {}) const {
         if (const auto ended = std::exchange(task, nullptr)) {
             ended->finish(outcome, std::move(error));
+            registration.reset();  // The registry holds this format, and this format the registration
         }
     }
 
 private:
-    xoj::util::Registration registration;
+    mutable xoj::util::Registration registration;
     mutable std::shared_ptr<xoj::exporting::ExportTask> task;
 };
 
