@@ -622,13 +622,13 @@ void openHandle(lua_State* L) {
     // The functions are there already. They are asked first, and then the fields
     lua_getfield(L, -1, "__index");
     lua_setfield(L, -2, "__methods");
-    pushGuarded(L, applib_index<Id>);
+    pushReader(L, applib_index<Id>);
     lua_setfield(L, -2, "__index");
     pushGuarded(L, applib_newindex<Id>);
     lua_setfield(L, -2, "__newindex");
-    pushGuarded(L, applib_equal<Id>);
+    pushReader(L, applib_equal<Id>);
     lua_setfield(L, -2, "__eq");
-    pushGuarded(L, applib_toString<Id>);
+    pushReader(L, applib_toString<Id>);
     lua_setfield(L, -2, "__tostring");
     lua_pop(L, 1);
 }
@@ -717,7 +717,7 @@ auto xoj::plugin::api::toDocumentTarget(lua_State* L, int index) -> DocumentTarg
 
 void xoj::plugin::api::openDocumentFields(lua_State* L) {
     lua_createtable(L, 0, 2);
-    pushGuarded(L, applib_moduleIndex);
+    pushReader(L, applib_moduleIndex);
     lua_setfield(L, -2, "__index");
     pushGuarded(L, applib_moduleNewIndex);
     lua_setfield(L, -2, "__newindex");
@@ -1124,25 +1124,37 @@ static int applib_pageRemove(lua_State* L) {
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::documentFunctions[] = {
         {"edit", applib_documentEdit, xoj::plugin::Permission::EDIT, NOT_IN_EDIT},
-        {"pages", applib_documentPages},
-        {"page", applib_documentPage},
-        {"pageCount", applib_documentPageCount},
-        {"currentPage", applib_documentCurrentPage},
-        {"selectedPages", applib_documentSelectedPages},
-        {"elements", applib_documentElements},
+        {"pages", applib_documentPages, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"page", applib_documentPage, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"pageCount", applib_documentPageCount, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"currentPage", applib_documentCurrentPage, xoj::plugin::Permission::NONE,
+         xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"selectedPages", applib_documentSelectedPages, xoj::plugin::Permission::NONE,
+         xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"elements", applib_documentElements, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {"insertPage", applib_documentInsertPage},
-        {"selection", applib_documentSelection},
+        {"selection", applib_documentSelection, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {"select", applib_documentSelect, xoj::plugin::Permission::EDIT, NOT_IN_EDIT},
         {nullptr, nullptr}};
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::pageMethods[] = {{"exists", applib_pageExists},
-                                                                  {"layers", applib_pageLayers},
-                                                                  {"layer", applib_pageLayer},
-                                                                  {"elements", applib_pageElements},
-                                                                  {"insertLayer", applib_pageInsertLayer},
-                                                                  {"move", applib_pageMove},
-                                                                  {"remove", applib_pageRemove},
-                                                                  {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::pageMethods[] = {
+        {"exists", applib_pageExists, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"layers", applib_pageLayers, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"layer", applib_pageLayer, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"elements", applib_pageElements, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"insertLayer", applib_pageInsertLayer},
+        {"move", applib_pageMove},
+        {"remove", applib_pageRemove},
+        {nullptr, nullptr}};
 
 /**
  * Whether the layer is in the document, see Page:exists.
@@ -1327,8 +1339,14 @@ static int applib_layerRemove(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::layerMethods[] = {
-        {"exists", applib_layerExists}, {"elements", applib_layerElements}, {"insert", applib_layerInsert},
-        {"move", applib_layerMove},     {"remove", applib_layerRemove},     {nullptr, nullptr}};
+        {"exists", applib_layerExists, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"elements", applib_layerElements, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"insert", applib_layerInsert},
+        {"move", applib_layerMove},
+        {"remove", applib_layerRemove},
+        {nullptr, nullptr}};
 
 /**
  * Whether the element is in the document, see Page:exists.
@@ -1483,9 +1501,16 @@ static int applib_elementRemove(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::elementMethods[] = {
-        {"exists", applib_elementExists},         {"position", applib_elementPosition},
-        {"properties", applib_elementProperties}, {"move", applib_elementMove},
-        {"moveTo", applib_elementMoveTo},         {"replaceText", applib_elementReplaceText},
-        {"remove", applib_elementRemove},         {nullptr, nullptr}};
+        {"exists", applib_elementExists, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"position", applib_elementPosition, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"properties", applib_elementProperties, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"move", applib_elementMove},
+        {"moveTo", applib_elementMoveTo},
+        {"replaceText", applib_elementReplaceText},
+        {"remove", applib_elementRemove},
+        {nullptr, nullptr}};
 
 #endif

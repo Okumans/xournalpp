@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -44,7 +46,7 @@ void appendPath(cairo_t* cr, const std::vector<PathStep>& path) {
 constexpr size_t THIN_ABOVE = 2000;
 /// Letters of more device pixels are tried on their own before they are painted
 constexpr double LARGE_LETTERS = 1000;
-/// An opaque line without a filling which has more steps is stroked in pieces of so many
+/// The line of a path with more steps, filled or not, is stroked in pieces of so many
 constexpr size_t PIECE = 100;
 
 /**
@@ -99,9 +101,10 @@ std::vector<PathStep> thinned(cairo_t* cr, const std::vector<PathStep>& path, do
 
 /**
  * Strokes the path in pieces which share a point, where the round caps make the joint. Cairo takes much longer than
- * the length for a line which crosses itself often. Only for a line which is opaque: the pieces lie over each other.
+ * the length for a line which crosses itself often. The pieces lie over each other: a line which is not opaque is
+ * stroked opaque into a group.
  */
-void strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path) {
+bool strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path, const std::function<bool()>& goOn) {
     xoj::util::Point<double> start;
     xoj::util::Point<double> current;
     size_t inPiece = 0;
@@ -109,6 +112,9 @@ void strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path) {
     for (const auto& step: path) {
         if (inPiece >= PIECE && step.type != PathStep::Type::Move) {
             cairo_stroke(cr);
+            if (goOn && !goOn()) {
+                return false;
+            }
             cairo_move_to(cr, current.x, current.y);
             inPiece = 0;
             split = true;
@@ -140,6 +146,7 @@ void strokeInPieces(cairo_t* cr, const std::vector<PathStep>& path) {
         }
     }
     cairo_stroke(cr);
+    return true;
 }
 
 /// Sets the gradient as the source, in the coordinates of `cr` as they are now
@@ -156,8 +163,8 @@ void setGradient(cairo_t* cr, const DrawingGradient& g) {
     cairo_pattern_destroy(pattern);
 }
 
-/// Fill, then stroke, of the current path of `cr`
-void paintPath(cairo_t* cr, const DrawingItem& item) {
+/// Fills the current path of `cr`, if the item has a filling. The path stays
+void fillPath(cairo_t* cr, const DrawingItem& item) {
     if (item.gradient) {
         setGradient(cr, *item.gradient);
         cairo_fill_preserve(cr);
@@ -165,6 +172,11 @@ void paintPath(cairo_t* cr, const DrawingItem& item) {
         setColour(cr, *item.fill);
         cairo_fill_preserve(cr);
     }
+}
+
+/// Fill, then stroke, of the current path of `cr`
+void paintPath(cairo_t* cr, const DrawingItem& item) {
+    fillPath(cr, item);
     if (item.stroke) {
         setColour(cr, *item.stroke);
         cairo_set_line_width(cr, item.width);
@@ -262,9 +274,52 @@ bool canShow(cairo_t* cr, PangoLayout* layout, double fontSize) {
     return cairo_status(probe.get()) == CAIRO_STATUS_SUCCESS;
 }
 
-void paintPathItem(cairo_t* cr, const DrawingItem& item, double scale) {
-    if (!item.fill && !item.stroke && !item.gradient) {
+/// Clips to where a line of this width along the path can be, so that a group is no larger than that
+void clipToLine(cairo_t* cr, const std::vector<PathStep>& path, double width) {
+    constexpr double NONE = std::numeric_limits<double>::infinity();
+    double left = NONE, top = NONE, right = -NONE, bottom = -NONE;
+    const auto include = [&](const xoj::util::Point<double>& p) {
+        left = std::min(left, p.x);
+        top = std::min(top, p.y);
+        right = std::max(right, p.x);
+        bottom = std::max(bottom, p.y);
+    };
+    for (const auto& step: path) {
+        if (step.type == PathStep::Type::Curve) {  // it stays between its four points
+            include(step.c1);
+            include(step.c2);
+        }
+        if (step.type != PathStep::Type::Close) {
+            include(step.to);
+        }
+    }
+    if (left > right) {
         return;
+    }
+    // Half the width in user units; the margin for the antialiasing is added in device units
+    left -= width / 2;
+    top -= width / 2;
+    right += width / 2;
+    bottom += width / 2;
+    double xs[] = {left, right, right, left};
+    double ys[] = {top, top, bottom, bottom};
+    for (int i = 0; i < 4; ++i) {
+        cairo_user_to_device(cr, &xs[i], &ys[i]);
+    }
+    const double x = std::floor(*std::min_element(xs, xs + 4)) - 2;
+    const double y = std::floor(*std::min_element(ys, ys + 4)) - 2;
+    cairo_matrix_t matrix;
+    cairo_get_matrix(cr, &matrix);
+    cairo_identity_matrix(cr);
+    cairo_rectangle(cr, x, y, std::ceil(*std::max_element(xs, xs + 4)) + 2 - x,
+                    std::ceil(*std::max_element(ys, ys + 4)) + 2 - y);
+    cairo_clip(cr);
+    cairo_set_matrix(cr, &matrix);
+}
+
+bool paintPathItem(cairo_t* cr, const DrawingItem& item, double scale, const std::function<bool()>& goOn) {
+    if (!item.fill && !item.stroke && !item.gradient) {
+        return true;
     }
     std::vector<PathStep> fewer;
     const std::vector<PathStep>* path = &item.path;
@@ -273,14 +328,38 @@ void paintPathItem(cairo_t* cr, const DrawingItem& item, double scale) {
         fewer = thinned(cr, item.path, 2 * scale);
         path = &fewer;
     }
-    if (item.stroke && item.stroke->alpha == 0xff && !item.fill && !item.gradient && path->size() > PIECE) {
-        setColour(cr, *item.stroke);
+    // A long line is stroked in pieces, so that the painting can stop between them. One which lets through what is
+    // below it then needs a group, which there is not where lines are kept as lines
+    const bool opaque = item.stroke && item.stroke->alpha == 0xff;
+    if (item.stroke && path->size() > PIECE && (opaque || scale > 0)) {
+        if (item.fill || item.gradient) {
+            appendPath(cr, *path);
+            fillPath(cr, item);
+            cairo_new_path(cr);
+            if (goOn && !goOn()) {  // Cairo cannot be stopped inside of one filling
+                return false;
+            }
+        }
         cairo_set_line_width(cr, item.width);
-        strokeInPieces(cr, *path);
-    } else {
-        appendPath(cr, *path);
-        paintPath(cr, item);
+        if (opaque) {
+            setColour(cr, *item.stroke);
+            return strokeInPieces(cr, *path, goOn);
+        }
+        // Stroked opaque on its own first, so that the pieces do not add up
+        xoj::util::CairoSaveGuard guard(cr);
+        clipToLine(cr, *path, item.width);
+        cairo_push_group(cr);
+        Color solid = *item.stroke;
+        solid.alpha = 0xff;
+        setColour(cr, solid);
+        const bool finished = strokeInPieces(cr, *path, goOn);
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, item.stroke->alpha / 255.0);
+        return finished;
     }
+    appendPath(cr, *path);
+    paintPath(cr, item);
+    return true;
 }
 
 /// Clips and transforms `cr`, whose matrix is `base`, for the items of a group
@@ -301,7 +380,7 @@ bool hasSize(const xoj::util::Rectangle<double>& box) { return box.width > 1e-6 
 
 }  // namespace
 
-void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
+bool xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx, const std::function<bool()>& goOn) {
     cairo_t* cr = ctx.cr;
     xoj::util::CairoSaveGuard guard(cr);
     // Like every element, a drawing without audio is faded while elements with audio are highlighted
@@ -320,7 +399,12 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
     cairo_matrix_t base;
     cairo_get_matrix(cr, &base);
     const DrawingPlace* place = nullptr;  ///< what `cr` is set to: the items of one group follow each other
-    for (size_t i = 0; i < items.size(); ++i) {
+    bool finished = true;
+    for (size_t i = 0; i < items.size() && finished; ++i) {
+        if (goOn && !goOn()) {
+            finished = false;
+            break;
+        }
         const DrawingItem& item = items[i];
         if (item.place && item.place->hidden) {
             continue;
@@ -337,7 +421,7 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
         }
         switch (item.type) {
             case DrawingItem::Type::Path:
-                paintPathItem(cr, item, scale);
+                finished = paintPathItem(cr, item, scale, goOn);
                 break;
             case DrawingItem::Type::Ellipse:
                 if (hasSize(item.box) && (item.fill || item.stroke)) {
@@ -378,4 +462,5 @@ void xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx) {
         cairo_pop_group_to_source(cr);
         cairo_paint_with_alpha(cr, OPACITY_NO_AUDIO);
     }
+    return finished;
 }

@@ -290,6 +290,11 @@ static int applib_panelSetRows(lua_State* L) {
  *  - progress: label (needed) above a bar. value from 0 to 1; without it the bar moves
  *  - a button also takes key: a letter, a digit or "space", once in a panel. It presses the button while the keyboard
  *    is in the panel and not in a field, and is named in the tooltip
+ *  - drawing: an area into which the plugin draws, see "Drawings" in docs/plugins/panels.md. id, label (the name for a
+ * screen reader) and draw (all needed). height (20 to 2000 pixels) or aspect (width divided by height, 0.1 to 10);
+ * without both it takes the room which is left. draw = function(a) returns the items, as a preview of a tool, and what
+ * is to be seen as a text. a has width, height (pixels of the interface), font = {name, size}, dark, highContrast,
+ *    reducedMotion. Items may name colors: "text", "dimmed", "line", "panel" and the hues. draw only reads and draws
  *
  * A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
  * system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;
@@ -415,6 +420,29 @@ static int applib_panelSetValue(lua_State* L) {
 }
 
 /**
+ * Has a drawing area draw again, before the next frame in which it is seen. Many calls before that frame are one
+ * drawing. An unknown id, or a block which is no drawing, is an error.
+ *
+ * @param id string the id of a block of kind "drawing"
+ *
+ * Example: panel:redraw("graph")
+ */
+static int applib_panelRedraw(lua_State* L) {
+    xoj::plugin::refuseInCheck(L, "Panel:redraw");
+    lua_settop(L, 2);
+    const auto panel = checkPanel(L);
+    const std::string id = readId(L, 2);
+    const xoj::blocks::Block* block = id.empty() ? nullptr : panel->getContents().findId(id);
+    if (!block) {
+        throw ScriptError("Panel:redraw: there is no block with the id \"" + BlockReader::shortened(id) + "\"");
+    }
+    if (!panel->getContents().redraw(*block)) {
+        throw ScriptError("Panel:redraw: \"" + BlockReader::shortened(id) + "\" is no drawing");
+    }
+    return 0;
+}
+
+/**
  * Gives the keyboard to this block, such as a field which the user is to fill in next. Only after an action of the
  * user. The panel has to be seen: else nothing happens.
  *
@@ -489,7 +517,7 @@ void xoj::plugin::api::openPanels(lua_State* L) {
     luaL_getmetatable(L, PANEL_METATABLE);
     lua_getfield(L, -1, "__index");
     lua_setfield(L, -2, "__methods");
-    pushGuarded(L, applib_panelIndex);
+    pushReader(L, applib_panelIndex);
     lua_setfield(L, -2, "__index");
     lua_pop(L, 1);
 }
@@ -501,8 +529,10 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::panelMethods[] = {
         {"setRows", applib_panelSetRows},
         {"setContent", applib_panelSetContent},
         {"select", applib_panelSelect},
-        {"value", applib_panelValue},
+        {"value", applib_panelValue, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {"setValue", applib_panelSetValue},
+        {"redraw", applib_panelRedraw},
         {"focus", applib_panelFocus, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"show", applib_panelShow, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"remove", applib_panelRemove, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},

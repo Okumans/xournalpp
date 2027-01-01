@@ -111,6 +111,7 @@ show()
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
 | `messages` | `id` (needed), `label`, `items`, `empty`: the view of a chat, see "Messages" below. Not in a row |
 | `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
+| `drawing` | `id`, `label`, `draw` (needed); `height` or `aspect`: an area which the plugin draws, see "Drawings" |
 
 An option or a name which does not exist is an error which names the place, such as
 `block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
@@ -420,6 +421,59 @@ end
 xoj.events.on("documentReplaced", collect)
 collect()
 ```
+
+## Drawings
+
+The block `drawing` is an area which the plugin draws itself, with the items of a preview (see [drawing.md](drawing.md)),
+in pixels of the panel from its upper left corner.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "bars", label = "Pages", icon = "view-list-symbolic" }
+local values = { 3, 7, 4, 9, 6 }
+
+local function draw(a)
+  local items = {}
+  local width = a.width / #values
+  for i, value in ipairs(values) do
+    local height = (a.height - 16) * value / 10
+    items[#items + 1] = { kind = "shape", shape = "rectangle", x = (i - 1) * width + 2, y = a.height - 16 - height,
+                          width = width - 4, height = height, fill = "blue" }
+    items[#items + 1] = { kind = "text", x = (i - 0.5) * width, y = a.height, anchor = "bottom",
+                          text = tostring(value), font = a.font, color = "dimmed" }
+  end
+  return items, "Bars: " .. table.concat(values, ", ")
+end
+
+panel:setContent{ { kind = "drawing", id = "chart", label = "Pages per day", aspect = 1.6, draw = draw } }
+```
+
+**Size.** As wide as the panel. `height` (20 to 2000) or `aspect` (width divided by height, 0.1 to 10) says how high;
+without either it takes the room which is left.
+
+**`draw(a)`** returns the items and, as a second value, words which say what is to be seen: a screen reader says them
+after `label`. `a` has `width`, `height`, `font` (`{name, size}`, that of the panel), `dark`, `highContrast` and
+`reducedMotion`. A `text` without a font, and `xoj.textSize` without one, use that font.
+
+**When it is called.** Before the area is shown, after `panel:redraw(id)` or `setContent`, and when its size, the theme,
+the accent color or the text size change. Never for an area which is far out of sight or in a minimized window, and at
+most once per frame. An area just above or below what is in sight is drawn too, so that it is there when scrolled to.
+While a job of the plugin runs, `draw` does not run, also not between its slices: it is called when the job ends. So
+keep the values in your script, change them, and call `panel:redraw("chart")`.
+
+**Colors** may be `0xRRGGBB` or a name: `"text"`, `"dimmed"`, `"line"`, `"panel"`, and the hues of the labels. The names
+follow the theme.
+
+**What `draw` may do.** It only reads and draws: every function of the app which changes the panel, the document or the
+app, or asks the user, is an error. The rule is about the functions of the app: Lua's `io` and `os` are not for `draw`
+either. It has 50 ms. One area has at most 4000 items, 160 of them with a gradient, and 20,000 points and steps. A
+drawing which takes more than 2 seconds to paint is given up. The drawings of one plugin share 64 MiB of memory: one
+which has no room is painted when there is some again. An error, and a drawing which is given up, are shown in the area;
+`draw` is called again after the next `redraw` or `setContent`.
+
+**Pictures** are loaded with `xoj.image` at the top of the script, not in `draw`: `onReady` cannot be given there, and
+loading them is not counted against the memory of the drawings. A finalizer (`__gc`) may run while `draw` does, and what
+it calls of the app is refused then.
 
 ## Headings
 

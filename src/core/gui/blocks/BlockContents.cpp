@@ -165,6 +165,17 @@ const Block* BlockContents::findId(const std::string& id) const {
     return nullptr;
 }
 
+bool BlockContents::redraw(const Block& block) {
+    const auto state = getState(block);
+    if (!state || !state->redraw()) {
+        return false;
+    }
+    if (valueSet) {
+        valueSet(keyOf(block));
+    }
+    return true;
+}
+
 const Block* BlockContents::findField(const std::string& id) const {
     const Block* block = findId(id);
     return block && block->field() ? block : nullptr;

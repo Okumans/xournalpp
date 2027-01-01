@@ -21,6 +21,7 @@ extern const BlockKind LIST_BLOCK;
 extern const BlockKind MESSAGES_BLOCK;
 extern const BlockKind PICTURE_BLOCK;
 extern const BlockKind PROGRESS_BLOCK;
+extern const BlockKind DRAWING_BLOCK;
 
 /// The block of a field, for each of fieldKinds(), and for a setting
 std::shared_ptr<Block> readFieldBlock(BlockReader& reader);

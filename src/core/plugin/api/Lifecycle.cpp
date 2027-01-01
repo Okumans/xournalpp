@@ -114,10 +114,13 @@ static int applib_pluginReadFile(lua_State* L) {
     return ok ? 1 : 2;
 }
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::pluginFunctions[] = {{"reload", applib_pluginReload},
-                                                                      {"disable", applib_pluginDisable},
-                                                                      {"permissions", applib_pluginPermissions},
-                                                                      {"readFile", applib_pluginReadFile},
-                                                                      {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::pluginFunctions[] = {
+        {"reload", applib_pluginReload},
+        {"disable", applib_pluginDisable},
+        {"permissions", applib_pluginPermissions, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"readFile", applib_pluginReadFile, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {nullptr, nullptr}};
 
 #endif

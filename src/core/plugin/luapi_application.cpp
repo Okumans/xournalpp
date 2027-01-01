@@ -76,7 +76,8 @@ int applib_missing(lua_State* L) {
 void addFunctions(lua_State* L, const char* prefix, const xoj::plugin::api::ApiReg* functions) {
     for (const xoj::plugin::api::ApiReg* entry = functions; entry->name; ++entry) {
         const std::string qualified = std::string(prefix) + entry->name + "()";
-        pushGuarded(L, entry->func, entry->permission, qualified.c_str(), static_cast<int>(entry->inEdit));
+        pushGuarded(L, entry->func, entry->permission, qualified.c_str(), static_cast<int>(entry->inEdit),
+                    static_cast<int>(entry->inDraw));
         lua_setfield(L, -2, entry->name);
     }
 }
@@ -94,7 +95,7 @@ void addHandleMethods(lua_State* L, const char* metatable, const char* prefix,
 /// Adds the MISSING_FUNCTIONS to the table on top of the stack
 template <size_t... I>
 void addMissingFunctions(lua_State* L, std::index_sequence<I...>) {
-    ((pushGuarded(L, applib_missing<I>), lua_setfield(L, -2, MISSING_FUNCTIONS[I].name)), ...);
+    ((pushReader(L, applib_missing<I>), lua_setfield(L, -2, MISSING_FUNCTIONS[I].name)), ...);
 }
 
 }  // namespace

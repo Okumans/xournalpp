@@ -810,7 +810,7 @@ int runScriptCall(lua_State* L) {
     try {
         lua_pushvalue(L, 1);
         const int nargs = how.arguments ? how.arguments(L) : 0;
-        lua_call(L, nargs, 1);
+        lua_call(L, nargs, how.results);
         if (how.result) {
             how.result(L);
         }
@@ -853,9 +853,12 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
     const bool wasChecking = std::exchange(checking, checking || how.kind == PluginCall::CHECK);
     const bool forTool = how.kind == PluginCall::GESTURE;
+    const bool forArea = how.kind == PluginCall::DRAW;
+    drawingCalls += forArea;
     toolCalls += forTool;
     const bool ok = runProtected(2, true, notWhileBlocked && !how.readOnly, how.error);
     toolCalls -= forTool;
+    drawingCalls -= forArea;
     readOnly = wasReadOnly;
     checking = wasChecking;
     return ok;
@@ -943,6 +946,17 @@ void Plugin::runRepeatedCallback(Handlers& handlers, int id, int nargs, const ch
 bool Plugin::isFreeForCallbacks() const {
     const MainWindow* win = control->getWindow();
     return !job && !control->isBlocked() && !clock.isRunning() && !(win && win->getXournal()->hasActiveInput());
+}
+
+bool Plugin::callWhenFree(std::function<void()> fn) {
+    if (job) {
+        afterJob.push_back(bind(std::move(fn)));
+    } else if (control->isBlocked()) {
+        control->runWhenUnblocked(bind(std::move(fn)));
+    } else {
+        return false;
+    }
+    return true;
 }
 
 void Plugin::retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn) {
@@ -1321,6 +1335,10 @@ bool Plugin::startJob(PluginJob request) {
         if (memory.getUsed() > before + MAX_JOB_GARBAGE) {
             collector.begin();
             scheduleCollection();
+        }
+        // Nothing of these runs the script here
+        for (const auto& waiting: std::exchange(afterJob, {})) {
+            waiting();
         }
         if (done) {
             done(end, message);

@@ -8,7 +8,9 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <optional>     // for optional
+#include <string>       // for string
+#include <string_view>  // for string_view
 
 #include <gtk/gtk.h>  // for GdkRGBA
 
@@ -52,6 +54,12 @@ struct AccentShades {
     GdkRGBA text;
 };
 AccentShades accentShades(const GdkRGBA& accent, bool dark, bool highContrast);
+
+/**
+ * A color by the name it has in a drawing: a hue of HUES, as it is used for text, or "text", "dimmed", "line" and
+ * "panel". nullopt if there is none of this name
+ */
+std::optional<GdkRGBA> namedColor(std::string_view name, bool dark, bool highContrast);
 
 /// "#rrggbb", and nothing else
 bool isOwnColor(const std::string& color);

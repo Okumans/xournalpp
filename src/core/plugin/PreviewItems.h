@@ -38,6 +38,8 @@ struct ItemRules {
     /// Of a text which names no font, or no color. Without: those of a new text element
     std::optional<XojFont> font;
     std::optional<Color> ink;
+    /// What the list is called in a message: the preview of a tool, or the drawing of an area
+    const char* place = "preview";
     /// How much one list may hold. Without a word of the place, that of a preview, the smaller one
     Drawing::Limits limits = Drawing::PREVIEW_LIMITS;
 };
