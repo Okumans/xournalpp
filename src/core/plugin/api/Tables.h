@@ -48,9 +48,13 @@ struct ApiReg {
     /// Such a function is not called either while a tool draws its preview or is cancelled, or a field is checked.
     /// NOT_DRAWING: it is only refused then
     enum class InEdit { NO, YES, NOT_DRAWING } inEdit = InEdit::YES;
+    /// Whether it can be called while the `draw` of a drawing area runs. Only what reads: a function which is not
+    /// marked is refused there, so that who adds one has to decide
+    enum class InDraw { NO, YES } inDraw = InDraw::NO;
 };
 constexpr auto NOT_IN_EDIT = ApiReg::InEdit::NO;
 constexpr auto NOT_DRAWING = ApiReg::InEdit::NOT_DRAWING;
+constexpr auto IN_DRAW = ApiReg::InDraw::YES;
 
 extern const ApiReg actionsFunctions[];
 extern const ApiReg dialogsFunctions[];

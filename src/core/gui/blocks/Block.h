@@ -52,6 +52,8 @@ struct Traits {
 class BlockState {
 public:
     virtual ~BlockState() = default;
+    /// Asked to draw what it shows again. @return false if it shows nothing which is drawn
+    virtual bool redraw() { return false; }
 };
 
 /// What a block does when the user asks it to. Whoever made the blocks knows what that is

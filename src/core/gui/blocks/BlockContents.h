@@ -108,6 +108,8 @@ public:
     void userLeft(const std::string& key);
     /// The setting of this name has another value
     void settingChanged(const std::string& name, const json::Value& value);
+    /// What the block shows is drawn again before the next frame it is seen in. @return false if it is no drawing
+    bool redraw(const Block& block);
     /// The block is to get the keyboard, by the view which shows it, if that is soon
     void requestFocus(const Block& block);
     /// The key of the block which is to have it, once

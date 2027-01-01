@@ -18,8 +18,8 @@ namespace xoj::blocks {
 
 std::span<const BlockKind> blockKinds() {
     static const std::vector<BlockKind> KINDS = []() {
-        std::vector<BlockKind> kinds = {LABEL_BLOCK, BUTTON_BLOCK,   ROW_BLOCK,     COLUMN_BLOCK,  SPACE_BLOCK,
-                                        LIST_BLOCK,  MESSAGES_BLOCK, PICTURE_BLOCK, PROGRESS_BLOCK};
+        std::vector<BlockKind> kinds = {LABEL_BLOCK, BUTTON_BLOCK,   ROW_BLOCK,     COLUMN_BLOCK,   SPACE_BLOCK,
+                                        LIST_BLOCK,  MESSAGES_BLOCK, PICTURE_BLOCK, PROGRESS_BLOCK, DRAWING_BLOCK};
         // Each kind of field is a block
         for (const form::FieldKind& field: form::fieldKinds()) {
             kinds.push_back({field.name, readFieldBlock});

@@ -65,9 +65,9 @@ TEST_F(PluginBlocks, errorsNameThePlaceAndChangeNothing) {
             {"{ padding = 3 }", "Panel:setContent: \"padding\" must be a text"},
             {"{ align = 'left' }", "align = \"left\": use start, center, end or fill"},
             {"{ 5 }", "Panel:setContent: block 1: a block is a table"},
-            {"{ {} }",
-             "block 1: needs a \"kind\": use label, button, row, column, space, list, messages, picture, progress, "
-             "switch, text, number, choice, color, font or file"},
+            {"{ {} }", "block 1: needs a \"kind\": use label, button, row, column, space, list, messages, picture, "
+                       "progress, drawing, "
+                       "switch, text, number, choice, color, font or file"},
             {"{ { kind = 'input' } }",
              "block 1: unknown kind \"input\": use label, button, row, column, space, list, messages"},
             {"{ { kind = 'label' } }", "block 1: a label needs \"text\""},

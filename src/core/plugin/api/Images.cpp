@@ -112,6 +112,10 @@ static int applib_image(lua_State* L) {
         if (onReadyType != LUA_TNIL && onReadyType != LUA_TFUNCTION) {
             return luaL_error(L, "\"onReady\" must be a function");
         }
+        // It would be called later, and could then do what draw cannot
+        if (onReadyType == LUA_TFUNCTION && Plugin::getPluginFromLua(L)->isDrawing()) {
+            return luaL_error(L, "xoj.image: \"onReady\" cannot be used while a drawing is drawn");
+        }
     } else {
         lua_pushnil(L);
     }
@@ -195,7 +199,7 @@ namespace xoj::plugin::api {
 
 void openImages(lua_State* L) {
     luaL_newmetatable(L, METATABLE);
-    pushGuarded(L, applib_imageIndex);
+    pushReader(L, applib_imageIndex);
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, applib_imageGc);
     lua_setfield(L, -2, "__gc");
@@ -216,7 +220,9 @@ const ScriptImage* toImage(lua_State* L, int index) {
     return static_cast<const ScriptImage*>(luaL_testudata(L, index, METATABLE));
 }
 
-const ApiReg imageFunctions[] = {{"image", applib_image}, {nullptr, nullptr}};
+const ApiReg imageFunctions[] = {{"image", applib_image, xoj::plugin::Permission::NONE,
+                                  xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+                                 {nullptr, nullptr}};
 
 }  // namespace xoj::plugin::api
 

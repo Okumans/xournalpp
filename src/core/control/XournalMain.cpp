@@ -36,6 +36,7 @@
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/StartGtk.h"                    // for initGtkWithoutDesktopTheme
 #include "gui/XournalView.h"                 // for XournalView
+#include "gui/blocks/AreaPaint.h"            // for endPaintings
 #include "model/Document.h"                  // for Document
 #include "pdf/popplerapi/PopplerRelease.h"   // for finishReleases
 #include "plugin/ScriptFiles.h"              // for ScriptFiles
@@ -660,6 +661,7 @@ void XournalMain::initLocalisation() {
 
 void XournalMain::waitForThreads() {
     xoj::util::LeavableThread::joinLeft();
+    xoj::blocks::endPaintings();
     xoj::popplerapi::finishReleases();  // Those of the threads too
 }
 
