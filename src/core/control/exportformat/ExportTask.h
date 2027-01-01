@@ -14,7 +14,7 @@
 #include <memory>      // for unique_ptr
 #include <string>      // for string
 
-#include "control/OutputSource.h"          // for OutputSource
+#include "control/OutputSource.h"           // for OutputSource
 #include "control/jobs/ProgressListener.h"  // for ProgressListener
 
 #include "filesystem.h"  // for path

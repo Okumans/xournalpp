@@ -20,7 +20,6 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
-#include "ExportStart.h"
 #include "control/ExportHelper.h"
 #include "control/RecentManager.h"
 #include "control/exportformat/ExportFormat.h"
@@ -36,6 +35,7 @@
 #include "model/DocumentWrite.h"
 #include "model/XojPage.h"
 
+#include "ExportStart.h"
 #include "ToolFixture.h"
 #include "WaitFor.h"
 

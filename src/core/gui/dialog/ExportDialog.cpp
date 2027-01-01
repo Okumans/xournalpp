@@ -195,7 +195,8 @@ void ExportDialog::showFormat() {
         return;
     }
     keepOptions();
-    auto* page = ADW_PREFERENCES_PAGE(gtk_widget_get_ancestor(builder.get("cbtExportFormat"), ADW_TYPE_PREFERENCES_PAGE));
+    auto* page =
+            ADW_PREFERENCES_PAGE(gtk_widget_get_ancestor(builder.get("cbtExportFormat"), ADW_TYPE_PREFERENCES_PAGE));
     if (this->formGroup) {
         adw_preferences_page_remove(page, this->formGroup);
         this->formGroup = nullptr;

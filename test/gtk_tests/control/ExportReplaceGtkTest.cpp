@@ -25,11 +25,10 @@
 #include "control/exportformat/ExportFormat.h"
 #include "control/exportformat/ExportFormatRegistry.h"
 #include "control/jobs/ExportParameters.h"
+#include "control/jobs/ProgressListener.h"
 #include "gui/dialog/FileChooserFiltersHelper.h"
 #include "model/DocumentWrite.h"
 #include "model/XojPage.h"
-
-#include "control/jobs/ProgressListener.h"
 
 #include "ToolFixture.h"
 

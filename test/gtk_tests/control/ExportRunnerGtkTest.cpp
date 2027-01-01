@@ -173,8 +173,7 @@ protected:
     }
 
     void startScripted(const char* name = "notes.txt") {
-        xoj::test::startExport(control.get(), dir / name,
-                               xoj::test::exportParameters(control.get(), "test/scripted"));
+        xoj::test::startExport(control.get(), dir / name, xoj::test::exportParameters(control.get(), "test/scripted"));
     }
 
     fs::path dir;
@@ -283,7 +282,8 @@ TEST_F(ExportRunnerGtk, whatAFailedExportSaysIsShown) {
 // Every built-in format stops where it can: nothing is replaced, and no file is left
 TEST_F(ExportRunnerGtk, aCancelledExportOfABuiltInFormatLeavesTheOldFilesAsTheyWere) {
     for (const auto& builtin: exports().getFormats().getFormats()) {
-        for (const PdfExportBackend backend: {PdfExportBackend(PdfExportBackend::DEFAULT), PdfExportBackend(PdfExportBackend::CAIRO)}) {
+        for (const PdfExportBackend backend:
+             {PdfExportBackend(PdfExportBackend::DEFAULT), PdfExportBackend(PdfExportBackend::CAIRO)}) {
             if (backend == PdfExportBackend(PdfExportBackend::CAIRO) && !builtin->getCapabilities().pdfBackend) {
                 continue;
             }

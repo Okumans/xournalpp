@@ -20,8 +20,8 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "control/exportformat/ExportFormatRegistry.h"
 #include "control/Control.h"
+#include "control/exportformat/ExportFormatRegistry.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/layer/LayerController.h"
 #include "control/settings/Settings.h"

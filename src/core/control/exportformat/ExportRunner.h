@@ -10,8 +10,8 @@
 
 #include <cstdint>  // for uint64_t
 #include <memory>   // for unique_ptr, shared_ptr
-#include <set>     // for set
-#include <string>  // for string
+#include <set>      // for set
+#include <string>   // for string
 
 #include <gtk/gtk.h>  // for GtkWindow
 
@@ -73,11 +73,11 @@ private:
     ExportFormatRegistry formats;
 
     std::shared_ptr<ExportTask> running;
-    uint64_t exportSeq = 0;            ///< Guards against progress posted by an earlier export
-    std::string label;                 ///< Of the running export in the status bar
-    GtkWindow* question = nullptr;     ///< Of askAboutClose(), while it is open
-    unsigned long cancelClicked = 0;   ///< The handler of the Cancel button
-    std::set<fs::path> written;        ///< By the exports of this session
+    uint64_t exportSeq = 0;           ///< Guards against progress posted by an earlier export
+    std::string label;                ///< Of the running export in the status bar
+    GtkWindow* question = nullptr;    ///< Of askAboutClose(), while it is open
+    unsigned long cancelClicked = 0;  ///< The handler of the Cancel button
+    std::set<fs::path> written;       ///< By the exports of this session
 
     xoj::util::Registration listening;  ///< Last: nothing is told once the rest is gone
 };

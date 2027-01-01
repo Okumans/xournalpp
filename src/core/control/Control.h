@@ -26,7 +26,7 @@
 
 #include "audio/AudioSystem.h"                      // for AudioSystem
 #include "control/OutputSource.h"                   // for OutputSource
-#include "control/exportformat/ExportRunner.h"        // for ExportRunner
+#include "control/exportformat/ExportRunner.h"      // for ExportRunner
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/SettingsListeners.h"     // for SettingsGroup
 #include "control/settings/ViewModes.h"             // for ViewModeId

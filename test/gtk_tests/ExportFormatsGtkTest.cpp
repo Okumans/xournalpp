@@ -21,8 +21,8 @@
 #include <gtk/gtk.h>
 #include <zlib.h>
 
-#include "control/ExportStart.h"
 #include "control/Control.h"
+#include "control/ExportStart.h"
 #include "control/exportformat/ExportFormatRegistry.h"
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/ExportParameters.h"

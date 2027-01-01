@@ -38,6 +38,7 @@
 #include "control/events/AppEvents.h"              // for AppEvents
 #include "control/events/DocumentEventSource.h"    // for DocumentEventSource
 #include "control/exportformat/ExportFormat.h"     // for ExportFormat
+#include "control/exportformat/ExportRunner.h"     // for ExportRunner
 #include "control/files/Autosave.h"                // for Autosave
 #include "control/files/DocumentCloser.h"          // for DocumentCloser
 #include "control/files/DocumentOpener.h"          // for DocumentOpener
@@ -47,7 +48,6 @@
 #include "control/files/GuiLoadBenchmark.h"        // for GuiLoadBenchmark
 #include "control/files/MissingPdfQuestion.h"      // for MissingPdfQuestion
 #include "control/files/WindowTitle.h"             // for WindowTitle
-#include "control/exportformat/ExportRunner.h"      // for ExportRunner
 #include "control/jobs/ExportParameters.h"         // for Cust...
 #include "control/jobs/SaveJob.h"                  // for SaveJob
 #include "control/jobs/Scheduler.h"                // for JOB_...
@@ -1246,10 +1246,11 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
 
     // First open the ExportDialog selecting the format and various parameters
     xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(
-            this->getGladeSearchPath(), this->exports->getFormats(), this->getCurrentPageNo() + 1, this->getDocument()->getPageCount(),
-            this->getDocument()->hasPdf(), aliveFlag.bind([ctrl = this](std::unique_ptr<ExportParameters> params) {
-                auto suggestedPath = ctrl->exports->suggestTarget(*params->format,
-                                                                  createExportFilePath(ctrl->doc, ctrl->settings));
+            this->getGladeSearchPath(), this->exports->getFormats(), this->getCurrentPageNo() + 1,
+            this->getDocument()->getPageCount(), this->getDocument()->hasPdf(),
+            aliveFlag.bind([ctrl = this](std::unique_ptr<ExportParameters> params) {
+                auto suggestedPath =
+                        ctrl->exports->suggestTarget(*params->format, createExportFilePath(ctrl->doc, ctrl->settings));
                 const auto& filetype = params->format->getFileType();
 
                 // Now ask the user for a file path

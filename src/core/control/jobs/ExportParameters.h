@@ -15,8 +15,8 @@
 #include <string>   // for string
 
 #include "pdf/base/PdfExportBackend.h"
-#include "util/Json.h"          // for Object
 #include "util/ElementRange.h"  // for PageRangeVector, LayerRangeVector
+#include "util/Json.h"          // for Object
 
 namespace xoj::exporting {
 class ExportFormat;

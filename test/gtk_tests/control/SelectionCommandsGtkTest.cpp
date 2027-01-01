@@ -22,7 +22,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "ExportStart.h"
 #include "../../unit_tests/control/XoppXml.h"
 #include "../PageViewTestPeer.h"
 #include "../plugin/LuaApiFixture.h"
@@ -56,6 +55,7 @@
 #include "util/serializing/ObjectOutputStream.h"
 #include "view/DocumentView.h"
 
+#include "ExportStart.h"
 #include "ToolFixture.h"
 #include "config.h"
 

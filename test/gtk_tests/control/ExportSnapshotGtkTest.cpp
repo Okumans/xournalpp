@@ -16,7 +16,6 @@
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
-#include "ExportStart.h"
 #include "../TextEditorTestPeer.h"
 #include "control/GtkUnixPrint.h"
 #include "control/PrintHandler.h"
@@ -33,6 +32,7 @@
 #include "util/raii/GObjectSPtr.h"
 
 #include "DocumentEdit.h"
+#include "ExportStart.h"
 #include "HeldWorker.h"
 #include "ToolFixture.h"
 

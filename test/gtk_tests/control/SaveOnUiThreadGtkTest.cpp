@@ -18,7 +18,6 @@
 #include <zip.h>
 #include <zlib.h>
 
-#include "ExportStart.h"
 #include "control/files/DocumentSaver.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/SaveJob.h"
@@ -26,6 +25,7 @@
 #include "undo/UndoRedoHandler.h"
 
 #include "DocumentEdit.h"
+#include "ExportStart.h"
 #include "HeldWorker.h"
 #include "ToolFixture.h"
 

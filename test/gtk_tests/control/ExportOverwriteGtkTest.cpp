@@ -66,8 +66,13 @@ protected:
     }
 
     void exportImages() {
-        auto params = std::make_unique<ExportParameters>(ExportParameters{
-                false, EXPORT_BACKGROUND_ALL, PdfExportBackend::DEFAULT, {EXPORT_QUALITY_DPI, 20}, {{0, 1}}, control->getExports().getFormats().find("png")});
+        auto params =
+                std::make_unique<ExportParameters>(ExportParameters{false,
+                                                                    EXPORT_BACKGROUND_ALL,
+                                                                    PdfExportBackend::DEFAULT,
+                                                                    {EXPORT_QUALITY_DPI, 20},
+                                                                    {{0, 1}},
+                                                                    control->getExports().getFormats().find("png")});
         control->getExports().askAndStart(dir / "holiday.png", std::move(params));
     }
 

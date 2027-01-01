@@ -23,8 +23,8 @@
 #include <gtk/gtk.h>  // for GtkWindow
 
 #include "gui/Builder.h"
-#include "util/Json.h"               // for Object
 #include "gui/widgets/PagePicker.h"  // for PagePicker, PageChoice
+#include "util/Json.h"               // for Object
 #include "util/raii/GtkWindowUPtr.h"
 
 class Document;

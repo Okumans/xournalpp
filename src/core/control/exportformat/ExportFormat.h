@@ -57,8 +57,8 @@ public:
     /// Fields which the dialog shows for this format. Their values are in ExportParameters::options
     virtual std::vector<xoj::form::FormField> getOptions() const { return {}; }
     /**
-     * Whether the name which is suggested must be one of no file, unless an export wrote it: for a format which may have
-     * been read into the notebook only in part, so that the file of that name holds more than the export would.
+     * Whether the name which is suggested must be one of no file, unless an export wrote it: for a format which may
+     * have been read into the notebook only in part, so that the file of that name holds more than the export would.
      */
     virtual bool suggestsUnusedName() const { return false; }
 

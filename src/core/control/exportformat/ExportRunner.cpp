@@ -7,17 +7,17 @@
 
 #include <adwaita.h>
 
-#include "control/Control.h"               // for Control
-#include "control/files/DocumentCloser.h"  // for DocumentCloser
-#include "control/jobs/ExportParameters.h"  // for ExportParameters
-#include "gui/MainWindow.h"                // for MainWindow
-#include "gui/XournalView.h"               // for XournalView
+#include "control/Control.h"                      // for Control
+#include "control/files/DocumentCloser.h"         // for DocumentCloser
+#include "control/jobs/ExportParameters.h"        // for ExportParameters
+#include "gui/MainWindow.h"                       // for MainWindow
+#include "gui/XournalView.h"                      // for XournalView
 #include "gui/dialog/FileChooserFiltersHelper.h"  // for FileType
-#include "model/Document.h"                // for Document
-#include "util/PathUtil.h"                 // for toDisplayName
-#include "util/PlaceholderString.h"        // for PlaceholderString
-#include "util/XojMsgBox.h"                // for XojMsgBox
-#include "util/i18n.h"                     // for _, FS, _F
+#include "model/Document.h"                       // for Document
+#include "util/PathUtil.h"                        // for toDisplayName
+#include "util/PlaceholderString.h"               // for PlaceholderString
+#include "util/XojMsgBox.h"                       // for XojMsgBox
+#include "util/i18n.h"                            // for _, FS, _F
 
 #include "BackgroundPdf.h"  // for refusalToExport, sourceAmong
 #include "ExportTask.h"     // for ExportTask
@@ -108,16 +108,14 @@ ExportRunner::~ExportRunner() {
 
 bool ExportRunner::canStart(const std::shared_ptr<const ExportFormat>& format) {
     if (running) {
-        XojMsgBox::showErrorToUser(
-                control.getGtkWindow(),
-                FS(_F("\"{1}\" is still being written. Export again once it is done.") %
-                   Util::toDisplayName(running->target.filename())));
+        XojMsgBox::showErrorToUser(control.getGtkWindow(),
+                                   FS(_F("\"{1}\" is still being written. Export again once it is done.") %
+                                      Util::toDisplayName(running->target.filename())));
         return false;
     }
     if (!format || formats.find(format->getId()) != format) {
-        XojMsgBox::showErrorToUser(
-                control.getGtkWindow(),
-                FS(_F("{1} is not there any more.") % (format ? format->getName() : _("This format"))));
+        XojMsgBox::showErrorToUser(control.getGtkWindow(), FS(_F("{1} is not there any more.") %
+                                                              (format ? format->getName() : _("This format"))));
         return false;
     }
     return true;
