@@ -28,6 +28,7 @@
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/DocumentListener.h"
 #include "model/Extras.h"
 #include "model/Layer.h"
 #include "model/LinkTarget.h"
@@ -1443,6 +1444,40 @@ TEST_F(DocumentApiTest, fiftyThousandTagsAreNoTrouble) {
     measured("save with", 20000, [&] { saved(doc); });
     measured("save and load with", 40000, [&] { again = reopened(doc); });
     EXPECT_EQ(saved(*again), saved(doc));
+}
+
+// ---- Many pages, and who reads while it is told
+
+TEST_F(DocumentApiTest, manyPagesAreOneStep) {
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        d.edit("Pages", function()
+            for i = 1, 500 do
+                local page = d.insertPage(1 + i, { width = 100 + i })
+                page:layer(1):insert{ kind = "text", text = "page " .. i, x = 5, y = 5 }
+            end
+        end)
+        report(d.pageCount(), d.page(2).width, d.page(501).width, d.page(501):elements()[1].text, d.page(502).width)
+    )"),
+              Lines{"502 101.0 600.0 page 500 500.0"});
+    expectOneStep();
+}
+
+TEST_F(DocumentApiTest, whoIsToldOfAnEditReadsTheDocumentAsItIsNow) {
+    struct Reads: DocumentListener {
+        Reads(DocumentHandler& handler, ScriptDocument& document): document(document) { registerListener(&handler); }
+        ~Reads() override { unregisterListener(); }
+        void pageInserted(size_t, const PageRef& page) override {
+            ++told;
+            EXPECT_EQ(document.getEdit(), nullptr) << "the edit is over";
+            EXPECT_EQ(document.getPages().size(), 4U);
+            EXPECT_TRUE(document.hasPage(page->getId()));
+        }
+        ScriptDocument& document;
+        int told = 0;
+    } reads(handler, script->document);
+    EXPECT_EQ(run("xoj.document.edit('Two', function() xoj.document.insertPage() xoj.document.insertPage() end)"), "");
+    EXPECT_EQ(reads.told, 2);
 }
 
 #endif
