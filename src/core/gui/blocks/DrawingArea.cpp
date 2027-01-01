@@ -164,9 +164,9 @@ private:
     bool showsError() const { return state->failed || state->noRoom; }
 
     void listen(GObject* from, const char* signal) {
-        signals.emplace_back(xoj::util::GObjectSPtr<GObject>(from, xoj::util::ref),
-                             g_signal_connect_swapped(from, signal, G_CALLBACK(+[](Area* self) { self->poke(); }),
-                                                      this));
+        signals.emplace_back(
+                xoj::util::GObjectSPtr<GObject>(from, xoj::util::ref),
+                g_signal_connect_swapped(from, signal, G_CALLBACK(+[](Area* self) { self->poke(); }), this));
     }
 
     /**
@@ -178,17 +178,16 @@ private:
         if (GdkFrameClock* clock = gtk_widget_get_frame_clock(widget)) {
             frameClock = xoj::util::GObjectSPtr<GdkFrameClock>(clock, xoj::util::ref);
             // After GTK's own handler: the sizes and places are those of this frame, which is painted afterwards
-            layoutSignal = g_signal_connect_data(clock, "layout", G_CALLBACK(+[](GdkFrameClock*, Area* self) {
-                                                     self->afterLayout();
-                                                 }),
+            layoutSignal = g_signal_connect_data(clock, "layout",
+                                                 G_CALLBACK(+[](GdkFrameClock*, Area* self) { self->afterLayout(); }),
                                                  this, nullptr, G_CONNECT_AFTER);
         }
         GtkNative* native = gtk_widget_get_native(widget);
         if (GdkSurface* s = native ? gtk_native_get_surface(native) : nullptr) {
             // A fractional scale changes while scale-factor, a whole number, stays
             surface = xoj::util::GObjectSPtr<GdkSurface>(s, xoj::util::ref);
-            scaleSignal = g_signal_connect_swapped(s, "notify::scale",
-                                                   G_CALLBACK(+[](Area* self) { self->poke(); }), this);
+            scaleSignal =
+                    g_signal_connect_swapped(s, "notify::scale", G_CALLBACK(+[](Area* self) { self->poke(); }), this);
         }
     }
     void unwatch() {
@@ -601,8 +600,7 @@ private:
 
     void showError(GtkSnapshot* snapshot, int width) const {
         const bool dark = adw_style_manager_get_dark(adw_style_manager_get_default());
-        const bool high = highContrastForTests ||
-                          adw_style_manager_get_high_contrast(adw_style_manager_get_default());
+        const bool high = highContrastForTests || adw_style_manager_get_high_contrast(adw_style_manager_get_default());
         const std::string title = FS(_F("“{1}” cannot be drawn.") % label);
         const bool oneLine = gtk_widget_get_height(widget) < SHORTEST_ERROR;
         float y = 4;

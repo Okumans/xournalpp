@@ -31,11 +31,11 @@
 #include "control/settings/SettingsEnums.h"  // for ICON_THEME_COLOR, ICON_T...
 #include "control/xojfile/LoadHandler.h"     // for LoadHandler
 #include "control/xojfile/SaveHandler.h"     // for SaveHandler
-#include "gui/blocks/AreaPaint.h"  // for endPaintings
 #include "gui/GladeSearchpath.h"             // for GladeSearchpath
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/StartGtk.h"                    // for initGtkWithoutDesktopTheme
 #include "gui/XournalView.h"                 // for XournalView
+#include "gui/blocks/AreaPaint.h"            // for endPaintings
 #include "model/Document.h"                  // for Document
 #include "pdf/popplerapi/PopplerRelease.h"   // for finishReleases
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler

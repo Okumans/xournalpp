@@ -25,8 +25,8 @@ constexpr std::chrono::milliseconds PAINT_BUDGET{2000};
 constexpr std::chrono::milliseconds PAINT_AT_ONCE{8};
 /// More steps and items are painted beside the main thread without trying
 constexpr size_t STEPS_AT_ONCE = 3000;
-/// So many paintings run beside the main thread at once, each on a thread which stays for the next one; the others wait.
-/// One which is given up counts until its thread is done, so that a script cannot heap them up
+/// So many paintings run beside the main thread at once, each on a thread which stays for the next one; the others
+/// wait. One which is given up counts until its thread is done, so that a script cannot heap them up
 constexpr size_t MOST_BESIDE = 4;
 /// So many of them for one plugin: long ones of one leave room for the others
 constexpr size_t MOST_BESIDE_OF_ONE = 2;

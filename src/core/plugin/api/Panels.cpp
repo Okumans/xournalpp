@@ -290,10 +290,10 @@ static int applib_panelSetRows(lua_State* L) {
  *  - progress: label (needed) above a bar. value from 0 to 1; without it the bar moves
  *  - a button also takes key: a letter, a digit or "space", once in a panel. It presses the button while the keyboard
  *    is in the panel and not in a field, and is named in the tooltip
- *  - drawing: an area into which the plugin draws, see "Drawings" in docs/plugins/panels.md. id, label (the name for a screen
- *    reader) and draw (all needed). height (20 to 2000 pixels) or aspect (width divided by height, 0.1 to 10); without
- *    both it takes the room which is left. draw = function(a) returns the items, as a preview of a tool, and what is
- *    to be seen as a text. a has width, height (pixels of the interface), font = {name, size}, dark, highContrast,
+ *  - drawing: an area into which the plugin draws, see "Drawings" in docs/plugins/panels.md. id, label (the name for a
+ * screen reader) and draw (all needed). height (20 to 2000 pixels) or aspect (width divided by height, 0.1 to 10);
+ * without both it takes the room which is left. draw = function(a) returns the items, as a preview of a tool, and what
+ * is to be seen as a text. a has width, height (pixels of the interface), font = {name, size}, dark, highContrast,
  *    reducedMotion. Items may name colors: "text", "dimmed", "line", "panel" and the hues. draw only reads and draws
  *
  * A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the

@@ -544,12 +544,12 @@ private:
     std::unique_ptr<xoj::plugin::ScriptDocument> document;
     ScriptClock clock;               ///< Before `lua`, which uses it until it is closed
     xoj::plugin::ScriptMemory memory;  ///< Also before `lua`
-    int drawingCalls = 0;            ///< See isDrawing()
+    int drawingCalls = 0;              ///< See isDrawing()
     std::optional<XojFont> drawingFont;
     const std::shared_ptr<std::atomic<size_t>> textureBytes = std::make_shared<std::atomic<size_t>>(0);
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
     std::unique_ptr<xoj::plugin::ScriptJob> job;
-    xoj::util::GSourceURef jobSource;  ///< Of its next slice
+    xoj::util::GSourceURef jobSource;             ///< Of its next slice
     std::vector<std::function<void()>> afterJob;  ///< See callWhenFree()
     xoj::plugin::ScriptCollector collector;
     xoj::util::GSourceURef collectorSource;
