@@ -28,7 +28,7 @@
 #include "Layout.h"         // for PANEL_HANDLE
 
 namespace xoj::blocks {
-namespace {
+
 /**
  * X11 only. A text which leaves its box gives up what is marked (PRIMARY), and takes it again when it is marked anew.
  * The server tells of the giving up later, and GTK ignores that only if it happened before the taking, by a clock of
@@ -52,6 +52,7 @@ void letServerTimePass([[maybe_unused]] GtkWidget* widget) {
 #endif
 }
 
+namespace {
 /// Set on the widget of each block
 constexpr const char* BLOCK = "xoj-block";
 bool isInside(GtkWidget* widget, GtkWidget* parent) {

@@ -51,7 +51,10 @@ gboolean keyPressed(GtkEventControllerKey* controller, guint, guint, GdkModifier
     auto* window = GTK_WINDOW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
     GtkWidget* focus = gtk_window_get_focus(window);
     GtkApplication* app = gtk_window_get_application(window);
-    if (!app || !focus || !(GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus)) ||
+    // A label of a text to read, with a part of it marked: its Ctrl+C is the one of a field
+    const bool marked =
+            focus && GTK_IS_LABEL(focus) && gtk_label_get_selection_bounds(GTK_LABEL(focus), nullptr, nullptr);
+    if (!app || !focus || !(GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus) || marked) ||
         !isFieldKey(app, gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller)))) {
         return false;
     }

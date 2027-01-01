@@ -94,6 +94,9 @@ public:
     void allocate(GtkWidget* box, int width, int height) override;
 };
 
+/// The room at the end of the panel into which this widget reaches, see Traits::takesEnd
+int endRoomOf(GtkWidget* widget);
+
 /// How many buttons stand in each line, if there are `count` of them, all of them `widest` wide: all lines alike, so
 /// that none is left alone
 int evenColumns(int count, int widest, int gap, int width);

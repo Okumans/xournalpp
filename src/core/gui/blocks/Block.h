@@ -42,6 +42,7 @@ struct Traits {
     bool fitsInRow = true;
     bool isAction = false;   ///< Something to press. Such blocks alone in a row stand in even lines
     bool keepsHeight = false;  ///< Beside something higher in a row, it is not stretched: it draws its own outline
+    bool takesEnd = false;     ///< Reaches into the room at the end of the panel: its scrollbar lies there
     bool holdsNext = false;  ///< What follows belongs to it, so it stands no further away than usual
     int stepsAbove = 0;      ///< It starts something new: so many steps of the scale further from what is above
     int stepsAfter = 0;      ///< What follows it stands so many steps further away
