@@ -47,8 +47,8 @@ public:
 };
 
 class Area;
-/// Where an area is. One which is NEAR is not seen yet, but has its picture for when it is
-enum class Sight { NONE, NEAR, SEEN };
+/// Where an area is. One which is CLOSE_BY is not seen yet, but has its picture for when it is
+enum class Sight { NONE, CLOSE_BY, SEEN };
 /// All there are, for what frees pixels when a plugin has too many. Only the main thread
 std::vector<Area*>& areas() {
     static std::vector<Area*> all;
@@ -260,13 +260,13 @@ private:
                 const auto wide = static_cast<float>(gtk_widget_get_width(w));
                 const auto high = static_cast<float>(gtk_widget_get_height(w));
                 // Half a view before it comes, so that it has its picture when it does
-                const graphene_rect_t near = GRAPHENE_RECT_INIT(0, -high / 2, wide, 2 * high);
-                if (!graphene_rect_intersection(&bounds, &near, nullptr)) {
+                const graphene_rect_t around = GRAPHENE_RECT_INIT(0, -high / 2, wide, 2 * high);
+                if (!graphene_rect_intersection(&bounds, &around, nullptr)) {
                     return Sight::NONE;
                 }
                 const graphene_rect_t view = GRAPHENE_RECT_INIT(0, 0, wide, high);
                 if (!graphene_rect_intersection(&bounds, &view, nullptr)) {
-                    result = Sight::NEAR;
+                    result = Sight::CLOSE_BY;
                 }
             }
         }
@@ -447,7 +447,7 @@ private:
      * only near takes none from others which are near
      */
     void freeUnseen(const std::shared_ptr<std::atomic<size_t>>& total) {
-        const Sight keep = sight() == Sight::SEEN ? Sight::SEEN : Sight::NEAR;
+        const Sight keep = sight() == Sight::SEEN ? Sight::SEEN : Sight::CLOSE_BY;
         for (Area* area: areas()) {
             if (area != this && area->claim && area->claim->total == total && area->sight() < keep) {
                 area->dropTexture();
