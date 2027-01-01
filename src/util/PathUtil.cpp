@@ -635,9 +635,7 @@ bool Util::syncToDisk(fs::path const& path) {
     return stored;
 }
 
-namespace {
-/// The file a chain of symbolic links leads to (which need not exist), or `path` itself
-fs::path followLinks(fs::path path) {
+auto Util::followLinks(fs::path path) -> fs::path {
     std::error_code ec;
     for (int depth = 0; depth < 40 && fs::is_symlink(path, ec); ++depth) {
         const fs::path link = fs::read_symlink(path, ec);
@@ -649,6 +647,7 @@ fs::path followLinks(fs::path path) {
     return path;
 }
 
+namespace {
 /// A second name for the content of `file`, or a copy where the file system has no hard links
 bool makeBackup(fs::path const& file, fs::path const& backup) {
     std::error_code ec;
@@ -673,7 +672,7 @@ auto Util::replaceFile(fs::path const& replacement, fs::path const& target, fs::
         -> std::string {
     std::error_code ec;
     // A symbolic link stays one: the file it leads to is replaced
-    const fs::path file = followLinks(target);
+    const fs::path file = Util::followLinks(target);
     const bool exists = fs::exists(file, ec);
     const bool keepBackup = exists && !backup.empty();
     if (keepBackup && !makeBackup(file, backup)) {

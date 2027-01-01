@@ -1,9 +1,10 @@
 #include "BaseExportJob.h"
 
-#include <utility>  // for move
+#include <system_error>  // for error_code
+#include <utility>       // for move
 
 #include "control/Control.h"                     // for Control
-#include "control/exportformat/BackgroundPdf.h"  // for refusalToWrite
+#include "control/exportformat/BackgroundPdf.h"  // for refusalToExport, sourceAmong
 #include "control/files/DocumentCloser.h"        // for DocumentCloser
 #include "control/jobs/BlockingJob.h"   // for BlockingJob
 #include "model/Document.h"             // for Document
@@ -28,12 +29,48 @@ auto testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg
             errorMsg = FS(_F("The folder \"{1}\" does not exist.") % Util::toDisplayName(file.parent_path()));
             return false;
         }
-        errorMsg = xoj::exporting::refusalToWrite(*doc, file);
+        errorMsg = xoj::exporting::refusalToExport(*doc, file);
         return errorMsg.empty();
     } catch (const fs::filesystem_error& e) {
         errorMsg = FS(_F("Failed to resolve path with the following error:\n{1}") % e.what());
     }
     return false;
+}
+
+void askBeforeExport(Control* control, const Document& doc, const std::vector<fs::path>& files, const fs::path& chosen,
+                     xoj::util::move_only_function<void()> go) {
+    const fs::path source = xoj::exporting::sourceAmong(doc, files);
+    size_t inTheWay = 0;
+    for (const auto& file: files) {
+        std::error_code ec;
+        if (file != chosen && file != source && fs::exists(file, ec)) {
+            ++inTheWay;
+        }
+    }
+    if (source.empty() && inTheWay == 0) {
+        go();
+        return;
+    }
+
+    std::string details;
+    if (!source.empty()) {
+        details = FS(_F("\"{1}\" is the file this notebook was made from. What Xournal++ could not read of it will be "
+                        "lost.") %
+                     Util::toDisplayName(source.filename()));
+    }
+    if (inTheWay != 0) {
+        details += (details.empty() ? "" : "\n") +
+                   FS(_F("Files of this export which already exist and would be replaced: {1}") % inTheWay);
+    }
+    XojMsgBox::askQuestion(control->getGtkWindow(),
+                           source.empty() ? _("Replace existing files?") : _("Replace the original file?"), details,
+                           {{_("Cancel"), GTK_RESPONSE_CANCEL}, {_("Replace"), GTK_RESPONSE_OK}},
+                           control->getAliveToken().bind([go = std::move(go)](int response) mutable {
+                               if (response == GTK_RESPONSE_OK) {
+                                   go();
+                               }
+                           }),
+                           GTK_RESPONSE_CANCEL);
 }
 
 void BaseExportJob::afterRun() {

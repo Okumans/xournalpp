@@ -9,7 +9,7 @@
 #include <glib.h>     // for g_message, g_error
 
 #include "control/OutputSource.h"                  // for OutputSource
-#include "control/exportformat/BackgroundPdf.h"    // for refusalToWrite
+#include "control/exportformat/BackgroundPdf.h"    // for refusalToExport
 #include "control/exportformat/PngExportFormat.h"  // for PngExportFormat
 #include "control/exportformat/SvgExportFormat.h"  // for SvgExportFormat
 #include "control/jobs/ExportParameters.h"         // for EXPORT_FORMAT
@@ -84,7 +84,7 @@ void exportPdf(const OutputSource& source, const fs::path& output, const char* r
     std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(source, nullptr, backend);
     pdfe->setExportBackground(exportBackground);
 
-    if (const auto refusal = xoj::exporting::refusalToWrite(*doc, output); !refusal.empty()) {
+    if (const auto refusal = xoj::exporting::refusalToExport(*doc, output); !refusal.empty()) {
         throw std::invalid_argument{refusal};
     }
 

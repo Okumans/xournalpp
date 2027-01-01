@@ -15,10 +15,12 @@
 #include <vector>
 
 #include <adwaita.h>
+#include <cairo-pdf.h>
 #include <cairo.h>
 #include <glib.h>
 #include <gtk/gtk.h>
 
+#include "control/ExportHelper.h"
 #include "control/RecentManager.h"
 #include "control/exportformat/ExportFormat.h"
 #include "control/exportformat/ExportFormatRegistry.h"
@@ -26,6 +28,7 @@
 #include "control/files/DocumentOpener.h"
 #include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
+#include "control/jobs/PdfExportJob.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/dialog/FileChooserFiltersHelper.h"
@@ -70,6 +73,16 @@ std::string takeDialog() {
 std::string content(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+void respond(GtkResponseType response) { adw_message_dialog_response(openDialog(), std::to_string(response).c_str()); }
+
+void writePdf(const fs::path& file) {
+    cairo_surface_t* surface = cairo_pdf_surface_create(file.string().c_str(), 200, 200);
+    cairo_t* cr = cairo_create(surface);
+    cairo_show_page(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
 }
 
 void writePng(const fs::path& file) {
@@ -259,30 +272,104 @@ TEST_F(FormatsToday, theFilterOfSupportedFiles) {
     g_object_unref(filters);
 }
 
-// A fault (F-1): the notebook's own file is replaced by a picture of its first page
-TEST_F(FormatsToday, anExportOverTheOwnNotebookReplacesIt) {
+TEST_F(FormatsToday, noExportReplacesTheOwnNotebook) {
     const fs::path own = saveAsOwn("own.xopp");
     const std::string before = content(own);
-    for (const char* id: {"png", "pdf"}) {
-        SCOPED_TRACE(id);
-        std::ofstream(own, std::ios::binary | std::ios::trunc) << before;
-        EXPECT_EQ(exportNow(id, own), "");
-        EXPECT_NE(content(own), before);
+    const std::string sentence = "This is the notebook itself. Choose another name.";
+    for (const auto& format: xoj::exporting::ExportFormatRegistry::builtin().getFormats()) {
+        SCOPED_TRACE(format->getId());
+        EXPECT_EQ(exportNow(format->getId(), own), sentence);
+        EXPECT_EQ(content(own), before);
     }
+
+    // As the menu does, and through a link
+    PdfExportJob::start(control.get(), own);
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    EXPECT_NE(takeDialog().find(sentence), std::string::npos);
+    EXPECT_EQ(content(own), before);
+
+    // As the command line and app.export do
+    const OutputSource source = control->handToOutput();
+    EXPECT_THROW(ExportHelper::exportPdf(source, own, nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                                         PdfExportBackend::DEFAULT),
+                 std::invalid_argument);
+    EXPECT_THROW(ExportHelper::exportImg(source, own, nullptr, nullptr, 20, -1, -1, EXPORT_BACKGROUND_ALL),
+                 std::runtime_error);
+    EXPECT_EQ(content(own), before);
+#ifndef _WIN32
+    fs::create_symlink(own, dir / "link.png");
+    EXPECT_EQ(exportNow("png", dir / "link.png"), sentence);
+    EXPECT_EQ(content(own), before);
+#endif
 }
 
-// A fault (F-1): the file the notebook was made from is replaced without a word of what is lost
-TEST_F(FormatsToday, anExportOverTheSourceAsksNothingMore) {
+TEST_F(FormatsToday, anExportOverTheSourceAsksFirst) {
     std::ofstream(dir / "lab.md") << "# Lab\n";
     control->getDocument()->setMadeFrom(dir / "lab.md");
+
     CustomExportJob::start(control.get(), dir / "lab.md", parameters("png"));
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    EXPECT_STREQ(adw_message_dialog_get_body(openDialog()),
+                 "\"lab.md\" is the file this notebook was made from. What Xournal++ could not read of it will be "
+                 "lost.");
+    respond(GTK_RESPONSE_CANCEL);
+    pump();
+    EXPECT_EQ(content(dir / "lab.md"), "# Lab\n");
+
+    CustomExportJob::start(control.get(), dir / "lab.md", parameters("png"));
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    respond(GTK_RESPONSE_OK);
     EXPECT_TRUE(waitFor([&] { return content(dir / "lab.md") != "# Lab\n"; }));
-    EXPECT_EQ(openDialog(), nullptr);
+}
+
+TEST_F(FormatsToday, anExportOverTheOriginalOfTheNotebooksPdfAsksFirst) {
+    writePdf(dir / "lecture.pdf");
+    const std::string before = content(dir / "lecture.pdf");
+    ASSERT_TRUE(open(dir / "lecture.pdf"));
+
+    PdfExportJob::start(control.get(), dir / "lecture.pdf");
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    EXPECT_NE(std::string(adw_message_dialog_get_body(openDialog())).find("lecture.pdf"), std::string::npos);
+    respond(GTK_RESPONSE_CANCEL);
+    pump();
+    EXPECT_EQ(content(dir / "lecture.pdf"), before);
+
+    PdfExportJob::start(control.get(), dir / "lecture.pdf");
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    respond(GTK_RESPONSE_OK);
+    EXPECT_TRUE(waitFor([&] { return content(dir / "lecture.pdf") != before; }));
+}
+
+// A PDF which the notebook only links to is shown from the file: it stays refused, and nothing is asked
+TEST_F(FormatsToday, aLinkedBackgroundPdfIsRefusedWithoutAQuestion) {
+    writePdf(dir / "lecture.pdf");
+    const std::string before = content(dir / "lecture.pdf");
+    ASSERT_TRUE(control->getDocument()->readPdf(dir / "lecture.pdf", true, false));
+    PdfExportJob::start(control.get(), dir / "lecture.pdf");
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    EXPECT_NE(takeDialog().find("background PDF"), std::string::npos);
+    EXPECT_EQ(content(dir / "lecture.pdf"), before);
+}
+
+// The source among the numbered pictures, which the file chooser did not show, with other files in the way
+TEST_F(FormatsToday, oneQuestionSaysBothThatTheSourceAndThatOtherFilesAreReplaced) {
+    addPages(3);
+    std::ofstream(dir / "out-2.png") << "the source";
+    std::ofstream(dir / "out-3.png") << "other";
+    control->getDocument()->setMadeFrom(dir / "out-2.png");
+    CustomExportJob::start(control.get(), dir / "out.png", parameters("png", 2));
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    const std::string body = adw_message_dialog_get_body(openDialog());
+    EXPECT_NE(body.find("\"out-2.png\" is the file"), std::string::npos) << body;
+    EXPECT_NE(body.find("would be replaced: 1"), std::string::npos) << body;
+    respond(GTK_RESPONSE_CANCEL);
+    pump();
+    EXPECT_EQ(content(dir / "out-2.png"), "the source");
+    EXPECT_FALSE(fs::exists(dir / "out-1.png"));
 }
 
 #ifndef _WIN32
-// A fault (F-1): the pictures are replaced one after the other, so a failure in the middle leaves old and new ones
-TEST_F(FormatsToday, aFailedThirdReplacementLeavesTheFirstTwoNew) {
+TEST_F(FormatsToday, aPictureWhichCannotBeReplacedLeavesAllTheOldOnes) {
     if (geteuid() == 0) {
         GTEST_SKIP() << "root writes into read-only folders";
     }
@@ -295,9 +382,14 @@ TEST_F(FormatsToday, aFailedThirdReplacementLeavesTheFirstTwoNew) {
     fs::permissions(dir / "locked", fs::perms::owner_read | fs::perms::owner_exec);
 
     EXPECT_NE(exportNow("png", dir / "out.png", 2), "");
-    EXPECT_NE(content(dir / "out-1.png"), "old 1");
-    EXPECT_NE(content(dir / "out-2.png"), "old 2");
+    EXPECT_EQ(content(dir / "out-1.png"), "old 1");
+    EXPECT_EQ(content(dir / "out-2.png"), "old 2");
     EXPECT_EQ(content(dir / "locked" / "real.png"), "old 3");
+    size_t files = 0;
+    for ([[maybe_unused]] const auto& entry: fs::directory_iterator(dir)) {
+        ++files;
+    }
+    EXPECT_EQ(files, 4U) << "no temporary or kept file";
 }
 #endif
 

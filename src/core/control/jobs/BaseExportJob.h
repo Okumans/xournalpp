@@ -12,8 +12,10 @@
 #pragma once
 
 #include <string>  // for string
+#include <vector>  // for vector
 
-#include "control/OutputSource.h"  // for OutputSource
+#include "control/OutputSource.h"     // for OutputSource
+#include "util/move_only_function.h"  // for move_only_function
 
 #include "BlockingJob.h"  // for BlockingJob
 #include "filesystem.h"   // for path
@@ -27,6 +29,13 @@ class Document;
  * Returns true if the path is validated. Else errorMsg says why, if there is something to tell.
  */
 bool testExportTarget(Document* doc, const fs::path& file, std::string& errorMsg);
+
+/**
+ * Before an export which the user asked for writes `files`: asks first if one of them is the file the document was made
+ * from, or if some are there which the file chooser did not ask about (all but `chosen`). Calls `go` when it may.
+ */
+void askBeforeExport(Control* control, const Document& doc, const std::vector<fs::path>& files, const fs::path& chosen,
+                     xoj::util::move_only_function<void()> go);
 
 class BaseExportJob: public BlockingJob {
 public:

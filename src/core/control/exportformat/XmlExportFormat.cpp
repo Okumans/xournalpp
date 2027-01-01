@@ -12,6 +12,7 @@
 #include "util/PlaceholderString.h"       // for PlaceholderString
 #include "util/i18n.h"                    // for FS, _F
 
+#include "BackgroundPdf.h"    // for refusalToExport
 #include "ReplacementFile.h"  // for ReplacementFile
 
 namespace xoj::exporting {
@@ -28,6 +29,10 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
     uint64_t contentId = 0;
     {
         std::shared_lock lock(*doc);
+        // What a save refuses, prepareSave() notes itself; an export refuses the notebook's own file too
+        if (std::string refusal = refusalToExport(*doc, target); !refusal.empty()) {
+            return [refusal = std::move(refusal)]() { return refusal; };
+        }
         contentId = doc->getContentId();
         handler->prepareSave(doc, target);
     }
