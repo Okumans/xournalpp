@@ -394,6 +394,30 @@ public:
         }
     }
 
+    std::optional<size_t> countItems(std::string_view name) override {
+        if (take(name) == LUA_TNIL) {
+            return std::nullopt;
+        }
+        const auto count = xoj::plugin::api::lengthOfList(L, -1);
+        lua_pop(L, 1);
+        if (!count) {
+            throw FormError("\"" + std::string(name) + "\" must be a list of tables, with the keys 1, 2, 3 and so on");
+        }
+        return count;
+    }
+
+    std::unique_ptr<xoj::blocks::BlockSource> item(std::string_view name, size_t at) override {
+        luaL_checkstack(L, 8, nullptr);
+        take(name);
+        lua_rawgeti(L, -1, static_cast<lua_Integer>(at + 1));
+        lua_remove(L, -2);
+        auto source = std::make_unique<LuaBlockSource>(L, -1, plugin, owner, true);
+        if (!lua_istable(L, -1)) {
+            throw FormError("it is not a table");
+        }
+        return source;
+    }
+
     void takeRows(xoj::blocks::ListSpec& list, size_t most) override {
         xoj::plugin::ListFunctions functions{takeFunction("run"), takeFunction("toggle")};
         xoj::plugin::api::ScriptRowData data;

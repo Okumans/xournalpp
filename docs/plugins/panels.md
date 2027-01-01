@@ -109,6 +109,7 @@ show()
 | `picture` | `image` from `xoj.image`, `label` (both needed; the label is what a screen reader says) |
 | `progress` | `label` (needed), `value` from 0 to 1; without it the bar moves: working. It stands still if animations are switched off or the window is out of sight |
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
+| `messages` | `id` (needed), `label`, `items`, `empty`: the view of a chat, see "Messages" below. Not in a row |
 | `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
 
 An option or a name which does not exist is an error which names the place, such as
@@ -213,6 +214,59 @@ A button without an `id` whose label changes counts as a new one: give an `id` t
 a label which changes all the time, such as "Stop (12 s)", gives a button which can never be pressed.
 A button takes no click in the first moment after it appeared, so that a double click does not press what appears under
 the pointer. A held key runs one button or one row only, whatever comes under the keyboard while it is down.
+
+### Messages
+
+The block `messages` shows a chat. The script gives all messages each time, from the first to the last, and the panel
+changes what differs. It takes the room which is left and scrolls.
+
+The view goes to the end, and stays there while new text arrives, in these cases only:
+
+- when the content is first shown;
+- when none of the messages shown before is left, as with another conversation or "New chat";
+- when everything fits into the panel;
+- when a new last message with `from = "user"` appears.
+
+Else it stays where the user reads. A user who scrolls to the end is at the end again. With the keyboard on the chat,
+the arrow keys, Page Up, Page Down, Home and End scroll.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "chat", label = "Chat", icon = "chat-message-new-symbolic" }
+local items = {
+  { id = 1, from = "user", text = "Why are leaves green?" },
+  { id = 2, name = "Assistant", markdown = true, busy = true, text = "Chlorophyll takes in **red** and" },
+}
+
+panel:setContent{
+  { kind = "messages", id = "log", label = "Chat", items = items, empty = "Ask something about your notes" },
+}
+```
+
+| Field of a message | Value | If left out |
+|---|---|---|
+| `id` | text or whole number, once in the list. The same id is the same message | an error |
+| `text` | text | an error |
+| `from` | `"user"`: the user's own words, shown in a bubble. `"assistant"`: the same as leaving it out | written by another |
+| `name` | who wrote it. A screen reader reads it; it is not shown | "You" for the user's own, else none |
+| `busy` | `true`: more comes. A small sign "Working…" is shown below | `false` |
+| `error` | `true`: shown in red, and a screen reader says "Error" | `false` |
+| `markdown` | `true`: bold, italic, code, code blocks, lists and headings are shown formatted | as written |
+
+While an answer arrives, set the content again with the longer `text` and `busy = true`: only this message is laid out
+anew, and what the user has marked in another one stays marked. A screen reader says a new message of others once, when
+it is no longer `busy`.
+
+In Markdown there are no links: the address is shown behind the words. Pictures are not loaded, and nothing in the text
+is run. The lines of a table are shown in a box as they are written, and what else is not of the part above is shown as
+it is. A line which begins with three backticks or tildes opens a code block if at most one word follows, such as the
+language.
+
+A code block and a table have a button which copies them. A right click or the menu key on a message copies what is
+marked in it, else the whole text as given. Text is marked within one paragraph or box at a time.
+
+The newest 500 messages are shown, a message shows 50,000 letters at most and all of them together a million: what is
+older is left out, with a line which says so.
 
 ## Fields
 

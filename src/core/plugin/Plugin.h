@@ -63,6 +63,7 @@ enum class Event : size_t;
 namespace xoj::plugin {
 class DocumentWindow;
 class ScriptDocument;
+class ScriptDocuments;
 class ScriptPanel;
 class ToolScript;
 struct PanelDefinition;
@@ -460,6 +461,8 @@ public:
 
     /// What xoj.document works with, or nullptr
     xoj::plugin::ScriptDocument* getScriptDocument() const { return document.get(); }
+    /// It and others, for what gives the script a document of its own for a while. nullptr without a document
+    xoj::plugin::ScriptDocuments* getScriptDocuments() const { return documents.get(); }
     /// The state on which the script was started
     lua_State* getLuaState() const { return lua.get(); }
     /// Expired as soon as it is being closed
@@ -522,7 +525,8 @@ private:
     Control* control;  ///< The main controller
     /// What xoj.document works with. Before `lua`, which uses it until it is closed
     std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
-    std::unique_ptr<xoj::plugin::ScriptDocument> document;
+    std::unique_ptr<xoj::plugin::ScriptDocument> document;    ///< The one in the window
+    std::unique_ptr<xoj::plugin::ScriptDocuments> documents;  ///< It, and those of a job
     ScriptClock clock;               ///< Before `lua`, which uses it until it is closed
     xoj::plugin::ScriptMemory memory;  ///< Also before `lua`
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it

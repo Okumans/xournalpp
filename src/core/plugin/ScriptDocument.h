@@ -15,6 +15,7 @@
 #include <cstddef>        // for size_t
 #include <cstdint>        // for uint64_t
 #include <functional>     // for function
+#include <memory>         // for unique_ptr
 #include <optional>       // for optional
 #include <shared_mutex>   // for shared_lock
 #include <string>         // for string
@@ -22,13 +23,14 @@
 #include <unordered_map>  // for unordered_map
 #include <vector>         // for vector
 
-#include "control/edit/Transaction.h"  // for Transaction, Refusal
-#include "model/Document.h"            // for Document
-#include "model/Element.h"             // for Element
-#include "model/Ids.h"                 // for ElementId, LayerId, PageId
-#include "model/PageBackground.h"      // for PageBackground
-#include "model/PageTransform.h"       // for PageSize
-#include "model/PluginData.h"          // for PluginData
+#include "control/edit/DocumentEditor.h"  // for DocumentEditor, EditResult
+#include "control/edit/Transaction.h"     // for Transaction, Refusal
+#include "model/Document.h"               // for Document
+#include "model/Element.h"                // for Element
+#include "model/Ids.h"                    // for ElementId, LayerId, PageId
+#include "model/PageBackground.h"         // for PageBackground
+#include "model/PageTransform.h"          // for PageSize
+#include "model/PluginData.h"             // for PluginData
 
 extern "C" {
 #include <lua.h>  // for lua_State
@@ -36,10 +38,6 @@ extern "C" {
 
 class Layer;
 class XojPage;
-namespace xoj::edit {
-class DocumentEditor;
-enum class EditResult;
-}  // namespace xoj::edit
 namespace xoj::kinds {
 class ElementKind;
 }
@@ -63,9 +61,13 @@ public:
     virtual Selected select(PageId page, LayerId layer, const std::vector<ElementId>& elements) = 0;
 };
 
+/// Names a document for a script. Each has its own, which no other one gets, also when it is gone
+enum class DocumentNumber : uint64_t {};
+
 /**
- * One for each script. All its functions may be called with ids of things which are gone: they return nothing then.
- * They lock the document only inside, and give away no pointer into it.
+ * One for each document which a script works with, see ScriptDocuments. All its functions may be called with ids of
+ * things which are gone: they return nothing then. They lock the document only inside, and give away no pointer into
+ * it.
  *
  * Pages, layers and elements are found by tables, which are made again when the document has changed.
  */
@@ -77,15 +79,23 @@ public:
     ScriptDocument(const ScriptDocument&) = delete;
     ScriptDocument& operator=(const ScriptDocument&) = delete;
 
-    /// The one of this script, or nullptr
+    /// The open one of this script, or nullptr
     static ScriptDocument* of(lua_State* L);
-    /// For the functions of the script. It has to live until the state is closed, or until setFor(L, nullptr)
-    static void setFor(lua_State* L, ScriptDocument* document);
 
+    DocumentNumber getNumber() const { return number; }
+    /// See Document::setShared()
+    bool isShared() const { return doc.isShared(); }
     DocumentWindow* getWindow() const { return window; }
 
     /// Runs `fn` as an edit: until it returns, all functions here see and change what the edit does
     xoj::edit::EditResult edit(std::string text, const std::function<bool()>& fn);
+    /// The same until finish() or cancel(), for a document which only the script has: see DocumentEditor::begin().
+    /// DONE if it has begun. Destroying this object cancels it
+    xoj::edit::EditResult begin(std::string text);
+    /// Applies the edit which has begun
+    xoj::edit::EditResult finish();
+    /// Gives it up. Nothing if there is none
+    void cancel();
     /// The edit which runs now, to change something. nullptr if there is none
     xoj::edit::Transaction* getEdit() const { return transaction; }
 
@@ -194,7 +204,9 @@ private:
     Document& doc;
     xoj::edit::DocumentEditor& editor;
     DocumentWindow* window;
-    xoj::edit::Transaction* transaction = nullptr;
+    const DocumentNumber number;
+    std::unique_ptr<xoj::edit::DocumentEditor::OpenEdit> openEdit;
+    xoj::edit::Transaction* transaction = nullptr;  ///< Of `openEdit`
 
     xoj::PluginData data;
     bool idIsPath;  ///< The plugin has no id which may be written into a document

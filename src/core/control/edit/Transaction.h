@@ -11,7 +11,7 @@
 #include <cstddef>        // for size_t
 #include <cstdint>        // for uint64_t
 #include <functional>     // for function
-#include <memory>         // for unique_ptr
+#include <memory>         // for shared_ptr, unique_ptr
 #include <optional>       // for optional
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
@@ -109,6 +109,9 @@ public:
     /// @param page a new one, with what is on it. It belongs to the transaction from now on
     /// @param number the one which it gets, at most the count of the pages
     PageId insertPage(PageRef page, size_t number);
+    /// Many, which follow each other. All of them or, if one of them is no new page, nothing. Those of another document
+    /// are new when it has let go of them, see Document::clear()
+    bool insertPages(const std::vector<PageRef>& pages, size_t number);
     /// All of them or, if one is not there or none would be left, nothing
     bool removePages(const std::vector<PageId>& pages);
     /// As one block in the order they have now, to before the page which has this number now
@@ -184,6 +187,8 @@ private:
         std::vector<StagedPage*> named;
         std::vector<StagedPage*> others;
     };
+    /// All of them can come into the document
+    bool areNew(const std::vector<PageRef>& pages) const;
     /// Both in the order they have
     SplitPages splitPages(const std::vector<PageId>& ids) const;
     /// Whether all are there
@@ -217,6 +222,13 @@ private:
 
     /// What happens to pages and layers, in the order in which it was asked for
     std::vector<std::function<void(EditRecorder&)>> structure;
+    /// What the last one which inserts pages will insert
+    struct NewPages {
+        std::shared_ptr<std::vector<PageRef>> pages;
+        size_t number;  ///< Of the first one
+        size_t steps;   ///< The length of `structure` then. If it is longer now, something came after it
+    };
+    std::optional<NewPages> newPages;
 };
 
 }  // namespace xoj::edit

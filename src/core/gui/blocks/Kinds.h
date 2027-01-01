@@ -18,6 +18,7 @@ extern const BlockKind ROW_BLOCK;
 extern const BlockKind COLUMN_BLOCK;
 extern const BlockKind SPACE_BLOCK;
 extern const BlockKind LIST_BLOCK;
+extern const BlockKind MESSAGES_BLOCK;
 extern const BlockKind PICTURE_BLOCK;
 extern const BlockKind PROGRESS_BLOCK;
 

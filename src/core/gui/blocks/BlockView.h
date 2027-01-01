@@ -23,6 +23,9 @@
 
 namespace xoj::blocks {
 
+/// Before a mark of a text is given back: see the definition. Does nothing but on X11
+void letServerTimePass(GtkWidget* widget);
+
 class BlockContents;
 class ButtonKeys;
 

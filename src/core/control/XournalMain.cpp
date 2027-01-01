@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for copy, sort, max
 #include <array>      // for array
+#include <atomic>     // for atomic
 #include <chrono>     // for time_point, duration, hours...
 #include <clocale>    // for setlocale, LC_NUMERIC
 #include <cstdio>     // for printf
@@ -37,11 +38,13 @@
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "pdf/popplerapi/PopplerRelease.h"   // for finishReleases
+#include "plugin/ScriptFiles.h"              // for ScriptFiles
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/GtkUtil.h"                    // for keepClosedChoosersUntilReported
 #include "util/LeavableThread.h"             // for LeavableThread
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
+#include "util/PrivateFolder.h"              // for PrivateFolder
 #include "util/StringUtils.h"                // for markup_escape, char_cast
 #include "util/Util.h"                       // for execInUiThread
 #include "util/VersionInfo.h"                // for getVersionInfo
@@ -322,6 +325,8 @@ struct XournalMainPrivate {
     std::unique_ptr<GladeSearchpath> gladePath;
     std::unique_ptr<Control> control;
     std::unique_ptr<MainWindow> win;
+    xoj::util::LeavableThread sweeper;  ///< Deletes what was left behind when the program was killed
+    std::shared_ptr<std::atomic<bool>> stopSweeping = std::make_shared<std::atomic<bool>>(false);
 };
 using XMPtr = XournalMainPrivate*;
 
@@ -476,6 +481,13 @@ void on_startup(GApplication* application, XMPtr app_data) {
 
     app_data->win->show(nullptr);
 
+#ifdef ENABLE_PLUGINS
+    app_data->sweeper.start(
+            [parent = xoj::plugin::ScriptFiles::parentFolder(), stop = app_data->stopSweeping](auto& owner) {
+                (void)owner.workWithout([&]() { xoj::util::PrivateFolder::removeLeftovers(parent, *stop); });
+            });
+#endif
+
     fs::path p;
     if (app_data->optFilename) {
         if (g_strv_length(app_data->optFilename) != 1) {
@@ -610,6 +622,7 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
 }
 
 void on_shutdown(GApplication*, XMPtr app_data) {
+    *app_data->stopSweeping = true;  // The program waits for the thread
     app_data->control->saveSettings();
     app_data->win->getXournal()->clearSelection();
     app_data->control->getScheduler()->stop();

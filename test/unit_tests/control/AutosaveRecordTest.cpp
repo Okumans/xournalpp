@@ -28,6 +28,7 @@
 #include "util/PathUtil.h"
 
 #include "DocumentEdit.h"
+#include "SystemCalls.h"
 #include "filesystem.h"
 
 using namespace std::chrono_literals;
@@ -117,6 +118,25 @@ TEST_F(AutosaveRecordTest, whatOneProgramAsksAboutNoOtherDoes) {
     asking.clear();  // "Later"
     EXPECT_EQ(find().size(), 1U);
 }
+
+#ifndef _WIN32  // There an open file cannot be deleted
+/// Two programs start at once. The first one is done with the record, but could not delete it: see clear()
+TEST_F(AutosaveRecordTest, aRecordWhoseLockIsDeletedMeanwhileIsOfferedByOneProgramOnly) {
+    const auto left = leaveBehind("dead");
+    xoj::test::beforeFlock = [&]() {
+        auto other = AutosaveRecord::claimLeftovers(folder);
+        ASSERT_EQ(other.size(), 1U);
+        const fs::path file = folder / (other[0].getId() + ".ini");
+        fs::copy_file(file, dir / "kept");
+        other[0].clear();
+        fs::rename(dir / "kept", file);
+    };
+    const auto asking = find();
+    ASSERT_EQ(asking.size(), 1U);
+    EXPECT_EQ(asking[0].record.getWork(), left);
+    EXPECT_TRUE(find().empty()) << "two programs would restore the same work";
+}
+#endif
 
 TEST_F(AutosaveRecordTest, aClearedRecordLeavesNothing) {
     AutosaveRecord record(folder);
