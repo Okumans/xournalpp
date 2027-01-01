@@ -56,9 +56,8 @@ std::string refusalToExport(const Document& doc, const fs::path& target) {
 }
 
 std::optional<ExportSource> sourceAmong(const Document& doc, const std::vector<fs::path>& targets) {
-    const ExportSource sources[] = {{doc.getMadeFrom()},
-                                    {doc.getReadFrom(), false, doc.wasReadPartly()},
-                                    {doc.getPdfFilepath(), true}};
+    const ExportSource sources[] = {
+            {doc.getMadeFrom()}, {doc.getReadFrom(), false, doc.wasReadPartly()}, {doc.getPdfFilepath(), true}};
     for (const auto& target: targets) {
         for (const ExportSource& source: sources) {
             std::error_code ec;

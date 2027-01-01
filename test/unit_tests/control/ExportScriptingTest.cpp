@@ -291,8 +291,9 @@ TEST(ExportScripting, PdfRefusesToOverwriteTheLinkedBackground) {
 
     // The original of an embedded one is not needed any more, but it is the user's file, and here nobody can be asked
     ASSERT_TRUE(d.doc.readPdf(tmp / "bg.pdf", true, true));
-    EXPECT_EQ(messageOf([&] { pdf(&d.doc, tmp / "bg.pdf"); }),
-              "\"bg.pdf\" is the original PDF which you opened. It is not replaced without asking: choose another name.");
+    EXPECT_EQ(
+            messageOf([&] { pdf(&d.doc, tmp / "bg.pdf"); }),
+            "\"bg.pdf\" is the original PDF which you opened. It is not replaced without asking: choose another name.");
     EXPECT_EQ(readFile(tmp / "bg.pdf"), before);
 }
 

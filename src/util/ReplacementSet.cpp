@@ -262,8 +262,9 @@ std::string ReplacementSet::goBack(size_t count) {
 
     std::string message;
     if (!stillKept.empty()) {
-        message += "\n" + std::string(_("Some files could not be put back as they were. What they held before is kept "
-                                        "in:")) +
+        message += "\n" +
+                   std::string(_("Some files could not be put back as they were. What they held before is kept "
+                                 "in:")) +
                    listOf(stillKept);
     }
     if (!stillThere.empty()) {

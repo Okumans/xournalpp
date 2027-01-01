@@ -78,21 +78,21 @@ void askBeforeExport(Control* control, const Document& doc, const std::vector<fs
             }
         }
         if (others != 0) {
-            details += "\n" + FS(PlaceholderString(ngettext("{1} other file of this export will be replaced too.",
-                                                            "{1} other files of this export will be replaced too.",
-                                                            others)) %
-                                 others);
+            details += "\n" +
+                       FS(PlaceholderString(ngettext("{1} other file of this export will be replaced too.",
+                                                     "{1} other files of this export will be replaced too.", others)) %
+                          others);
         }
     }
-    XojMsgBox::askQuestion(control->getGtkWindow(), heading, details,
-                           {{_("Cancel"), GTK_RESPONSE_CANCEL},
-                            {_("Replace"), GTK_RESPONSE_OK, ADW_RESPONSE_DESTRUCTIVE}},
-                           control->getAliveToken().bind([go = std::move(go)](int response) mutable {
-                               if (response == GTK_RESPONSE_OK) {
-                                   go();
-                               }
-                           }),
-                           GTK_RESPONSE_CANCEL);
+    XojMsgBox::askQuestion(
+            control->getGtkWindow(), heading, details,
+            {{_("Cancel"), GTK_RESPONSE_CANCEL}, {_("Replace"), GTK_RESPONSE_OK, ADW_RESPONSE_DESTRUCTIVE}},
+            control->getAliveToken().bind([go = std::move(go)](int response) mutable {
+                if (response == GTK_RESPONSE_OK) {
+                    go();
+                }
+            }),
+            GTK_RESPONSE_CANCEL);
 }
 
 void BaseExportJob::afterRun() {

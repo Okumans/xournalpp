@@ -88,9 +88,9 @@ private:
 
     struct Entry {
         fs::path target;
-        fs::path temp;  ///< The target itself if it cannot be replaced; empty once it is moved
-        fs::path kept;  ///< What the target held before, while others are replaced
-        bool existed = false;         ///< Right before it was replaced
+        fs::path temp;                 ///< The target itself if it cannot be replaced; empty once it is moved
+        fs::path kept;                 ///< What the target held before, while others are replaced
+        bool existed = false;          ///< Right before it was replaced
         std::optional<Stamp> written;  ///< Of what was put there
     };
 
