@@ -1320,6 +1320,33 @@ TEST_F(RestoreMeetsOthers, workIsOfferedOnceTheFileOfTheStartIsThere) {
     expectOnly(RESTORE_QUESTION);
 }
 
+/// The autosaves are looked for in a thread
+TEST_F(RestoreMeetsOthers, workWhichIsFoundDuringAnOpeningIsOfferedAfterIt) {
+    writeNotebook(dir / ".left.autosave.xopp", 2);
+    leaveBehind("left");
+    control->getWorkRecovery().offerAll();
+    const auto result = open(dir / "new.xoj");
+    runMainLoop(300);
+    expectOnly("File version mismatch");
+    control->getDocumentOpener().cancelImport();
+    EXPECT_EQ(*result, false);
+    expectOnly(RESTORE_QUESTION);
+}
+
+TEST_F(RestoreMeetsOthers, restoringTakesThePlaceOfAnImport) {
+    writeNotebook(dir / ".left.autosave.xopp", 2);
+    leaveBehind("left");
+    control->getWorkRecovery().offerAll();
+    expectOnly(RESTORE_QUESTION);
+    const auto result = open(file);
+    ASSERT_TRUE(format->isReading());
+    answer(question(RESTORE_QUESTION), RESTORE);
+    EXPECT_EQ(*result, false);
+    EXPECT_FALSE(format->isReading());
+    EXPECT_EQ(pageCount(), 2U);
+    EXPECT_EQ(openFile(), dir / "left.xopp");
+}
+
 TEST_F(SlowImport, theNameInTheQuestionAboutTheFormatIsNoMarkup) {
     const auto other = std::make_shared<xoj::test::MadeUpFormat>("other");
     const auto otherRegistration = control->getImportFormats().add(other);

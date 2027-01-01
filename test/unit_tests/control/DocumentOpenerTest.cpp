@@ -262,6 +262,48 @@ TEST_F(DocumentOpenerTest, aFormatWhichGoesIsCancelledOnce) {
     EXPECT_TRUE(opener->getImportedFile().empty());
 }
 
+/// It was to replace the document unasked, but that was before the user drew
+TEST_F(DocumentOpenerTest, whatHasWaitedForAJobAsksAboutWhatWasDrawnMeanwhile) {
+    blocked = true;
+    std::vector<bool> opened;
+    opener->openFileWithoutSavingTheCurrentDocument(write("lab.md"), false, -1, hearInto(opened));
+    change();
+    format->atOnce = [this] { finish(150); };
+    blocked = false;
+    closer->runWaitingCloses();
+    pump();
+    ASSERT_EQ(dialogs.asked.size(), 1U);
+    dialogs.answer(0, CANCEL);
+    EXPECT_EQ(opened, std::vector{false});
+    EXPECT_EQ(pageWidth(), 100);
+}
+
+TEST_F(DocumentOpenerTest, theAnswerToAQuestionWhichWasTakenAwayMeansNothing) {
+    change();
+    std::vector<bool> first, second;
+    closer->close(hearInto(first));
+    closer->close(hearInto(second));
+    pump();
+    ASSERT_FALSE(dialogs.asked[0]->isOpen);
+    dialogs.asked[0]->answer(DISCARD);
+    pump();
+    EXPECT_EQ(first, std::vector{false});
+    EXPECT_TRUE(second.empty());
+    EXPECT_TRUE(dialogs.asked[1]->isOpen);
+}
+
+/// Jobs may end one right after the other
+TEST_F(DocumentOpenerTest, aCloseWhichHasWaitedAsksOnce) {
+    change();
+    blocked = true;
+    closer->close([](bool) {});
+    blocked = false;
+    closer->runWaitingCloses();
+    closer->runWaitingCloses();
+    pump();
+    EXPECT_EQ(dialogs.asked.size(), 1U);
+}
+
 TEST_F(DocumentOpenerTest, whatIsNotUrgentWaitsForOpeningsAndQuestions) {
     int ran = 0;
     const auto run = [&ran] { ++ran; };
