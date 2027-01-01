@@ -62,9 +62,7 @@ protected:
     void old(const std::string& name) { std::ofstream(dir / name) << "old " << name; }
 
     /// As a coarse clock does for files which are written shortly after each other
-    static void sameTime(const fs::path& file) {
-        fs::last_write_time(file, fs::file_time_type{std::chrono::hours(1)});
-    }
+    static void sameTime(const fs::path& file) { fs::last_write_time(file, fs::file_time_type{std::chrono::hours(1)}); }
 
     /// For file systems without hard links, and for the tests to run on one
     static bool noHardLinks(const fs::path&, const fs::path&) { return false; }

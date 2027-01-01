@@ -104,7 +104,7 @@ auto ReplacementSet::Operations::standard() -> Operations {
         }
         return FileId{info.dwVolumeSerialNumber, index};
 #else
-        struct stat info {};
+        struct stat info{};
         if (stat(file.c_str(), &info) != 0) {
             return std::nullopt;
         }
@@ -270,8 +270,8 @@ bool ReplacementSet::isForeign(const Entry& entry, const fs::path& file) const {
         return false;
     }
     const auto now = stampOf(file);
-    return !(now && ((entry.before && now->looksLike(*entry.before)) ||
-                     (entry.written && now->looksLike(*entry.written))));
+    return !(now &&
+             ((entry.before && now->looksLike(*entry.before)) || (entry.written && now->looksLike(*entry.written))));
 }
 
 std::string ReplacementSet::goBack(size_t count) {
@@ -291,7 +291,8 @@ std::string ReplacementSet::goBack(size_t count) {
         } else if (entry.kept.empty()) {
             // The last one, of which nothing was kept
         } else if (entry.uncertain && isForeign(entry, file)) {
-            stillKept.push_back(std::exchange(entry.kept, {}));  // Somebody else's file is there: it is not written over
+            stillKept.push_back(
+                    std::exchange(entry.kept, {}));  // Somebody else's file is there: it is not written over
         } else if (operations.rename(entry.kept, file)) {
             // Still there if both were names of the same content, which a rename leaves as they are
             operations.remove(entry.kept);
