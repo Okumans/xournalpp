@@ -114,7 +114,7 @@ const Golden GOLDEN[] = {
         {u8"load/relativePaths.xopp", "922b07d44e5c61c740f636727952a62ba9f33af20d8555401db2b79f137a898c"},
         {u8"load/strokes.xopp", "48252a24a145671d4147f6e13aacad43a447b66ce9f9f8d267ca167babf891a6"},
         {u8"load/text-fileversion-4.xopp", "933935ea751c52550b2317c7c64cb26d3bbf1999c48923756157505534305e26"},
-        {u8"load/text-fileversion-5.xopp", "9d941a6244b98c5201a649e765633262253d741a0b60234faa16915ffb235ea9"},
+        {u8"load/text-fileversion-5.xopp", "2b9b5c9be49d4e90d8b92cf62a7973982abda26bbc4529ccc8fc63d52478852e"},
         {u8"packaged_xopp/audioAttachment/new.xopp",
          "77ea9b04a3c0feadb127c32beee5fb552e5a9897858125f99507da4a5ea3c83a"},
         {u8"packaged_xopp/audioAttachment/old.xopp",

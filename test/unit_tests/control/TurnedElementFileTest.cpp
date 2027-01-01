@@ -154,7 +154,7 @@ void expectSameMatrix(const xoj::util::Matrix& a, const xoj::util::Matrix& b) {
     EXPECT_NEAR(a.shift.y, b.shift.y, 1e-6);
 }
 
-/// What 1.3.8 asks for is there, and says the upright box around the element
+/// What 1.3.8 asks for is there: the upright box around a picture or formula, the first corner of a text
 void expectReadableWithoutMatrix(const std::string& xml, const Document& doc) {
     const auto elements = elementsOf(doc);
     const char* pictures[] = {"image", "teximage"};
@@ -168,9 +168,10 @@ void expectReadableWithoutMatrix(const std::string& xml, const Document& doc) {
         EXPECT_NEAR(number(attributes, "bottom"), box.y + box.height, 1e-4);
     }
     const auto attributes = attributesOf(xml, "text");
-    const auto box = elements[2]->getBoundingBox();
-    EXPECT_NEAR(number(attributes, "x"), box.x, 1e-4);
-    EXPECT_NEAR(number(attributes, "y"), box.y, 1e-4);
+    // Not its box, which depends on the fonts of this computer: the same document gives the same file everywhere
+    const auto& origin = static_cast<const Text*>(elements[2])->getTransformation().shift;
+    EXPECT_NEAR(number(attributes, "x"), origin.x, 1e-4);
+    EXPECT_NEAR(number(attributes, "y"), origin.y, 1e-4);
 }
 
 }  // namespace
