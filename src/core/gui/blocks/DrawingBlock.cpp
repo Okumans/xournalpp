@@ -24,8 +24,7 @@ constexpr size_t MAX_LABEL = 200;
 
 class AreaWidget final: public BlockWidget {
 public:
-    explicit AreaWidget(std::shared_ptr<AreaState> state):
-            area(newDrawingArea(std::move(state)), xoj::util::adopt) {}
+    explicit AreaWidget(std::shared_ptr<AreaState> state): area(newDrawingArea(std::move(state)), xoj::util::adopt) {}
     GtkWidget* widget() const override { return area.get(); }
     void update(const Block& now) override;
     void refresh() override { pokeDrawingArea(area.get()); }

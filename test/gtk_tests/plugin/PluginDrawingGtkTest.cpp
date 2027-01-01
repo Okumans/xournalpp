@@ -22,9 +22,9 @@
 #include <gtest/gtest.h>
 
 #include "control/settings/Settings.h"
-#include "gui/sidebar/BuiltInTabs.h"
 #include "gui/blocks/AreaPaint.h"
 #include "gui/blocks/DrawingArea.h"
+#include "gui/sidebar/BuiltInTabs.h"
 
 #include "PanelDriver.h"
 
@@ -57,9 +57,7 @@ struct Gate {
 
 class PluginDrawing: public PanelTest {
 protected:
-    void SetUp() override {
-        area::setPaintBudget(std::chrono::seconds(5));
-    }
+    void SetUp() override { area::setPaintBudget(std::chrono::seconds(5)); }
     void TearDown() override {
         if (gate) {
             gate->release();
@@ -237,7 +235,9 @@ TEST_F(PluginDrawing, anotherScalePaintsAgainWithoutTheScript) {
     area::setAreaScale(2);
     gtk_widget_queue_allocate(drawing());
     EXPECT_TRUE(xoj::test::waitFor(
-            [&]() { return area::areaTexture(drawing()) && gdk_texture_get_height(area::areaTexture(drawing())) == 200; },
+            [&]() {
+                return area::areaTexture(drawing()) && gdk_texture_get_height(area::areaTexture(drawing())) == 200;
+            },
             5));
     EXPECT_EQ(calls(), 1U);
 }
@@ -339,9 +339,9 @@ TEST_F(PluginDrawing, wrongFieldsAreNamed) {
                  "  {kind = 'drawing', id = 'g', label = 'x', draw = d, press = d},\n"
                  "} do report(select(2, pcall(panel.setContent, panel, {block}))) end");
     const Lines lines = output();
-    const char* const WANTED[] = {"needs an \"id\"",   "needs a \"label\"",   "needs a \"draw\"",
-                                  "must be a function", "from 20 to 2000",     "from 20 to 2000",
-                                  "from 0.1 to 10",     "not both",            "press"};
+    const char* const WANTED[] = {"needs an \"id\"",    "needs a \"label\"", "needs a \"draw\"",
+                                  "must be a function", "from 20 to 2000",   "from 20 to 2000",
+                                  "from 0.1 to 10",     "not both",          "press"};
     ASSERT_EQ(lines.size(), std::size(WANTED));
     for (size_t i = 0; i < std::size(WANTED); ++i) {
         EXPECT_NE(lines[i].find(WANTED[i]), std::string::npos) << lines[i];

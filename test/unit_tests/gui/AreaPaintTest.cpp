@@ -77,7 +77,8 @@ TEST(AreaPaint, aPaintingStopsWhereItIsAsked) {
     line.stroke = Color(0x000000U);
     line.stroke->alpha = 255;
     for (const auto& drawing: {made({box(0, 0, 9, 9), box(1, 1, 9, 9), box(2, 2, 9, 9)}), made({line})}) {
-        xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 100, 100), xoj::util::adopt);
+        xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 100, 100),
+                                            xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
         int asked = 0;
         const auto context = xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1);

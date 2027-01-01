@@ -721,12 +721,15 @@ static int applib_getToolInfo(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::actionsFunctions[] = {
-        {"getActionState", applib_getActionState, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getActionState", applib_getActionState, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {"changeActionState", applib_changeActionState, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"activateAction", applib_activateAction, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"changeToolColor", applib_changeToolColor, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
-        {"getColorPalette", applib_getColorPalette, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
-        {"getToolInfo", applib_getToolInfo, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getColorPalette", applib_getColorPalette, xoj::plugin::Permission::NONE,
+         xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getToolInfo", applib_getToolInfo, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {nullptr, nullptr}};
 
 #endif

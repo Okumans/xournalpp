@@ -355,8 +355,8 @@ static int applib_textSize(lua_State* L) {
         throw xoj::plugin::ScriptError("font: must be a font such as { name = \"Sans\", size = 12 }");
     }
     const Plugin* plugin = Plugin::getPluginFromLua(L);
-    const XojFont& usual = plugin->getDrawingFont() ? *plugin->getDrawingFont() :
-                                                      plugin->getControl()->getSettings()->getFont();
+    const XojFont& usual =
+            plugin->getDrawingFont() ? *plugin->getDrawingFont() : plugin->getControl()->getSettings()->getFont();
     const XojFont font = xoj::plugin::api::textFontAt(L, 2, usual);
     // After the font, whose mistakes are errors of Lua
     const std::string text = namedArgument("text", [&] { return xoj::plugin::readText(L, 1); });
@@ -377,11 +377,16 @@ static int applib_textSize(lua_State* L) {
     return 2;
 }
 
-const xoj::plugin::api::ApiReg xoj::plugin::api::textFunctions[] = {{"textSize", applib_textSize, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW}, {nullptr, nullptr}};
+const xoj::plugin::api::ApiReg xoj::plugin::api::textFunctions[] = {
+        {"textSize", applib_textSize, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {nullptr, nullptr}};
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::fontsFunctions[] = {
-        {"getFonts", applib_getFonts, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
-        {"getFont", applib_getFont, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getFonts", applib_getFonts, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"getFont", applib_getFont, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {"setFont", applib_setFont, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {nullptr, nullptr}};
 

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include <atomic>   // for atomic
-#include <cstddef>  // for size_t
-#include <memory>   // for shared_ptr
+#include <atomic>    // for atomic
+#include <cstddef>   // for size_t
+#include <memory>    // for shared_ptr
 #include <optional>  // for optional
-#include <string>   // for string
+#include <string>    // for string
 
 #include "model/Font.h"  // for XojFont
 

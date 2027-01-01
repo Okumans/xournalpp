@@ -36,6 +36,7 @@
 
 #include "gui/Toast.h"              // for Toast
 #include "gui/form/Form.h"          // for FormField
+#include "model/Font.h"             // for XojFont
 #include "util/Json.h"              // for Object
 #include "util/Registration.h"      // for Registration
 #include "util/raii/AliveFlag.h"    // for AliveFlag
@@ -44,7 +45,6 @@
 
 #include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
-#include "model/Font.h"  // for XojFont
 #include "ScriptProcess.h"  // for ScriptProcess
 #include "filesystem.h"     // for path
 

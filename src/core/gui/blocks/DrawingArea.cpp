@@ -116,8 +116,7 @@ public:
             *minimum = *natural = static_cast<int>(std::round(*size.height));
         } else if (size.aspect) {
             const double width = forSize > 0 ? forSize : NARROWEST;
-            *minimum = *natural =
-                    std::clamp(static_cast<int>(std::ceil(width / *size.aspect)), 1, MOST_HEIGHT);
+            *minimum = *natural = std::clamp(static_cast<int>(std::ceil(width / *size.aspect)), 1, MOST_HEIGHT);
         } else {
             *minimum = *natural = LEAST_HEIGHT;
         }
@@ -134,9 +133,9 @@ public:
             showError(snapshot, static_cast<int>(width));
         } else if (texture) {
             // Never scaled to another size: scaled text looks broken
-            const graphene_rect_t at = GRAPHENE_RECT_INIT(
-                    0, 0, static_cast<float>(gdk_texture_get_width(texture.get()) / textureScale),
-                    static_cast<float>(gdk_texture_get_height(texture.get()) / textureScale));
+            const graphene_rect_t at =
+                    GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gdk_texture_get_width(texture.get()) / textureScale),
+                                       static_cast<float>(gdk_texture_get_height(texture.get()) / textureScale));
             gtk_snapshot_append_texture(snapshot, texture.get(), &at);
         }
         gtk_snapshot_pop(snapshot);
@@ -157,9 +156,9 @@ public:
 
 private:
     void listen(GObject* from, const char* signal) {
-        signals.emplace_back(xoj::util::GObjectSPtr<GObject>(from, xoj::util::ref),
-                             g_signal_connect_swapped(from, signal, G_CALLBACK(+[](Area* self) { self->poke(); }),
-                                                      this));
+        signals.emplace_back(
+                xoj::util::GObjectSPtr<GObject>(from, xoj::util::ref),
+                g_signal_connect_swapped(from, signal, G_CALLBACK(+[](Area* self) { self->poke(); }), this));
     }
 
     /// Scrolling brings an area into sight and out of it
@@ -168,14 +167,13 @@ private:
         for (GtkWidget* w = gtk_widget_get_parent(widget); w; w = gtk_widget_get_parent(w)) {
             if (GTK_IS_SCROLLED_WINDOW(w)) {
                 auto* scrolled = GTK_SCROLLED_WINDOW(w);
-                for (GtkAdjustment* a: {gtk_scrolled_window_get_vadjustment(scrolled),
-                                        gtk_scrolled_window_get_hadjustment(scrolled)}) {
+                for (GtkAdjustment* a:
+                     {gtk_scrolled_window_get_vadjustment(scrolled), gtk_scrolled_window_get_hadjustment(scrolled)}) {
                     for (const char* signal: {"value-changed", "changed"}) {
                         watched.emplace_back(
                                 xoj::util::GObjectSPtr<GObject>(G_OBJECT(a), xoj::util::ref),
-                                g_signal_connect_swapped(a, signal,
-                                                         G_CALLBACK(+[](Area* self) { self->pokeAfterFrame(); }),
-                                                         this));
+                                g_signal_connect_swapped(
+                                        a, signal, G_CALLBACK(+[](Area* self) { self->pokeAfterFrame(); }), this));
                     }
                 }
             }
@@ -212,8 +210,7 @@ private:
     }
 
     bool isInSight() const {
-        if (!gtk_widget_get_mapped(widget) || gtk_widget_get_width(widget) <= 0 ||
-            gtk_widget_get_height(widget) <= 0) {
+        if (!gtk_widget_get_mapped(widget) || gtk_widget_get_width(widget) <= 0 || gtk_widget_get_height(widget) <= 0) {
             return false;
         }
         for (GtkWidget* w = gtk_widget_get_parent(widget); w; w = gtk_widget_get_parent(w)) {

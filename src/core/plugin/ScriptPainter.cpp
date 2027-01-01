@@ -2,17 +2,17 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <chrono>  // for milliseconds
-#include <string>  // for string
+#include <chrono>   // for milliseconds
+#include <string>   // for string
 #include <utility>  // for move
 
+#include "api/Common.h"         // for ScriptError
 #include "gui/blocks/Colors.h"  // for namedColor
 #include "model/Drawing.h"      // for Drawing
 
 #include "Plugin.h"        // for Plugin, ScriptCall
 #include "PreviewItems.h"  // for readDrawing, ItemRules
 #include "ShownText.h"     // for shownText
-#include "api/Common.h"    // for ScriptError
 
 extern "C" {
 #include <lua.h>

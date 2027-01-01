@@ -77,8 +77,8 @@ void paint(PaintJob& job) {
         const auto goOn = [&]() {
             return !job.cancelled && !running().stopping && std::chrono::steady_clock::now() - started < job.budget;
         };
-        finished = xoj::view::drawDrawing(
-                *job.drawing, xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1), goOn);
+        finished = xoj::view::drawDrawing(*job.drawing,
+                                          xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1), goOn);
     }
     cairo_surface_flush(surface.get());
     job.took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);

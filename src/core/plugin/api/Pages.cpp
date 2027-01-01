@@ -491,12 +491,14 @@ static int applib_setBackgroundName(lua_State* L) {
 }
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::pagesFunctions[] = {
-        {"getPageLabel", applib_getPageLabel, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getPageLabel", applib_getPageLabel, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {"changeCurrentPageBackground", applib_changeCurrentPageBackground, xoj::plugin::Permission::EDIT,
          xoj::plugin::api::NOT_IN_EDIT},
         {"changeBackgroundPdfPageNr", applib_changeBackgroundPdfPageNr, xoj::plugin::Permission::EDIT,
          xoj::plugin::api::NOT_IN_EDIT},
-        {"getDocumentStructure", applib_getDocumentStructure, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getDocumentStructure", applib_getDocumentStructure, xoj::plugin::Permission::NONE,
+         xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
         {"setCurrentPage", applib_setCurrentPage, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"deletePages", applib_deletePages, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
         {"setPageSize", applib_setPageSize, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},

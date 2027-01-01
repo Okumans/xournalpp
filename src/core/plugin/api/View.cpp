@@ -221,9 +221,12 @@ static int applib_setZoom(lua_State* L) {
 const xoj::plugin::api::ApiReg xoj::plugin::api::viewFunctions[] = {
         {"scrollToPage", applib_scrollToPage, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"scrollToPos", applib_scrollToPos, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
-        {"getScrollPos", applib_getScrollPos, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
-        {"getDisplayDpi", applib_getDisplayDpi, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
-        {"getZoom", applib_getZoom, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getScrollPos", applib_getScrollPos, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"getDisplayDpi", applib_getDisplayDpi, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
+        {"getZoom", applib_getZoom, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+         xoj::plugin::api::IN_DRAW},
         {"setZoom", applib_setZoom, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_IN_EDIT},
         {"refreshPage", applib_refreshPage},
         {nullptr, nullptr}};
