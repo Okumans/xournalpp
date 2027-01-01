@@ -120,7 +120,7 @@ protected:
                 doc, undoRedo, *saver, *autosave, dialogs,
                 DocumentCloser::Host{[this] { return blocked; }, [this] { log += "end "; }, [this] { log += "leave "; },
                                      [this] { log += "before "; }, [this] { log += "after "; },
-                                     [this] { ++askedWhileBlocked; }});
+                                     [this] { ++askedWhileBlocked; }, [this] { ++toldThatNobodyWaits; }});
     }
     void TearDown() override {
         closer.reset();
@@ -165,6 +165,7 @@ protected:
     fs::path recent;  ///< The last file added to the list
     bool blocked = false;
     int askedWhileBlocked = 0;
+    int toldThatNobodyWaits = 0;
     std::optional<bool> closed;
 };
 
@@ -247,7 +248,6 @@ TEST_F(DocumentFilesTest, aNewerCloseTakesTheQuestionOfTheOlderOne) {
     close();
     EXPECT_EQ(closed, false);
     EXPECT_EQ(dialogs.questions.size(), 1U);
-    EXPECT_FALSE(closer->withdrawQuestion());
     dialogs.answer(DISCARD);
     EXPECT_EQ(first, true);
 }
@@ -346,6 +346,7 @@ TEST_F(DocumentFilesTest, aFailedJobCancelsOnlyTheClosesWhichMayBeCancelled) {
     close();
     closer->close([&](bool ok) { forced = ok; }, true, false);
     closer->cancelWaitingCloses();
+    pump();
     EXPECT_EQ(closed, false);
     EXPECT_FALSE(forced);
     blocked = false;
@@ -375,6 +376,118 @@ TEST_F(DocumentFilesTest, whatNeedsTheDocumentFreeWaitsForTheBlockingJob) {
     while (g_main_context_iteration(nullptr, false)) {}
     EXPECT_EQ(heard, std::vector<bool>{true});
     EXPECT_EQ(log, "") << "nothing was closed";
+}
+
+/// At each of its steps
+TEST_F(DocumentFilesTest, aRequestEndsOnlyWithItsOwnOwner) {
+    std::ofstream(dir / "own.xopp") << "old";
+    doc.setFilepath(dir / "own.xopp");
+    const int mine = 0;
+    const int other = 0;
+    enum { WAITING, ASKING, SAVING };
+    for (const int step: {WAITING, ASKING, SAVING}) {
+        SCOPED_TRACE(step);
+        change();
+        blocked = step == WAITING;
+        closed.reset();
+        closer->close([this](bool ok) { closed = ok; }, true, true, false, &mine);
+        if (step == SAVING) {
+            dialogs.answer(SAVE);
+        }
+        EXPECT_EQ(closer->isWaiting(), step == WAITING);
+        closer->withdraw(&other);
+        EXPECT_TRUE(closer->hasRequest());
+        const int told = toldThatNobodyWaits;
+        closer->withdraw(&mine);
+        EXPECT_FALSE(closer->hasRequest());
+        EXPECT_FALSE(closed) << "from the main loop";
+        pump();
+        EXPECT_EQ(closed, false);
+        EXPECT_EQ(toldThatNobodyWaits, told + 1);
+        EXPECT_TRUE(dialogs.questions.empty());
+        blocked = false;
+        closer->runWaitingCloses();
+        if (step == SAVING) {
+            finishJob(true);  // What has begun is saved
+        }
+        pump();
+        EXPECT_TRUE(dialogs.questions.empty());
+        EXPECT_EQ(doc.getPageCount(), 1U) << "nothing of it comes later";
+    }
+}
+
+/// An overtaken one which waits keeps the question of the one which waits now
+TEST_F(DocumentFilesTest, aNewerRequestWhichWaitsTooKeepsTheQuestionAboutTheJob) {
+    blocked = true;
+    close();
+    closer->runWhenFree([](bool) {});
+    pump();
+    EXPECT_EQ(closed, false);
+    EXPECT_EQ(toldThatNobodyWaits, 0);
+}
+
+/// SaveJob tells its end before it lets the document go
+TEST_F(DocumentFilesTest, afterItsSaveACloseWaitsForNothingButOtherJobs) {
+    std::ofstream(dir / "own.xopp") << "old";
+    doc.setFilepath(dir / "own.xopp");
+    for (const bool isOtherRunning: {true, false}) {
+        SCOPED_TRACE(isOtherRunning);
+        blocked = false;
+        change();
+        close();
+        dialogs.answer(SAVE);
+        blocked = true;
+        finishJob(true);
+        EXPECT_FALSE(closed);
+        EXPECT_EQ(askedWhileBlocked, 0) << "the save is no reason to ask";
+        blocked = isOtherRunning;
+        pump();
+        EXPECT_EQ(askedWhileBlocked, isOtherRunning ? 1 : 0);
+        if (isOtherRunning) {
+            EXPECT_FALSE(closed);
+            closer->cancelWaitingCloses();
+            EXPECT_EQ(closed, false);
+            askedWhileBlocked = 0;
+        } else {
+            EXPECT_EQ(closed, true);
+        }
+    }
+}
+
+/// Another document has come while the save ran, and has changes of its own
+TEST_F(DocumentFilesTest, aSaveCountsOnlyForTheDocumentItWasOf) {
+    std::ofstream(dir / "own.xopp") << "old";
+    doc.setFilepath(dir / "own.xopp");
+    change();
+    close();
+    dialogs.answer(SAVE);
+    Document other(&handler);
+    other.addPage(xoj::test::writeTo(other), std::make_shared<XojPage>(300, 300));
+    doc = std::move(other);
+    change();
+    auto job = std::move(jobs.front());
+    jobs.clear();
+    job.callback(true);
+    EXPECT_FALSE(closed);
+    EXPECT_EQ(doc.getPageCount(), 1U);
+    ASSERT_EQ(dialogs.questions.size(), 1U);
+    EXPECT_EQ(dialogs.questions.front().labels.front(), "Save As...");
+}
+
+TEST_F(DocumentFilesTest, nothingIsClosedOnceTheProgramEnds) {
+    change();
+    close(true, false);  // Not even one without "Cancel"
+    closer->stop();
+    EXPECT_EQ(dialogs.closed, std::vector{1});
+    pump();
+    EXPECT_EQ(closed, false);
+    close();
+    EXPECT_EQ(closed, false);
+    std::optional<bool> isFree;
+    closer->runWhenFree([&](bool ok) { isFree = ok; });
+    EXPECT_EQ(isFree, false);
+    EXPECT_TRUE(dialogs.questions.empty());
+    EXPECT_EQ(doc.getPageCount(), 1U);
 }
 
 TEST_F(DocumentFilesTest, aWaitingCloseIsForgottenWithItsOwner) {

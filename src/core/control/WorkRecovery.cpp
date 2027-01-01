@@ -113,6 +113,10 @@ WorkRecovery::WorkRecovery(DocumentCloser& closer, DocumentOpener& opener, Autos
         recordFolder(std::move(recordFolder)) {}
 
 void WorkRecovery::offerAll() {
+    opener->runWhenIdle(aliveFlag.bind([this] { offerAllNow(); }));
+}
+
+void WorkRecovery::offerAllNow() {
     this->started = true;
     auto records = AutosaveRecord::claimLeftovers(this->recordFolder);
     const auto emergencySave = Util::getConfigFile("emergencysave.xopp");
@@ -190,17 +194,24 @@ void WorkRecovery::offerEmergencySave(const fs::path& file, std::vector<Autosave
 void WorkRecovery::restoreWork(RestoredWork work, std::function<void(RestoredWork*)> callback) {
     // Shared: a std::function has to be copyable
     auto shared = std::make_shared<RestoredWork>(std::move(work));
-    this->closer->close([this, shared, callback = std::move(callback)](bool closed) {
+    this->opener->cancelImport();
+    this->closer->close(aliveFlag.bind([this, shared, callback = std::move(callback)](bool closed) {
         if (!closed) {
             return;
         }
-        opener->openRestoredWork(shared->files.front(), shared->document, [this, shared, callback](bool loaded) {
-            if (loaded) {
-                autosave->finishRestore(std::move(*shared));
-            }
-            callback(loaded ? nullptr : shared.get());
-        });
-    });
+        using Outcome = DocumentOpener::Outcome;
+        opener->openRestoredWork(shared->files.front(), shared->document,
+                                 aliveFlag.bind([this, shared, callback](Outcome outcome) {
+                                     if (outcome == Outcome::CANCELLED) {
+                                         return;  // It can be read: there is no reason to ask about the next one
+                                     }
+                                     const bool loaded = outcome == Outcome::OPENED;
+                                     if (loaded) {
+                                         autosave->finishRestore(std::move(*shared));
+                                     }
+                                     callback(loaded ? nullptr : shared.get());
+                                 }));
+    }));
 }
 
 auto WorkRecovery::findAutosaves(std::vector<AutosaveRecord> records) -> std::deque<Leftover> {
@@ -237,6 +248,12 @@ void WorkRecovery::offerAutosaves(std::vector<AutosaveRecord> records) {
 }
 
 void WorkRecovery::askAboutNext(std::deque<Leftover> leftovers) {
+    // Shared: a std::function has to be copyable
+    auto shared = std::make_shared<std::deque<Leftover>>(std::move(leftovers));
+    opener->runWhenIdle(aliveFlag.bind([this, shared] { askAboutNextNow(std::move(*shared)); }));
+}
+
+void WorkRecovery::askAboutNextNow(std::deque<Leftover> leftovers) {
     if (leftovers.empty() || !hasWindow()) {
         return;
     }

@@ -287,7 +287,8 @@ void Control::createFileClasses() {
             *this->doc, *this->undoRedo, *this->documentSaver, *this->autosave, *this->dialogs,
             DocumentCloser::Host{[this] { return isBlocked(); }, [this] { clearSelectionEndText(); },
                                  [this] { leaveDocument(); }, [this] { beforeDocumentClear(); },
-                                 [this] { afterDocumentClear(); }, [this] { exports->askAboutClose(); }});
+                                 [this] { afterDocumentClear(); }, [this] { exports->askAboutClose(); },
+                                 [this] { exports->dismissCloseQuestion(); }});
     this->exports = std::make_unique<xoj::exporting::ExportRunner>(*this);
 
     this->documentReplacer = std::make_unique<DocumentReplacer>(
@@ -1303,7 +1304,7 @@ void Control::reportUnreadableSettings() {
 
 void Control::quit(bool allowCancel) {
     if (this->quitPending) {
-        if (this->exports && this->exports->isRunning()) {
+        if (this->exports && this->exports->isRunning() && this->documentCloser->isWaiting()) {
             this->exports->askAboutClose();
         }
         return;
@@ -1322,6 +1323,7 @@ void Control::quit(bool allowCancel) {
                 emergencySave();
             }
         } else {
+            this->documentCloser->stop();  // Nothing is opened in what is taken down here
 #ifdef ENABLE_AUDIO
             if (audioController) {
                 audioController->stopRecording();

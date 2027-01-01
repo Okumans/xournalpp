@@ -107,15 +107,14 @@ protected:
         saver = std::make_unique<DocumentSaver>(
                 doc, undoRedo, *settings, *autosave, dialogs,
                 DocumentSaver::Host{[] {}, [](auto, auto, auto) {}, [] {}, [](const fs::path&) {}, [] {}});
-        closer = std::make_unique<DocumentCloser>(
-                doc, undoRedo, *saver, *autosave, dialogs,
-                DocumentCloser::Host{[this] { return blocked; }, [] {}, [] {}, [] {}, [] {},
-                                     [this] { ++askedWhileBlocked; }});
-        replacer = std::make_unique<DocumentReplacer>(doc, handler, *settings, zoom, *closer,
-                                                      DocumentReplacer::Host{[] { return false; }, [](size_t) {}, [] {},
-                                                                             [](const Document&) {}, [] {}});
-        notebooks = std::make_shared<xoj::importing::NotebookImport>(*static_cast<MissingPdfQuestion*>(nullptr),
-                                                                     dialogs);
+        closer = std::make_unique<DocumentCloser>(doc, undoRedo, *saver, *autosave, dialogs,
+                                                  DocumentCloser::Host{[this] { return blocked; }, [] {}, [] {}, [] {},
+                                                                       [] {}, [this] { ++askedWhileBlocked; }});
+        replacer = std::make_unique<DocumentReplacer>(
+                doc, handler, *settings, zoom, *closer,
+                DocumentReplacer::Host{[] { return false; }, [](size_t) {}, [] {}, [](const Document&) {}, [] {}});
+        notebooks =
+                std::make_shared<xoj::importing::NotebookImport>(*static_cast<MissingPdfQuestion*>(nullptr), dialogs);
         registry.addBuiltin(notebooks);
         format = std::make_shared<MadeUpFormat>("markdown");
         registration = registry.add(format);
@@ -263,6 +262,46 @@ TEST_F(DocumentOpenerTest, aFormatWhichGoesIsCancelledOnce) {
     EXPECT_TRUE(opener->getImportedFile().empty());
 }
 
+TEST_F(DocumentOpenerTest, whatIsNotUrgentWaitsForOpeningsAndQuestions) {
+    int ran = 0;
+    const auto run = [&ran] { ++ran; };
+    opener->runWhenIdle(run);
+    EXPECT_EQ(ran, 1);
+
+    opener->openFile(write("lab.md"));
+    opener->runWhenIdle(run);
+    pump();
+    EXPECT_EQ(ran, 1);
+    change();
+    finish(150);
+    pump();
+    EXPECT_EQ(ran, 1) << "asked whether to close";
+    dialogs.answer(0, CANCEL);
+    EXPECT_EQ(ran, 1);
+    pump();
+    EXPECT_EQ(ran, 2);
+
+    // A close of somebody else. The first one which waited may begin something, for which the next one waits
+    closer->close([](bool) {});
+    opener->runWhenIdle([&] {
+        ++ran;
+        opener->openFile(write("lab.md"));
+    });
+    opener->runWhenIdle(run);
+    dialogs.answer(1, CANCEL);
+    pump();
+    EXPECT_EQ(ran, 3);
+    opener->cancelImport();
+    pump();
+    EXPECT_EQ(ran, 4);
+
+    closer->close([](bool) {});
+    opener->runWhenIdle(run);
+    closer->stop();
+    pump();
+    EXPECT_EQ(ran, 4);
+}
+
 /// Clocks of file systems are coarse
 TEST_F(DocumentOpenerTest, aFileOfAnotherSizeHasChangedWhateverItsTime) {
     change();
@@ -317,8 +356,8 @@ TEST_F(DocumentOpenerLifetimeTest, theCloserMayGoBeforeItsSave) {
 
 TEST_F(DocumentOpenerLifetimeTest, theRecoveryMayGoBeforeItsAnswers) {
     change();
-    auto recovery = std::make_unique<WorkRecovery>(
-            *closer, *opener, *autosave, dialogs, [] { return true; }, dir / "records");
+    auto recovery =
+            std::make_unique<WorkRecovery>(*closer, *opener, *autosave, dialogs, [] { return true; }, dir / "records");
     bool hasRun = false;
     recovery->restoreWork(RestoredWork{{write("left.xopp")}, {}, std::nullopt}, [&](RestoredWork*) { hasRun = true; });
     ASSERT_EQ(dialogs.asked.size(), 1U);

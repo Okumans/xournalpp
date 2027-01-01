@@ -36,6 +36,12 @@ class NotebookImport;
 
 class DocumentOpener final {
 public:
+    enum class Outcome {
+        OPENED,
+        FAILED,    ///< It cannot be opened, and the user knows
+        CANCELLED  ///< By the user, or something else has come
+    };
+
     struct Host {
         std::function<void(bool busy)> setBusy;
         /// This file is going to be read. Empty: a new document
@@ -88,7 +94,11 @@ public:
      *
      * @param document the path of the document it was made of. May be empty
      */
-    void openRestoredWork(fs::path filepath, fs::path document, std::function<void(bool)> callback);
+    void openRestoredWork(fs::path filepath, fs::path document, std::function<void(Outcome)> callback);
+
+    /// Runs it now, or once no file is on its way and nobody is asked whether to close the document: for questions
+    /// which must not lie over those
+    void runWhenIdle(std::function<void()> fn);
 
     /// The file on its way is not wanted any more, whether it is read, waits for a job or for an answer: the open
     /// notebook stays. Nothing happens if there is none.
@@ -115,8 +125,8 @@ private:
 
     /// A file on its way to the window
     struct Opening {
-        fs::path file;                       ///< As asked for
-        std::function<void(bool)> callback;  ///< Empty once it was called
+        fs::path file;                          ///< As asked for
+        std::function<void(Outcome)> callback;  ///< Empty once it was called
         int scrollToPage = -1;
         bool inPlaceOfItsNotebook = false;  ///< Opens a PDF also if there is a notebook beside it
         bool askAboutChanges = true;
@@ -131,14 +141,13 @@ private:
         uint64_t readNumber = 0;              ///< Of the reading which goes on. 0: none
         std::optional<Stamp> stamp;           ///< Of `read`, when reading began
         std::function<void()> closeQuestion;  ///< About the format, while it is open
-        bool isAskingAboutChanges = false;    ///< In the DocumentCloser
     };
 
     /// The last one is dropped for this one. @return false if yet another one has come
     bool overtake(const std::shared_ptr<Opening>& opening);
     /// Ends reading and the question about the format
     static void stop(Opening& opening);
-    /// stop(), closes "Save?", and tells the one who asked for the file
+    /// stop(), takes back its request to close the document, and tells the one who asked for the file
     void drop(Opening& opening);
 
     void begin(const std::shared_ptr<Opening>& opening);
@@ -155,7 +164,9 @@ private:
     void finishReading(const std::shared_ptr<Opening>& opening, uint64_t number, xoj::importing::ImportResult result);
     void closeAndReplace(const std::shared_ptr<Opening>& opening, xoj::importing::ImportedNotebook notebook);
     void replace(const std::shared_ptr<Opening>& opening, xoj::importing::ImportedNotebook notebook);
-    void finish(const std::shared_ptr<Opening>& opening, bool opened);
+    void finish(const std::shared_ptr<Opening>& opening, Outcome outcome);
+    bool isIdle() const;
+    void runIfIdle();
 
     /// The notebook beside the file, if that is what is opened
     fs::path getFileToRead(const Opening& opening) const;
@@ -173,5 +184,6 @@ private:
     /// The one on its way
     std::shared_ptr<Opening> current;
     uint64_t lastReadNumber = 0;
+    std::vector<std::function<void()>> waitingForIdle;
     xoj::util::AliveFlag aliveFlag;
 };

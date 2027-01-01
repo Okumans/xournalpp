@@ -181,9 +181,7 @@ protected:
     }
 
     /// From now on, what is queued does not start before letWorkerGo()
-    void holdWorker() {
-        worker.emplace().hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
-    }
+    void holdWorker() { worker.emplace().hold(*control->getScheduler(), JOB_PRIORITY_URGENT); }
     void letWorkerGo() {
         if (worker) {
             worker->release();
@@ -736,7 +734,11 @@ TEST_F(FileQuestionsGtk, whatWasDrawnDuringTheQuestionAboutTheVersionIsAskedAbou
     writeText(dir / "new.xoj", notebook("999", PLAIN));
     using Open = std::function<void(DocumentOpener&, std::function<void(bool)>)>;
     const std::pair<const char*, Open> ways[] = {
-            {"restored", [&](auto& o, auto cb) { o.openRestoredWork(dir / "new.xoj", {}, cb); }},
+            {"restored",
+             [&](auto& o, auto cb) {
+                 o.openRestoredWork(dir / "new.xoj", {},
+                                    [cb](auto outcome) { cb(outcome == DocumentOpener::Outcome::OPENED); });
+             }},
             {"asked for", [&](auto& o, auto cb) { o.openFile(dir / "new.xoj", cb); }},
             {"by force", [&](auto& o, auto cb) { o.openFile(dir / "new.xoj", cb, -1, true); }},
             {"at the start",
@@ -1193,7 +1195,8 @@ TEST_F(NewestRequest, aSaveDoesNotCloseWhatAnExportReads) {
         edit([&] { control->getDocument()->setMadeFrom(dir / "existing.txt"); });
         exported = std::make_shared<xoj::test::HeldExport>();
         const auto exportRegistration = control->getExports().getFormats().add(exported);
-        control->getExports().askAndStart(dir / "existing.txt", xoj::test::exportParameters(control.get(), "test/held"));
+        control->getExports().askAndStart(dir / "existing.txt",
+                                          xoj::test::exportParameters(control.get(), "test/held"));
         ASSERT_TRUE(waitFor([] { return question("Replace the original file?") != nullptr; }));
 
         const auto result = makeResult();
