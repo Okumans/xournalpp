@@ -1993,10 +1993,16 @@ function xoj.plugin.reload() end
 --- each write() ends with "\n": without it both wait for the other.
 --- 
 --- With programs=name1,name2 under [plugin] in plugin.ini, only these can be started: argv[1] is one of the names,
---- without a path, and the program of this name in the PATH of Xournal++ is run. env cannot set PATH then, and
---- os.execute and io.popen are not there. The user is asked with these names when the plugin is switched on, and again
---- when a new version names another one. A name is not a cage: an interpreter or a shell, and many other programs, can
---- do everything the user can.
+--- without a path, and the program of this name in the PATH of Xournal++ is run. os.execute and io.popen are not there.
+--- At most 12 names of at most 64 characters: with more the plugin is not loaded. The user is asked with these names
+--- when the plugin is switched on, and again when a new version names another one.
+--- 
+--- env then sets or removes only the variables which environment=NAME1,NAME2 names, beside programs=. PATH, PATHEXT,
+--- ComSpec, NoDefaultCurrentDirectoryInExePath, LD_* and DYLD_* cannot be set even when named there; on Windows in any
+--- capitals. The user is not asked about these variables.
+--- 
+--- Neither line is a cage: an interpreter or a shell, and many other programs, can do everything the user can, and
+--- arguments can often do what a variable does (`git -c core.sshCommand=...`).
 --- 
 --- A program which cannot be started (there is none of this name, the folder does not exist) is a Lua error. On Windows
 --- a .bat or .cmd file is run by cmd.exe, which reads the arguments again: one with " % ! ^ & | < > or a line break
