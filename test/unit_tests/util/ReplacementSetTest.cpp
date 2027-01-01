@@ -24,6 +24,13 @@
 #ifndef _WIN32
 #include <unistd.h>
 #endif
+#ifdef _WIN32
+#include <memory>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 using xoj::util::ReplacementSet;
@@ -270,7 +277,20 @@ TEST_F(ReplacementSetTest, anOldFileWhichCannotBeKeptLeavesAllAsTheyWere) {
     operations.hardLink = [](const fs::path&, const fs::path&) { return false; };
     ReplacementSet set(operations);
     fill(set, {"a", "b", "c"});
+#ifdef _WIN32
+    // No permission makes a file unreadable here: another program holds it, sharing nothing
+    std::string error;
+    {
+        const HANDLE b = CreateFileW((dir / "b").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                     FILE_ATTRIBUTE_NORMAL, nullptr);
+        ASSERT_NE(b, INVALID_HANDLE_VALUE);
+        const std::unique_ptr<void, decltype(&CloseHandle)> held(b, &CloseHandle);
+        error = set.commit();
+    }
+    EXPECT_NE(error.find("is open in another program"), std::string::npos) << error;
+#else
     const std::string error = set.commit();
+#endif
     EXPECT_NE(error.find("b\""), std::string::npos) << error;
     fs::permissions(dir / "b", fs::perms::owner_all);
     for (const char* name: {"a", "b", "c"}) {
