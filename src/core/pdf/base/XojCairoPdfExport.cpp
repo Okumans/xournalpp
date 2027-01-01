@@ -5,10 +5,10 @@
 #include <memory>     // for __shared_ptr_access
 #include <mutex>      // for shared_lock
 #include <shared_mutex>
-#include <sstream>    // for ostringstream, operator<<
-#include <stack>      // for stack
-#include <utility>    // for pair, make_pair
-#include <vector>     // for vector
+#include <sstream>  // for ostringstream, operator<<
+#include <stack>    // for stack
+#include <utility>  // for pair, make_pair
+#include <vector>   // for vector
 
 #include <cairo-pdf.h>    // for cairo_pdf_surface_set_met...
 #include <glib-object.h>  // for g_object_unref
@@ -22,9 +22,10 @@
 #include "model/XojPage.h"                  // for XojPage
 #include "pdf/base/XojPdfPage.h"            // for XojPdfPageSPtr, XojPdfPage
 #include "util/Assert.h"                    // for xoj_assert
+#include "util/PlaceholderString.h"         // for PlaceholderString
 #include "util/StringUtils.h"               // for char_cast
 #include "util/Util.h"                      // for npos
-#include "util/i18n.h"                      // for _
+#include "util/i18n.h"                      // for _, FS, _F
 #include "util/serdesstream.h"              // for serdes_stream
 
 #include "config.h"      // for PROJECT_STRING
@@ -282,7 +283,8 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, const PageRangeVector& ra
             }
 
             if (this->progressListener) {
-                this->progressListener->setCurrentState(++c);
+                ++c;
+                this->progressListener->setCurrentState(c, FS(_F("page {1} of {2}") % c % count));
             }
         }
     }
@@ -318,7 +320,7 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> 
         }
 
         if (this->progressListener) {
-            this->progressListener->setCurrentState(i + 1);
+            this->progressListener->setCurrentState(i + 1, FS(_F("page {1} of {2}") % (i + 1) % count));
         }
     }
 
@@ -327,6 +329,12 @@ auto XojCairoPdfExport::writePdf(fs::path const& file, bool progressiveMode) -> 
 
 auto XojCairoPdfExport::isCancelled() const -> bool {
     return this->progressListener && this->progressListener->isCancelled();
+}
+
+void XojCairoPdfExport::markWritten() {
+    if (this->progressListener) {
+        this->progressListener->markWritten();
+    }
 }
 
 void XojCairoPdfExport::setLayerRange(const char* rangeStr) {

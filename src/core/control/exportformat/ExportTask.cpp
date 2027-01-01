@@ -15,9 +15,18 @@ ExportTask::ExportTask(OutputSource source, fs::path target, std::unique_ptr<Exp
 
 ExportTask::~ExportTask() = default;
 
-void ExportTask::setCurrentState(size_t state) {
+void ExportTask::setCurrentState(size_t state) { setCurrentState(state, {}); }
+
+void ExportTask::setCurrentState(size_t state, std::string detail) {
+    const size_t max = maximum;
+    const std::optional<double> fraction =
+            max > 0 ? std::optional(static_cast<double>(state) / static_cast<double>(max)) : std::nullopt;
+    setProgress(fraction, std::move(detail));
+}
+
+void ExportTask::setProgress(std::optional<double> fraction, std::string detail) {
     if (listener.progress) {
-        listener.progress(state, maximum);
+        listener.progress(fraction, std::move(detail));
     }
 }
 
@@ -38,14 +47,14 @@ void ExportTask::setCancelHandler(std::function<void()> handler) {
     cancelHandler = std::move(handler);
 }
 
-void ExportTask::finish(std::string error) {
+void ExportTask::finish(ExportOutcome outcome, std::string error) {
     if (std::exchange(finished, true)) {
         return;
     }
     cancelHandler = nullptr;
     // Taken out: the one who hears it may let go of this task, its listener with it
-    if (auto finished = std::exchange(listener.finished, nullptr)) {
-        finished(std::move(error));
+    if (auto done = std::exchange(listener.finished, nullptr)) {
+        done(outcome, std::move(error));
     }
 }
 

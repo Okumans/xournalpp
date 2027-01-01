@@ -9,14 +9,15 @@
 #include "control/exportformat/BackgroundPdf.h"          // for refusalToExport
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
 #include "control/jobs/ExportParameters.h"               // for EXPORT_BACKGROUND_NONE, EXPO...
-#include "model/Document.h"              // for Document
-#include "model/PageRef.h"               // for PageRef
-#include "model/PageType.h"              // for PageType
-#include "model/XojPage.h"               // for XojPage
-#include "pdf/base/XojPdfPage.h"         // for XojPdfPageSPtr, XojPdfPage
-#include "util/ReplacementSet.h"         // for ReplacementSet
-#include "util/i18n.h"                   // for _
-#include "view/DocumentView.h"           // for DocumentView
+#include "model/Document.h"                              // for Document
+#include "model/PageRef.h"                               // for PageRef
+#include "model/PageType.h"                              // for PageType
+#include "model/XojPage.h"                               // for XojPage
+#include "pdf/base/XojPdfPage.h"                         // for XojPdfPageSPtr, XojPdfPage
+#include "util/PlaceholderString.h"                      // for PlaceholderString
+#include "util/ReplacementSet.h"                         // for ReplacementSet
+#include "util/i18n.h"                                   // for _, FS, _F
+#include "view/DocumentView.h"                           // for DocumentView
 #include "view/LayerView.h"
 #include "view/View.h"
 #include "view/background/BackgroundView.h"
@@ -247,17 +248,21 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
         }
         // lastError may hold what an earlier page has to tell: it is only written upon a failure
         if (const std::string error = files.add(getFilenameWithNumber(number)); !error.empty()) {
-            this->lastError = error;
+            this->lastError = stateListener->isCancelled() ? std::string{} : error;
             return;
         }
         const PageResult result = exportImagePage(page, files.lastPath(), view);
         if (result == PageResult::NOT_WRITTEN) {
+            if (stateListener->isCancelled()) {
+                this->lastError.clear();
+            }
             return;
         }
         if (result == PageResult::MISSING) {
             files.removeLast();  // Gone meanwhile: the others are written all the same
         }
-        stateListener->setCurrentState(++current);
+        ++current;
+        stateListener->setCurrentState(current, FS(_F("page {1} of {2}") % current % pages.size()));
     }
     if (stateListener->isCancelled()) {
         this->lastError.clear();  // Nothing is replaced, so there is nothing to tell
@@ -265,5 +270,7 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
     }
     if (const std::string error = files.commit(); !error.empty()) {
         this->lastError = error;
+    } else {
+        stateListener->markWritten();
     }
 }

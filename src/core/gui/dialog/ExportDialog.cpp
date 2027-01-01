@@ -96,6 +96,48 @@ ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, const xoj::exportin
             }),
             nullptr);
     adw_combo_row_set_factory(formatRow, formatFactory.get());
+    // Separate list factory so the open dropdown keeps libadwaita's check mark on the selected format
+    xoj::util::GObjectSPtr<GtkListItemFactory> listFactory(gtk_signal_list_item_factory_new(), xoj::util::adopt);
+    g_signal_connect(listFactory.get(), "setup",
+                     G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer) {
+                         GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+                         GtkWidget* label = gtk_label_new(nullptr);
+                         gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+                         gtk_widget_set_hexpand(label, true);
+                         GtkWidget* icon = gtk_image_new_from_icon_name("object-select-symbolic");
+                         gtk_widget_set_opacity(icon, 0.0);
+                         gtk_box_append(GTK_BOX(box), label);
+                         gtk_box_append(GTK_BOX(box), icon);
+                         gtk_list_item_set_child(item, box);
+                     }),
+                     nullptr);
+    g_signal_connect(
+            listFactory.get(), "bind", G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer data) {
+                auto* combo = ADW_COMBO_ROW(data);
+                auto syncMark = +[](GObject* obj, GParamSpec*, gpointer itemPtr) {
+                    auto* c = ADW_COMBO_ROW(obj);
+                    auto* it = GTK_LIST_ITEM(itemPtr);
+                    GtkWidget* b = gtk_list_item_get_child(it);
+                    GtkWidget* ic = b ? gtk_widget_get_last_child(b) : nullptr;
+                    if (ic) {
+                        gtk_widget_set_opacity(
+                                ic, adw_combo_row_get_selected_item(c) == gtk_list_item_get_item(it) ? 1.0 : 0.0);
+                    }
+                };
+                GtkWidget* box = gtk_list_item_get_child(item);
+                auto* label = GTK_LABEL(gtk_widget_get_first_child(box));
+                const char* text = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+                gtk_label_set_text(label, text);
+                syncMark(G_OBJECT(combo), nullptr, item);
+                g_signal_connect(combo, "notify::selected-item", G_CALLBACK(syncMark), item);
+            }),
+            formatRow);
+    g_signal_connect(listFactory.get(), "unbind",
+                     G_CALLBACK(+[](GtkSignalListItemFactory*, GtkListItem* item, gpointer data) {
+                         g_signal_handlers_disconnect_by_data(data, item);
+                     }),
+                     formatRow);
+    adw_combo_row_set_list_factory(formatRow, listFactory.get());
     adw_combo_row_set_model(formatRow, G_LIST_MODEL(formatModel.get()));
 
     auto visibilityCb = +[](GObject*, GParamSpec*, ExportDialog* self) {

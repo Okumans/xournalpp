@@ -7,10 +7,12 @@
  * @license GNU GPLv2 or later
  */
 
+#include <csignal>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -18,7 +20,11 @@
 #include <adwaita.h>
 #include <glib.h>
 #include <gtk/gtk.h>
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
 
+#include "control/commands/CommandRegistry.h"
 #include "control/exportformat/ExportFormat.h"
 #include "control/exportformat/ExportRunner.h"
 #include "control/exportformat/ExportTask.h"
@@ -29,6 +35,8 @@
 #include "gui/dialog/FileChooserFiltersHelper.h"
 #include "model/DocumentWrite.h"
 #include "model/XojPage.h"
+#include "util/PathUtil.h"
+#include "util/PopupWindowWrapper.h"
 
 #include "ExportStart.h"
 #include "ToolFixture.h"
@@ -36,20 +44,44 @@
 
 namespace {
 using xoj::exporting::ExportFormat;
+using xoj::exporting::ExportOutcome;
 using xoj::exporting::ExportTask;
 
 bool waitFor(const std::function<bool()>& condition) { return xoj::test::waitFor(condition, 20); }
 
-AdwMessageDialog* openDialog() {
+GtkWidget* findWidget(GtkWidget* root, const std::function<bool(GtkWidget*)>& matches) {
+    if (!root || matches(root)) {
+        return root;
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+        if (GtkWidget* found = findWidget(c, matches)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+GtkWidget* byBuildId(GtkWindow* window, const char* id) {
+    return findWidget(GTK_WIDGET(window), [id](GtkWidget* w) {
+        return GTK_IS_BUILDABLE(w) && g_strcmp0(gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)), id) == 0;
+    });
+}
+
+GtkWindow* findToplevel(const std::function<bool(GtkWidget*)>& matches) {
     GListModel* windows = gtk_window_get_toplevels();
     for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
         auto* w = static_cast<GtkWidget*>(g_list_model_get_item(windows, i));
         g_object_unref(w);
-        if (ADW_IS_MESSAGE_DIALOG(w) && gtk_widget_get_visible(w)) {
-            return ADW_MESSAGE_DIALOG(w);
+        if (matches(w) && gtk_widget_get_visible(w)) {
+            return GTK_WINDOW(w);
         }
     }
     return nullptr;
+}
+
+AdwMessageDialog* openDialog() {
+    GtkWindow* w = findToplevel([](GtkWidget* x) { return ADW_IS_MESSAGE_DIALOG(x); });
+    return w ? ADW_MESSAGE_DIALOG(w) : nullptr;
 }
 
 /// Plain text of the dialog's heading, decoding Pango markup when enabled
@@ -106,7 +138,7 @@ public:
         return type;
     }
     xoj::exporting::ExportCapabilities getCapabilities() const override {
-        return {.pageRanges = true, .background = false};
+        return {.pageRanges = true, .background = hasBackgroundCapability};
     }
     std::string getDescription() const override { return "Words <only>"; }
     std::vector<xoj::form::FormField> getOptions() const override {
@@ -116,6 +148,22 @@ public:
         return {field("switch", "line", "A line")};
     }
     bool suggestsUnusedName() const override { return true; }
+    std::vector<fs::path> getOutputFiles(const OutputSource& source, const fs::path& target,
+                                         const ExportParameters& parameters) const override {
+        if (!perPage) {
+            return ExportFormat::getOutputFiles(source, target, parameters);
+        }
+        std::vector<fs::path> out;
+        for (size_t i = 1; i <= 2; ++i) {
+            fs::path p = target;
+            fs::path stem = p.stem();
+            stem += "-" + std::to_string(i);
+            stem += p.extension();
+            p.replace_filename(stem);
+            out.push_back(std::move(p));
+        }
+        return out;
+    }
     std::string run(Control*, const OutputSource&, const fs::path&, const ExportParameters&,
                     ProgressListener&) const override {
         return "not used";
@@ -124,12 +172,17 @@ public:
         task = started;
         started->setCancelHandler([this]() {
             ++cancels;
-            task->finish({});
+            if (finishOnCancel) {
+                task->finish(ExportOutcome::Cancelled);
+            }
         });
     }
 
     std::string id;
     std::string name;
+    bool hasBackgroundCapability = false;
+    bool perPage = false;
+    bool finishOnCancel = true;
     std::vector<xoj::form::FormField> customOptions;
     mutable std::shared_ptr<ExportTask> task;
     mutable int cancels = 0;
@@ -141,11 +194,16 @@ public:
     explicit CancelAfter(size_t steps): steps(steps) {}
     void setMaximumState(size_t max) override { maximum = max; }
     void setCurrentState(size_t state) override { told = state; }
+    void setCurrentState(size_t state, std::string detail) override {
+        told = state;
+        lastDetail = std::move(detail);
+    }
     bool isCancelled() const override { return told >= steps; }
 
     size_t steps;
     size_t told = 0;
     size_t maximum = 0;
+    std::string lastDetail;
 };
 
 class ExportRunnerGtk: public ToolFixture, public ::testing::Test {
@@ -164,14 +222,18 @@ protected:
         });
     }
     void TearDown() override {
-        if (format->task) {
-            format->task->finish({});
-            format->task.reset();
+        if (control) {
+            if (format->task) {
+                format->task->finish(ExportOutcome::Cancelled);
+                format->task.reset();
+            }
+            waitFor([&] { return !control->getExports().isRunning(); });
+            while (takeDialog() != "") {}
+            registration.reset();
+            ToolFixture::tearDown();
+        } else {
+            registration.reset();
         }
-        waitFor([&] { return !control->getExports().isRunning(); });
-        while (takeDialog() != "") {}
-        registration.reset();
-        ToolFixture::tearDown();
         std::error_code ec;
         fs::remove_all(dir, ec);
     }
@@ -210,7 +272,8 @@ TEST_F(ExportRunnerGtk, aFormatIsAddedOnceAndGoesWithItsRegistration) {
     EXPECT_EQ(formats.find("test/scripted"), nullptr);
 }
 
-TEST_F(ExportRunnerGtk, theBarNamesTheExportCountsItsPagesAndCancelsIt) {
+TEST_F(ExportRunnerGtk, theBarNamesTheExportShowsProgressTooltipAndCancelsIt) {
+    format->finishOnCancel = false;
     addFormat();
     EXPECT_FALSE(gtk_widget_get_visible(byId("btCancelExport")));
     startScripted();
@@ -219,22 +282,54 @@ TEST_F(ExportRunnerGtk, theBarNamesTheExportCountsItsPagesAndCancelsIt) {
     EXPECT_TRUE(control->isBlocked());
     EXPECT_TRUE(gtk_widget_get_visible(byId("btCancelExport")));
     EXPECT_STREQ(barText(), "Exporting \"notes.txt\"");
-    format->task->setMaximumState(3);
-    format->task->setCurrentState(2);
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(byId("lbState")), "Exporting \"notes.txt\"");
+
+    // Progress without a detail string never invents page numbers (S2)
+    format->task->setMaximumState(1000);
+    format->task->setCurrentState(500);
     pump();
-    EXPECT_STREQ(barText(), "Exporting \"notes.txt\": page 2 of 3");
+    EXPECT_STREQ(barText(), "Exporting \"notes.txt\"");
+    EXPECT_NEAR(gtk_progress_bar_get_fraction(GTK_PROGRESS_BAR(byId("pgState"))), 0.5, 1e-9);
+
+    // Explicit fraction + detail text (as a plugin or built-in page counter gives)
+    format->task->setProgress(2.0 / 3.0, "Pictures");
+    pump();
+    EXPECT_STREQ(barText(), "Exporting \"notes.txt\": Pictures");
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(byId("lbState")), "Exporting \"notes.txt\": Pictures");
     EXPECT_NEAR(gtk_progress_bar_get_fraction(GTK_PROGRESS_BAR(byId("pgState"))), 2.0 / 3.0, 1e-9);
 
+    // Unknown fraction pulses the bar while updating the detail
+    format->task->setProgress(std::nullopt, "Working");
+    pump();
+    EXPECT_STREQ(barText(), "Exporting \"notes.txt\": Working");
+
+    // Clicking Cancel says "Cancelling…", returns focus to the canvas immediately (K3), and ignores late progress
+    gtk_widget_grab_focus(byId("btCancelExport"));
     g_signal_emit_by_name(byId("btCancelExport"), "clicked");
     EXPECT_EQ(format->cancels, 1);
+    EXPECT_FALSE(gtk_widget_get_sensitive(byId("btCancelExport")));
+    EXPECT_STREQ(barText(), "Cancelling…");
+    EXPECT_STREQ(gtk_widget_get_tooltip_text(byId("lbState")), "Cancelling \"notes.txt\"…");
+    EXPECT_EQ(gtk_window_get_focus(GTK_WINDOW(window->getWindow())), window->getXournal()->getWidget());
+
+    format->task->setProgress(0.9, "Late");
+    pump();
+    EXPECT_STREQ(barText(), "Cancelling…");
+
+    // Focus returns to the canvas after finish() as well (Fault 6), even if moved elsewhere while cancelling
+    gtk_window_set_focus(GTK_WINDOW(window->getWindow()), nullptr);
+    format->task->finish(ExportOutcome::Cancelled);
     pump();
     EXPECT_FALSE(exports().isRunning());
     EXPECT_FALSE(control->isBlocked());
     EXPECT_FALSE(gtk_widget_get_visible(byId("btCancelExport")));
+    EXPECT_EQ(gtk_widget_get_tooltip_text(byId("lbState")), nullptr);
+    EXPECT_EQ(gtk_window_get_focus(GTK_WINDOW(window->getWindow())), window->getXournal()->getWidget());
     EXPECT_EQ(openDialog(), nullptr) << "a cancelled export has nothing to tell";
     format->task.reset();
 
-    // The next one has a button which works again
+    // The next export has a sensitive Cancel button again
+    format->finishOnCancel = true;
     startScripted();
     EXPECT_TRUE(gtk_widget_get_sensitive(byId("btCancelExport")));
     g_signal_emit_by_name(byId("btCancelExport"), "clicked");
@@ -257,7 +352,7 @@ TEST_F(ExportRunnerGtk, aFormatWhichGoesCancelsItsExportFirstAndIsRefusedAfterwa
     bool thereWhenCancelled = false;
     format->task->setCancelHandler([&]() {
         thereWhenCancelled = exports().getFormats().find("test/scripted") != nullptr;
-        format->task->finish({});
+        format->task->finish(ExportOutcome::Cancelled);
     });
     registration.reset();
     EXPECT_TRUE(thereWhenCancelled);
@@ -269,19 +364,73 @@ TEST_F(ExportRunnerGtk, aFormatWhichGoesCancelsItsExportFirstAndIsRefusedAfterwa
     EXPECT_FALSE(format->task);
 }
 
-TEST_F(ExportRunnerGtk, closingCanCancelTheExportAndCloseAtOnce) {
+TEST_F(ExportRunnerGtk, closingOffersKeepOpenCloseWhenDoneAndCancelExport) {
     addFormat();
     startScripted();
-    bool closed = false;
-    control->getDocumentCloser().close([&](bool) { closed = true; }, false, true, true);
-    control->getDocumentCloser().close([](bool) {}, false, true, true);  // One question, however often
-    ASSERT_NE(openDialog(), nullptr);
+    GtkWindow* mainWin = GTK_WINDOW(window->getWindow());
+
+    // 1. Clicking X opens the question with all three choices
+    gtk_window_close(mainWin);
+    xoj::test::runMainLoop(50);
     AdwMessageDialog* question = openDialog();
+    ASSERT_NE(question, nullptr);
     EXPECT_EQ(headingOf(question), "\"notes.txt\" is still being written");
-    adw_message_dialog_response(question, "2");  // Cancel Export
-    EXPECT_TRUE(waitFor([&] { return closed; }));
+    EXPECT_STREQ(adw_message_dialog_get_body(question), "The notebook can close when the file is written.");
+    EXPECT_STREQ(adw_message_dialog_get_response_label(question, std::to_string(GTK_RESPONSE_CANCEL).c_str()),
+                 "Keep Open");
+    EXPECT_STREQ(adw_message_dialog_get_response_label(question, "1"), "Close When Done");
+    EXPECT_STREQ(adw_message_dialog_get_response_label(question, "2"), "Cancel Export");
+    EXPECT_EQ(adw_message_dialog_get_response_appearance(question, "2"), ADW_RESPONSE_DESTRUCTIVE);
+    EXPECT_STREQ(adw_message_dialog_get_close_response(question), std::to_string(GTK_RESPONSE_CANCEL).c_str())
+            << "Escape must mean Keep Open";
+
+    // 2. Answering "Keep Open" (also what Escape sends) cancels closing and lets the export keep running
+    adw_message_dialog_response(question, std::to_string(GTK_RESPONSE_CANCEL).c_str());
+    xoj::test::runMainLoop(100);
+    EXPECT_EQ(openDialog(), nullptr);
+    EXPECT_TRUE(exports().isRunning());
+    EXPECT_EQ(format->cancels, 0);
+    format->task->finish(ExportOutcome::Done);
+    format->task.reset();
+    xoj::test::runMainLoop(100);
+    EXPECT_EQ(control->getDocument()->getPageCount(), 3U) << "Keep Open closed the notebook";
+
+    // 3. Answering "Close When Done" does NOT cancel the export (Fault 4), and clicking X again asks again (M1)
+    startScripted();
+    gtk_window_close(mainWin);
+    xoj::test::runMainLoop(50);
+    ASSERT_NE(openDialog(), nullptr);
+    adw_message_dialog_response(openDialog(), "1");  // Close When Done
+    xoj::test::runMainLoop(100);
+    EXPECT_EQ(openDialog(), nullptr);
+    EXPECT_TRUE(exports().isRunning()) << "Close When Done cancelled the export";
+    EXPECT_EQ(format->cancels, 0);
+
+    // Second X while close is pending shows the question again, one at a time (M1)
+    gtk_window_close(mainWin);
+    gtk_window_close(mainWin);
+    xoj::test::runMainLoop(100);
+    ASSERT_NE(openDialog(), nullptr) << "second close did nothing and said nothing";
+    adw_message_dialog_response(openDialog(), "2");  // Cancel Export
+    EXPECT_TRUE(waitFor([&] { return control->getDocument()->getPageCount() == 0; }));
     EXPECT_EQ(format->cancels, 1);
     EXPECT_EQ(openDialog(), nullptr);
+}
+
+TEST_F(ExportRunnerGtk, closeWhenDoneThenBarCancelClosesTheNotebook) {
+    addFormat();
+    startScripted();
+    int closed = -1;
+    control->getDocumentCloser().close([&](bool ok) { closed = ok ? 1 : 0; }, false, true, true);
+    ASSERT_NE(openDialog(), nullptr);
+    adw_message_dialog_response(openDialog(), "1");  // Close When Done
+    xoj::test::runMainLoop(100);
+    EXPECT_EQ(closed, -1);
+    EXPECT_TRUE(exports().isRunning());
+
+    g_signal_emit_by_name(byId("btCancelExport"), "clicked");
+    EXPECT_TRUE(waitFor([&] { return closed == 1; }));
+    EXPECT_EQ(format->cancels, 1);
 }
 
 TEST_F(ExportRunnerGtk, whatAFailedExportSaysIsShown) {
@@ -289,14 +438,39 @@ TEST_F(ExportRunnerGtk, whatAFailedExportSaysIsShown) {
     startScripted();
     bool closed = true;
     control->getDocumentCloser().close([&](bool ok) { closed = ok; }, false, true, true);
-    format->task->finish("The words could not be found.");
+    format->task->finish(ExportOutcome::Failed, "The words could not be found.");
     EXPECT_FALSE(closed) << "the window stays for the message";
     EXPECT_NE(takeDialog().find("The words could not be found."), std::string::npos);
     pump();
     EXPECT_EQ(openDialog(), nullptr) << "the question about closing stayed behind";
 }
 
-// Every built-in format stops where it can: nothing is replaced, and no file is left
+TEST_F(ExportRunnerGtk, aLateCancelTellsThatTheFilesWereAlreadyWritten) {
+    format->finishOnCancel = false;
+    addFormat();
+
+    // Single file
+    startScripted("lecture.txt");
+    std::ofstream(dir / "lecture.txt") << "new";
+    exports().cancel();
+    format->task->finish(ExportOutcome::Done);
+    pump();
+    EXPECT_NE(takeDialog().find("lecture.txt was already written"), std::string::npos);
+    format->task.reset();
+
+    // Multiple files
+    format->perPage = true;
+    startScripted("slides.txt");
+    std::ofstream(dir / "slides-1.txt") << "new1";
+    std::ofstream(dir / "slides-2.txt") << "new2";
+    exports().cancel();
+    format->task->finish(ExportOutcome::Done);
+    pump();
+    EXPECT_NE(takeDialog().find("The files were already written"), std::string::npos);
+    format->task.reset();
+}
+
+// Every built-in format stops where it can: nothing is replaced, no file is left, and page formats report "page X of Y"
 TEST_F(ExportRunnerGtk, aCancelledExportOfABuiltInFormatLeavesTheOldFilesAsTheyWere) {
     for (const auto& builtin: exports().getFormats().getFormats()) {
         for (const PdfExportBackend backend:
@@ -325,6 +499,7 @@ TEST_F(ExportRunnerGtk, aCancelledExportOfABuiltInFormatLeavesTheOldFilesAsTheyW
                 }
                 if (steps == 1) {
                     EXPECT_EQ(listener.told, 1U) << "it went on after it was cancelled";
+                    EXPECT_EQ(listener.lastDetail, "page 1 of 3") << "built-in page formats tell the page count";
                 }
                 for (const auto& name: before) {
                     fs::remove(dir / name);
@@ -333,6 +508,40 @@ TEST_F(ExportRunnerGtk, aCancelledExportOfABuiltInFormatLeavesTheOldFilesAsTheyW
         }
     }
 }
+
+#ifndef _WIN32
+TEST_F(ExportRunnerGtk, aCancelledExportWithFullDiskShowsNoErrorAndKeepsOldFiles) {
+    auto* previousHandler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit oldLimit{};
+    getrlimit(RLIMIT_FSIZE, &oldLimit);
+    for (const auto& builtin: exports().getFormats().getFormats()) {
+        SCOPED_TRACE(builtin->getId());
+        auto parameters = xoj::test::exportParameters(control.get(), builtin->getId());
+        parameters->qualityParameter = {EXPORT_QUALITY_DPI, 20};
+        const fs::path target = dir / (std::string("full.") + builtin->getFileType().extension);
+        const OutputSource source = control->handToOutput();
+        for (const auto& file: builtin->getOutputFiles(source, target, *parameters)) {
+            std::ofstream(file) << "old";
+        }
+        const auto before = files();
+
+        rlimit tiny = oldLimit;
+        tiny.rlim_cur = 8;
+        setrlimit(RLIMIT_FSIZE, &tiny);
+        CancelAfter listener(0);
+        const std::string error = builtin->run(control.get(), source, target, *parameters, listener);
+        setrlimit(RLIMIT_FSIZE, &oldLimit);
+
+        EXPECT_EQ(error, "") << "a cancelled export showed an error although old files were kept";
+        EXPECT_EQ(files(), before);
+        for (const auto& name: before) {
+            EXPECT_EQ(content(dir / name), "old") << name;
+            fs::remove(dir / name);
+        }
+    }
+    std::signal(SIGXFSZ, previousHandler);
+}
+#endif
 
 TEST_F(ExportRunnerGtk, anExportCancelledBeforeItBeginsWritesNothing) {
     std::ofstream(dir / "out.pdf") << "old";
@@ -346,75 +555,114 @@ TEST_F(ExportRunnerGtk, anExportCancelledBeforeItBeginsWritesNothing) {
 
 TEST_F(ExportRunnerGtk, aFormatWhichAsksForItSuggestsANameOfNoFile) {
     addFormat();
-    const auto pdf = exports().getFormats().find("pdf");
+    const auto pdfParams = xoj::test::exportParameters(control.get(), "pdf");
     std::ofstream(dir / "lab.pdf") << "x";
-    EXPECT_EQ(exports().suggestTarget(*pdf, dir / "lab"), dir / "lab") << "as today";
+    EXPECT_EQ(exports().suggestTarget(*pdfParams, dir / "lab"), dir / "lab") << "as today";
 
-    EXPECT_EQ(exports().suggestTarget(*format, dir / "lab"), dir / "lab.txt");
+    const auto params = xoj::test::exportParameters(control.get(), "test/scripted");
+    EXPECT_EQ(exports().suggestTarget(*params, dir / "lab"), dir / "lab.txt");
     std::ofstream(dir / "lab.txt") << "x";
-    EXPECT_EQ(exports().suggestTarget(*format, dir / "lab"), dir / "lab-2.txt");
+    EXPECT_EQ(exports().suggestTarget(*params, dir / "lab"), dir / "lab-2.txt");
     std::ofstream(dir / "lab-2.txt") << "x";
-    EXPECT_EQ(exports().suggestTarget(*format, dir / "lab"), dir / "lab-3.txt");
+    EXPECT_EQ(exports().suggestTarget(*params, dir / "lab"), dir / "lab-3.txt");
 
-    // One which an export wrote may be written again
+    // A cancelled export does NOT mark the target as written by this session (Fault 5)
     startScripted("lab.txt");
-    format->task->finish({});
-    EXPECT_EQ(exports().suggestTarget(*format, dir / "lab"), dir / "lab.txt");
+    exports().cancel();
+    pump();
+    format->task.reset();
+    EXPECT_EQ(exports().suggestTarget(*params, dir / "lab"), dir / "lab-3.txt")
+            << "a cancelled export counted as written";
+
+    // One which an export really wrote may be written again
+    startScripted("lab.txt");
+    format->task->finish(ExportOutcome::Done);
+    format->task.reset();
+    EXPECT_EQ(exports().suggestTarget(*params, dir / "lab"), dir / "lab.txt");
+
+    // A multi-file format checks getOutputFiles() (K5)
+    format->perPage = true;
+    std::ofstream(dir / "pages-1.txt") << "foreign";
+    EXPECT_EQ(exports().suggestTarget(*params, dir / "pages"), dir / "pages-2.txt");
+    startScripted("pages.txt");
+    std::ofstream(dir / "pages-2.txt") << "new";
+    format->task->finish(ExportOutcome::Done);
+    format->task.reset();
+    EXPECT_EQ(exports().suggestTarget(*params, dir / "pages"), dir / "pages.txt");
 }
 
-TEST_F(ExportRunnerGtk, theDialogShowsTheFieldsOfAFormatAndRemembersThem) {
+TEST_F(ExportRunnerGtk, exportDialogPassesSuggestedNameToTheFileChooser) {
     addFormat();
-    const auto open = [&](std::unique_ptr<ExportParameters>& result) {
+    control->getDocument()->setFilepath(dir / "lab.xopp");
+    std::ofstream(dir / "lab.txt") << "existing";
+
+    control->exportAs();
+    pump();
+    GtkWindow* dialog = findToplevel([](GtkWidget* w) {
+        return ADW_IS_WINDOW(w) && g_strcmp0(gtk_window_get_title(GTK_WINDOW(w)), "Export") == 0;
+    });
+    ASSERT_NE(dialog, nullptr);
+    const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
+    adw_combo_row_set_selected(ADW_COMBO_ROW(byBuildId(dialog, "cbtExportFormat")), row);
+    g_signal_emit_by_name(byBuildId(dialog, "btOk"), "clicked");
+
+    GtkWindow* chooser = nullptr;
+    ASSERT_TRUE(waitFor([&] {
+        chooser = findToplevel([](GtkWidget* w) { return GTK_IS_FILE_CHOOSER(w); });
+        return chooser != nullptr;
+    }));
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    char* name = gtk_file_chooser_get_current_name(GTK_FILE_CHOOSER(chooser));
+    ASSERT_NE(name, nullptr);
+    EXPECT_STREQ(name, "lab-2.txt") << "the export dialog did not pass the suggested unused name";
+    g_free(name);
+    gtk_dialog_response(GTK_DIALOG(chooser), GTK_RESPONSE_CANCEL);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    pump();
+}
+
+TEST_F(ExportRunnerGtk, theDialogShowsTheFieldsOfAFormatAndRemembersThemInSettingsFile) {
+    addFormat();
+    const auto open = [&](std::unique_ptr<ExportParameters>& result, Settings* settings) {
         return std::make_unique<xoj::popup::ExportDialog>(
                 control->getGladeSearchPath(), exports().getFormats(), 1, 3, false,
-                [&](std::unique_ptr<ExportParameters> p) { result = std::move(p); }, control->getDocument(),
-                control->getSettings());
-    };
-    const auto find = [](GtkWidget* root, const auto& self, const std::function<bool(GtkWidget*)>& is) -> GtkWidget* {
-        if (is(root)) {
-            return root;
-        }
-        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
-            if (GtkWidget* found = self(c, self, is)) {
-                return found;
-            }
-        }
-        return nullptr;
+                [&](std::unique_ptr<ExportParameters> p) { result = std::move(p); }, control->getDocument(), settings);
     };
     const auto switchRow = [&](GtkWindow* win) {
-        return find(GTK_WIDGET(win), find, [](GtkWidget* w) {
+        return findWidget(GTK_WIDGET(win), [](GtkWidget* w) {
             return ADW_IS_SWITCH_ROW(w) &&
                    std::string(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w))) == "A line";
-        });
-    };
-    const auto named = [&](GtkWindow* win, const char* name) {
-        return find(GTK_WIDGET(win), find, [name](GtkWidget* w) {
-            const char* id = GTK_IS_BUILDABLE(w) ? gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)) : nullptr;
-            return id && std::string(id) == name;
         });
     };
     const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
 
     std::unique_ptr<ExportParameters> result;
     {
-        auto dialog = open(result);
+        auto dialog = open(result, control->getSettings());
         GtkWindow* win = dialog->getWindow();
-        GtkWidget* formats = named(win, "cbtExportFormat");
+        GtkWidget* formats = byBuildId(win, "cbtExportFormat");
         adw_combo_row_set_selected(ADW_COMBO_ROW(formats), row);
         EXPECT_STREQ(adw_action_row_get_subtitle(ADW_ACTION_ROW(formats)), "Words <only>");
-        EXPECT_FALSE(gtk_widget_get_visible(named(win, "cbBackgroundType")));
-        ASSERT_NE(switchRow(win), nullptr);
-        adw_switch_row_set_active(ADW_SWITCH_ROW(switchRow(win)), true);
+        EXPECT_FALSE(gtk_widget_get_visible(byBuildId(win, "cbBackgroundType")));
+        GtkWidget* sw = switchRow(win);
+        ASSERT_NE(sw, nullptr);
+
+        // When no built-in options are visible, the format's fields stand under "Options" (Fault 14)
+        auto* group = ADW_PREFERENCES_GROUP(gtk_widget_get_ancestor(sw, ADW_TYPE_PREFERENCES_GROUP));
+        ASSERT_NE(group, nullptr);
+        EXPECT_STREQ(adw_preferences_group_get_title(group), "Options");
+
+        adw_switch_row_set_active(ADW_SWITCH_ROW(sw), true);
         // Back and forth keeps it, and a built-in format has no such row
         adw_combo_row_set_selected(ADW_COMBO_ROW(formats), 0);
         EXPECT_EQ(switchRow(win), nullptr);
-        EXPECT_TRUE(gtk_widget_get_visible(named(win, "cbBackgroundType")));
+        EXPECT_TRUE(gtk_widget_get_visible(byBuildId(win, "cbBackgroundType")));
         adw_combo_row_set_selected(ADW_COMBO_ROW(formats), row);
         ASSERT_NE(switchRow(win), nullptr);
         EXPECT_TRUE(adw_switch_row_get_active(ADW_SWITCH_ROW(switchRow(win))));
         gtk_window_present(win);
         pump();
-        g_signal_emit_by_name(named(win, "btOk"), "clicked");
+        g_signal_emit_by_name(byBuildId(win, "btOk"), "clicked");
         pump();
     }
     ASSERT_TRUE(result);
@@ -423,12 +671,101 @@ TEST_F(ExportRunnerGtk, theDialogShowsTheFieldsOfAFormatAndRemembersThem) {
     ASSERT_NE(value, nullptr);
     EXPECT_EQ(std::get<bool>(value->data), true);
 
+    // Must be persisted to settings.xml (not only in memory) (Fault 11)
+    control->getSettings()->save();
+    control->getSettings()->flush();
+    Settings reloaded(Util::getConfigFile("settings.xml"));
+    reloaded.load();
+
     std::unique_ptr<ExportParameters> again;
-    auto dialog = open(again);
-    adw_combo_row_set_selected(ADW_COMBO_ROW(named(dialog->getWindow(), "cbtExportFormat")), row);
+    auto dialog = open(again, &reloaded);
+    adw_combo_row_set_selected(ADW_COMBO_ROW(byBuildId(dialog->getWindow(), "cbtExportFormat")), row);
     ASSERT_NE(switchRow(dialog->getWindow()), nullptr);
-    EXPECT_TRUE(adw_switch_row_get_active(ADW_SWITCH_ROW(switchRow(dialog->getWindow())))) << "not remembered";
+    EXPECT_TRUE(adw_switch_row_get_active(ADW_SWITCH_ROW(switchRow(dialog->getWindow()))))
+            << "options were not saved to settings.xml";
     gtk_window_destroy(dialog->getWindow());
+    pump();
+}
+
+TEST_F(ExportRunnerGtk, enterInAFieldOfAFormatExports) {
+    format->customOptions = {field("text", "prefix", "Prefix")};
+    addFormat();
+    const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
+
+    std::unique_ptr<ExportParameters> result;
+    xoj::popup::PopupWindowWrapper<xoj::popup::ExportDialog> popup(
+            control->getGladeSearchPath(), exports().getFormats(), size_t(1), size_t(3), false,
+            [&](std::unique_ptr<ExportParameters> p) { result = std::move(p); }, control->getDocument(),
+            control->getSettings());
+    GtkWindow* win = popup.getPopup()->getWindow();
+    adw_combo_row_set_selected(ADW_COMBO_ROW(byBuildId(win, "cbtExportFormat")), row);
+    popup.show(control->getGtkWindow());
+    xoj::test::runMainLoop(50);
+
+    GtkWidget* entry = findWidget(GTK_WIDGET(win), [](GtkWidget* w) {
+        return ADW_IS_ENTRY_ROW(w) && std::string(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w))) == "Prefix";
+    });
+    ASSERT_NE(entry, nullptr);
+    gtk_editable_set_text(GTK_EDITABLE(entry), "notes");
+    GtkWidget* text = findWidget(entry, [](GtkWidget* w) { return GTK_IS_TEXT(w); });
+    ASSERT_NE(text, nullptr);
+    g_signal_emit_by_name(text, "activate");
+    xoj::test::runMainLoop(150);
+
+    ASSERT_TRUE(result) << "Enter in a format field did not export";
+    const auto* value = xoj::json::find(result->options, "prefix");
+    ASSERT_NE(value, nullptr);
+    EXPECT_EQ(std::get<std::string>(value->data), "notes");
+}
+
+TEST_F(ExportRunnerGtk, theFormatListShowsACheckMarkOnTheChosenFormat) {
+    addFormat();
+    xoj::popup::ExportDialog dialog(
+            control->getGladeSearchPath(), exports().getFormats(), 1, 3, false,
+            [](std::unique_ptr<ExportParameters>) {}, control->getDocument(), control->getSettings());
+    GtkWindow* win = dialog.getWindow();
+    gtk_window_present(win);
+    xoj::test::runMainLoop(100);
+
+    GtkWidget* row = byBuildId(win, "cbtExportFormat");
+    ASSERT_NE(row, nullptr);
+    gtk_widget_activate(row);
+    xoj::test::runMainLoop(150);
+
+    GtkWidget* pop = findWidget(row, [](GtkWidget* w) { return GTK_IS_POPOVER(w); });
+    ASSERT_NE(pop, nullptr);
+    ASSERT_TRUE(gtk_widget_get_visible(pop));
+
+    auto countVisibleChecks = [&](int& total, int& opaque) {
+        total = 0;
+        opaque = 0;
+        findWidget(pop, [&](GtkWidget* w) {
+            if (GTK_IS_IMAGE(w)) {
+                const char* icon = gtk_image_get_icon_name(GTK_IMAGE(w));
+                if (icon && std::string(icon).find("object-select") != std::string::npos) {
+                    ++total;
+                    if (gtk_widget_get_opacity(w) > 0.5) {
+                        ++opaque;
+                    }
+                }
+            }
+            return false;
+        });
+    };
+
+    int total = 0;
+    int opaque = 0;
+    countVisibleChecks(total, opaque);
+    EXPECT_EQ(total, static_cast<int>(exports().getFormats().getFormats().size()));
+    EXPECT_EQ(opaque, 1);
+
+    adw_combo_row_set_selected(ADW_COMBO_ROW(row), 2);
+    pump();
+    countVisibleChecks(total, opaque);
+    EXPECT_EQ(opaque, 1);
+
+    gtk_popover_popdown(GTK_POPOVER(pop));
+    gtk_window_destroy(win);
     pump();
 }
 
@@ -439,18 +776,6 @@ TEST_F(ExportRunnerGtk, theDialogKeepsItsOwnListWhenAFormatGoesAway) {
     const auto firstRow = static_cast<guint>(exports().getFormats().getFormats().size() - 2);
     const auto secondRow = firstRow + 1;
 
-    const auto find = [](GtkWidget* root, const auto& self, const char* name) -> GtkWidget* {
-        if (GTK_IS_BUILDABLE(root) && g_strcmp0(gtk_buildable_get_buildable_id(GTK_BUILDABLE(root)), name) == 0) {
-            return root;
-        }
-        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
-            if (GtkWidget* found = self(c, self, name)) {
-                return found;
-            }
-        }
-        return nullptr;
-    };
-
     // Removing the first format while the dialog is open must not shift the row of the second format
     std::unique_ptr<ExportParameters> pickedSecond;
     {
@@ -460,10 +785,10 @@ TEST_F(ExportRunnerGtk, theDialogKeepsItsOwnListWhenAFormatGoesAway) {
                 control->getSettings());
         registration.reset();
         GtkWindow* win = dialog.getWindow();
-        adw_combo_row_set_selected(ADW_COMBO_ROW(find(GTK_WIDGET(win), find, "cbtExportFormat")), secondRow);
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byBuildId(win, "cbtExportFormat")), secondRow);
         gtk_window_present(win);
         pump();
-        g_signal_emit_by_name(find(GTK_WIDGET(win), find, "btOk"), "clicked");
+        g_signal_emit_by_name(byBuildId(win, "btOk"), "clicked");
         pump();
     }
     ASSERT_TRUE(pickedSecond);
@@ -479,10 +804,10 @@ TEST_F(ExportRunnerGtk, theDialogKeepsItsOwnListWhenAFormatGoesAway) {
                 control->getSettings());
         secondReg.reset();
         GtkWindow* win = dialog.getWindow();
-        adw_combo_row_set_selected(ADW_COMBO_ROW(find(GTK_WIDGET(win), find, "cbtExportFormat")), firstRow);
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byBuildId(win, "cbtExportFormat")), firstRow);
         gtk_window_present(win);
         pump();
-        g_signal_emit_by_name(find(GTK_WIDGET(win), find, "btOk"), "clicked");
+        g_signal_emit_by_name(byBuildId(win, "btOk"), "clicked");
         pump();
     }
     ASSERT_TRUE(pickedGone);
@@ -496,6 +821,22 @@ TEST_F(ExportRunnerGtk, theDialogKeepsItsOwnListWhenAFormatGoesAway) {
     EXPECT_EQ(content(sourceFile), "keep");
 }
 
+TEST_F(ExportRunnerGtk, aFormatWhichGoesDuringTheReplaceQuestionIsRefused) {
+    addFormat();
+    const fs::path made = dir / "origin.txt";
+    std::ofstream(made) << "keep";
+    control->getDocument()->setMadeFrom(made);
+    exports().askAndStart(made, xoj::test::exportParameters(control.get(), "test/scripted"));
+    AdwMessageDialog* question = openDialog();
+    ASSERT_NE(question, nullptr);
+    registration.reset();
+    adw_message_dialog_response(question, std::to_string(GTK_RESPONSE_OK).c_str());
+    xoj::test::runMainLoop(150);
+    EXPECT_FALSE(format->task);
+    EXPECT_NE(takeDialog().find("Scripted is not there any more."), std::string::npos);
+    EXPECT_EQ(content(made), "keep");
+}
+
 TEST_F(ExportRunnerGtk, theDialogRefusesInvalidFormatOptions) {
     xoj::form::FormField checked = field("text", "prefix", "Prefix");
     checked.check = [](const xoj::json::Value& value, const xoj::json::Object&) -> std::string {
@@ -506,23 +847,6 @@ TEST_F(ExportRunnerGtk, theDialogRefusesInvalidFormatOptions) {
     addFormat();
     const auto row = static_cast<guint>(exports().getFormats().getFormats().size() - 1);
 
-    const auto find = [](GtkWidget* root, const auto& self, const std::function<bool(GtkWidget*)>& is) -> GtkWidget* {
-        if (is(root)) {
-            return root;
-        }
-        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
-            if (GtkWidget* found = self(c, self, is)) {
-                return found;
-            }
-        }
-        return nullptr;
-    };
-    const auto named = [&](GtkWindow* win, const char* name) {
-        return find(GTK_WIDGET(win), find, [name](GtkWidget* w) {
-            return GTK_IS_BUILDABLE(w) && g_strcmp0(gtk_buildable_get_buildable_id(GTK_BUILDABLE(w)), name) == 0;
-        });
-    };
-
     std::unique_ptr<ExportParameters> result;
     {
         xoj::popup::ExportDialog dialog(
@@ -530,20 +854,20 @@ TEST_F(ExportRunnerGtk, theDialogRefusesInvalidFormatOptions) {
                 [&](std::unique_ptr<ExportParameters> p) { result = std::move(p); }, control->getDocument(),
                 control->getSettings());
         GtkWindow* win = dialog.getWindow();
-        adw_combo_row_set_selected(ADW_COMBO_ROW(named(win, "cbtExportFormat")), row);
+        adw_combo_row_set_selected(ADW_COMBO_ROW(byBuildId(win, "cbtExportFormat")), row);
         gtk_window_present(win);
         pump();
-        g_signal_emit_by_name(named(win, "btOk"), "clicked");
+        g_signal_emit_by_name(byBuildId(win, "btOk"), "clicked");
         pump();
         EXPECT_EQ(result, nullptr) << "accepted an empty required option";
 
-        GtkWidget* entry = find(GTK_WIDGET(win), find, [](GtkWidget* w) {
+        GtkWidget* entry = findWidget(GTK_WIDGET(win), [](GtkWidget* w) {
             return ADW_IS_ENTRY_ROW(w) &&
                    std::string(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(w))) == "Prefix";
         });
         ASSERT_NE(entry, nullptr);
         gtk_editable_set_text(GTK_EDITABLE(entry), "ch1");
-        g_signal_emit_by_name(named(win, "btOk"), "clicked");
+        g_signal_emit_by_name(byBuildId(win, "btOk"), "clicked");
         pump();
     }
     ASSERT_TRUE(result);
@@ -557,7 +881,7 @@ TEST_F(ExportRunnerGtk, staleProgressDoesNotOverwriteANewExport) {
     startScripted("first.txt");
     format->task->setMaximumState(4);
     format->task->setCurrentState(5);  // Beyond maximum: clamped, and queued for the main loop
-    format->task->finish({});
+    format->task->finish(ExportOutcome::Done);
     format->task.reset();
 
     startScripted("second.txt");
@@ -569,6 +893,45 @@ TEST_F(ExportRunnerGtk, staleProgressDoesNotOverwriteANewExport) {
     format->task->setCurrentState(5);  // Clamped to 1.0
     pump();
     EXPECT_NEAR(gtk_progress_bar_get_fraction(GTK_PROGRESS_BAR(byId("pgState"))), 1.0, 1e-9);
+}
+
+// S1 probe 1: Control is destroyed while a main-loop export is running, then the format calls finish()
+TEST_F(ExportRunnerGtk, controlGoingThenTheFormatFinishesDoesNotCrash) {
+    format->finishOnCancel = false;
+    addFormat();
+    startScripted();
+    auto task = format->task;
+    format->task.reset();
+    ToolFixture::tearDown();
+    EXPECT_EQ(format->cancels, 1);
+    task->finish(ExportOutcome::Done);
+    xoj::test::runMainLoop(50);
+}
+
+// S1 probe 2: Format Registration is destroyed inside ~Control (as a plugin's is, after DocumentCloser)
+TEST_F(ExportRunnerGtk, registrationDestroyedInsideControlDestructorDoesNotCrash) {
+    auto shared = std::make_shared<xoj::util::Registration>(exports().getFormats().add(format));
+    CommandSpec spec;
+    spec.id = "test.export-holder";
+    spec.label = "Holder";
+    spec.run = [shared]() {};
+    auto command = control->getCommands().add(std::move(spec));
+    ASSERT_TRUE(command);
+    startScripted();
+    shared.reset();
+    ToolFixture::tearDown();
+    EXPECT_EQ(format->cancels, 1);
+    format->task.reset();
+    xoj::test::runMainLoop(50);
+}
+
+// Built-in export running when Control is torn down: stops cleanly, leaves no stray files, and afterRun is safe
+TEST_F(ExportRunnerGtk, controlGoingDuringABuiltInExportStopsCleanly) {
+    std::ofstream(dir / "out.pdf") << "old";
+    xoj::test::startPdfExport(control.get(), dir / "out.pdf");
+    ToolFixture::tearDown();
+    xoj::test::runMainLoop(50);
+    EXPECT_EQ(files(), (std::set<std::string>{"out.pdf"}));
 }
 
 }  // namespace

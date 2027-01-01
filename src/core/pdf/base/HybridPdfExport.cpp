@@ -13,7 +13,8 @@
 #include "model/PageRef.h"                  // for PageRef
 #include "model/XojPage.h"                  // for XojPage
 #include "util/Assert.h"                    // for xoj_assert
-#include "util/i18n.h"                      // for _
+#include "util/PlaceholderString.h"         // for PlaceholderString
+#include "util/i18n.h"                      // for _, FS, _F
 #include "util/serdesstream.h"              // for serdes_stream
 
 #include "filesystem.h"  // for path
@@ -110,7 +111,8 @@ auto HybridPdfExport::writePdf(fs::path const& file, const PageRangeVector& rang
             overlayToBackgroundIndex.push_back(std::move(info));
 
             if (this->progressListener) {
-                this->progressListener->setCurrentState(++progress);
+                ++progress;
+                this->progressListener->setCurrentState(progress, FS(_F("page {1} of {2}") % progress % count));
             }
         }
     }

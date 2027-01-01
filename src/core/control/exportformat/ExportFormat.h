@@ -54,7 +54,9 @@ public:
     virtual ExportCapabilities getCapabilities() const = 0;
     /// One translated line below the format in the dialog; empty for none
     virtual std::string getDescription() const { return {}; }
-    /// Fields which the dialog shows for this format. Their values are in ExportParameters::options
+    /// Fields which the dialog shows for this format. Their values are in ExportParameters::options.
+    /// An open ExportDialog keeps its own shared_ptr to the format even after its Registration is gone, and may still
+    /// call getOptions() and each field's check callback; neither may call into an unloaded plugin.
     virtual std::vector<xoj::form::FormField> getOptions() const { return {}; }
     /**
      * Whether the name which is suggested must be one of no file, unless an export wrote it: for a format which may

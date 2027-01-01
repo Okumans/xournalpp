@@ -318,6 +318,9 @@ Control::~Control() {
     this->styleDialogs.reset();  // Closes them: they must not answer any more
     this->styleController->cancelRecolor();
     cancelPrintSession();
+    if (this->exports) {
+        this->exports->close();
+    }
     detachStatusLine();
     g_source_remove(this->changeTimout);
     this->autosave->enableAutosave(false);
@@ -470,6 +473,9 @@ void Control::detachWindow() {
     this->styleDialogs->cancel();
     this->styleController->cancelRecolor();
     cancelPrintSession();
+    if (this->exports) {
+        this->exports->close();
+    }
     detachStatusLine();
     settingsSubscription.reset();
     delete this->sidebar;
@@ -1250,7 +1256,7 @@ void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPag
             this->getDocument()->getPageCount(), this->getDocument()->hasPdf(),
             aliveFlag.bind([ctrl = this](std::unique_ptr<ExportParameters> params) {
                 auto suggestedPath =
-                        ctrl->exports->suggestTarget(*params->format, createExportFilePath(ctrl->doc, ctrl->settings));
+                        ctrl->exports->suggestTarget(*params, createExportFilePath(ctrl->doc, ctrl->settings));
                 const auto& filetype = params->format->getFileType();
 
                 // Now ask the user for a file path
@@ -1284,6 +1290,9 @@ void Control::reportUnreadableSettings() {
 
 void Control::quit(bool allowCancel) {
     if (this->quitPending) {
+        if (this->exports && this->exports->isRunning()) {
+            this->exports->askAboutClose();
+        }
         return;
     }
     this->quitPending = true;

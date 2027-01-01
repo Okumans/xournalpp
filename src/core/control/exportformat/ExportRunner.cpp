@@ -25,7 +25,7 @@
 namespace xoj::exporting {
 
 namespace {
-enum CloseAnswer { KEEP_WAITING = 1, CANCEL_EXPORT };
+enum CloseAnswer { KEEP_OPEN = GTK_RESPONSE_CANCEL, CLOSE_WHEN_DONE = 1, CANCEL_EXPORT = 2 };
 
 /**
  * Before an export which the user asked for writes `files`: asks first if one of them is the file the document was made
@@ -97,12 +97,21 @@ ExportRunner::ExportRunner(Control& control): control(control) {
     });
 }
 
-ExportRunner::~ExportRunner() {
+ExportRunner::~ExportRunner() { close(); }
+
+void ExportRunner::close() {
+    listening.reset();
     dismissCloseQuestion();
     if (cancelClicked != 0) {
         if (MainWindow* win = control.getWindow()) {
             g_signal_handler_disconnect(win->get("btCancelExport"), std::exchange(cancelClicked, 0));
+        } else {
+            cancelClicked = 0;
         }
+    }
+    runningFiles.clear();
+    if (auto task = std::exchange(running, nullptr)) {
+        task->cancel();
     }
 }
 
@@ -143,25 +152,18 @@ void ExportRunner::start(OutputSource source, fs::path target, std::unique_ptr<E
     }
 
     const uint64_t seq = ++exportSeq;
-    const bool countsPages = format->getCapabilities().pageRanges;
-    const auto files = format->getOutputFiles(source, target, *parameters);
+    runningFiles = format->getOutputFiles(source, target, *parameters);
     label = FS(_F("Exporting \"{1}\"") % Util::toDisplayName(target.filename()));
     ExportTask::Listener listener;
-    listener.progress = [this, alive = control.getAliveToken(), seq, countsPages](size_t state, size_t maximum) {
-        alive.post([this, seq, state, maximum = countsPages ? maximum : 0, all = maximum]() {
-            showState(seq, state, maximum ? maximum : all);
-        });
+    listener.progress = [this, alive = control.getAliveToken(), seq](std::optional<double> fraction,
+                                                                     std::string detail) {
+        alive.post([this, seq, fraction, detail = std::move(detail)]() { showState(seq, fraction, detail); });
     };
-    listener.finished = [this, files](std::string error) {
-        if (error.empty() && running && !running->isCancelled()) {
-            std::error_code ec;
-            for (const auto& file: files) {
-                if (fs::exists(file, ec)) {
-                    written.insert(file);
-                }
-            }
+    listener.finished = [this, alive = control.getAliveToken()](ExportOutcome outcome, std::string error) {
+        if (!alive.isAlive()) {
+            return;
         }
-        finished(error);
+        finished(outcome, error);
     };
     running = std::make_shared<ExportTask>(std::move(source), std::move(target), std::move(parameters),
                                            std::move(listener));
@@ -173,6 +175,7 @@ void ExportRunner::start(OutputSource source, fs::path target, std::unique_ptr<E
         gtk_widget_set_visible(button, true);
         cancelClicked = g_signal_connect_swapped(button, "clicked",
                                                  G_CALLBACK(+[](ExportRunner* self) { self->cancel(); }), this);
+        gtk_widget_set_tooltip_text(GTK_WIDGET(win->get("lbState")), label.c_str());
         gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(win->get("pgState")), 0);
     }
 
@@ -188,40 +191,65 @@ void ExportRunner::cancel() {
     if (MainWindow* win = control.getWindow()) {
         // One click is enough: what can stop does so at the end of its step
         gtk_widget_set_sensitive(GTK_WIDGET(win->get("btCancelExport")), false);
+        auto* stateLabel = GTK_WIDGET(win->get("lbState"));
+        gtk_label_set_text(GTK_LABEL(stateLabel), _("Cancelling…"));
+        const std::string tip = FS(_F("Cancelling \"{1}\"…") % Util::toDisplayName(task->target.filename()));
+        gtk_widget_set_tooltip_text(stateLabel, tip.c_str());
+        win->getXournal()->requestFocus();
     }
     task->cancel();
 }
 
-void ExportRunner::showState(uint64_t seq, size_t state, size_t maximum) {
+void ExportRunner::showState(uint64_t seq, std::optional<double> fraction, const std::string& detail) {
     MainWindow* win = control.getWindow();
-    if (!running || seq != exportSeq || !win || maximum == 0) {
+    if (!running || seq != exportSeq || running->isCancelled() || !win) {
         return;
     }
-    const double fraction = std::clamp(static_cast<double>(state) / static_cast<double>(maximum), 0.0, 1.0);
-    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(win->get("pgState")), fraction);
-    // A format which counts pages says which one it is at
-    if (running->parameters->format->getCapabilities().pageRanges) {
-        gtk_label_set_text(GTK_LABEL(win->get("lbState")),
-                           FS(_F("{1}: page {2} of {3}") % label % state % maximum).c_str());
+    auto* bar = GTK_PROGRESS_BAR(win->get("pgState"));
+    if (fraction) {
+        gtk_progress_bar_set_fraction(bar, std::clamp(*fraction, 0.0, 1.0));
+    } else {
+        gtk_progress_bar_pulse(bar);
     }
+    const std::string text = detail.empty() ? label : FS(_F("{1}: {2}") % label % detail);
+    auto* stateLabel = GTK_WIDGET(win->get("lbState"));
+    gtk_label_set_text(GTK_LABEL(stateLabel), text.c_str());
+    gtk_widget_set_tooltip_text(stateLabel, text.c_str());
 }
 
-void ExportRunner::finished(const std::string& error) {
+void ExportRunner::finished(ExportOutcome outcome, const std::string& error) {
     const auto done = std::exchange(running, nullptr);
     if (!done) {
         return;
     }
+    const auto files = std::exchange(runningFiles, {});
     dismissCloseQuestion();
     MainWindow* win = control.getWindow();
     if (win) {
         auto* button = GTK_WIDGET(win->get("btCancelExport"));
         gtk_widget_set_visible(button, false);
         g_signal_handler_disconnect(button, std::exchange(cancelClicked, 0));
+        gtk_widget_set_tooltip_text(GTK_WIDGET(win->get("lbState")), nullptr);
     }
-    if (!error.empty()) {
+    if (outcome == ExportOutcome::Done) {
+        std::error_code ec;
+        for (const auto& file: files) {
+            if (fs::exists(file, ec)) {
+                written.insert(file);
+            }
+        }
+    }
+    if (outcome == ExportOutcome::Failed && !error.empty()) {
         // The window stays for the user to read this, and to try again
         control.getDocumentCloser().cancelWaitingCloses();
         XojMsgBox::showErrorToUser(control.getGtkWindow(), error);
+    } else if (outcome == ExportOutcome::Done && done->isCancelled()) {
+        // Cancel arrived too late: the files were already put into place
+        control.getDocumentCloser().cancelWaitingCloses();
+        const std::string notice =
+                files.size() > 1 ? std::string(_("The files were already written")) :
+                                   FS(_F("{1} was already written") % Util::toDisplayName(done->target.filename()));
+        XojMsgBox::showMessageToUser(control.getGtkWindow(), notice, GTK_MESSAGE_INFO);
     }
     control.unblock(label);
     if (win) {
@@ -229,14 +257,27 @@ void ExportRunner::finished(const std::string& error) {
     }
 }
 
-fs::path ExportRunner::suggestTarget(const ExportFormat& format, fs::path file) const {
-    if (!format.suggestsUnusedName()) {
+fs::path ExportRunner::suggestTarget(const ExportParameters& parameters, fs::path file) const {
+    if (!parameters.format || !parameters.format->suggestsUnusedName()) {
         return file;
     }
-    file.replace_extension(format.getFileType().extension);
+    file.replace_extension(parameters.format->getFileType().extension);
+    const OutputSource source = OutputSource::headless(*control.getDocument());
+    const auto existsForeign = [&](const fs::path& candidate) {
+        std::error_code ec;
+        auto outputs = parameters.format->getOutputFiles(source, candidate, parameters);
+        if (outputs.empty()) {
+            outputs.push_back(candidate);
+        }
+        for (const auto& out: outputs) {
+            if (fs::exists(out, ec) && !written.contains(out)) {
+                return true;
+            }
+        }
+        return false;
+    };
     const fs::path stem = file.stem();
-    std::error_code ec;
-    for (int number = 2; fs::exists(file, ec) && !written.contains(file); ++number) {
+    for (int number = 2; existsForeign(file); ++number) {
         fs::path name = stem;
         name += "-" + std::to_string(number);
         name += file.extension();
@@ -252,15 +293,24 @@ void ExportRunner::askAboutClose() {
     const std::string heading =
             FS(_F("\"{1}\" is still being written") % Util::toDisplayName(running->target.filename()));
     char* escaped = g_markup_escape_text(heading.c_str(), -1);
+    auto ignored = std::make_shared<bool>(false);
+    questionIgnored = ignored;
     question = XojMsgBox::askQuestionWithMarkup(
-            control.getGtkWindow(), escaped, _("If you wait, the notebook is closed once the file is written."),
-            {{_("Cancel Export"), CANCEL_EXPORT, ADW_RESPONSE_DESTRUCTIVE}, {_("Keep Waiting"), KEEP_WAITING}},
-            control.getAliveToken().bind([this](int response) {
+            control.getGtkWindow(), escaped, _("The notebook can close when the file is written."),
+            {{_("Keep Open"), KEEP_OPEN},
+             {_("Close When Done"), CLOSE_WHEN_DONE},
+             {_("Cancel Export"), CANCEL_EXPORT, ADW_RESPONSE_DESTRUCTIVE}},
+            control.getAliveToken().bind([this, ignored = std::move(ignored)](int response) {
+                if (*ignored) {
+                    return;
+                }
                 if (response == CANCEL_EXPORT) {
                     cancel();
+                } else if (response == KEEP_OPEN || response == GTK_RESPONSE_DELETE_EVENT) {
+                    control.getDocumentCloser().cancelWaitingCloses();
                 }
             }),
-            KEEP_WAITING);
+            KEEP_OPEN);
     g_free(escaped);
     // Gone once it is answered, or with its parent
     g_object_add_weak_pointer(G_OBJECT(question), reinterpret_cast<gpointer*>(&question));
@@ -268,8 +318,13 @@ void ExportRunner::askAboutClose() {
 
 void ExportRunner::dismissCloseQuestion() {
     if (GtkWindow* open = std::exchange(question, nullptr)) {
+        if (auto ignored = std::exchange(questionIgnored, nullptr)) {
+            *ignored = true;
+        }
         g_object_remove_weak_pointer(G_OBJECT(open), reinterpret_cast<gpointer*>(&question));
         gtk_window_destroy(open);
+    } else {
+        questionIgnored.reset();
     }
 }
 

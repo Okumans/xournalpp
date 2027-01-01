@@ -8,10 +8,12 @@
 
 #pragma once
 
-#include <cstdint>  // for uint64_t
-#include <memory>   // for unique_ptr, shared_ptr
-#include <set>      // for set
-#include <string>   // for string
+#include <cstdint>   // for uint64_t
+#include <memory>    // for unique_ptr, shared_ptr
+#include <optional>  // for optional
+#include <set>       // for set
+#include <string>    // for string
+#include <vector>    // for vector
 
 #include <gtk/gtk.h>  // for GtkWindow
 
@@ -27,6 +29,7 @@ struct ExportParameters;
 namespace xoj::exporting {
 
 class ExportTask;
+enum class ExportOutcome;
 
 /**
  * One export at a time. While it runs the application is blocked (Control::block), the status bar names the file, shows
@@ -52,30 +55,34 @@ public:
 
     bool isRunning() const { return running != nullptr; }
     void cancel();
+    /// Cancels any running export and stops listening for removed formats; called at the start of ~Control
+    void close();
 
     /**
-     * The file to suggest for an export as `format` to `file`. For a format which asks for it
-     * (ExportFormat::suggestsUnusedName()) a file which is there, and which no export of this session wrote, gets a
-     * number.
+     * The file to suggest for an export with `parameters` to `file`. For a format which asks for it
+     * (ExportFormat::suggestsUnusedName()) a target whose output files include one which is there, and which no export
+     * of this session wrote, gets a number.
      */
-    fs::path suggestTarget(const ExportFormat& format, fs::path file) const;
+    fs::path suggestTarget(const ExportParameters& parameters, fs::path file) const;
 
-    /// The window is to be closed while the export runs: the user decides whether to wait for it
+    /// The window is to be closed while the export runs: the user decides whether to keep it open, wait, or cancel
     void askAboutClose();
 
 private:
     bool canStart(const std::shared_ptr<const ExportFormat>& format);
-    void finished(const std::string& error);
-    void showState(uint64_t seq, size_t state, size_t maximum);
+    void finished(ExportOutcome outcome, const std::string& error);
+    void showState(uint64_t seq, std::optional<double> fraction, const std::string& detail);
     void dismissCloseQuestion();
 
     Control& control;
     ExportFormatRegistry formats;
 
     std::shared_ptr<ExportTask> running;
-    uint64_t exportSeq = 0;           ///< Guards against progress posted by an earlier export
-    std::string label;                ///< Of the running export in the status bar
-    GtkWindow* question = nullptr;    ///< Of askAboutClose(), while it is open
+    std::vector<fs::path> runningFiles;  ///< Output files of the running export
+    uint64_t exportSeq = 0;              ///< Guards against progress posted by an earlier export
+    std::string label;                   ///< Of the running export in the status bar
+    GtkWindow* question = nullptr;       ///< Of askAboutClose(), while it is open
+    std::shared_ptr<bool> questionIgnored;
     unsigned long cancelClicked = 0;  ///< The handler of the Cancel button
     std::set<fs::path> written;       ///< By the exports of this session
 

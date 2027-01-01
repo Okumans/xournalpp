@@ -91,6 +91,7 @@ protected:
 protected:
     const Document* doc = nullptr;
     bool isCancelled() const override;
+    void markWritten() override;
     ProgressListener* progressListener = nullptr;
 
     cairo_surface_t* surface = nullptr;
