@@ -75,6 +75,7 @@ protected:
         area::setNoThreads(false);
         area::setHighContrast(false);
         area::setWindowState(0);
+        gtk_settings_reset_property(gtk_settings_get_default(), "gtk-overlay-scrolling");
         adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_DEFAULT);
         runMainLoop(20);
     }
@@ -1010,6 +1011,8 @@ TEST_F(PluginDrawing, noFrameForAnAreaFarOutOfSight) {
     startDrawing("{kind = 'label', text = ('line\\n'):rep(200)},\n"
                  "{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = red}",
                  "xoj.commands.add{id = 'again', label = 'Again', run = function() panel:redraw('g') end}");
+    // GTK 4.14 on X11 fades its scrollbars out 1.5 to 2.5 s after the window came, and quiet() may end before that
+    g_object_set(gtk_settings_get_default(), "gtk-overlay-scrolling", false, nullptr);
     pause();
     ASSERT_TRUE(quiet());
     const gint64 from = frame();
