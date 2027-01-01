@@ -64,14 +64,23 @@ protected:
     void goTo(size_t page) {
         control->getScrollHandler()->jumpToPage(page);
         control->firePageSelected(page);
-        runMainLoop();
+        GtkWidget* box = findWidget(GTK_WIDGET(control->getGtkWindow()), [](GtkWidget* c) {
+            return g_strcmp0(gtk_widget_get_name(c), "pagesFlowBox") == 0 && gtk_widget_get_mapped(c);
+        });
+        if (box) {
+            // First frame lays out the list (which may queue scrollIdle); second frame allocates after scrolling
+            waitForFrame(box);
+            waitForFrame(box);
+        } else {
+            runMainLoop(20);
+        }
     }
 
     GtkWidget* scroller() const { return scrollerOf(flowBox()); }
     GtkAdjustment* position() const { return gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller())); }
     void scrollListTo(double value) {
         gtk_adjustment_set_value(position(), value);
-        runMainLoop(60);
+        waitForFrame(flowBox());
     }
 
     /// The number of a card which is at least partly in the visible part of the list
@@ -280,7 +289,7 @@ TEST_F(SidebarManyPagesGtkTest, theArrowKeysGoOnFromTheFocusedPageWhereverTheLis
     ASSERT_EQ(focused(), "33") << "scrolling does not take the focus away";
     gtk_widget_child_focus(window, GTK_DIR_LEFT);
     EXPECT_EQ(focused(), "32");
-    runMainLoop(30);
+    waitForFrame(flowBox());
     expectRightCards();
 }
 
@@ -299,6 +308,7 @@ TEST_F(SidebarManyPagesGtkTest, aPageIsDraggedToAPlaceWhichWasOutOfSight) {
     EXPECT_TRUE(gtk_widget_has_css_class(cardBox(card(1)), "dnd-dragging"));
 
     scrollListTo(gtk_adjustment_get_upper(position()));  // As it does while the pointer is held at the edge
+    ASSERT_NE(card(78), nullptr);
     const auto target = boundsIn(card(78), scroller());
     const FoundController drop = findController(flowBox(), GTK_TYPE_DROP_TARGET);
     ASSERT_TRUE(drop);
@@ -314,7 +324,8 @@ TEST_F(SidebarManyPagesGtkTest, aPageIsDraggedToAPlaceWhichWasOutOfSight) {
     g_signal_emit_by_name(source.controller, "drag-end", static_cast<GdkDrag*>(nullptr), FALSE);
     g_object_unref(content);
     g_object_unref(source.controller);
-    runMainLoop();
+    waitForFrame(flowBox());
+    waitForFrame(flowBox());
 
     EXPECT_EQ(pages()[77], before[1]) << "before the page it was dropped on";
     EXPECT_EQ(pages()[78], before[78]);
@@ -433,7 +444,8 @@ TEST_F(SidebarManyPagesGtkTest, theListFollowsAnyChangesOfThePages) {
                         position(), gtk_adjustment_get_upper(position()) * static_cast<double>(random() % 100) / 100);
         }
         if (random() % 3 == 0) {
-            runMainLoop(60);
+            waitForFrame(flowBox());
+            waitForFrame(flowBox());
             expectRightCards();
             ASSERT_FALSE(HasFailure());
         }
@@ -758,7 +770,7 @@ TEST_F(SidebarManyPagesGtkTest, thePicturesOutOfSightDoNotPileUp) {
         size_t most = 0;
         for (double y = 0; y < gtk_adjustment_get_upper(place); y += gtk_adjustment_get_page_size(place)) {
             gtk_adjustment_set_value(place, y);
-            runMainLoop(60);
+            waitForFrame(previews.getWidget());
             waitForPictures();
             most = std::max(most, previews.getKeptBytes());
         }
