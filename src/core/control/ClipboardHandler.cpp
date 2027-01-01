@@ -18,6 +18,7 @@
 #include "model/Element.h"                        // for Element, ELEMENT_IMAGE
 #include "model/Image.h"                          // for Image
 #include "model/ImageCodec.h"                     // for probeEncodedImage, supportedClipboardImageMimes
+#include "model/XojPage.h"                        // for XojPage
 #include "model/kinds/ElementKind.h"              // for kindOf
 #include "util/GtkUtil.h"                         // for cairoSurfaceToGdkTexture
 #include "util/Util.h"                            // for DPI_NORMALIZATION_FACTOR
@@ -563,7 +564,8 @@ auto ClipboardHandler::copy() -> bool {
     cairo_translate(cr, -extent.minX, -extent.minY);
 
     xoj::view::ElementContainerView view(this->selection);
-    view.draw(xoj::view::Context::createDefault(cr, CAIRO_OPERATOR_MULTIPLY));
+    // As the page shows it: a highlighter lightens a dark one
+    view.draw(xoj::view::Context::createDefault(cr, selection->getSourcePage()->getHighlighterOperator()));
     cairo_destroy(cr);
 
     /////////////////////////////////////////////////////////////////

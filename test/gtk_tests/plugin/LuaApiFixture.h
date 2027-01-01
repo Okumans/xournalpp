@@ -60,6 +60,7 @@ public:
     std::string loadProblem() const { return plugin->getLoadProblem(); }
     bool unload() { return plugin->unload(); }
     void initUi() { plugin->registerToolbar(); }
+    Plugin& get() const { return *plugin; }
 
     /// The reported lines, in order
     std::vector<std::string> output() const {

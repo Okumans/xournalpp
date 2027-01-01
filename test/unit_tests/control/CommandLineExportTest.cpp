@@ -71,14 +71,17 @@ protected:
 };
 
 TEST_F(CommandLineExportTest, theInputFileIsNeverTheOutput) {
-    fs::create_hard_link(input, dir / "same.png");
     // The same file under other names too
-    const std::vector<std::vector<std::string>> calls = {
+    std::vector<std::vector<std::string>> calls = {
             {"-p", input.string(), input.string()},
             {"-p", (dir / "." / "notes.xopp").string(), input.string()},
-            {"-i", in("same.png"), input.string()},
             {"-s", input.string(), input.string()},
     };
+    std::error_code noHardLinks;  // Not every file system has them
+    fs::create_hard_link(input, dir / "same.png", noHardLinks);
+    if (!noHardLinks) {
+        calls.push_back({"-i", in("same.png"), input.string()});
+    }
     for (const auto& call: calls) {
         EXPECT_NE(run(call), 0) << call[0] << " " << call[1];
         EXPECT_NE(errors.find("input file"), std::string::npos) << errors;

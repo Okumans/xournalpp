@@ -43,6 +43,28 @@ public:
     static constexpr auto MAX_UNCOUNTED = std::chrono::seconds(2);
     static constexpr int INSTRUCTIONS = 1000;
 
+    /// Looks at the script as often as the clock does, see ScriptJob
+    class Watcher {
+    public:
+        enum class Answer {
+            GO_ON,
+            LOOK_NEXT,  ///< Come back before the next instruction
+            PAUSE,      ///< Only where Lua can pause: in the count event of a coroutine
+            STOP        ///< An error, and one at every further step
+        };
+        /// @param isCount whether this is the count event, and not a call or a return
+        /// @param expired whether the time limit is over
+        virtual Answer look(lua_State* L, bool isCount, bool expired) = 0;
+        /// The text of the error for STOP
+        virtual const char* whyStopped() const = 0;
+        /// Another call of the script begins or ends while one runs, for example in a main loop of a dialog
+        virtual void nestedCallBegins() = 0;
+        virtual void nestedCallEnds() = 0;
+
+    protected:
+        ~Watcher() = default;
+    };
+
 private:
     struct Budget {
         Clock::duration limit = DEFAULT_LIMIT;
@@ -52,11 +74,11 @@ private:
         int paused = 0;
         bool expired = false;
 
-        void restart() {
+        void restart(Clock::time_point now) {
             used = {};
             uncounted = {};
             expired = false;
-            last = Clock::now();
+            last = now;
         }
     };
 
@@ -64,18 +86,34 @@ public:
     /// To be called once, before the state creates any coroutine
     void install(lua_State* L) {
         *static_cast<ScriptClock**>(lua_getextraspace(L)) = this;
-        set(L, INSTRUCTIONS);
+        setHook(L, INSTRUCTIONS);
     }
+    /// The next look is after so many instructions, or at a call or return
+    static void setHook(lua_State* L, int instructions) {
+        lua_sethook(L, hook, LUA_MASKCALL | LUA_MASKRET | LUA_MASKCOUNT, instructions);
+    }
+    /// nullptr: none
+    void setWatcher(Watcher* newWatcher) { watcher = newWatcher; }
+
+    Clock::time_point now() const { return readTime(); }
+    /// For tests which must not depend on how fast the computer is
+    void setTime(Clock::time_point (*read)()) { readTime = read; }
 
     void setLimit(Clock::duration newLimit) { budget.limit = newLimit; }
     Clock::duration getLimit() const { return budget.limit; }
 
     void enter() {
         if (depth++ == 0) {
-            budget.restart();
+            budget.restart(now());
+        } else if (watcher) {
+            watcher->nestedCallBegins();
         }
     }
-    void leave() { --depth; }
+    void leave() {
+        if (--depth > 0 && watcher) {
+            watcher->nestedCallEnds();
+        }
+    }
     bool isRunning() const { return depth > 0; }
 
     /**
@@ -103,7 +141,7 @@ public:
     public:
         OwnLimit(ScriptClock& clock, Clock::duration limit): clock(clock), before(clock.budget) {
             clock.budget = {.limit = std::min(before.limit, limit)};
-            clock.budget.restart();
+            clock.budget.restart(clock.now());
         }
         ~OwnLimit() { clock.budget = before; }
         OwnLimit(const OwnLimit&) = delete;
@@ -120,53 +158,70 @@ public:
 private:
     void pause() {
         if (depth > 0 && budget.paused++ == 0) {
-            const auto now = Clock::now();
-            budget.used += step(now);
-            budget.last = now;
+            const auto time = now();
+            budget.used += step(time);
+            budget.last = time;
         }
     }
     void resume() {
         if (depth > 0 && --budget.paused == 0) {
-            const auto now = Clock::now();
+            const auto time = now();
             if (budget.uncounted >= MAX_UNCOUNTED) {
-                budget.used += step(now);
+                budget.used += step(time);
             }
-            budget.uncounted += now - budget.last;
-            budget.last = now;
+            budget.uncounted += time - budget.last;
+            budget.last = time;
         }
     }
 
     /// What the time since the last look counts
-    Clock::duration step(Clock::time_point now) const {
-        return std::min({now - budget.last, Clock::duration(MAX_STEP), budget.limit / 5});
+    Clock::duration step(Clock::time_point time) const {
+        return std::min({time - budget.last, Clock::duration(MAX_STEP), budget.limit / 5});
     }
 
     bool tick() {
         if (depth == 0 || budget.paused > 0) {
             return depth > 0 && budget.expired;
         }
-        const auto now = Clock::now();
-        budget.used += step(now);
-        budget.last = now;
+        const auto time = now();
+        budget.used += step(time);
+        budget.last = time;
         budget.expired = budget.expired || budget.used > budget.limit;
         return budget.expired;
     }
 
-    static void set(lua_State* L, int instructions) {
-        lua_sethook(L, hook, LUA_MASKCALL | LUA_MASKRET | LUA_MASKCOUNT, instructions);
-    }
-
-    static void hook(lua_State* L, lua_Debug*) {
+    static void hook(lua_State* L, lua_Debug* event) {
         ScriptClock* self = *static_cast<ScriptClock**>(lua_getextraspace(L));
-        if (self->tick()) {
-            set(L, 1);
+        const bool expired = self->tick();
+        if (self->watcher) {
+            switch (self->watcher->look(L, event->event == LUA_HOOKCOUNT, expired)) {
+                case Watcher::Answer::GO_ON:
+                    break;
+                case Watcher::Answer::LOOK_NEXT:
+                    if (lua_gethookcount(L) != 1) {
+                        setHook(L, 1);
+                    }
+                    return;
+                case Watcher::Answer::PAUSE:
+                    lua_yield(L, 0);  // Returns, and the pause begins after the hook
+                    return;
+                case Watcher::Answer::STOP:
+                    setHook(L, 1);
+                    lua_pushstring(L, self->watcher->whyStopped());
+                    lua_error(L);
+            }
+        }
+        if (expired) {
+            setHook(L, 1);
             luaL_error(L, "time limit of the script exceeded");
         } else if (lua_gethookcount(L) != INSTRUCTIONS) {
-            set(L, INSTRUCTIONS);
+            setHook(L, INSTRUCTIONS);
         }
     }
 
     Budget budget;
+    Watcher* watcher = nullptr;
+    Clock::time_point (*readTime)() = &Clock::now;
     int depth = 0;
 };
 

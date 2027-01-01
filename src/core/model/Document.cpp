@@ -138,6 +138,8 @@ void Document::clearContent() {
     this->diskFingerprint.reset();
     this->pdfFilepath = fs::path{};
     this->madeFrom = fs::path{};
+    this->readFrom = fs::path{};
+    this->readPartly = false;
     this->pdfBytes.reset();
     {
         std::lock_guard guard(this->prunedPdfCacheMutex);
@@ -182,6 +184,15 @@ auto Document::hasPdf() const -> bool { return (pdfBytes && !pdfBytes->empty()) 
 void Document::setMadeFrom(fs::path file) { this->madeFrom = std::move(file); }
 
 auto Document::getMadeFrom() const -> fs::path { return this->madeFrom; }
+
+void Document::setReadFrom(fs::path file, bool partly) {
+    this->readFrom = std::move(file);
+    this->readPartly = partly;
+}
+
+auto Document::getReadFrom() const -> fs::path { return this->readFrom; }
+
+auto Document::wasReadPartly() const -> bool { return this->readPartly; }
 
 /// Whether the file is stored next to a notebook as a part of it: "<notebook>.xoj.bg.pdf" or "<notebook>.xopp.bg.pdf"
 static bool isPdfAttachmentFile(const fs::path& pdf) {
@@ -736,6 +747,8 @@ auto Document::operator=(const Document& doc) -> Document& {
         this->filepath = doc.filepath;
         this->diskFingerprint = doc.diskFingerprint;
         this->madeFrom = doc.madeFrom;
+        this->readFrom = doc.readFrom;
+        this->readPartly = doc.readPartly;
         this->pages = doc.pages;
         for (const PageRef& page: this->pages) {
             own(*page);
@@ -772,6 +785,8 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
     copy->diskFingerprint = this->diskFingerprint;
     copy->pdfFilepath = this->pdfFilepath;
     copy->madeFrom = this->madeFrom;
+    copy->readFrom = this->readFrom;
+    copy->readPartly = this->readPartly;
     copy->attachPdf = this->attachPdf;
     copy->pathStorageMode = this->pathStorageMode;
     copy->preview = this->preview;

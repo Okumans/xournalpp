@@ -13,6 +13,8 @@
 
 #include <memory>  // for unique_ptr
 
+#include "util/ReplacementSet.h"  // for ReplacementSet
+
 #include "ExportFormat.h"
 
 class SaveHandler;
@@ -30,6 +32,10 @@ public:
 
 protected:
     virtual std::unique_ptr<SaveHandler> makeHandler() const = 0;
+    /// How the target is replaced. Only tests have others
+    virtual xoj::util::ReplacementSet::Operations operations() const {
+        return xoj::util::ReplacementSet::Operations::standard();
+    }
 };
 
 }  // namespace xoj::exporting

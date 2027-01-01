@@ -31,6 +31,7 @@
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/ShownText.h"          // for shownText
 #include "util/Json.h"                 // for find, Object
+#include "util/i18n.h"                 // for _
 
 #include "Common.h"
 #include "Options.h"
@@ -54,6 +55,10 @@ constexpr size_t MAX_REFUSAL_CHARACTERS = 500;
 /// What check() says. A failing one accepts the value: a broken plugin does not lock its own form
 std::string runCheck(Plugin& plugin, const std::shared_ptr<const LuaFunction>& check, const json::Value& value,
                      const json::Object& values) {
+    if (plugin.hasJob()) {
+        // The function would run between two slices of it
+        return _("This plugin is still working. Wait until it is done, or cancel it.");
+    }
     std::string refusal;
     plugin.call(
             check,

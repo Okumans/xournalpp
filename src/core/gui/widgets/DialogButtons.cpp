@@ -98,4 +98,16 @@ void keepWhileAsking(GtkColorDialogButton* button) { replaceClick(GTK_WIDGET(but
 
 void keepWhileAsking(GtkFontDialogButton* button) { replaceClick(GTK_WIDGET(button), &askForFont); }
 
+void keepDialogButtonsWhileAsking(GtkBuilder* builder) {
+    GSList* objects = gtk_builder_get_objects(builder);
+    for (GSList* l = objects; l; l = l->next) {
+        if (GTK_IS_COLOR_DIALOG_BUTTON(l->data)) {
+            keepWhileAsking(GTK_COLOR_DIALOG_BUTTON(l->data));
+        } else if (GTK_IS_FONT_DIALOG_BUTTON(l->data)) {
+            keepWhileAsking(GTK_FONT_DIALOG_BUTTON(l->data));
+        }
+    }
+    g_slist_free(objects);
+}
+
 }  // namespace xoj::gui
