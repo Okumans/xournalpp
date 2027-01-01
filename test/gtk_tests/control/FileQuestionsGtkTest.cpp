@@ -35,6 +35,7 @@
 #include "control/settings/PageTemplateSettings.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/DocumentHandler.h"
+#include "model/DocumentListener.h"
 #include "model/Stroke.h"
 #include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
@@ -103,6 +104,24 @@ void writeNotebook(const fs::path& path, size_t pages) {
 }
 
 void writeText(const fs::path& path, const std::string& text) { std::ofstream(path) << text; }
+
+void writePdf(const fs::path& path, int pages) {
+    cairo_surface_t* surface = cairo_pdf_surface_create(path.string().c_str(), 200, 200);
+    cairo_t* cr = cairo_create(surface);
+    for (int i = 0; i < pages; ++i) {
+        cairo_show_page(cr);
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+}
+
+std::string notebook(const std::string& version, const std::string& background) {
+    return "<?xml version=\"1.0\" standalone=\"no\"?>\n<xournal creator=\"test\" fileversion=\"" + version +
+           "\">\n<page width=\"595\" height=\"842\">\n<background " + background +
+           "/>\n<layer/>\n</page>\n</xournal>\n";
+}
+
+const char* const PLAIN = "type=\"solid\" color=\"#ffffffff\" style=\"plain\"";
 
 /// Of a callback which may come after the test
 using Result = std::shared_ptr<std::optional<bool>>;
@@ -184,6 +203,7 @@ protected:
     }
 
     size_t pageCount() { return control->getDocument()->getPageCount(); }
+    size_t strokeCount() { return control->getDocument()->getPage(0)->getSelectedLayer()->getElementsView().size(); }
     fs::path openFile() { return control->getDocument()->getFilepath(); }
 
     void queueAutosave() {
@@ -201,28 +221,85 @@ protected:
 
 // --- opening
 
-TEST_F(FileQuestionsGtk, openingAgainWhileTheSaveQuestionIsOpenAsksForEach) {
+/// There is one question, and it is that of the newest opening. Else an old answer meets a document it does not know
+TEST_F(FileQuestionsGtk, aNewerOpeningTakesThePlaceOfTheOneWhichAsks) {
     writeNotebook(dir / "two.xopp", 2);
     writeNotebook(dir / "three.xopp", 3);
     draw();
     const auto first = makeResult();
     const auto second = makeResult();
     control->getDocumentOpener().openFile(dir / "two.xopp", into(first));
-    ASSERT_TRUE(waitFor([] { return questions().size() == 1; }));
-    GtkWindow* firstQuestion = questions().front();
+    ASSERT_EQ(questions().size(), 1U);
     control->getDocumentOpener().openFile(dir / "three.xopp", into(second));
-    ASSERT_TRUE(waitFor([] { return questions().size() == 2; }));
-    GtkWindow* secondQuestion = questions().front() == firstQuestion ? questions().back() : questions().front();
-
-    answer(secondQuestion, DISCARD);
-    EXPECT_EQ(*second, true);
-    EXPECT_EQ(pageCount(), 3U);
-    EXPECT_FALSE(first->has_value());
-
-    answer(firstQuestion, CANCEL);
+    runMainLoop();
+    ASSERT_EQ(questions().size(), 1U);
     EXPECT_EQ(*first, false);
-    EXPECT_EQ(pageCount(), 3U);
+    EXPECT_FALSE(second->has_value());
+
+    answer(questions().front(), DISCARD);
+    EXPECT_EQ(*second, true);
     EXPECT_EQ(openFile(), dir / "three.xopp");
+    draw();
+    runMainLoop();
+    EXPECT_TRUE(questions().empty());
+    EXPECT_EQ(openFile(), dir / "three.xopp");
+    EXPECT_EQ(strokeCount(), 1U);
+}
+
+TEST_F(FileQuestionsGtk, theNewestCloseAsks) {
+    writeNotebook(dir / "two.xopp", 2);
+    draw();
+    control->getDocumentOpener().newFile();
+    control->getDocumentOpener().newFile();
+    runMainLoop();
+    ASSERT_EQ(questions().size(), 1U);
+    control->quit();
+    runMainLoop();
+    ASSERT_EQ(questions().size(), 1U);
+    const auto opened = makeResult();
+    control->getDocumentOpener().openFile(dir / "two.xopp", into(opened));
+    runMainLoop();
+    ASSERT_EQ(questions().size(), 1U);
+    answer(questions().front(), CANCEL);
+    EXPECT_EQ(*opened, false);
+    EXPECT_TRUE(questions().empty());
+    EXPECT_EQ(strokeCount(), 1U);
+
+    // The end of the program was called off, and can be asked for again
+    control->quit();
+    runMainLoop();
+    ASSERT_EQ(questions().size(), 1U);
+    answer(questions().front(), CANCEL);
+}
+
+/// Whatever replaces the document while the question is open
+TEST_F(FileQuestionsGtk, anAnswerDoesNotCountForAnotherDocument) {
+    writeNotebook(dir / "own.xopp", 1);
+    writeNotebook(dir / "three.xopp", 3);
+    for (const char* response: {SAVE, DISCARD}) {
+        SCOPED_TRACE(response);
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        draw();
+        const auto closed = makeResult();
+        control->getDocumentCloser().close(into(closed), true);
+        GtkWindow* asked = question("not saved yet");
+        ASSERT_NE(asked, nullptr);
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "three.xopp", false, -1,
+                                                                             [](bool) {});
+        ASSERT_EQ(pageCount(), 3U);
+        draw();
+        const auto size = fs::file_size(dir / "three.xopp");
+        answer(asked, response);
+        EXPECT_FALSE(closed->has_value());
+        EXPECT_TRUE(choosers().empty()) << "\"Save As\" was meant for the document without a file";
+        EXPECT_EQ(fs::file_size(dir / "three.xopp"), size);
+        EXPECT_EQ(pageCount(), 3U);
+        ASSERT_NE(question("not saved yet"), nullptr);
+        answer(question("not saved yet"), CANCEL);
+        EXPECT_EQ(*closed, false);
+        EXPECT_EQ(strokeCount(), 1U);
+        closeQuestions();
+    }
 }
 
 TEST_F(FileQuestionsGtk, openingDuringASaveWaitsForIt) {
@@ -337,11 +414,7 @@ TEST_F(FileQuestionsGtk, cancelKeepsTheOpenNotebookAndItsChanges) {
 
 /// The PDF alone was open, and its notebook is made by the answer
 TEST_F(FileQuestionsGtk, aNotebookSavedBesideThePdfMeanwhileIsTheOneWhichIsOpened) {
-    cairo_surface_t* surface = cairo_pdf_surface_create((dir / "lecture.pdf").string().c_str(), 200, 200);
-    cairo_t* cr = cairo_create(surface);
-    cairo_show_page(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(surface);
+    writePdf(dir / "lecture.pdf", 1);
     draw();
     const auto result = makeResult();
     control->getDocumentOpener().openFile(dir / "lecture.pdf", into(result));
@@ -524,6 +597,8 @@ TEST_F(SlowImport, ofTwoFormatsTheUserChooses) {
     auto otherRegistration = control->getImportFormats().add(other);
     const auto chosen = open(file);
     ASSERT_NE(question("Open lab.md with"), nullptr);
+    EXPECT_STREQ(adw_message_dialog_get_default_response(ADW_MESSAGE_DIALOG(question("Open lab.md with"))), "1")
+            << "Enter takes the first one";
     answer(question("Open lab.md with"), "2");
     EXPECT_TRUE(format->started.empty());
     ASSERT_TRUE(other->isReading());
@@ -568,6 +643,230 @@ TEST_F(SlowImport, theWindowMayGoWhileItReads) {
     const auto last = open(file);
     EXPECT_TRUE(format->isReading());
     // TearDown() ends the program
+}
+
+// --- what happens to the file while the question is open
+
+TEST_F(SlowImport, aFileOfAnyFormatWhichHasChangedIsReadAgain) {
+    const auto openAndChange = [&](const fs::path& path, const std::function<void()>& change) {
+        draw();
+        const auto result = open(path);
+        if (format->isReading()) {
+            format->finish(1, path);
+        }
+        ASSERT_NE(question("not saved yet"), nullptr);
+        change();
+        answer(question("not saved yet"), DISCARD);
+        if (format->isReading()) {
+            format->finish(4, path);
+            ASSERT_NE(question("not saved yet"), nullptr) << "the user may have drawn meanwhile";
+            answer(question("not saved yet"), DISCARD);
+        }
+        EXPECT_EQ(*result, true);
+    };
+    writePdf(dir / "slides.pdf", 1);
+    openAndChange(dir / "slides.pdf", [&] { writePdf(dir / "slides.pdf", 3); });
+    EXPECT_EQ(pageCount(), 3U);
+
+    writeText(dir / "old.xoj", notebook("1", PLAIN));
+    openAndChange(dir / "old.xoj", [&] {
+        std::string text = notebook("1", PLAIN);
+        const auto page = text.substr(text.find("<page"), text.find("</xournal>") - text.find("<page"));
+        writeText(dir / "old.xoj", text.insert(text.find("<page"), page));
+    });
+    EXPECT_EQ(pageCount(), 2U);
+
+    openAndChange(file, [&] { writeText(file, "# Lab, second version"); });
+    EXPECT_EQ(pageCount(), 4U);
+    EXPECT_EQ(format->started.size(), 2U);
+}
+
+TEST_F(FileQuestionsGtk, aFileWhichIsGoneWhenTheQuestionIsAnsweredIsNotOpened) {
+    writeNotebook(dir / "two.xopp", 2);
+    draw();
+    const auto result = makeResult();
+    control->getDocumentOpener().openFile(dir / "two.xopp", into(result));
+    fs::remove(dir / "two.xopp");
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, false);
+    EXPECT_NE(question("That file does not exist"), nullptr);
+    EXPECT_TRUE(openFile().empty());
+    EXPECT_EQ(strokeCount(), 1U);
+}
+
+/// Of a plugin which was switched off while the question was open
+TEST_F(SlowImport, aFormatWhichIsGoneDoesNotReadAgain) {
+    draw();
+    const auto result = open(file);
+    format->finish(3, file);
+    registration.reset();
+    writeText(file, "# Lab, second version");
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, false);
+    EXPECT_EQ(format->started.size(), 1U);
+    EXPECT_NE(question("Cannot open lab.md"), nullptr);
+    EXPECT_EQ(strokeCount(), 1U);
+}
+
+// --- while a file is read
+
+/// Nothing of the window hears of it
+TEST_F(FileQuestionsGtk, readingAFileChangesNothingInTheWindow) {
+    struct Listener final: DocumentListener {
+        void documentChanged(DocumentChangeType) override { ++heard; }
+        void pageInserted(size_t, const PageRef&) override { ++heard; }
+        void pageDeleted(size_t) override { ++heard; }
+        int heard = 0;
+    } listener;
+    writeNotebook(dir / "two.xopp", 2);
+    writePdf(dir / "slides.pdf", 2);
+    writeText(dir / "page.xopt", control->getSettings()->getPageTemplateSettings().toString());
+    cairo_surface_t* picture = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 40, 30);
+    ASSERT_EQ(cairo_surface_write_to_png(picture, (dir / "photo.png").string().c_str()), CAIRO_STATUS_SUCCESS);
+    cairo_surface_destroy(picture);
+    draw();
+    runMainLoop();
+    listener.registerListener(control.get());
+    for (const char* name: {"two.xopp", "slides.pdf", "page.xopt", "photo.png"}) {
+        SCOPED_TRACE(name);
+        control->getDocumentOpener().openFile(dir / name);
+        ASSERT_NE(question("not saved yet"), nullptr);
+        answer(question("not saved yet"), CANCEL);
+        EXPECT_EQ(listener.heard, 0);
+        listener.heard = 0;
+    }
+    listener.unregisterListener();
+}
+
+/// The question about the version may stay open for long: the user draws, and a job starts
+TEST_F(FileQuestionsGtk, whatWasDrawnDuringTheQuestionAboutTheVersionIsAskedAbout) {
+    writeText(dir / "new.xoj", notebook("999", PLAIN));
+    using Open = std::function<void(DocumentOpener&, std::function<void(bool)>)>;
+    const std::pair<const char*, Open> ways[] = {
+            {"restored", [&](auto& o, auto cb) { o.openRestoredWork(dir / "new.xoj", {}, cb); }},
+            {"asked for", [&](auto& o, auto cb) { o.openFile(dir / "new.xoj", cb); }},
+            {"by force", [&](auto& o, auto cb) { o.openFile(dir / "new.xoj", cb, -1, true); }},
+            {"at the start", [&](auto& o, auto cb) {
+                 o.openFileWithoutSavingTheCurrentDocument(dir / "new.xoj", false, -1, cb);
+             }}};
+    for (const auto& [name, openIt]: ways) {
+        SCOPED_TRACE(name);
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+        const auto result = makeResult();
+        openIt(control->getDocumentOpener(), into(result));
+        ASSERT_NE(question("File version mismatch"), nullptr);
+        draw();
+        control->block("a job");
+        answer(question("File version mismatch"), "1");
+        EXPECT_FALSE(result->has_value()) << "the job reads the document";
+        EXPECT_EQ(strokeCount(), 1U);
+        control->unblock("a job");
+        ASSERT_TRUE(waitFor([&] { return question("not saved yet") != nullptr || result->has_value(); }));
+        ASSERT_NE(question("not saved yet"), nullptr);
+        answer(question("not saved yet"), CANCEL);
+        EXPECT_EQ(*result, false);
+        EXPECT_EQ(strokeCount(), 1U);
+        closeQuestions();
+    }
+}
+
+/// Its answer would mean nothing any more
+TEST_F(FileQuestionsGtk, theQuestionAboutTheVersionGoesWithItsOpening) {
+    writeText(dir / "new.xoj", notebook("999", PLAIN));
+    const auto result = makeResult();
+    control->getDocumentOpener().openFile(dir / "new.xoj", into(result));
+    ASSERT_NE(question("File version mismatch"), nullptr);
+    control->getDocumentOpener().cancelImport();
+    EXPECT_EQ(*result, false);
+    runMainLoop();
+    EXPECT_TRUE(questions().empty());
+}
+
+TEST_F(SlowImport, duringAJobTheNewestOpeningCounts) {
+    writeNotebook(dir / "two.xopp", 2);
+    for (const bool isReadBefore: {false, true}) {
+        SCOPED_TRACE(isReadBefore);
+        const auto first = open(file);
+        control->block("a job");
+        if (isReadBefore) {
+            format->finish(5, file);
+        }
+        const auto second = open(dir / "two.xopp");
+        if (format->isReading()) {
+            format->finish(5, file);
+        }
+        control->unblock("a job");
+        ASSERT_TRUE(waitFor([&] { return first->has_value() && second->has_value(); }));
+        runMainLoop();
+        EXPECT_EQ(*first, false);
+        EXPECT_EQ(*second, true);
+        EXPECT_EQ(openFile(), dir / "two.xopp");
+        EXPECT_EQ(pageCount(), 2U);
+    }
+}
+
+/// Formats which do not do what they should when they are cancelled
+TEST_F(SlowImport, whatAFormatDoesAtItsEndDoesNotHoldOrReplaceTheNotebook) {
+    draw();
+    format->answersCancel = false;
+    const auto silent = open(file);
+    registration.reset();
+    EXPECT_EQ(*silent, false);
+    expectTheOpenNotebookWithItsChanges();
+
+    registration = control->getImportFormats().add(format);
+    format->notebookAtCancel = true;
+    const auto late = open(file);
+    control->getDocumentOpener().cancelImport();
+    EXPECT_EQ(*late, false);
+    EXPECT_TRUE(questions().empty());
+    expectTheOpenNotebookWithItsChanges();
+}
+
+// --- what else belongs to opening
+
+TEST_F(FileQuestionsGtk, aFileOfTheCacheIsNotOpened) {
+    const fs::path file = Util::getCacheFile("autosaves.xopp");
+    writeNotebook(file, 2);
+    const auto result = makeResult();
+    control->getDocumentOpener().openFile(file, into(result));
+    EXPECT_EQ(*result, false);
+    EXPECT_NE(question("Do not open Autosave files"), nullptr);
+    EXPECT_EQ(pageCount(), 1U);
+    fs::remove(file);
+}
+
+TEST_F(FileQuestionsGtk, anAutosaveIsOfferedWhenItsNotebookIsOpened) {
+    writeNotebook(dir / "left.xopp", 1);
+    writeNotebook(dir / ".left.autosave.xopp", 2);
+    fs::last_write_time(dir / ".left.autosave.xopp",
+                        fs::last_write_time(dir / "left.xopp") + std::chrono::seconds(10));
+    {  // Its lock is free afterwards, as after a program which was killed
+        AutosaveRecord record(Util::getStateSubfolder("autosaves"));
+        ASSERT_TRUE(record.write({dir / ".left.autosave.xopp", dir / "left.xopp"}));
+    }
+    const auto result = makeResult();
+    control->getDocumentOpener().openFile(dir / "left.xopp", into(result));
+    EXPECT_EQ(*result, true);
+    EXPECT_TRUE(waitFor([] { return question("Restore autosaved work?") != nullptr; }));
+}
+
+TEST_F(FileQuestionsGtk, theNotebookBesideAPdfIsOpenedOnlyIfTheSettingSaysSo) {
+    writePdf(dir / "lecture.pdf", 2);
+    writeNotebook(dir / "lecture.xopp", 3);
+    for (const bool isWanted: {false, true}) {
+        control->getSettings()->setAutoloadPdfXoj(isWanted);
+        control->getDocumentOpener().openFile(dir / "lecture.pdf");
+        EXPECT_EQ(pageCount(), isWanted ? 3U : 2U);
+        EXPECT_EQ(openFile(), isWanted ? dir / "lecture.xopp" : fs::path{});
+    }
+}
+
+/// The heading of this message is Pango markup
+TEST_F(FileQuestionsGtk, theNameOfADamagedFileIsNoMarkup) {
+    writeText(dir / "a&b.xopp", "no notebook");
+    control->getDocumentOpener().openFile(dir / "a&b.xopp");
+    EXPECT_NE(question("a&amp;b.xopp"), nullptr);
 }
 
 // --- closing during a save
@@ -650,14 +949,6 @@ struct Question {
     /// Of the question; empty: it is a file chooser
     const char* heading;
 };
-
-std::string notebook(const std::string& version, const std::string& background) {
-    return "<?xml version=\"1.0\" standalone=\"no\"?>\n<xournal creator=\"test\" fileversion=\"" + version +
-           "\">\n<page width=\"595\" height=\"842\">\n<background " + background +
-           "/>\n<layer/>\n</page>\n</xournal>\n";
-}
-
-const char* const PLAIN = "type=\"solid\" color=\"#ffffffff\" style=\"plain\"";
 
 /// 8 is a file with data of plugins, see FILE_FORMAT_VERSION_WITH_PLUGIN_DATA
 TEST_F(FileQuestionsGtk, onlyAFileNewerThanThoseWithDataOfPluginsIsAQuestion) {

@@ -42,7 +42,9 @@ public:
     }
     void cancel() override {
         ++cancelled;
-        if (done && answersCancel) {
+        if (done && notebookAtCancel) {
+            finish(3);
+        } else if (done && answersCancel) {
             finish(xoj::importing::ImportCancelled{});
         }
     }
@@ -67,6 +69,7 @@ public:
     const std::string name;
     std::function<void()> atOnce;  ///< Called by start()
     bool answersCancel = true;
+    bool notebookAtCancel = false;  ///< A fault of the format: it has nothing to deliver any more
     std::vector<fs::path> started;
     int cancelled = 0;
     int opened = 0;
