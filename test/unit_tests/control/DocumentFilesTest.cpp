@@ -22,6 +22,7 @@
 #include "control/files/DocumentSaver.h"
 #include "control/files/FileDialogs.h"
 #include "control/files/WindowTitle.h"
+#include "control/importformat/ImportFormat.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/Settings.h"
 #include "model/Document.h"
@@ -54,7 +55,7 @@ public:
     }
     void showError(const std::string& message) override { errors.push_back(message); }
     void showMarkup(const std::string& message, GtkMessageType) override { errors.push_back(message); }
-    void chooseFileToOpen(std::function<void(fs::path)>) override {}
+    void chooseFileToOpen(const std::vector<xoj::importing::ImportFileType>&, std::function<void(fs::path)>) override {}
     void choosePdf(std::function<void(fs::path, bool)>) override {}
     void chooseWhereToSave(fs::path suggestedPath,
                            xoj::util::move_only_function<void(std::optional<fs::path>)> callback) override {
@@ -236,6 +237,29 @@ TEST_F(DocumentFilesTest, aFailedJobCancelsOnlyTheClosesWhichMayBeCancelled) {
     EXPECT_EQ(forced, true);
 }
 
+TEST_F(DocumentFilesTest, whatNeedsTheDocumentFreeWaitsForTheBlockingJob) {
+    std::vector<bool> heard;
+    const auto hear = [&](bool isFree) { heard.push_back(isFree); };
+    closer->runWhenFree(hear);
+    EXPECT_EQ(heard, std::vector<bool>{true});
+
+    heard.clear();
+    blocked = true;
+    closer->runWhenFree(hear);
+    EXPECT_TRUE(heard.empty());
+    closer->cancelWaitingCloses();
+    EXPECT_EQ(heard, std::vector<bool>{false});
+
+    heard.clear();
+    closer->runWhenFree(hear);
+    blocked = false;
+    closer->runWaitingCloses();
+    EXPECT_TRUE(heard.empty()) << "the job is done with the window first";
+    while (g_main_context_iteration(nullptr, false)) {}
+    EXPECT_EQ(heard, std::vector<bool>{true});
+    EXPECT_EQ(log, "") << "nothing was closed";
+}
+
 TEST_F(DocumentFilesTest, aWaitingCloseIsForgottenWithItsOwner) {
     blocked = true;
     close();
@@ -307,6 +331,13 @@ TEST_F(DocumentFilesTest, theTitleNamesTheDocument) {
     settings->setPageNumberInTitlebarShown(true);
     title.update();
     EXPECT_EQ(shown, (std::vector<std::string>{"[1/1]  *a.xopp - Xournal++", "• a.xopp", "/nowhere"}));
+
+    // Made from a file which is not its own
+    doc.setFilepath({});
+    doc.setMadeFrom("/nowhere/lab.notes.md");
+    title.update();
+    EXPECT_EQ(shown,
+              (std::vector<std::string>{"*lab.notes (Not saved yet) - Xournal++", "• lab.notes (Not saved yet)", ""}));
 
     hasWindow = false;
     shown.clear();

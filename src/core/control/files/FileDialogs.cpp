@@ -20,8 +20,9 @@ void GtkFileDialogs::showMarkup(const std::string& message, GtkMessageType type)
     XojMsgBox::showMarkupMessageToUser(parent(), message, "", type);
 }
 
-void GtkFileDialogs::chooseFileToOpen(std::function<void(fs::path)> callback) {
-    xoj::OpenDlg::showOpenFileDialog(parent(), settings, std::move(callback));
+void GtkFileDialogs::chooseFileToOpen(const std::vector<xoj::importing::ImportFileType>& types,
+                                      std::function<void(fs::path)> callback) {
+    xoj::OpenDlg::showOpenFileDialog(parent(), settings, types, std::move(callback));
 }
 
 void GtkFileDialogs::choosePdf(std::function<void(fs::path, bool)> callback) {

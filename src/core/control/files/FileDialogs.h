@@ -22,6 +22,10 @@
 
 class Settings;
 
+namespace xoj::importing {
+struct ImportFileType;
+}
+
 /// The answers come later, and may come after the one who asked is gone: he has to bind them to his AliveFlag
 class FileDialogs {
 public:
@@ -35,8 +39,10 @@ public:
     /// `message` is Pango markup
     virtual void showMarkup(const std::string& message, GtkMessageType type) = 0;
 
-    /// `callback` is not called if the user chooses nothing
-    virtual void chooseFileToOpen(std::function<void(fs::path)> callback) = 0;
+    /// @param types what can be opened
+    /// @param callback is not called if the user chooses nothing
+    virtual void chooseFileToOpen(const std::vector<xoj::importing::ImportFileType>& types,
+                                  std::function<void(fs::path)> callback) = 0;
     /// @param callback(path, attachPdf) is not called if the user chooses nothing
     virtual void choosePdf(std::function<void(fs::path, bool)> callback) = 0;
     /// `callback` gets nothing if the user chooses nothing
@@ -53,7 +59,8 @@ public:
              xoj::util::move_only_function<void(int)> callback, int defaultResponse = GTK_RESPONSE_NONE) override;
     void showError(const std::string& message) override;
     void showMarkup(const std::string& message, GtkMessageType type) override;
-    void chooseFileToOpen(std::function<void(fs::path)> callback) override;
+    void chooseFileToOpen(const std::vector<xoj::importing::ImportFileType>& types,
+                          std::function<void(fs::path)> callback) override;
     void choosePdf(std::function<void(fs::path, bool)> callback) override;
     void chooseWhereToSave(fs::path suggestedPath,
                            xoj::util::move_only_function<void(std::optional<fs::path>)> callback) override;

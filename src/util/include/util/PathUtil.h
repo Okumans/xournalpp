@@ -64,11 +64,6 @@ namespace Util {
 [[nodiscard]] bool hasPngFileExt(const fs::path& path);
 
 /**
- * Return true if the file has the extension of a page template (.xopt)
- */
-[[nodiscard]] bool hasTemplateFileExt(const fs::path& path);
-
-/**
  * Check if a path is absolute.
  *
  * Use this over fs::path::is_absolute to avoid a bug in libstdc++

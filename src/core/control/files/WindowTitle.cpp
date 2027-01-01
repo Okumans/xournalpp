@@ -27,8 +27,13 @@ void WindowTitle::update() {
 
     this->doc->lock_shared();
     const fs::path& refPath = doc->getFilepath().empty() ? doc->getPdfFilepath() : doc->getFilepath();
-    if (refPath.empty()) {
+    const fs::path madeFrom = doc->getMadeFrom();
+    if (refPath.empty() && madeFrom.empty()) {
         title = _("Unsaved Document");
+    } else if (refPath.empty()) {
+        // It has the name of what it was made from, without the extension: there is no such file yet
+        headerTitle = Util::toDisplayName(madeFrom.stem()) + " (" + _("Not saved yet") + ")";
+        title = (undoRedo->isChanged() ? "*" : "") + headerTitle;
     } else {
         if (settings->isPageNumberInTitlebarShown()) {
             title = "[" + std::to_string(host.currentPage() + 1) + "/" + std::to_string(doc->getPageCount()) + "]  ";

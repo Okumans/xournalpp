@@ -194,15 +194,12 @@ void WorkRecovery::restoreWork(RestoredWork work, std::function<void(RestoredWor
         if (!closed) {
             return;
         }
-        opener->openXoppFile(
-                shared->files.front(), -1,
-                [this, shared, callback](bool loaded) {
-                    if (loaded) {
-                        autosave->finishRestore(std::move(*shared));
-                    }
-                    callback(loaded ? nullptr : shared.get());
-                },
-                shared->document);
+        opener->openRestoredWork(shared->files.front(), shared->document, [this, shared, callback](bool loaded) {
+            if (loaded) {
+                autosave->finishRestore(std::move(*shared));
+            }
+            callback(loaded ? nullptr : shared.get());
+        });
     });
 }
 

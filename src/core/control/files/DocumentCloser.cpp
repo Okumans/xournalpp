@@ -18,31 +18,42 @@ DocumentCloser::DocumentCloser(Document& doc, UndoRedoHandler& undoRedo, Documen
         doc(&doc), undoRedo(&undoRedo), saver(&saver), autosave(&autosave), dialogs(&dialogs), host(std::move(host)) {}
 
 void DocumentCloser::runWaitingCloses() {
-    if (!this->waitingCloses.empty()) {
+    if (!this->waiting.empty()) {
         // Later, so that the job that just ended is done with the window first
-        aliveFlag.post([waiting = std::exchange(this->waitingCloses, {}), this]() {
+        aliveFlag.post([waiting = std::exchange(this->waiting, {})]() {
             for (const auto& w: waiting) {
-                this->close(w.callback, w.allowDestroy, w.allowCancel, w.forceClose);
+                w.run();
             }
         });
     }
 }
 
 void DocumentCloser::cancelWaitingCloses() {
-    for (auto& w: std::exchange(this->waitingCloses, {})) {
-        if (w.allowCancel) {
-            w.callback(false);
+    for (auto& w: std::exchange(this->waiting, {})) {
+        if (w.cancel) {
+            w.cancel();
         } else {
-            this->waitingCloses.emplace_back(std::move(w));
+            this->waiting.emplace_back(std::move(w));
         }
     }
+}
+
+void DocumentCloser::runWhenFree(std::function<void(bool)> callback) {
+    if (host.isBlocked()) {
+        this->waiting.push_back({[this, callback] { runWhenFree(callback); }, [callback] { callback(false); }});
+        return;
+    }
+    callback(true);
 }
 
 void DocumentCloser::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
                            const bool forceClose) {
     if (host.isBlocked()) {
         // A job is reading the document: closing it now would truncate the job's file, or crash
-        this->waitingCloses.push_back({std::move(callback), allowDestroy, allowCancel, forceClose});
+        this->waiting.push_back({[this, callback, allowDestroy, allowCancel, forceClose] {
+                                     close(callback, allowDestroy, allowCancel, forceClose);
+                                 },
+                                 allowCancel ? std::function<void()>([callback] { callback(false); }) : nullptr});
         return;
     }
 

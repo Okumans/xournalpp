@@ -54,6 +54,12 @@ public:
      */
     void closeDocument();
 
+    /**
+     * Calls it with true: at once, or once the job which holds the document is done. With false if that job failed: as
+     * with close(), going on would hide its message.
+     */
+    void runWhenFree(std::function<void(bool isFree)> callback);
+
     /// The blocking jobs are done: does, from the main loop, what was asked for meanwhile
     void runWaitingCloses();
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
@@ -67,15 +73,12 @@ private:
     FileDialogs* dialogs;
     Host host;
 
-    /// The arguments of a close() that came while a blocking job was running
-    struct WaitingClose {
-        std::function<void(bool)> callback;
-        bool allowDestroy;
-        bool allowCancel;
-        bool forceClose;
+    /// What came while a blocking job was running
+    struct Waiting {
+        std::function<void()> run;     ///< once the job is done
+        std::function<void()> cancel;  ///< if the job failed. Empty: it has to be run anyway
     };
-    /// Run once the job is done
-    std::vector<WaitingClose> waitingCloses;
+    std::vector<Waiting> waiting;
 
     xoj::util::AliveFlag aliveFlag;
 };

@@ -109,6 +109,9 @@ class ActionDatabase;
 class Autosave;
 class NavigationHistory;
 
+namespace xoj::importing {
+class ImportFormatRegistry;
+}
 namespace xoj::stylebar {
 class StyleBarController;
 }  // namespace xoj::stylebar
@@ -356,6 +359,8 @@ public:
     DocumentSaver& getDocumentSaver() const { return *documentSaver; }
     DocumentCloser& getDocumentCloser() const { return *documentCloser; }
     DocumentOpener& getDocumentOpener() const { return *documentOpener; }
+    /// What can be opened
+    xoj::importing::ImportFormatRegistry& getImportFormats() const { return *importFormats; }
     WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     GuiLoadBenchmark& getGuiLoadBenchmark() const { return *guiLoadBenchmark; }
     WindowTitle& getWindowTitle() const { return *windowTitle; }
@@ -521,6 +526,7 @@ private:
     std::unique_ptr<DocumentCloser> documentCloser;
     std::unique_ptr<DocumentReplacer> documentReplacer;
     std::unique_ptr<MissingPdfQuestion> missingPdfQuestion;
+    std::unique_ptr<xoj::importing::ImportFormatRegistry> importFormats;
     std::unique_ptr<DocumentOpener> documentOpener;
     std::unique_ptr<WorkRecovery> workRecovery;
 

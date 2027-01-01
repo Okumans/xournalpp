@@ -11,10 +11,16 @@
 
 #pragma once
 
+#include <vector>
+
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 
 #include "util/i18n.h"
+
+namespace xoj::importing {
+struct ImportFileType;
+}
 
 namespace xoj {
 struct FileType {
@@ -45,7 +51,8 @@ inline void addFilterSvg(GListStore* filters) { addFilterForFile(filters, FileTy
 inline void addFilterPng(GListStore* filters) { addFilterForFile(filters, FileTypes::PNG); }
 
 void addFilterAllFiles(GListStore* filters);
-void addFilterSupported(GListStore* filters);
+/// "Supported files", and each type which has a name
+void addFiltersToOpen(GListStore* filters, const std::vector<importing::ImportFileType>& types);
 void addFilterImages(GListStore* filters);  ///< All images supported by GdkPixbuf
 void addFilterTex(GListStore* filters);
 };  // namespace xoj

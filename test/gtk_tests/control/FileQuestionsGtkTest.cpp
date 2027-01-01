@@ -12,12 +12,14 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include <adwaita.h>
+#include <cairo-pdf.h>
 #include <gtest/gtest.h>
 #include <gtk/gtk.h>
 
@@ -28,7 +30,9 @@
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
 #include "control/files/DocumentSaver.h"
+#include "control/importformat/ImportFormatRegistry.h"
 #include "control/jobs/AutosaveJob.h"
+#include "control/settings/PageTemplateSettings.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/DocumentHandler.h"
 #include "model/Stroke.h"
@@ -40,6 +44,7 @@
 #include "AnswerQuestion.h"
 #include "DocumentEdit.h"
 #include "HeldWorker.h"
+#include "MadeUpFormat.h"
 
 using namespace xoj::sidebar_test;
 
@@ -282,28 +287,77 @@ TEST_F(FileQuestionsGtk, openingThePdfOfTheOpenNotebookAfterSavingShowsWhatWasSa
     EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElementsView().size(), 1U);
 }
 
-/// A fault (F-5): the question comes before the file is read, so a damaged file costs one
-TEST_F(FileQuestionsGtk, aDamagedFileCostsAQuestionAndNothingElse) {
+TEST_F(FileQuestionsGtk, aFileWhichCannotBeOpenedCostsNoQuestion) {
     writeText(dir / "damaged.xopp", "no notebook");
+    writeText(dir / "damaged.xopt", "no template");
+    writeText(dir / "scan.pdf", "no PDF");  // Another name: the notebook beside a PDF is opened in its place
+    writeText(dir / "damaged.png", "no picture");
+    writeText(dir / "lab.md", "# Lab");
     draw();
-    const auto result = makeResult();
-    control->getDocumentOpener().openFile(dir / "damaged.xopp", into(result));
-    EXPECT_NE(question("not saved yet"), nullptr);
-    answer(question("not saved yet"), DISCARD);
-    EXPECT_EQ(*result, false);
-    EXPECT_NE(question("damaged.xopp"), nullptr);
-    EXPECT_EQ(pageCount(), 1U);
-    EXPECT_TRUE(control->getUndoRedoHandler()->isChanged());
+    for (const char* name: {"damaged.xopp", "damaged.xopt", "scan.pdf", "damaged.png", "lab.md", "missing.xopp"}) {
+        SCOPED_TRACE(name);
+        const auto result = makeResult();
+        control->getDocumentOpener().openFile(dir / name, into(result));
+        EXPECT_EQ(*result, false);
+        EXPECT_EQ(questions().size(), 1U);
+        EXPECT_NE(question(name), nullptr);
+        EXPECT_EQ(pageCount(), 1U);
+        EXPECT_TRUE(control->getUndoRedoHandler()->isChanged());
+        EXPECT_EQ(control->getDocument()->getPage(0)->getSelectedLayer()->getElementsView().size(), 1U);
+        closeQuestions();
+    }
 }
 
-/// A fault (F-5): the question comes before the file is chosen
-TEST_F(FileQuestionsGtk, openAsksAboutTheChangesBeforeTheFileIsChosen) {
+/// Of each format
+TEST_F(FileQuestionsGtk, cancelKeepsTheOpenNotebookAndItsChanges) {
+    writeNotebook(dir / "two.xopp", 2);
+    writeText(dir / "page.xopt", control->getSettings()->getPageTemplateSettings().toString());
+    draw();
+    for (const char* name: {"two.xopp", "page.xopt"}) {
+        SCOPED_TRACE(name);
+        const auto result = makeResult();
+        control->getDocumentOpener().openFile(dir / name, into(result));
+        ASSERT_EQ(questions().size(), 1U);
+        EXPECT_FALSE(result->has_value());
+        answer(question("not saved yet"), CANCEL);
+        EXPECT_EQ(*result, false);
+        EXPECT_EQ(pageCount(), 1U);
+        EXPECT_TRUE(openFile().empty());
+        EXPECT_TRUE(control->getDocument()->getMadeFrom().empty());
+        EXPECT_TRUE(control->getUndoRedoHandler()->isChanged());
+
+        control->getDocumentOpener().openFile(dir / name, into(result));
+        answer(question("not saved yet"), DISCARD);
+        EXPECT_EQ(*result, true);
+        EXPECT_FALSE(control->getUndoRedoHandler()->isChanged());
+        control->getDocumentOpener().newFile();
+        draw();
+    }
+}
+
+/// The PDF alone was open, and its notebook is made by the answer
+TEST_F(FileQuestionsGtk, aNotebookSavedBesideThePdfMeanwhileIsTheOneWhichIsOpened) {
+    cairo_surface_t* surface = cairo_pdf_surface_create((dir / "lecture.pdf").string().c_str(), 200, 200);
+    cairo_t* cr = cairo_create(surface);
+    cairo_show_page(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+    draw();
+    const auto result = makeResult();
+    control->getDocumentOpener().openFile(dir / "lecture.pdf", into(result));
+    ASSERT_NE(question("not saved yet"), nullptr);
+    writeNotebook(dir / "lecture.xopp", 3);
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, true);
+    EXPECT_EQ(openFile(), dir / "lecture.xopp");
+    EXPECT_EQ(pageCount(), 3U);
+}
+
+TEST_F(FileQuestionsGtk, theFileIsChosenBeforeTheChangesAreAskedAbout) {
     draw();
     control->getDocumentOpener().askToOpenFile();
-    EXPECT_NE(question("not saved yet"), nullptr);
-    EXPECT_TRUE(choosers().empty());
-    answer(question("not saved yet"), CANCEL);
-    EXPECT_TRUE(choosers().empty());
+    ASSERT_TRUE(waitFor([] { return !choosers().empty(); }));
+    EXPECT_TRUE(questions().empty());
 }
 
 TEST_F(FileQuestionsGtk, openingByForceAsksNothing) {
@@ -326,7 +380,7 @@ TEST_F(FileQuestionsGtk, openingByForceAsksNothing) {
 
 /// Notebooks are also read under these names
 TEST_F(FileQuestionsGtk, aNotebookIsOpenedWithCapitalsAsABackupAndWithoutAnEnding) {
-    for (const char* name: {"CAPITALS.XOPP", "backup.xopp~", "backup.xoj~", "without", "writer.moj"}) {
+    for (const char* name: {"CAPITALS.XOPP", "backup.xopp~", "backup.xoj~", "without", "writer.moj", "notes.bak"}) {
         SCOPED_TRACE(name);
         writeNotebook(dir / "two.xopp", 2);
         fs::rename(dir / "two.xopp", dir / name);
@@ -338,6 +392,182 @@ TEST_F(FileQuestionsGtk, aNotebookIsOpenedWithCapitalsAsABackupAndWithoutAnEndin
         EXPECT_EQ(pageCount(), 2U);
         closeQuestions();
     }
+}
+
+// --- a format of a plugin, which takes its time
+
+class SlowImport: public FileQuestionsGtk {
+protected:
+    void SetUp() override {
+        FileQuestionsGtk::SetUp();
+        if (!window) {
+            return;
+        }
+        file = dir / "lab.md";
+        writeText(file, "# Lab");
+        format = std::make_shared<xoj::test::MadeUpFormat>("markdown");
+        registration = control->getImportFormats().add(format);
+    }
+    void TearDown() override {
+        registration.reset();
+        FileQuestionsGtk::TearDown();
+    }
+
+    Result open(const fs::path& path) {
+        const auto result = makeResult();
+        control->getDocumentOpener().openFile(path, into(result));
+        return result;
+    }
+    void expectTheOpenNotebookWithItsChanges() {
+        EXPECT_EQ(pageCount(), 1U);
+        EXPECT_TRUE(control->getUndoRedoHandler()->isChanged());
+        EXPECT_TRUE(control->getDocument()->getMadeFrom().empty());
+        EXPECT_TRUE(control->getDocumentOpener().getImportedFile().empty());
+    }
+
+    fs::path file;
+    std::shared_ptr<xoj::test::MadeUpFormat> format;
+    xoj::util::Registration registration;
+};
+
+TEST_F(SlowImport, theNotebookComesWhenItIsReadyAndNotWithoutAQuestion) {
+    const auto result = open(file);
+    EXPECT_EQ(format->started, std::vector<fs::path>{file});
+    EXPECT_EQ(control->getDocumentOpener().getImportedFile(), file);
+    draw();  // while it reads
+    EXPECT_TRUE(questions().empty());
+    format->finish(3, file);
+    ASSERT_NE(question("not saved yet"), nullptr);
+    EXPECT_EQ(pageCount(), 1U);
+    EXPECT_EQ(format->opened, 0);
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, true);
+    EXPECT_EQ(pageCount(), 3U);
+    EXPECT_EQ(format->opened, 1);
+    EXPECT_TRUE(openFile().empty());
+    EXPECT_EQ(control->getDocument()->getMadeFrom(), file);
+    EXPECT_FALSE(control->getUndoRedoHandler()->isChanged());
+    EXPECT_STREQ(gtk_window_get_title(control->getGtkWindow()), "lab (Not saved yet) - Xournal++");
+}
+
+TEST_F(SlowImport, whatComesMeanwhileCancelsIt) {
+    writeNotebook(dir / "two.xopp", 2);
+    const auto byAnother = open(file);
+    const auto other = open(dir / "two.xopp");
+    EXPECT_EQ(*byAnother, false);
+    EXPECT_EQ(*other, true);
+    EXPECT_EQ(pageCount(), 2U);
+
+    const auto byNew = open(file);
+    control->getDocumentOpener().newFile();
+    EXPECT_EQ(*byNew, false);
+    EXPECT_EQ(pageCount(), 1U);
+
+    draw();
+    const auto byRemoval = open(file);
+    registration.reset();
+    EXPECT_EQ(*byRemoval, false);
+    expectTheOpenNotebookWithItsChanges();
+    EXPECT_TRUE(questions().empty());
+
+    registration = control->getImportFormats().add(format);
+    const auto byQuit = open(file);
+    control->quit();
+    EXPECT_EQ(*byQuit, false);
+    ASSERT_NE(question("not saved yet"), nullptr);
+    answer(question("not saved yet"), CANCEL);
+    expectTheOpenNotebookWithItsChanges();
+    EXPECT_FALSE(format->isReading());
+}
+
+/// A format which does not keep its word must not hold the program
+TEST_F(SlowImport, oneWhichDoesNotAnswerIsCancelledAndNotHeardLater) {
+    draw();
+    format->answersCancel = false;
+    const auto result = open(file);
+    control->getDocumentOpener().cancelImport();
+    EXPECT_EQ(*result, false);
+    format->finish(3);
+    EXPECT_TRUE(questions().empty());
+    expectTheOpenNotebookWithItsChanges();
+}
+
+TEST_F(SlowImport, aFailureNamesThePluginAndCostsNothing) {
+    draw();
+    const auto failed = open(file);
+    format->finish(xoj::importing::ImportFailure{"Line 3 <is> wrong."});
+    EXPECT_EQ(*failed, false);
+    ASSERT_NE(question("Cannot open lab.md"), nullptr);
+    EXPECT_STREQ(adw_message_dialog_get_body(ADW_MESSAGE_DIALOG(question("Cannot open lab.md"))),
+                 "Line 3 <is> wrong.\n\nRead by the plugin \"Plugin of markdown\"");
+    expectTheOpenNotebookWithItsChanges();
+    closeQuestions();
+
+    format->atOnce = [] { throw std::runtime_error("no memory"); };
+    EXPECT_EQ(*open(file), false);
+    EXPECT_NE(question("Cannot open lab.md"), nullptr);
+    expectTheOpenNotebookWithItsChanges();
+    closeQuestions();
+
+    // An answer and then an exception: the answer counts
+    format->atOnce = [this] {
+        format->finish(xoj::importing::ImportCancelled{});
+        throw std::runtime_error("too late");
+    };
+    EXPECT_EQ(*open(file), false);
+    EXPECT_TRUE(questions().empty());
+    expectTheOpenNotebookWithItsChanges();
+}
+
+TEST_F(SlowImport, ofTwoFormatsTheUserChooses) {
+    const auto other = std::make_shared<xoj::test::MadeUpFormat>("other");
+    auto otherRegistration = control->getImportFormats().add(other);
+    const auto chosen = open(file);
+    ASSERT_NE(question("Open lab.md with"), nullptr);
+    answer(question("Open lab.md with"), "2");
+    EXPECT_TRUE(format->started.empty());
+    ASSERT_TRUE(other->isReading());
+    other->finish(2, file);
+    EXPECT_EQ(*chosen, true);
+    EXPECT_EQ(pageCount(), 2U);
+
+    const auto cancelled = open(file);
+    answer(question("Open lab.md with"), std::to_string(GTK_RESPONSE_CANCEL).c_str());
+    EXPECT_EQ(*cancelled, false);
+    EXPECT_EQ(pageCount(), 2U);
+
+    const auto gone = open(file);
+    otherRegistration.reset();
+    answer(question("Open lab.md with"), "2");
+    EXPECT_EQ(*gone, false);
+    EXPECT_EQ(other->started.size(), 1U);
+    EXPECT_TRUE(format->started.empty());
+}
+
+/// As at the start of the program: there is no document yet
+TEST_F(SlowImport, withoutADocumentAnEmptyOneIsShownMeanwhile) {
+    control->getDocumentCloser().closeDocument();
+    ASSERT_EQ(pageCount(), 0U);
+    const auto result = makeResult();
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1, into(result));
+    EXPECT_EQ(pageCount(), 1U);
+    EXPECT_EQ(*result, false) << "the program does not wait for the file";
+    draw();
+    format->finish(3, file);
+    ASSERT_NE(question("not saved yet"), nullptr);
+    answer(question("not saved yet"), CANCEL);
+    expectTheOpenNotebookWithItsChanges();
+    EXPECT_EQ(format->opened, 0);
+}
+
+TEST_F(SlowImport, theWindowMayGoWhileItReads) {
+    const auto result = open(file);
+    registration = {};  // as plugins end before the window
+    EXPECT_EQ(*result, false);
+    registration = control->getImportFormats().add(format);
+    const auto last = open(file);
+    EXPECT_TRUE(format->isReading());
+    // TearDown() ends the program
 }
 
 // --- closing during a save

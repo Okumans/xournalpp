@@ -47,6 +47,9 @@
 #include "control/files/GuiLoadBenchmark.h"        // for GuiLoadBenchmark
 #include "control/files/MissingPdfQuestion.h"      // for MissingPdfQuestion
 #include "control/files/WindowTitle.h"             // for WindowTitle
+#include "control/importformat/BuiltinImports.h"   // for addBuiltinImports
+#include "control/importformat/ImportFormatRegistry.h"  // for ImportFormatRegistry
+#include "control/importformat/NotebookImport.h"        // for NotebookImport
 #include "control/jobs/BaseExportJob.h"            // for Base...
 #include "control/jobs/CustomExportJob.h"          // for Cust...
 #include "control/jobs/ExportParameters.h"         // for Cust...
@@ -299,11 +302,20 @@ void Control::createFileClasses() {
     this->missingPdfQuestion = std::make_unique<MissingPdfQuestion>(*this->pageBackgroundChangeController, *this->doc,
                                                                     *this->undoRedo, *this, *this->dialogs);
 
+    this->importFormats = std::make_unique<xoj::importing::ImportFormatRegistry>();
+    auto notebooks = xoj::importing::addBuiltinImports(*this->importFormats, *this->settings, *this->documentReplacer,
+                                                       *this->missingPdfQuestion, *this->dialogs);
     this->documentOpener = std::make_unique<DocumentOpener>(
-            *this->settings, *this->documentCloser, *this->documentReplacer, *this->missingPdfQuestion, *this->dialogs,
+            *this->importFormats, std::move(notebooks), *this->documentCloser, *this->documentReplacer, *this->dialogs,
             DocumentOpener::Host{[this](bool busy) { getCursor()->setCursorBusy(busy); },
                                  [this](const fs::path& file) { guiLoadBenchmark->start(file); },
-                                 [this](const fs::path& file) { workRecovery->offerFor(file); }});
+                                 [this](const fs::path& file) { workRecovery->offerFor(file); },
+#ifdef ENABLE_PLUGINS
+                                 [this] { pluginController->showPluginManager(); }
+#else
+                                 {}
+#endif
+            });
 
     this->workRecovery = std::make_unique<WorkRecovery>(
             *this->documentCloser, *this->documentOpener, *this->autosave, *this->dialogs,
@@ -329,6 +341,7 @@ Control::~Control() {
     // Before the services they use
     this->workRecovery.reset();
     this->documentOpener.reset();
+    this->importFormats.reset();
     this->missingPdfQuestion.reset();
     this->documentReplacer.reset();
     this->documentCloser.reset();
@@ -1281,6 +1294,7 @@ void Control::quit(bool allowCancel) {
     }
     this->quitPending = true;
     g_message("Quitting");
+    this->documentOpener->cancelImport();
     auto afterClosed = [this, allowCancel](bool closed) {
         if (!closed) {
             this->quitPending = false;

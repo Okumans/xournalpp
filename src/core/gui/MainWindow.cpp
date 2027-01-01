@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <adwaita.h>
@@ -18,6 +20,7 @@
 #include "control/ScrollHandler.h"           // for ScrollHandler
 #include "control/actions/ActionDatabase.h"  // for ActionDatabase
 #include "control/events/AppEvents.h"        // for AppEvents
+#include "control/files/DocumentOpener.h"    // for DocumentOpener
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler
 #include "control/layer/LayerController.h"   // for LayerController
 #include "control/pages/PageController.h"
@@ -32,6 +35,7 @@
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
 #include "gui/ShortcutSheet.h"                          // for ShortcutSheet
+#include "gui/Toast.h"                                  // for showToast
 #include "gui/inputdevices/BareKeyShortcuts.h"          // for handleBareKey
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUCHSCREEN
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
@@ -118,6 +122,9 @@ struct DropBatchState {
     size_t skippedTooMany = 0;
     size_t skippedTooLarge = 0;
     size_t skippedDamaged = 0;
+    size_t skippedNotebooks = 0;
+    /// The only file, if its extension is that of neither a picture nor a format. It is tried as a picture all the same
+    std::optional<fs::path> unknown;
     std::vector<std::unique_ptr<Image>> loadedImages;
 
     DropBatchState(MainWindow* win, xoj::util::AliveToken alive, size_t count, size_t skippedTooMany):
@@ -156,12 +163,18 @@ std::unique_ptr<Image> buildDecodedDropImage(std::string data) {
     return image;
 }
 
-void finishDropSlot(const std::shared_ptr<DropBatchState>& batch) {
-    if (!batch || batch->pending == 0) {
+void finishDrop(const std::shared_ptr<DropBatchState>& batch) {
+    if (!batch->alive) {
         return;
     }
-    --batch->pending;
-    if (batch->pending > 0 || !batch->alive) {
+    Control* control = batch->win->getControl();
+    if (control->isBlocked()) {
+        // A job has started since: it reads the document
+        control->runWhenUnblocked([batch] { finishDrop(batch); });
+        return;
+    }
+    if (batch->unknown && !batch->loadedImages.front()) {
+        control->getDocumentOpener().showUnknownExtension(*batch->unknown);
         return;
     }
 
@@ -170,13 +183,14 @@ void finishDropSlot(const std::shared_ptr<DropBatchState>& batch) {
         if (!img) {
             continue;
         }
-        batch->win->getControl()->getClipboardController().insertImage(
-                std::move(img), static_cast<double>(inserted) * DROP_CASCADE_STEP_X,
-                static_cast<double>(inserted) * DROP_CASCADE_STEP_Y);
+        control->getClipboardController().insertImage(std::move(img),
+                                                      static_cast<double>(inserted) * DROP_CASCADE_STEP_X,
+                                                      static_cast<double>(inserted) * DROP_CASCADE_STEP_Y);
         ++inserted;
     }
 
-    if (batch->skippedTooMany == 0 && batch->skippedTooLarge == 0 && batch->skippedDamaged == 0) {
+    if (batch->skippedTooMany == 0 && batch->skippedTooLarge == 0 && batch->skippedDamaged == 0 &&
+        batch->skippedNotebooks == 0) {
         return;
     }
 
@@ -192,6 +206,10 @@ void finishDropSlot(const std::shared_ptr<DropBatchState>& batch) {
     if (batch->skippedDamaged > 0) {
         reasons.push_back(FS(_F("{1} file(s) skipped: not a supported or readable image.") % batch->skippedDamaged));
     }
+    if (batch->skippedNotebooks > 0) {
+        reasons.push_back(
+                FS(_F("{1} file(s) skipped: drop a notebook or a PDF alone to open it.") % batch->skippedNotebooks));
+    }
 
     std::string body;
     for (size_t i = 0; i < reasons.size(); ++i) {
@@ -204,6 +222,30 @@ void finishDropSlot(const std::shared_ptr<DropBatchState>& batch) {
     const std::string title =
             (inserted == 0) ? _("Could not insert dropped files") : _("Some dropped files were skipped");
     XojMsgBox::showMessageToUser(GTK_WINDOW(batch->win->getWindow()), title, body, GTK_MESSAGE_WARNING);
+}
+
+void finishDropSlot(const std::shared_ptr<DropBatchState>& batch) {
+    if (!batch || batch->pending == 0) {
+        return;
+    }
+    if (--batch->pending == 0) {
+        finishDrop(batch);
+    }
+}
+
+bool hasNameOfAPicture(const fs::path& file) {
+    const auto name = Util::toDisplayName(file.filename());
+    const auto type = xoj::util::OwnedCString::assumeOwnership(g_content_type_guess(name.c_str(), nullptr, 0, nullptr));
+    const auto mime = xoj::util::OwnedCString::assumeOwnership(g_content_type_get_mime_type(type.get()));
+    return mime && std::string_view(mime.get()).starts_with("image/");
+}
+
+/// A job or an import would work with another document than the one it was started for
+std::string whyNothingCanBeDropped(const Control& control) {
+    if (const auto file = control.getDocumentOpener().getImportedFile(); !file.empty()) {
+        return FS(_F("Wait until {1} is open.") % Util::toDisplayName(file.filename()));
+    }
+    return control.isBlocked() ? _("Xournal++ is still busy. Drop it again in a moment.") : "";
 }
 
 void readNextDropChunk(DropFileAsyncState* st);
@@ -883,6 +925,11 @@ auto MainWindow::dropAcceptCallback(GtkDropTarget* /*target*/, GdkDrop* drop, Ma
 
 auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* value, double /*x*/, double /*y*/,
                                       MainWindow* win) -> gboolean {
+    if (const auto why = whyNothingCanBeDropped(*win->control); !why.empty()) {
+        xoj::gui::showToast(win->toastOverlay, why, xoj::gui::REFUSAL_SECONDS);
+        return FALSE;
+    }
+
     if (G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST)) {
         // Prune already-completed/cancelled drop cancellables to avoid unbounded growth
         std::erase_if(win->activeDropCancellables,
@@ -901,9 +948,32 @@ auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* v
             return FALSE;
         }
 
+        DocumentOpener& opener = win->control->getDocumentOpener();
+        std::optional<fs::path> unknown;
+        if (validFiles.size() == 1) {
+            // Without a path, it can only be a picture
+            const fs::path file = Util::fromGFile(validFiles.front());
+            if (opener.isOpenedByADrop(file)) {
+                g_slist_free(files);
+                // Later: the program where the file comes from waits for the end of the drop
+                win->execInUiThreadSafe([&opener, file] { opener.openFile(file); });
+                return TRUE;
+            }
+            if (opener.hasUnknownExtension(file) && !hasNameOfAPicture(file)) {
+                unknown = file;
+            }
+        }
+        const size_t skippedNotebooks = std::erase_if(
+                validFiles, [&opener](GFile* file) { return opener.isOpenedByADrop(Util::fromGFile(file)); });
+
         const size_t toProcess = std::min(validFiles.size(), MAX_DROPPED_FILES);
         const size_t skippedTooMany = validFiles.size() - toProcess;
         auto batch = std::make_shared<DropBatchState>(win, win->aliveFlag.token(), toProcess, skippedTooMany);
+        batch->skippedNotebooks = skippedNotebooks;
+        batch->unknown = std::move(unknown);
+        if (toProcess == 0) {
+            finishDrop(batch);
+        }
 
         for (size_t i = 0; i < toProcess; ++i) {
             GFile* file = validFiles[i];
