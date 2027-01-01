@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <config-test.h>
 #include <glib.h>
 #include <gtest/gtest.h>
 
@@ -355,9 +356,14 @@ TEST_F(DocumentOpenerTest, whatBeginsAtTheEndOfAnImportIsNotOverlaid) {
 }
 
 TEST_F(DocumentOpenerTest, theHostHearsOnlyOfWhatIsStillTheNewest) {
-    // With an error, which is shown once it is open
+    // With an error, which is shown once it is open. It has no path then: the PDF keeps it from being zoomed to fit the
+    // window, which is not there
+    fs::copy_file(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp.bg.pdf"), dir / "one.pdf");
     std::ofstream(dir / "one.xopp")
             << R"(<?xml version="1.0"?><xournal creator="t" fileversion="4">)"
+               R"(<page width="150" height="100"><background type="pdf" domain="absolute" filename=")"
+            << (dir / "one.pdf").string()
+            << R"(" pageno="1"/><layer/></page>)"
                R"(<page width="150" height="100"><background type="pixmap" domain="absolute" filename="/nowhere.png"/><layer/></page>)"
                R"(</xournal>)";
     opener->openFile(dir / "one.xopp");

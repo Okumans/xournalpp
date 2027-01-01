@@ -70,7 +70,7 @@ auto DocumentCloser::supersede() -> bool {
 }
 
 void DocumentCloser::withdraw(const void* owner) {
-    if (this->pending && this->pending->owner == owner) {
+    if (hasRequestOf(owner)) {
         drop();
     }
 }
