@@ -39,6 +39,7 @@
 #include "util/PopupWindowWrapper.h"
 
 #include "ExportStart.h"
+#include "HeldWorker.h"
 #include "ToolFixture.h"
 #include "WaitFor.h"
 
@@ -547,12 +548,16 @@ TEST_F(ExportRunnerGtk, aCancelledExportWithFullDiskShowsNoErrorAndKeepsOldFiles
 
 TEST_F(ExportRunnerGtk, anExportCancelledBeforeItBeginsWritesNothing) {
     std::ofstream(dir / "out.pdf") << "old";
+    HeldWorker worker;  // Else it may have written the page before cancel(), and a message rightly says so
+    worker.hold(*control->getScheduler(), JOB_PRIORITY_NONE);
     xoj::test::startPdfExport(control.get(), dir / "out.pdf");
-    exports().cancel();  // The job has not told the main loop yet, whatever it did
+    exports().cancel();
+    worker.release();
     ASSERT_TRUE(waitFor([&] { return !exports().isRunning(); }));
     pump();
     EXPECT_EQ(openDialog(), nullptr);
     EXPECT_EQ(files(), (std::set<std::string>{"out.pdf"}));
+    EXPECT_EQ(content(dir / "out.pdf"), "old");
 }
 
 TEST_F(ExportRunnerGtk, aFormatWhichAsksForItSuggestsANameOfNoFile) {

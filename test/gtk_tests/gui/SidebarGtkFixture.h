@@ -200,6 +200,15 @@ protected:
         runMainLoop();
     }
 
+    /// Runs the main loop until `widget`'s window has finished a layout frame
+    static void waitForFrame(GtkWidget* widget) {
+        GdkFrameClock* clock = gtk_widget_get_frame_clock(widget);
+        ASSERT_NE(clock, nullptr);
+        const gint64 before = gdk_frame_clock_get_frame_counter(clock);
+        gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_LAYOUT);
+        ASSERT_TRUE(waitFor([&]() { return gdk_frame_clock_get_frame_counter(clock) > before; }));
+    }
+
     GtkWidget* shown(const char* name) const {
         GtkWidget* w = findWidget(GTK_WIDGET(control->getGtkWindow()), [name](GtkWidget* c) {
             return g_strcmp0(gtk_widget_get_name(c), name) == 0 && gtk_widget_get_mapped(c);
