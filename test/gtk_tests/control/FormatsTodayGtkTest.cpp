@@ -596,7 +596,7 @@ TEST_F(FormatsToday, whereNobodyCanBeAskedTheSourceIsNotReplaced) {
 TEST_F(FormatsToday, aRestoredAutosaveIsNoSource) {
     writeNotebook(dir / "autosave.xoj", true);
     bool done = false;
-    control->getDocumentOpener().openRestoredWork(dir / "autosave.xoj", {}, [&](bool) { done = true; });
+    control->getDocumentOpener().openRestoredWork(dir / "autosave.xoj", {}, [&](auto) { done = true; });
     ASSERT_TRUE(waitFor([&] { return done; }));
     EXPECT_TRUE(control->getDocument()->getReadFrom().empty());
 }
