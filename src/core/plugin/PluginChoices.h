@@ -37,6 +37,8 @@ struct PluginChoice {
     bool buttonsHidden = false;
     /// Serialized PermissionSet allowed by the user (or recorded on first start); empty string means none
     std::optional<std::string> allowedPermissions;
+    /// The programs which were named when `processes` was allowed. Nothing: any program was
+    std::optional<std::string> allowedPrograms;
 };
 
 /**

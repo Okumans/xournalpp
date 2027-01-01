@@ -17,6 +17,7 @@
 #ifdef ENABLE_PLUGINS
 
 #include <chrono>      // for milliseconds
+#include <cstdint>     // for int64_t
 #include <functional>  // for function
 #include <memory>      // for shared_ptr, unique_ptr
 #include <optional>    // for optional
@@ -66,6 +67,17 @@ public:
     BackgroundProcess::Written write(std::string bytes) { return running->write(std::move(bytes)); }
     void closeInput() { running->closeInput(); }
 
+    /// For the plugin manager
+    void setStarted(std::string program, int64_t time) {
+        name = std::move(program);
+        since = time;
+    }
+    const std::string& getName() const { return name; }
+    int64_t getStartTime() const { return since; }
+    bool isStopping() const { return stopping; }
+    /// The program is gone, and only the telling is left
+    bool hasEnded() const { return result.has_value(); }
+
 private:
     ScriptProcess(Functions functions, Host host);
 
@@ -92,6 +104,9 @@ private:
     xoj::util::GSourceURef turn;                      ///< Of the next one
     bool waitingForFree = false;
     bool inTurn = false;
+    bool stopping = false;  ///< stop() was called
+    std::string name;       ///< Of the program
+    int64_t since = 0;
     bool errIsNext = false;
     int failures = 0;  ///< In a row
     /// A function of the script may end this object: it is gone when this has expired

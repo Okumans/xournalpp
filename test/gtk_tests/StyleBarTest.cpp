@@ -33,7 +33,6 @@
 #include "model/ShapeTypes.h"
 #include "model/TextAlignment.h"
 #include "util/Color.h"
-#include "util/GtkUtil.h"
 #include "util/raii/GObjectSPtr.h"
 
 #include "StyleBarTestPeer.h"
@@ -277,7 +276,6 @@ protected:
             GTEST_SKIP() << "Requires a GTK display";
         }
         adw_init();
-        xoj::util::gtk::keepClosedChoosersUntilReported();
         palette = std::make_unique<Palette>(fs::path{});
         palette->load_default();
 

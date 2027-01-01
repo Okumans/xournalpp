@@ -38,6 +38,15 @@ PluginDialog::PluginDialog(Control* control, PluginController& plugins): control
     }
     refresh();
     listening = controller.listen([this](const std::string&) { refresh(); });
+    refreshRunning = g_timeout_add(
+            500,
+            +[](gpointer d) -> gboolean {
+                for (auto& entry: static_cast<PluginDialog*>(d)->entries) {
+                    entry->showRunning();
+                }
+                return G_SOURCE_CONTINUE;
+            },
+            this);
 
     auto* stack = GTK_STACK(builder.get("contentStack"));
     gtk_stack_set_visible_child_name(stack, entries.empty() ? "empty" : "list");

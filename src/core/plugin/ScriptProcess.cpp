@@ -44,6 +44,7 @@ std::unique_ptr<ScriptProcess> ScriptProcess::start(BackgroundProcess::Request r
 }
 
 void ScriptProcess::stop() {
+    stopping = true;
     for (Listener* listener: {&out, &err}) {
         if (listener->sink) {
             listener->sink->discard();
