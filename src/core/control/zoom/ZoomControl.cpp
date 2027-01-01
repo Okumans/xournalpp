@@ -378,7 +378,7 @@ void ZoomControl::setZoom100Value(double zoom100Val) {
 }
 
 auto ZoomControl::updateZoomFitValue(size_t pageNo) -> bool {
-    if (pageNo == 0) {
+    if (pageNo == npos) {
         pageNo = view->getCurrentPage();
     }
     XojPageView* page = view->getViewFor(pageNo);
@@ -492,9 +492,10 @@ void ZoomControl::setZoomPresentationMode(bool isZoomPresentationMode) {
 
 auto ZoomControl::isZoomPresentationMode() const -> bool { return this->zoomPresentationMode; }
 
-void ZoomControl::pageSizeChanged(size_t page) {
-    updateZoomPresentationValue(page);
-    updateZoomFitValue(page);
+void ZoomControl::pageSizeChanged(size_t) {
+    // The zoom fits the page the user is on, whichever page has changed
+    updateZoomPresentationValue();
+    updateZoomFitValue();
 }
 
 void ZoomControl::pageSelected(size_t page) {
