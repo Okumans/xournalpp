@@ -75,6 +75,13 @@ std::string withoutLabelHeights(const std::string& xml) {
     return std::regex_replace(xml, std::regex("(<text [^>]*x=\"[^\"]*\") y=\"[^\"]*\"([^>]* wrap=)"), "$1 y=\"\"$2");
 }
 
+/// A version without a matrix shows a turned text upright, at the corner of the box around it. Where that is depends
+/// on the fonts of the machine too (TurnedElementFileTest compares it with the box)
+std::string withoutCornersOfTurnedTexts(const std::string& xml) {
+    return std::regex_replace(xml, std::regex("(<text [^>]*) x=\"[^\"]*\" y=\"[^\"]*\"( matrix=\"(?!\\S+ 0 ))"),
+                              "$1 x=\"\" y=\"\"$2");
+}
+
 /// The first line which is not the same, of both
 std::string firstDifference(const std::string& actual, const std::string& expected) {
     std::istringstream a(actual);
@@ -100,8 +107,8 @@ void expectGolden(const std::string& actual, const char* name) {
     std::ifstream in(file, std::ios::binary);
     std::stringstream expected;
     expected << in.rdbuf();
-    const std::string got = withoutLabelHeights(actual);
-    const std::string wanted = withoutLabelHeights(expected.str());
+    const std::string got = withoutCornersOfTurnedTexts(withoutLabelHeights(actual));
+    const std::string wanted = withoutCornersOfTurnedTexts(withoutLabelHeights(expected.str()));
     if (got != wanted) {
         const fs::path copy = fs::path(PROJECT_BINARY_DIR) / (std::string("xoj-golden-") + name);
         std::ofstream(copy, std::ios::binary) << actual;

@@ -199,6 +199,41 @@ TEST(Json, cutOffInput) {
     }
 }
 
+TEST(Json, theNumberOfValuesCanBeLimited) {
+    std::string error;
+    EXPECT_TRUE(parse("[1,{\"a\":2}]", &error, {.values = 4}));
+    EXPECT_FALSE(parse("[1,{\"a\":2}]", &error, {.values = 3}));
+    EXPECT_EQ(error, "there are too many values at byte 9");
+}
+
+TEST(Json, aCallerMayAllowMoreLevels) {
+    const auto deep = parse(nested(100, "[", "]"), nullptr, {.depth = 128});
+    ASSERT_TRUE(deep);
+    EXPECT_FALSE(write(*deep)) << "what is kept stays readable for older versions";
+    EXPECT_EQ(write(*deep, 128), nested(100, "[", "]"));
+    EXPECT_FALSE(parse(nested(129, "[", "]"), nullptr, {.depth = 128}));
+}
+
+TEST(Json, halfASurrogatePairCanBeReplaced) {
+    const auto read = [](std::string_view text) {
+        const auto value = parse(text, nullptr, {.halfPairs = HalfPairs::REPLACE});
+        return value ? std::get<std::string>(value->data) : std::string("(refused)");
+    };
+    const std::string mark = "\xef\xbf\xbd";
+    EXPECT_EQ(read("\"a\\ud83d\""), "a" + mark);
+    EXPECT_EQ(read("\"\\ude00 morning\""), mark + " morning");
+    EXPECT_EQ(read("\"\\ud83dx\\ud83d\\n\""), mark + "x" + mark + "\n");
+    EXPECT_EQ(read("\"\\ud83d\\ud83d\\ude00\""), mark + "\xf0\x9f\x98\x80");
+    EXPECT_EQ(read("\"\\ud83d\\uzz\""), "(refused)");
+    EXPECT_FALSE(parse("\"\\udc00\"")) << "what documents keep stays strict";
+}
+
+TEST(Json, textWhichIsNoUtf8SaysWhere) {
+    std::string error;
+    EXPECT_FALSE(parse("[\"a\xff\"]", &error));
+    EXPECT_EQ(error, "the text is not valid UTF-8 at byte 4");
+}
+
 TEST(Json, depthIsLimited) {
     EXPECT_TRUE(parse(nested(MAX_DEPTH, "[", "]")));
     EXPECT_FALSE(parse(nested(MAX_DEPTH + 1, "[", "]")));

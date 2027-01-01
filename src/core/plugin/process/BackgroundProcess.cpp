@@ -1,5 +1,6 @@
 #include "BackgroundProcess.h"
 
+#include <algorithm>  // for any_of
 #include <array>    // for array
 #include <utility>  // for move, exchange
 
@@ -10,10 +11,12 @@
 #endif
 
 #include "util/PathUtil.h"          // for toGFilename
+#include "util/Util.h"              // for isFlatpakInstallation
 #include "util/raii/GLibGuards.h"   // for GErrorGuard
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
 #include "util/raii/GSourceURef.h"  // for GSourceURef
 
+#include "BatchFile.h"
 #include "OutputSink.h"
 #include "Pipes.h"
 #include "ProcessTree.h"
@@ -39,6 +42,7 @@ struct BackgroundProcess::State {
     unsigned drained = 0;          ///< How long it was read since the program ended
     bool exited = false;
     bool stopped = false;
+    bool keepsInput = false;
     Done done;  ///< Empty once it was called, or when nobody waits for it any more
 
     static void finish(const std::shared_ptr<State>& self);
@@ -103,16 +107,49 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
     }
 #endif
 
+    std::vector<std::string> command = request.argv;
+#ifdef G_OS_WIN32
+    // GLib would look for it in the PATH of env, so it is looked for here
+    const char* searchPath = g_getenv("PATH");
+    const auto found =
+            findProgram(command.front(), request.folder, searchPath ? searchPath : "", [](const fs::path& file) {
+                const auto name = Util::toGFilename(file);
+                return g_file_test(name.c_str(), G_FILE_TEST_EXISTS) && !g_file_test(name.c_str(), G_FILE_TEST_IS_DIR);
+            });
+    if (found) {
+        fs::path file = *found;
+        command.front() = Util::toGFilename(file.make_preferred()).c_str();
+    } else if (std::any_of(request.env.begin(), request.env.end(),
+                           [](const auto& variable) { return !g_ascii_strcasecmp(variable.first.c_str(), "PATH"); })) {
+        error = "there is no program of this name";
+        return nullptr;
+    }
+    if (const auto problem = batchFileProblem(request.argv, command.front())) {
+        error = *problem;
+        return nullptr;
+    }
+#endif
+
     auto flags = static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE);
-    if (request.input) {
+    if (request.input || request.keepInput) {
         flags = static_cast<GSubprocessFlags>(flags | G_SUBPROCESS_FLAGS_STDIN_PIPE);
     }
     xoj::util::GObjectSPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(flags), xoj::util::adopt);
     g_subprocess_launcher_set_cwd(launcher.get(), Util::toGFilename(request.folder).c_str());
     ProcessTree::prepare(launcher.get());
+    if (!request.env.empty()) {
+        // The program is still looked for in the PATH of the application
+        char** environment = g_get_environ();
+        for (const auto& [name, value]: request.env) {
+            environment = value ? g_environ_setenv(environment, name.c_str(), value->c_str(), true) :
+                                  g_environ_unsetenv(environment, name.c_str());
+        }
+        g_subprocess_launcher_set_environ(launcher.get(), environment);
+        g_strfreev(environment);
+    }
 
     std::vector<const char*> argv;
-    for (const std::string& argument: request.argv) {
+    for (const std::string& argument: command) {
         argv.push_back(argument.c_str());
     }
     argv.push_back(nullptr);
@@ -123,6 +160,9 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                          xoj::util::adopt);
     if (!state->process) {
         error = failure ? failure->message : "";
+        if (Util::isFlatpakInstallation()) {
+            error += ". Xournal++ runs as a Flatpak and sees only the programs in it";
+        }
         return nullptr;
     }
     state->tree.adopt(state->process.get());
@@ -145,10 +185,15 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                 });
     }
 
-    if (request.input) {
+    state->keepsInput = request.keepInput;
+    if (request.input || request.keepInput) {
         state->input = PipeWriter::start(g_subprocess_get_stdin_pipe(state->process.get()));
-        state->input->write(*request.input);
-        state->input->closeWhenDone();
+        if (request.input) {
+            state->input->write(*request.input);
+        }
+        if (!request.keepInput) {
+            state->input->closeWhenDone();
+        }
     }
 
     g_subprocess_wait_async(
@@ -159,6 +204,9 @@ std::unique_ptr<BackgroundProcess> BackgroundProcess::start(const Request& reque
                     return;
                 }
                 (*state)->exited = true;
+                if ((*state)->keepsInput) {
+                    (*state)->input.reset();  // What it left running sees the end of the input
+                }
                 (*state)->tree.forgetIfEmpty();
                 State::finishIfComplete(*state);
                 if ((*state)->done) {
@@ -219,6 +267,23 @@ void BackgroundProcess::stop() {
             },
             new std::shared_ptr<State>(state),
             +[](gpointer data) { delete static_cast<std::shared_ptr<State>*>(data); });
+}
+
+BackgroundProcess::Written BackgroundProcess::write(std::string bytes) {
+    PipeWriter* input = state->keepsInput ? state->input.get() : nullptr;
+    if (!state->done || !input || !input->isOpen()) {
+        return Written::CLOSED;
+    }
+    if (input->waiting() + bytes.size() > MAX_WAITING) {
+        return Written::FULL;
+    }
+    return input->write(std::move(bytes)) ? Written::TAKEN : Written::CLOSED;
+}
+
+void BackgroundProcess::closeInput() {
+    if (state->keepsInput && state->input) {
+        state->input->closeWhenDone();
+    }
 }
 
 void BackgroundProcess::resume() {

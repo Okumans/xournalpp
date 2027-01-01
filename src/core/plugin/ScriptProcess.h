@@ -63,6 +63,8 @@ public:
     /// process:stop(): no more output comes, the program is asked to end, and onDone is called
     void stop();
     void resumeDelivery();
+    BackgroundProcess::Written write(std::string bytes) { return running->write(std::move(bytes)); }
+    void closeInput() { running->closeInput(); }
 
 private:
     ScriptProcess(Functions functions, Host host);

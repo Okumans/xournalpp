@@ -39,14 +39,9 @@ public:
         if (texColor != Colors::black) {
             image->setAttrib(xoj::xml_attrs::COLOR_STR, colorString(texColor).c_str());
         }
+        writeUprightBox(*image, i);
         if (isPositiveScaling(i)) {
-            // Save as file version 4 for backward compatibility
-            Range r(i.getBoundingBox());
-            image->setAttrib(xoj::xml_attrs::LEFT_POS_STR, r.minX);
-            image->setAttrib(xoj::xml_attrs::TOP_POS_STR, r.minY);
-            image->setAttrib(xoj::xml_attrs::RIGHT_POS_STR, r.maxX);
-            image->setAttrib(xoj::xml_attrs::BOTTOM_POS_STR, r.maxY);
-            // Add metadata to allow for lazy loading
+            // Metadata to allow for lazy loading
             const auto& s = i.getNaturalSize();
             image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
         } else {
