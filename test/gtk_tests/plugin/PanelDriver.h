@@ -41,38 +41,10 @@ protected:
     }
     void startWindow() {
         start();
-        gtk_window_set_default_size(gtkWindow(), 1000, 700);
+        // No size for the window, which is shown already: on X11 that may stop its frames for good
         control->setShowSidebar(true);
         xoj::test::runMainLoop();
         pump();
-        makeSureFramesCome();
-    }
-    /**
-     * On X11 under cage a window may get one to four frames and then none, not even when one is asked for: nothing in
-     * it gets a size then. Hiding and showing it starts them again.
-     */
-    void makeSureFramesCome() const {
-        GtkWidget* window = GTK_WIDGET(gtkWindow());
-        for (int tries = 0; tries < 3 && !framesCome(); ++tries) {
-            gtk_widget_set_visible(window, false);
-            xoj::test::runMainLoop(100);
-            gtk_window_present(gtkWindow());
-            xoj::test::runMainLoop(200);
-            pump();
-        }
-        EXPECT_TRUE(framesCome()) << "the window is not drawn";
-    }
-    bool framesCome() const {
-        GdkFrameClock* clock = gtk_widget_get_frame_clock(GTK_WIDGET(gtkWindow()));
-        if (!clock) {
-            return false;
-        }
-        const gint64 before = gdk_frame_clock_get_frame_counter(clock);
-        gdk_frame_clock_begin_updating(clock);
-        const bool come =
-                xoj::test::waitFor([&]() { return gdk_frame_clock_get_frame_counter(clock) >= before + 10; }, 1);
-        gdk_frame_clock_end_updating(clock);
-        return come;
     }
     void openPanel(const std::string& id = "calltest.p") {
         control->getSidebar()->selectTab(id);
