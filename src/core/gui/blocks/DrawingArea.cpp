@@ -27,6 +27,7 @@ constexpr auto SLOW = std::chrono::milliseconds(16);
 
 std::chrono::milliseconds keepUnseen{10000};
 double scaleForTests = 0;
+int stateForTests = 0;
 size_t maxTextureBytes = MAX_TEXTURE_BYTES;
 bool highContrastForTests = false;
 constexpr int SHORTEST_ERROR = 48;  ///< Below it the title and the reason are one line
@@ -232,7 +233,7 @@ private:
 #if GTK_CHECK_VERSION(4, 12, 0)
         away |= GDK_TOPLEVEL_STATE_SUSPENDED;
 #endif
-        return gdk_toplevel_get_state(GDK_TOPLEVEL(s)) & away;
+        return (gdk_toplevel_get_state(GDK_TOPLEVEL(s)) | stateForTests) & away;
     }
 
     bool isInSight() const {
@@ -733,6 +734,7 @@ std::string areaError(GtkWidget* area) { return areaOf(area)->shownError(); }
 bool areaIsPainting(GtkWidget* area) { return areaOf(area)->isPainting(); }
 size_t countAreas() { return areas().size(); }
 void setAreaScale(double scale) { scaleForTests = scale; }
+void setWindowState(int state) { stateForTests = state; }
 void setKeepUnseen(std::chrono::milliseconds time) { keepUnseen = time; }
 void setMaxTextureBytes(size_t bytes) { maxTextureBytes = bytes; }
 size_t claimedBytes() {

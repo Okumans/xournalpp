@@ -69,6 +69,8 @@ bool areaIsPainting(GtkWidget* area);
 size_t countAreas();
 /// As on a screen with this scale. 0: the real one
 void setAreaScale(double scale);
+/// GdkToplevelState flags as if the window had them too. The surface's "notify::state" is for the test to send
+void setWindowState(int state);
 /// How long an area out of sight keeps its pixels
 void setKeepUnseen(std::chrono::milliseconds time);
 void setMaxTextureBytes(size_t bytes);

@@ -78,7 +78,14 @@ TEST(AreaPaint, aPaintingStopsWhereItIsAsked) {
     }
     line.stroke = Color(0x000000U);
     line.stroke->alpha = 255;
-    for (const auto& drawing: {made({box(0, 0, 9, 9), box(1, 1, 9, 9), box(2, 2, 9, 9)}), made({line})}) {
+    // With a filling too: asked between the filling and the pieces of the line
+    DrawingItem filled = line;
+    filled.fill = Color(0xff0000U);
+    filled.fill->alpha = 255;
+    DrawingItem translucent = filled;
+    translucent.stroke->alpha = 128;
+    for (const auto& drawing: {made({box(0, 0, 9, 9), box(1, 1, 9, 9), box(2, 2, 9, 9)}), made({line}), made({filled}),
+                               made({translucent})}) {
         xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 100, 100),
                                             xoj::util::adopt);
         xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
@@ -113,6 +120,108 @@ TEST(AreaPaint, aLongTranslucentLineHasOneColorEverywhere) {
     for (int x = 1; x < 99; ++x) {
         ASSERT_NEAR(static_cast<int>(row[x] >> 24), 128, 1) << x;
     }
+}
+
+/// The end of the program does not wait for the rest of a long line, also if its path is filled
+TEST(AreaPaint, theEndIsNotHeldUpByALongFilledLine) {
+    DrawingItem line;
+    line.type = DrawingItem::Type::Path;
+    line.path.push_back(PathStep::move(0, 0));
+    uint32_t random = 1;
+    const auto next = [&random]() { return (random = random * 1664525U + 1013904223U) >> 16; };
+    for (int i = 0; i < 9990; ++i) {
+        const double x = next() % 600;
+        line.path.push_back(PathStep::line(x, next() % 2000));
+    }
+    line.stroke = Color(0x0000ffU);
+    line.stroke->alpha = 255;
+    line.width = 2;
+    line.fill = Color(0xff0000U);
+    line.fill->alpha = 255;
+    const auto job = [drawing = made({line})]() {
+        auto job = std::make_shared<xoj::blocks::PaintJob>();
+        job->drawing = drawing;
+        job->width = 600;
+        job->height = 2000;
+        job->scale = 2;
+        job->budget = std::chrono::minutes(5);
+        return job;
+    };
+    using Clock = std::chrono::steady_clock;
+    const auto whole = job();
+    auto from = Clock::now();
+    xoj::blocks::paint(*whole);
+    const auto all = Clock::now() - from;
+    ASSERT_TRUE(whole->pixels);
+
+    std::atomic<int> arrived{0};
+    xoj::blocks::test::setBeforePainting([&]() { ++arrived; });
+    ASSERT_TRUE(xoj::blocks::paintBeside(job(), []() {}));
+    while (!arrived) {
+        std::this_thread::yield();
+    }
+    from = Clock::now();
+    xoj::blocks::endPaintings();
+    const auto ending = Clock::now() - from;
+    xoj::blocks::test::setBeforePainting({});
+    // What is left is the one filling, a small part of the whole
+    EXPECT_LT(ending, all / 2) << "ms: " << std::chrono::duration_cast<std::chrono::milliseconds>(ending).count()
+                               << " of " << std::chrono::duration_cast<std::chrono::milliseconds>(all).count();
+}
+
+/// The group of a translucent line is no larger than the line, not as large as what is painted on
+TEST(AreaPaint, theLayerOfATranslucentLineIsAsSmallAsTheLine) {
+    DrawingItem line;
+    line.type = DrawingItem::Type::Path;
+    line.path.push_back(PathStep::move(100, 100));
+    for (int i = 1; i <= 300; ++i) {
+        line.path.push_back(PathStep::line(100 + i * 0.1, 100 + i % 10));
+    }
+    line.stroke = Color(0x000000U);
+    line.stroke->alpha = 128;
+    line.width = 4;
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1000, 800), xoj::util::adopt);
+    xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+    double left = 0, top = 0, right = 0, bottom = 0;
+    EXPECT_TRUE(xoj::view::drawDrawing(
+            *made({line}), xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1), [&]() {
+                if (cairo_get_group_target(cr.get()) != surface.get()) {
+                    cairo_clip_extents(cr.get(), &left, &top, &right, &bottom);
+                }
+                return true;
+            }));
+    // Around the line, with half its width and a few pixels
+    EXPECT_GE(left, 92);
+    EXPECT_LE(left, 98);
+    EXPECT_GE(top, 92);
+    EXPECT_LE(top, 98);
+    EXPECT_GE(right, 132);
+    EXPECT_LE(right, 138);
+    EXPECT_GE(bottom, 111);
+    EXPECT_LE(bottom, 117);
+}
+
+/// A picture takes the time which goes with its own size, however small it is shown
+TEST(AreaPaint, aLargePictureIsNotCheap) {
+    const auto picture = [](int side) {
+        xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, side, side),
+                                            xoj::util::adopt);
+        auto bytes = std::make_shared<std::string>();
+        cairo_surface_write_to_png_stream(
+                surface.get(),
+                [](void* out, const unsigned char* data, unsigned int length) {
+                    static_cast<std::string*>(out)->append(reinterpret_cast<const char*>(data), length);
+                    return CAIRO_STATUS_SUCCESS;
+                },
+                bytes.get());
+        DrawingItem item;
+        item.type = DrawingItem::Type::Image;
+        item.image = std::move(bytes);
+        item.box = {0, 0, 10, 10};
+        return item;
+    };
+    EXPECT_TRUE(xoj::blocks::isCheap(*made({picture(900)})));
+    EXPECT_FALSE(xoj::blocks::isCheap(*made({picture(1100)})));
 }
 
 TEST(AreaPaint, aLongFilledPathIsNotCheap) {
