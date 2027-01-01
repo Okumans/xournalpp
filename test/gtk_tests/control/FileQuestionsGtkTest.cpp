@@ -7,6 +7,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <chrono>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -44,6 +45,7 @@
 
 #include "AnswerQuestion.h"
 #include "DocumentEdit.h"
+#include "ExportStart.h"
 #include "HeldExport.h"
 #include "HeldWorker.h"
 #include "MadeUpFormat.h"
@@ -180,12 +182,12 @@ protected:
 
     /// From now on, what is queued does not start before letWorkerGo()
     void holdWorker() {
-        worker.hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
-        isHeld = true;
+        worker.emplace().hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
     }
     void letWorkerGo() {
-        if (std::exchange(isHeld, false)) {
-            worker.release();
+        if (worker) {
+            worker->release();
+            worker.reset();
         }
     }
 
@@ -217,8 +219,7 @@ protected:
     fs::path dir;
     fs::path records;
     fs::path emergency;
-    HeldWorker worker;
-    bool isHeld = false;
+    std::optional<HeldWorker> worker;
 };
 
 // --- opening
@@ -274,33 +275,23 @@ TEST_F(FileQuestionsGtk, theNewestCloseAsks) {
     answer(questions().front(), CANCEL);
 }
 
-/// Whatever replaces the document while the question is open
-TEST_F(FileQuestionsGtk, anAnswerDoesNotCountForAnotherDocument) {
-    writeNotebook(dir / "own.xopp", 1);
+/// Also one which asks nothing itself
+TEST_F(FileQuestionsGtk, whatOpensWithoutAQuestionTakesTheOldOneAway) {
     writeNotebook(dir / "three.xopp", 3);
-    for (const char* response: {SAVE, DISCARD}) {
-        SCOPED_TRACE(response);
-        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
+    for (const fs::path& file: {dir / "three.xopp", fs::path{}}) {
+        SCOPED_TRACE(file);
         draw();
         const auto closed = makeResult();
         control->getDocumentCloser().close(into(closed), true);
-        GtkWindow* asked = question("not saved yet");
-        ASSERT_NE(asked, nullptr);
-        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(dir / "three.xopp", false, -1,
-                                                                             [](bool) {});
-        ASSERT_EQ(pageCount(), 3U);
-        draw();
-        const auto size = fs::file_size(dir / "three.xopp");
-        answer(asked, response);
-        EXPECT_FALSE(closed->has_value());
-        EXPECT_TRUE(choosers().empty()) << "\"Save As\" was meant for the document without a file";
-        EXPECT_EQ(fs::file_size(dir / "three.xopp"), size);
-        EXPECT_EQ(pageCount(), 3U);
         ASSERT_NE(question("not saved yet"), nullptr);
-        answer(question("not saved yet"), CANCEL);
+        const auto opened = makeResult();
+        control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(file, false, -1, into(opened));
+        runMainLoop();
+        EXPECT_EQ(*opened, true);
         EXPECT_EQ(*closed, false);
-        EXPECT_EQ(strokeCount(), 1U);
-        closeQuestions();
+        EXPECT_TRUE(questions().empty());
+        EXPECT_EQ(openFile(), file);
+        EXPECT_FALSE(control->getUndoRedoHandler()->isChanged());
     }
 }
 
@@ -1028,6 +1019,310 @@ TEST_F(OpeningDuringExport, quittingDuringBothAsksAboutTheExportOnly) {
     format->finish(3, file);
     answer(question("not saved yet"), DISCARD);
     EXPECT_TRUE(waitFor([&] { return *again == true; }));
+}
+
+// --- one request to close the document at a time: the newest one, whatever the one before is at
+
+class NewestRequest: public OpeningDuringExport {
+protected:
+    bool isWindowShown() { return gtk_widget_get_visible(GTK_WIDGET(control->getGtkWindow())); }
+    /// A notebook with changes, and another file which is to take its place: "Save" was clicked, and the save runs
+    Result openAndSave(const fs::path& path) {
+        writeNotebook(dir / "own.xopp", 1);
+        EXPECT_EQ(*open(dir / "own.xopp"), true);
+        draw();
+        const auto result = open(path);
+        holdWorker();
+        EXPECT_NO_FATAL_FAILURE(answer(question("not saved yet"), SAVE));
+        EXPECT_TRUE(control->isBlocked());
+        return result;
+    }
+    /// The program is asked to end, and asks back
+    void expectThatQuitAsks() {
+        control->quit();
+        runMainLoop();
+        expectOnly("not saved yet");
+        ASSERT_NO_FATAL_FAILURE(answer(question("not saved yet"), CANCEL));
+    }
+};
+
+TEST_F(NewestRequest, anOpeningOutlivesTheSaveOfTheOneBefore) {
+    writeNotebook(dir / "two.xopp", 2);
+    writeNotebook(dir / "three.xopp", 3);
+    const auto first = openAndSave(dir / "two.xopp");
+    draw();
+    const auto second = open(dir / "three.xopp");
+    EXPECT_EQ(*first, false);
+    letWorkerGo();
+    ASSERT_TRUE(waitFor([&] { return question("not saved yet") != nullptr; }));
+    runMainLoop(100);
+    expectOnly("not saved yet");
+    EXPECT_FALSE(second->has_value());
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*second, true);
+    EXPECT_EQ(openFile(), dir / "three.xopp");
+    EXPECT_TRUE(questions().empty());
+}
+
+TEST_F(NewestRequest, theEndOfTheProgramOutlivesTheSaveOfAnOpening) {
+    writeNotebook(dir / "two.xopp", 2);
+    const auto first = openAndSave(dir / "two.xopp");
+    draw();
+    control->quit();
+    EXPECT_EQ(*first, false);
+    letWorkerGo();
+    ASSERT_TRUE(waitFor([&] { return question("not saved yet") != nullptr; }));
+    runMainLoop(100);
+    expectOnly("not saved yet");
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_FALSE(isWindowShown());
+    EXPECT_EQ(pageCount(), 0U);
+}
+
+TEST_F(NewestRequest, anOpeningWhichIsCancelledDuringAnExportAsksNothingLater) {
+    writeNotebook(dir / "two.xopp", 2);
+    const auto other = std::make_shared<xoj::test::MadeUpFormat>("other");
+    const auto otherRegistration = control->getImportFormats().add(other);
+    draw();
+    const auto openDuringExport = [&] {
+        const auto result = open(dir / "two.xopp");
+        expectOnly("not saved yet");
+        startExport();
+        answer(question("not saved yet"), DISCARD);
+        expectOnly(STILL_WRITTEN);
+        return result;
+    };
+    const auto cancelled = openDuringExport();
+    control->getDocumentOpener().cancelImport();
+    EXPECT_EQ(*cancelled, false);
+    runMainLoop();
+    EXPECT_TRUE(questions().empty()) << "nobody waits for the export any more";
+    exported->end(ExportOutcome::Done);
+    runMainLoop(150);
+    EXPECT_TRUE(questions().empty());
+
+    const auto overtaken = openDuringExport();
+    const auto newer = open(file);
+    EXPECT_EQ(*overtaken, false);
+    exported->end(ExportOutcome::Done);
+    runMainLoop(150);
+    expectOnly("Open lab.md with");
+    expectTheOpenNotebookWithItsChanges();
+}
+
+TEST_F(NewestRequest, anOpeningTakesTheQuestionOfWhatWouldCloseTheNotebook) {
+    writeText(dir / "new.xoj", notebook("999", PLAIN));
+    writeText(dir / "both.txt", "two formats take it");
+    std::vector<xoj::util::Registration> both;
+    for (const char* id: {"one", "two"}) {
+        both.push_back(control->getImportFormats().add(
+                std::make_shared<xoj::test::MadeUpFormat>(id, std::vector<std::string>{"txt"})));
+    }
+    draw();
+    for (const bool isQuit: {false, true}) {
+        for (const auto& [name, asked]: {std::pair("new.xoj", "File version mismatch"),
+                                         std::pair("both.txt", "Open both.txt with"), std::pair("lab.md", "")}) {
+            SCOPED_TRACE(name);
+            if (isQuit) {
+                control->quit();
+            } else {
+                control->getDocumentOpener().newFile();
+            }
+            ASSERT_NE(question("not saved yet"), nullptr);
+            const auto result = open(dir / name);
+            runMainLoop();
+            if (*asked) {
+                expectOnly(asked);
+            } else {
+                EXPECT_TRUE(questions().empty());
+                EXPECT_TRUE(format->isReading());
+            }
+            control->getDocumentOpener().cancelImport();
+            runMainLoop();
+            EXPECT_EQ(*result, false);
+            expectTheOpenNotebookWithItsChanges();
+            expectThatQuitAsks();
+        }
+    }
+}
+
+TEST_F(NewestRequest, anOpeningDuringAnExportCallsOffTheEndOfTheProgram) {
+    writeNotebook(dir / "two.xopp", 2);
+    startExport();
+    control->quit();
+    expectOnly(STILL_WRITTEN);
+    const auto result = open(dir / "two.xopp");
+    runMainLoop();
+    expectOnly(STILL_WRITTEN);
+    exported->end(ExportOutcome::Done);
+    EXPECT_TRUE(waitFor([&] { return *result == true; }));
+    runMainLoop(100);
+    EXPECT_TRUE(isWindowShown());
+    EXPECT_EQ(openFile(), dir / "two.xopp");
+    draw();
+    expectThatQuitAsks();
+}
+
+TEST_F(NewestRequest, nothingIsOpenedOnceTheProgramEnds) {
+    writeNotebook(dir / "two.xopp", 2);
+    control->quit();
+    runMainLoop();
+    ASSERT_FALSE(isWindowShown());
+    const auto results = {open(dir / "two.xopp"), open(file)};
+    control->getDocumentOpener().newFile();
+    const auto byStart = makeResult();
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, into(byStart));
+    runMainLoop();
+    for (const auto& result: results) {
+        EXPECT_EQ(*result, false);
+    }
+    EXPECT_EQ(*byStart, false);
+    EXPECT_TRUE(format->started.empty());
+    EXPECT_EQ(pageCount(), 0U);
+}
+
+/// Its question was open already, and is answered while the save runs
+TEST_F(NewestRequest, aSaveDoesNotCloseWhatAnExportReads) {
+    writeNotebook(dir / "own.xopp", 1);
+    writeNotebook(dir / "two.xopp", 2);
+    writeText(dir / "existing.txt", "of before");
+    for (const bool isQuit: {false, true}) {
+        SCOPED_TRACE(isQuit);
+        ASSERT_EQ(*open(dir / "own.xopp"), true);
+        draw();
+        edit([&] { control->getDocument()->setMadeFrom(dir / "existing.txt"); });
+        exported = std::make_shared<xoj::test::HeldExport>();
+        const auto exportRegistration = control->getExports().getFormats().add(exported);
+        control->getExports().askAndStart(dir / "existing.txt", xoj::test::exportParameters(control.get(), "test/held"));
+        ASSERT_TRUE(waitFor([] { return question("Replace the original file?") != nullptr; }));
+
+        const auto result = makeResult();
+        if (isQuit) {
+            control->quit();
+        } else {
+            control->getDocumentOpener().openFile(dir / "two.xopp", into(result));
+        }
+        holdWorker();
+        answer(question("not saved yet"), SAVE);
+        answer(question("Replace the original file?"), std::to_string(GTK_RESPONSE_OK).c_str());
+        ASSERT_TRUE(isExporting());
+
+        letWorkerGo();
+        expectOnly(STILL_WRITTEN);
+        EXPECT_TRUE(isExporting());
+        EXPECT_FALSE(result->has_value());
+        EXPECT_TRUE(isWindowShown());
+        EXPECT_EQ(openFile(), dir / "own.xopp");
+
+        exported->end(ExportOutcome::Done);
+        if (isQuit) {
+            EXPECT_TRUE(waitFor([&] { return !isWindowShown(); }));
+        } else {
+            EXPECT_TRUE(waitFor([&] { return *result == true; }));
+            EXPECT_EQ(openFile(), dir / "two.xopp");
+        }
+        EXPECT_TRUE(questions().empty());
+    }
+}
+
+TEST_F(NewestRequest, anOldFileChooserDoesNotHoldTheEndOfTheProgram) {
+    writeNotebook(dir / "two.xopp", 2);
+    draw();
+    control->quit();
+    answer(question("not saved yet"), SAVE);
+    ASSERT_TRUE(waitFor([] { return !choosers().empty(); }));
+    const auto result = open(dir / "two.xopp");
+    answer(question("not saved yet"), DISCARD);
+    EXPECT_EQ(*result, true);
+    draw();
+    expectThatQuitAsks();
+    // and its answer means nothing any more
+    closeQuestions();
+    EXPECT_EQ(openFile(), dir / "two.xopp");
+    EXPECT_EQ(strokeCount(), 1U);
+    expectThatQuitAsks();
+}
+
+TEST_F(NewestRequest, askingAgainForTheEndOfTheProgramAddsNoQuestion) {
+    draw();
+    control->quit();
+    expectOnly("not saved yet");
+    startExport();
+    control->quit();
+    runMainLoop();
+    expectOnly("not saved yet");
+}
+
+// --- restoring work which something else meets
+
+class RestoreMeetsOthers: public NewestRequest {
+protected:
+    void SetUp() override {
+        NewestRequest::SetUp();
+        if (window) {
+            writeText(dir / "new.xoj", notebook("999", PLAIN));
+        }
+    }
+    void leaveBehind(const std::string& name) {
+        AutosaveRecord record(records);
+        ASSERT_TRUE(record.write({dir / ("." + name + ".autosave.xopp"), dir / (name + ".xopp")}));
+    }
+    size_t leftovers() { return WorkRecovery::findAutosaves(AutosaveRecord::claimLeftovers(records)).size(); }
+    static constexpr const char* RESTORE_QUESTION = "Restore autosaved work?";
+    static constexpr const char* RESTORE = "2";
+};
+
+TEST_F(RestoreMeetsOthers, restoringWhichIsCancelledDoesNotAskAboutTheNext) {
+    writeNotebook(dir / "two.xopp", 2);
+    writeText(dir / ".first.autosave.xopp", notebook("999", PLAIN));
+    writeNotebook(dir / ".second.autosave.xopp", 3);
+    fs::last_write_time(dir / ".first.autosave.xopp",
+                        fs::last_write_time(dir / ".second.autosave.xopp") + std::chrono::seconds(20));
+    leaveBehind("first");
+    leaveBehind("second");
+    draw();
+    const std::pair<const char*, std::function<void()>> ways[] = {
+            {"another file", [this] { open(dir / "two.xopp"); }},
+            {"a new one", [this] { control->getDocumentOpener().newFile(); }},
+            {"the end", [this] { control->quit(); }}};
+    for (const auto& [name, comeBetween]: ways) {
+        SCOPED_TRACE(name);
+        control->getWorkRecovery().offerAll();
+        expectOnly(RESTORE_QUESTION);
+        answer(question(RESTORE_QUESTION), RESTORE);
+        expectOnly("not saved yet");
+        answer(question("not saved yet"), DISCARD);
+        expectOnly("File version mismatch");
+        comeBetween();
+        runMainLoop(200);
+        expectOnly("not saved yet");
+        answer(question("not saved yet"), CANCEL);
+        EXPECT_TRUE(questions().empty());
+        EXPECT_EQ(leftovers(), 2U) << "offered at the next start";
+        EXPECT_EQ(strokeCount(), 1U);
+    }
+}
+
+/// As at the start of the program
+TEST_F(RestoreMeetsOthers, workIsOfferedOnceTheFileOfTheStartIsThere) {
+    writeNotebook(dir / ".left.autosave.xopp", 2);
+    leaveBehind("left");
+    control->getDocumentCloser().closeDocument();
+    control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument(
+            dir / "new.xoj", false, -1, [this](bool) { control->getWorkRecovery().offerAll(); });
+    runMainLoop(200);
+    expectOnly("File version mismatch");
+    answer(question("File version mismatch"), "1");
+    EXPECT_TRUE(waitFor([] { return question(RESTORE_QUESTION) != nullptr; }));
+    expectOnly(RESTORE_QUESTION);
+}
+
+TEST_F(SlowImport, theNameInTheQuestionAboutTheFormatIsNoMarkup) {
+    const auto other = std::make_shared<xoj::test::MadeUpFormat>("other");
+    const auto otherRegistration = control->getImportFormats().add(other);
+    writeText(dir / "a&b.md", "# Lab");
+    open(dir / "a&b.md");
+    EXPECT_NE(question("Open a&amp;b.md with"), nullptr);
 }
 
 // --- what else belongs to opening
