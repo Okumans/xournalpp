@@ -228,10 +228,12 @@ TEST_F(PluginProgramsTest, theManagerShowsWhatRunsAndStopEndsItAndWhatItStarted)
         return GTK_IS_BUTTON(w) && g_strcmp0(gtk_button_get_label(GTK_BUTTON(w)), "Stop") == 0;
     });
     ASSERT_TRUE(stop);
-    EXPECT_EQ(std::string(adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("Chat")))).rfind("1 program runs", 0),
+    EXPECT_EQ(std::string(adw_expander_row_get_subtitle(ADW_EXPANDER_ROW(manager.row("Chat"))))
+                      .rfind("1 program runs", 0),
               0U)
             << "the closed row says it";
-    char* wrong = gtk_test_accessible_check_property(GTK_ACCESSIBLE(stop), GTK_ACCESSIBLE_PROPERTY_LABEL, "Stop talker");
+    char* wrong =
+            gtk_test_accessible_check_property(GTK_ACCESSIBLE(stop), GTK_ACCESSIBLE_PROPERTY_LABEL, "Stop talker");
     EXPECT_FALSE(wrong) << wrong;
     g_free(wrong);
     GtkWidget* permissions = findWidget(manager.row("Chat"), [](GtkWidget* w) {
@@ -313,7 +315,8 @@ TEST_F(PluginProgramsTest, aNameWhichIsNotUtf8IsShownAsText) {
     fs::create_directories(bin);
     files.push_back(bin);
     fs::copy_file(xoj::test::talkerPath(), bin / "tal\xffker", fs::copy_options::overwrite_existing);
-    addUserPlugin("Chat", "xoj.process.run{ argv = {[==[" + bin.string() + "/]==] .. 'tal\\255ker', 'sleep', '600000'} }",
+    addUserPlugin("Chat",
+                  "xoj.process.run{ argv = {[==[" + bin.string() + "/]==] .. 'tal\\255ker', 'sleep', '600000'} }",
                   "permissions=processes,files");
     start();
     auto manager = PluginManagerDriver(control.get());

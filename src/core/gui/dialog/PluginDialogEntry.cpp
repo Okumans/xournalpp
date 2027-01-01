@@ -279,8 +279,7 @@ void PluginDialogEntry::showRunning() {
     std::string subtitle = description;
     if (!programs.empty()) {
         const auto count = static_cast<unsigned long>(programs.size());
-        const std::string runs =
-                FS(PlaceholderString(ngettext("{1} program runs", "{1} programs run", count)) % count);
+        const std::string runs = FS(PlaceholderString(ngettext("{1} program runs", "{1} programs run", count)) % count);
         subtitle = subtitle.empty() ? runs : runs + " \u00B7 " + subtitle;
     }
     adw_expander_row_set_subtitle(row, subtitle.c_str());
@@ -323,16 +322,17 @@ void PluginDialogEntry::showRunning() {
                              }),
                              this);
             adw_action_row_add_suffix(shown.row, GTK_WIDGET(shown.stop));
-            // The first of the details, in the order of their start. AdwExpanderRow only adds at the end: the list which
-            // holds its rows is that of the switch for the toolbar buttons
+            // The first of the details, in the order of their start. AdwExpanderRow only adds at the end: the list
+            // which holds its rows is that of the switch for the toolbar buttons
             if (GtkWidget* list = gtk_widget_get_ancestor(GTK_WIDGET(buttonsSwitch), GTK_TYPE_LIST_BOX)) {
-                gtk_list_box_insert(GTK_LIST_BOX(list), GTK_WIDGET(shown.row), static_cast<int>(runningRows.size()) - 1);
+                gtk_list_box_insert(GTK_LIST_BOX(list), GTK_WIDGET(shown.row),
+                                    static_cast<int>(runningRows.size()) - 1);
             } else {
                 adw_expander_row_add_row(row, GTK_WIDGET(shown.row));
             }
         }
-        const std::string since = program.stopping ? std::string(_("stopping")) :
-                                                     describeSince(program.since, g_get_monotonic_time());
+        const std::string since =
+                program.stopping ? std::string(_("stopping")) : describeSince(program.since, g_get_monotonic_time());
         adw_action_row_set_subtitle(shown.row, since.c_str());
         // Not made insensitive: the keyboard would lose its place. A second press does nothing
     }

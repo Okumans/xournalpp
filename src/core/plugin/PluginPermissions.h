@@ -71,8 +71,8 @@ const std::array<PermissionInfo, 4>& permissionTable();
 class PermissionSet final {
 public:
     /// Parses the raw value of permissions= from plugin.ini. nullptr (key missing) counts as everything (unlisted).
-    /// And of programs=, which limits what `processes` allows. nullptr (key missing) is no limit. environment= names the
-    /// variables which a plugin with programs= may set for them; it is shown, and never asked about
+    /// And of programs=, which limits what `processes` allows. nullptr (key missing) is no limit. environment= names
+    /// the variables which a plugin with programs= may set for them; it is shown, and never asked about
     static PermissionSet parse(const char* raw, const char* rawPrograms = nullptr,
                                const char* rawEnvironment = nullptr);
     /// With more names, or longer ones, the question could not show what is allowed

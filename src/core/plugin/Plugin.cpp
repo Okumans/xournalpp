@@ -1030,7 +1030,8 @@ int Plugin::startProcess(const BackgroundProcess::Request& request, xoj::plugin:
     }
     // Only the name of the file is shown: arguments may be long, and private
     // As text for a label: the name of a file need not be UTF-8
-    const auto file = xoj::util::OwnedCString::assumeOwnership(g_filename_display_basename(request.argv.front().c_str()));
+    const auto file =
+            xoj::util::OwnedCString::assumeOwnership(g_filename_display_basename(request.argv.front().c_str()));
     process->setStarted(file.get(), g_get_monotonic_time());
     processes.emplace(id, std::move(process));
     return id;
