@@ -101,6 +101,7 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
     adw_message_dialog_set_heading_use_markup(dialog, false);
     adw_message_dialog_set_body_use_markup(dialog, false);
 
+    GtkWidget* names = nullptr;  // The list which scrolls
     if (listLines) {
         std::string note;
         GtkWidget* list = gtk_list_box_new();
@@ -123,7 +124,6 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
         gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
         gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), true);
         gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), QUESTION_LIST_HEIGHT);
-        gtk_widget_set_focusable(scroller, true);  // The keyboard scrolls it
         gtk_widget_set_valign(list, GTK_ALIGN_START);
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
@@ -137,6 +137,7 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
             gtk_box_append(GTK_BOX(box), label);
         }
         adw_message_dialog_set_extra_child(dialog, box);
+        names = scroller;
     }
 
     adw_message_dialog_add_response(dialog, "cancel", _("Cancel"));
@@ -181,6 +182,10 @@ void PluginDialogEntry::askPermissionQuestion(const std::string& pluginName,
             static_cast<GConnectFlags>(0));
 
     gtk_window_present(GTK_WINDOW(dialog));
+    if (names) {
+        // The keyboard scrolls it. Only now: else it would start here, and not at "Cancel"
+        gtk_widget_set_focusable(names, true);
+    }
 }
 
 void PluginDialogEntry::show(const PluginCommandsInfo& commands) {
