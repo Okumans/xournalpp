@@ -801,7 +801,7 @@ int runScriptCall(lua_State* L) {
     try {
         lua_pushvalue(L, 1);
         const int nargs = how.arguments ? how.arguments(L) : 0;
-        lua_call(L, nargs, 1);
+        lua_call(L, nargs, how.results);
         if (how.result) {
             how.result(L);
         }
@@ -844,9 +844,12 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     const bool wasReadOnly = std::exchange(readOnly, readOnly || how.readOnly);
     const bool wasChecking = std::exchange(checking, checking || how.kind == PluginCall::CHECK);
     const bool forTool = how.kind == PluginCall::GESTURE;
+    const bool forArea = how.kind == PluginCall::DRAW;
+    drawingCalls += forArea;
     toolCalls += forTool;
     const bool ok = runProtected(2, true, notWhileBlocked && !how.readOnly, how.error);
     toolCalls -= forTool;
+    drawingCalls -= forArea;
     readOnly = wasReadOnly;
     checking = wasChecking;
     return ok;

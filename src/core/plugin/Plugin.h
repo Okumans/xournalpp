@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>  // for any_of, find_if
+#include <atomic>     // for atomic
 #include <cstddef>    // for size_t
 #include <deque>      // for deque
 #include <functional>
@@ -43,6 +44,7 @@
 
 #include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
+#include "model/Font.h"  // for XojFont
 #include "ScriptProcess.h"  // for ScriptProcess
 #include "filesystem.h"     // for path
 
@@ -101,6 +103,7 @@ enum class PluginCall {
     SETUP,            ///< While the application starts: initUi()
     GESTURE,          ///< A function of a tool of the plugin: the user has pressed on the page
     CHECK,            ///< The `check` of a field
+    DRAW,             ///< The `draw` of a drawing area, before a frame
 };
 
 /// A call with arguments of its own, whose result is read
@@ -114,6 +117,8 @@ struct ScriptCall {
     std::optional<ScriptClock::Clock::duration> limit{};
     /// The function may read and draw, and change nothing
     bool readOnly = false;
+    /// How many values `result` gets, on top of the stack
+    int results = 1;
     /// If set, gets the message of a failure, which is not shown
     std::string* error = nullptr;
 };
@@ -405,6 +410,18 @@ public:
 
     /// Whether the running function may only read and draw
     bool isReadOnly() const { return readOnly; }
+    /// Whether the `draw` of a drawing area runs: then only what a function registered for it does can be called
+    bool isDrawing() const { return drawingCalls > 0; }
+    /// The font of the area which is drawn, which a text without one has
+    const std::optional<XojFont>& getDrawingFont() const { return drawingFont; }
+    /// @return what was there
+    std::optional<XojFont> setDrawingFont(std::optional<XojFont> font) {
+        return std::exchange(drawingFont, std::move(font));
+    }
+    /// The bytes of the textures of all drawing areas of the plugin
+    const std::shared_ptr<std::atomic<size_t>>& getTextureBytes() const { return textureBytes; }
+    /// Whether a function which nobody asked for can be called now: no job, gesture or other call of the script
+    bool isFreeForCallbacks() const;
     /// Whether a field is being checked: then nothing may change the panel, which would ask the check again
     bool isChecking() const { return checking; }
 
@@ -437,8 +454,6 @@ private:
     bool runProtected(int nargs, bool report = true, bool userAsked = false, std::string* error = nullptr);
     void pushFunction(const PluginCallback& fnc, int& nargs);
     void deliverEvent(int handler, xoj::events::Event event, const xoj::events::ChangeSet& set);
-    /// Whether a function which nobody asked for can be called now: no job, gesture or other call of the script
-    bool isFreeForCallbacks() const;
     /// Runs `fn` from the main loop when that may be so again. `source` is what is waited with, if with any
     void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
     void fireTimer(int timer);
@@ -465,6 +480,9 @@ private:
     std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
     std::unique_ptr<xoj::plugin::ScriptDocument> document;
     ScriptClock clock;               ///< Before `lua`, which uses it until it is closed
+    int drawingCalls = 0;            ///< See isDrawing()
+    std::optional<XojFont> drawingFont;
+    const std::shared_ptr<std::atomic<size_t>> textureBytes = std::make_shared<std::atomic<size_t>>(0);
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
     struct PostponedCall {
         PluginCallback callback;

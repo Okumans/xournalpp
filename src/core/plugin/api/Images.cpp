@@ -152,7 +152,9 @@ const ScriptImage* toImage(lua_State* L, int index) {
     return static_cast<const ScriptImage*>(luaL_testudata(L, index, METATABLE));
 }
 
-const ApiReg imageFunctions[] = {{"image", applib_image}, {nullptr, nullptr}};
+const ApiReg imageFunctions[] = {{"image", applib_image, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES,
+                                  xoj::plugin::api::IN_DRAW},
+                                 {nullptr, nullptr}};
 
 }  // namespace xoj::plugin::api
 

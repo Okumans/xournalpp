@@ -267,10 +267,10 @@ static int applib_settingsNames(lua_State* L) {
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::settingsFunctions[] = {
         {"add", applib_settingsAdd, xoj::plugin::Permission::NONE, xoj::plugin::api::NOT_DRAWING},
-        {"get", applib_settingsGet},
+        {"get", applib_settingsGet, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
         {"set", applib_settingsSet},
         {"remove", applib_settingsRemove},
-        {"names", applib_settingsNames},
+        {"names", applib_settingsNames, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
         {nullptr, nullptr}};
 
 const xoj::plugin::api::ApiReg xoj::plugin::api::settingsGroupMethods[] = {

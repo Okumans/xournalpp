@@ -74,7 +74,8 @@ int applib_missing(lua_State* L) {
 void addFunctions(lua_State* L, const char* prefix, const xoj::plugin::api::ApiReg* functions) {
     for (const xoj::plugin::api::ApiReg* entry = functions; entry->name; ++entry) {
         const std::string qualified = std::string(prefix) + entry->name + "()";
-        pushGuarded(L, entry->func, entry->permission, qualified.c_str(), static_cast<int>(entry->inEdit));
+        pushGuarded(L, entry->func, entry->permission, qualified.c_str(), static_cast<int>(entry->inEdit),
+                    static_cast<int>(entry->inDraw));
         lua_setfield(L, -2, entry->name);
     }
 }

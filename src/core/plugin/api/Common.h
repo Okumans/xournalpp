@@ -61,6 +61,10 @@ inline int applib_guarded(lua_State* L) {
         const char* what = lua_tostring(L, lua_upvalueindex(3));
         xoj::plugin::requirePermission(L, required, what ? what : "this function");
     }
+    // ApiReg::InDraw, before the others: it says more
+    if (lua_tointeger(L, lua_upvalueindex(5)) == 0 && Plugin::getPluginFromLua(L)->isDrawing()) {
+        return luaL_error(L, "%s cannot be used while a drawing is drawn", lua_tostring(L, lua_upvalueindex(3)));
+    }
     // ApiReg::InEdit
     if (const auto when = lua_tointeger(L, lua_upvalueindex(4)); when != 1) {
         const auto* document = xoj::plugin::ScriptDocument::of(L);
@@ -89,12 +93,13 @@ inline int applib_guarded(lua_State* L) {
 
 inline void pushGuarded(lua_State* L, lua_CFunction function,
                         xoj::plugin::Permission permission = xoj::plugin::Permission::NONE,
-                        const char* qualifiedName = nullptr, int inEdit = 1) {
+                        const char* qualifiedName = nullptr, int inEdit = 1, int inDraw = 1) {
     lua_pushcfunction(L, function);
     lua_pushinteger(L, static_cast<lua_Integer>(permission));
     lua_pushstring(L, qualifiedName ? qualifiedName : "this function");
     lua_pushinteger(L, inEdit);
-    lua_pushcclosure(L, applib_guarded, 4);
+    lua_pushinteger(L, inDraw);
+    lua_pushcclosure(L, applib_guarded, 5);
 }
 
 inline int luaLErrorAfterUnlock(lua_State* L, std::shared_lock<Document>& lock, const std::string& message) {

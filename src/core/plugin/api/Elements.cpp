@@ -1752,11 +1752,11 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::elementsFunctions[] = {
         {"addLinks", applib_addLinks, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
         {"addToSelection", applib_addToSelection, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
         {"clearSelection", applib_clearSelection, xoj::plugin::Permission::EDIT, xoj::plugin::api::NOT_IN_EDIT},
-        {"getStrokes", applib_getStrokes},
-        {"getElementCount", applib_getElementCount},
-        {"getImages", applib_getImages},
-        {"getTexts", applib_getTexts},
-        {"getLinks", applib_getLinks},
+        {"getStrokes", applib_getStrokes, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getElementCount", applib_getElementCount, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getImages", applib_getImages, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getTexts", applib_getTexts, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
+        {"getLinks", applib_getLinks, xoj::plugin::Permission::NONE, xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},
         {nullptr, nullptr}};
 
 #endif
