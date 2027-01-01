@@ -250,6 +250,19 @@ TEST_F(DocumentOpenerTest, whoHearsOfTheEndOfAnOpeningMayBeginAnother) {
     EXPECT_TRUE(third.empty());
     finish(150);
     EXPECT_EQ(third, std::vector{true});
+
+    // Also if it has to wait, and the one between would take its place
+    second.clear();
+    third.clear();
+    opener->openFile(write("one.md"), [&](bool) { opener->openFile(write("three.md"), hearInto(third)); });
+    blocked = true;
+    opener->openFile(write("two.md"), hearInto(second));
+    blocked = false;
+    closer->runWaitingCloses();
+    pump();
+    EXPECT_EQ(second, std::vector{false});
+    EXPECT_TRUE(third.empty());
+    EXPECT_EQ(opener->getImportedFile(), dir / "three.md");
 }
 
 TEST_F(DocumentOpenerTest, aFormatWhichGoesIsCancelledOnce) {
@@ -290,6 +303,23 @@ TEST_F(DocumentOpenerTest, theAnswerToAQuestionWhichWasTakenAwayMeansNothing) {
     EXPECT_EQ(first, std::vector{false});
     EXPECT_TRUE(second.empty());
     EXPECT_TRUE(dialogs.asked[1]->isOpen);
+}
+
+/// The job is done, but what waited for it has not begun yet
+TEST_F(DocumentOpenerTest, aCloseWhichIsOvertakenAfterItsJobDoesNotGoOn) {
+    change();
+    std::vector<bool> first, second;
+    blocked = true;
+    closer->close(hearInto(first));
+    blocked = false;
+    closer->runWaitingCloses();
+    closer->close(hearInto(second));
+    pump();
+    EXPECT_EQ(first, std::vector{false});
+    EXPECT_TRUE(second.empty());
+    ASSERT_EQ(dialogs.asked.size(), 1U);
+    dialogs.answer(0, DISCARD);
+    EXPECT_EQ(second, std::vector{true});
 }
 
 /// Jobs may end one right after the other

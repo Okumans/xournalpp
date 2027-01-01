@@ -1320,6 +1320,35 @@ TEST_F(RestoreMeetsOthers, workIsOfferedOnceTheFileOfTheStartIsThere) {
     expectOnly(RESTORE_QUESTION);
 }
 
+/// It is asked about without looking for autosaves first
+TEST_F(RestoreMeetsOthers, theEmergencySaveIsOfferedOnceTheFileOfTheStartIsThere) {
+    writeNotebook(emergency, 2);
+    const auto result = open(dir / "new.xoj");
+    control->getWorkRecovery().offerAll();
+    runMainLoop(200);
+    expectOnly("File version mismatch");
+    control->getDocumentOpener().cancelImport();
+    EXPECT_EQ(*result, false);
+    expectOnly("Recovery file detected");
+}
+
+TEST_F(SlowImport, atTheStartAnOvertakenFileDoesNotMakeANotebook) {
+    writeNotebook(dir / "two.xopp", 2);
+    control->getDocumentCloser().closeDocument();
+    control->block("a job");
+    const auto first = makeResult();
+    const auto second = makeResult();
+    auto& opener = control->getDocumentOpener();
+    opener.openFileWithoutSavingTheCurrentDocument(file, false, -1, into(first));
+    opener.openFileWithoutSavingTheCurrentDocument(dir / "two.xopp", false, -1, into(second));
+    runMainLoop();
+    EXPECT_EQ(*first, false);
+    EXPECT_EQ(pageCount(), 0U) << "the job holds the document";
+    control->unblock("a job");
+    EXPECT_TRUE(waitFor([&] { return *second == true; }));
+    EXPECT_EQ(openFile(), dir / "two.xopp");
+}
+
 /// The autosaves are looked for in a thread
 TEST_F(RestoreMeetsOthers, workWhichIsFoundDuringAnOpeningIsOfferedAfterIt) {
     writeNotebook(dir / ".left.autosave.xopp", 2);
@@ -1338,11 +1367,14 @@ TEST_F(RestoreMeetsOthers, restoringTakesThePlaceOfAnImport) {
     leaveBehind("left");
     control->getWorkRecovery().offerAll();
     expectOnly(RESTORE_QUESTION);
+    draw();
     const auto result = open(file);
     ASSERT_TRUE(format->isReading());
     answer(question(RESTORE_QUESTION), RESTORE);
     EXPECT_EQ(*result, false);
-    EXPECT_FALSE(format->isReading());
+    EXPECT_FALSE(format->isReading()) << "its end would take the next question away";
+    expectOnly("not saved yet");
+    answer(question("not saved yet"), DISCARD);
     EXPECT_EQ(pageCount(), 2U);
     EXPECT_EQ(openFile(), dir / "left.xopp");
 }
