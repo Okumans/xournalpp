@@ -12,9 +12,11 @@
 #include <condition_variable>
 #include <cstdint>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -142,36 +144,54 @@ protected:
     std::shared_ptr<Gate> gate;
 
     /// How many nodes of the kind the area puts on the screen
-    int nodes(GskRenderNodeType kind) const {
+    int nodes(GskRenderNodeType kind) const { return static_cast<int>(renderNodes(kind).size()); }
+    std::set<std::string> textColors() const {
+        std::set<std::string> colors;
+        for (const std::string& color: renderNodes(GSK_TEXT_NODE)) {
+            colors.insert(color);
+        }
+        return colors;
+    }
+    /// One entry for each node of the kind: its color if it is a text
+    std::vector<std::string> renderNodes(GskRenderNodeType kind) const {
+        std::vector<std::string> found;
         GtkSnapshot* snapshot = gtk_snapshot_new();
         GtkWidget* w = drawing();
         GTK_WIDGET_GET_CLASS(w)->snapshot(w, snapshot);
         GskRenderNode* root = gtk_snapshot_free_to_node(snapshot);
-        if (!root) {
-            return 0;
+        if (root) {
+            walk(root, kind, found);
+            gsk_render_node_unref(root);
         }
-        const int n = countNodes(root, kind);
-        gsk_render_node_unref(root);
-        return n;
+        return found;
     }
-    static int countNodes(GskRenderNode* node, GskRenderNodeType kind) {
-        int n = gsk_render_node_get_node_type(node) == kind;
+    static void walk(GskRenderNode* node, GskRenderNodeType kind, std::vector<std::string>& found) {
+        if (gsk_render_node_get_node_type(node) == kind) {
+            std::string color;
+            if (kind == GSK_TEXT_NODE) {
+                G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+                char* name = gdk_rgba_to_string(gsk_text_node_get_color(node));
+                G_GNUC_END_IGNORE_DEPRECATIONS
+                color = name;
+                g_free(name);
+            }
+            found.push_back(color);
+        }
         switch (gsk_render_node_get_node_type(node)) {
             case GSK_CONTAINER_NODE:
                 for (guint i = 0; i < gsk_container_node_get_n_children(node); ++i) {
-                    n += countNodes(gsk_container_node_get_child(node, i), kind);
+                    walk(gsk_container_node_get_child(node, i), kind, found);
                 }
                 break;
             case GSK_TRANSFORM_NODE:
-                n += countNodes(gsk_transform_node_get_child(node), kind);
+                walk(gsk_transform_node_get_child(node), kind, found);
                 break;
             case GSK_CLIP_NODE:
-                n += countNodes(gsk_clip_node_get_child(node), kind);
+                walk(gsk_clip_node_get_child(node), kind, found);
                 break;
             default:
                 break;
         }
-        return n;
     }
     gint64 frame() const {
         return gdk_frame_clock_get_frame_counter(gtk_widget_get_frame_clock(GTK_WIDGET(gtkWindow())));
@@ -665,9 +685,11 @@ TEST_F(PluginDrawing, drawsAtMostOnceAFrame) {
     pause();
     const size_t before = calls();
     const gint64 from = frame();
-    for (int i = 0; i < 2000; ++i) {
+    // Far more often than there are frames
+    for (const gint64 end = g_get_monotonic_time() + G_USEC_PER_SEC / 2; g_get_monotonic_time() < end;) {
         control->getCommands().run("calltest.again");
         g_main_context_iteration(nullptr, false);
+        g_usleep(500);
     }
     const size_t drawn = calls() - before;
     const auto frames = static_cast<size_t>(frame() - from);
@@ -722,12 +744,17 @@ TEST_F(PluginDrawing, theSameErrorIsWrittenToTheLogOnce) {
 }
 
 TEST_F(PluginDrawing, anErrorHasATitleAndALowAreaOneLine) {
-    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = function() error('bad') end}");
+    startDrawing("{kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = bad}",
+                 "function bad() error('bad') end\n"
+                 "panel:setContent{ {kind = 'drawing', id = 'g', label = 'Graph', height = 100, draw = bad} }\n"
+                 "xoj.commands.add{id = 'low', label = 'Low', run = function() panel:setContent{\n"
+                 "  {kind = 'drawing', id = 'g', label = 'Graph', height = 20, draw = bad} } end}");
     ASSERT_TRUE(xoj::test::waitFor([&]() { return !error().empty(); }, 5));
-    EXPECT_EQ(nodes(GSK_TEXT_NODE), 2) << "title and reason";
-    gtk_widget_set_size_request(drawing(), -1, 20);
-    gtk_widget_set_vexpand(drawing(), false);
-    gtk_widget_set_valign(drawing(), GTK_ALIGN_START);
+    // The title in the color of text, the reason dimmed
+    EXPECT_EQ(textColors().size(), 2U);
+    run("low");
+    pause();
+    EXPECT_EQ(nodes(GSK_TEXT_NODE), 1);
     EXPECT_NE(gtk_widget_get_tooltip_text(drawing()), nullptr);
 }
 
@@ -802,6 +829,9 @@ TEST_F(PluginDrawing, whichFunctionsDrawCanCall) {
                  "", "permissions=files,edit,processes\n");
     ASSERT_TRUE(xoj::test::waitFor([&]() { return !output().empty() && output().back() == "end"; }, 5)) << error();
     const Lines WANTED = {"end"};
+    for (const auto& line: output()) {
+        std::cout << "ALLOWED " << line << std::endl;
+    }
     EXPECT_EQ(output(), WANTED);
 }
 
