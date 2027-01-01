@@ -59,11 +59,6 @@ namespace Util {
 [[nodiscard]] bool hasPdfFileExt(const fs::path& path);
 
 /**
- * @return true if this file has a png extension
- */
-[[nodiscard]] bool hasPngFileExt(const fs::path& path);
-
-/**
  * Check if a path is absolute.
  *
  * Use this over fs::path::is_absolute to avoid a bug in libstdc++

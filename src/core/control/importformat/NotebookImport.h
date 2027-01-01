@@ -38,6 +38,7 @@ private:
     struct Question {
         ImportDone done;
         ImportedNotebook notebook;
+        std::function<void()> close;
     };
 
     void read(const fs::path& file, const std::optional<fs::path>& restoredDocument, ImportDone done);

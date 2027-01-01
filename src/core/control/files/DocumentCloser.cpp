@@ -57,6 +57,11 @@ void DocumentCloser::close(std::function<void(bool)> callback, const bool allowD
         return;
     }
 
+    if (!withdrawQuestion()) {
+        callback(false);
+        return;
+    }
+
     host.endEditing();
 
     host.leaveDocument();
@@ -76,47 +81,70 @@ void DocumentCloser::close(std::function<void(bool)> callback, const bool allowD
         if (allowCancel) {
             buttons.emplace_back(_("Cancel"), CANCEL);
         }
-        dialogs->ask(message, std::string(), std::move(buttons),
-                     aliveFlag.bind([self = this, saveAs, allowDestroy, allowCancel,
-                                     callback = std::move(callback)](int response) {
-                         auto execAfter = [allowDestroy, self, cb = callback](bool saved) {
-                             if (saved && allowDestroy) {
-                                 self->closeDocument();
-                             }
-                             cb(saved);
-                         };
-                         if (response == SAVE) {
-                             auto afterSave = [self, allowDestroy, allowCancel, cb = callback,
-                                               execAfter = std::move(execAfter)](bool saved) {
-                                 // The canvas is not blocked while the file is written: finish what was
-                                 // started meanwhile
-                                 self->host.endEditing();
-                                 if (saved && self->undoRedo->isChanged()) {
-                                     // Closing now would lose what was drawn or undone meanwhile, so ask
-                                     // again
-                                     self->close(cb, allowDestroy, allowCancel);
-                                     return;
-                                 }
-                                 execAfter(saved);
-                             };
-                             if (saveAs) {
-                                 self->saver->saveAs(std::move(afterSave));
-                             } else {
-                                 self->saver->save(std::move(afterSave));
-                             }
-                             return;
-                         }
-                         bool safeToClose = response == DISCARD;
-                         self->autosave->setRestoredWorkDiscarded(safeToClose);
-                         execAfter(safeToClose);
-                     }),
-                     SAVE);
+        const auto asked = std::make_shared<Question>(Question{callback, [] {}, allowCancel});
+        this->question = asked;
+        asked->close = dialogs->askUntilClosed(
+                message, std::string(), std::move(buttons),
+                aliveFlag.bind([self = this, saveAs, allowDestroy, allowCancel, asked, contentId = doc->getContentId(),
+                                callback = std::move(callback)](int response) {
+                    if (self->question != asked) {
+                        return;  // Withdrawn
+                    }
+                    self->question.reset();
+                    if ((response == SAVE || response == DISCARD) && self->doc->getContentId() != contentId) {
+                        // It was about a document which is gone. This one has a right to a question of its own
+                        self->close(callback, allowDestroy, allowCancel);
+                        return;
+                    }
+                    auto execAfter = [allowDestroy, self, cb = callback](bool saved) {
+                        if (saved && allowDestroy) {
+                            self->closeDocument();
+                        }
+                        cb(saved);
+                    };
+                    if (response == SAVE) {
+                        auto afterSave = [self, allowDestroy, allowCancel, contentId, cb = callback,
+                                          execAfter = std::move(execAfter)](bool saved) {
+                            // The canvas is not blocked while the file is written: finish what was
+                            // started meanwhile
+                            self->host.endEditing();
+                            if (saved && (self->undoRedo->isChanged() || self->doc->getContentId() != contentId)) {
+                                // Closing now would lose what was drawn or undone meanwhile, so ask
+                                // again
+                                self->close(cb, allowDestroy, allowCancel);
+                                return;
+                            }
+                            execAfter(saved);
+                        };
+                        if (saveAs) {
+                            self->saver->saveAs(std::move(afterSave));
+                        } else {
+                            self->saver->save(std::move(afterSave));
+                        }
+                        return;
+                    }
+                    bool safeToClose = response == DISCARD;
+                    self->autosave->setRestoredWorkDiscarded(safeToClose);
+                    execAfter(safeToClose);
+                }),
+                SAVE);
     } else {
         if (allowDestroy) {
             this->closeDocument();
         }
         callback(true);
     }
+}
+
+auto DocumentCloser::withdrawQuestion() -> bool {
+    if (this->question && !this->question->allowCancel) {
+        return false;
+    }
+    if (const auto asked = std::exchange(this->question, nullptr)) {
+        aliveFlag.post([callback = asked->callback] { callback(false); });
+        asked->close();
+    }
+    return true;
 }
 
 void DocumentCloser::closeDocument() {

@@ -7,11 +7,14 @@
  * file which cannot be read costs no question, and whatever goes wrong or is cancelled leaves the open notebook as it
  * is.
  *
+ * One file at a time is on its way: the newest one which was asked for. What was asked for before gets false.
+ *
  * @license GNU GPLv2 or later
  */
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,7 +25,6 @@
 
 #include "filesystem.h"  // for path
 
-class Document;
 class DocumentCloser;
 class DocumentReplacer;
 class FileDialogs;
@@ -45,7 +47,7 @@ public:
     };
 
     /// @param notebooks one of the formats: for restored work, and for files whose name has no extension
-    DocumentOpener(const xoj::importing::ImportFormatRegistry& formats,
+    DocumentOpener(xoj::importing::ImportFormatRegistry& formats,
                    std::shared_ptr<xoj::importing::NotebookImport> notebooks, DocumentCloser& closer,
                    DocumentReplacer& replacer, FileDialogs& dialogs, Host host);
     ~DocumentOpener();
@@ -88,8 +90,8 @@ public:
      */
     void openRestoredWork(fs::path filepath, fs::path document, std::function<void(bool)> callback);
 
-    /// What is being read takes too long, or something else has come: the open notebook stays. Nothing happens if
-    /// nothing is being read.
+    /// The file on its way is not wanted any more, whether it is read, waits for a job or for an answer: the open
+    /// notebook stays. Nothing happens if there is none.
     void cancelImport();
     /// The file which is being read. Empty: none
     fs::path getImportedFile() const;
@@ -102,10 +104,19 @@ public:
     void showUnknownExtension(const fs::path& filepath);
 
 private:
+    /// Tells whether a file was written since
+    struct Stamp {
+        fs::file_time_type time;
+        uintmax_t size;
+        bool operator==(const Stamp&) const = default;
+
+        static std::optional<Stamp> of(const fs::path& file);
+    };
+
     /// A file on its way to the window
     struct Opening {
-        fs::path file;  ///< As asked for
-        std::function<void(bool)> callback;
+        fs::path file;                       ///< As asked for
+        std::function<void(bool)> callback;  ///< Empty once it was called
         int scrollToPage = -1;
         bool inPlaceOfItsNotebook = false;  ///< Opens a PDF also if there is a notebook beside it
         bool askAboutChanges = true;
@@ -116,10 +127,24 @@ private:
         fs::path read;                                         ///< `file`, or the notebook beside it
         /// Of an emergency save or an autosave: the path of the document it was made of
         std::optional<fs::path> restoredDocument;
+
+        uint64_t readNumber = 0;              ///< Of the reading which goes on. 0: none
+        std::optional<Stamp> stamp;           ///< Of `read`, when reading began
+        std::function<void()> closeQuestion;  ///< About the format, while it is open
+        bool isAskingAboutChanges = false;    ///< In the DocumentCloser
     };
 
-    /// When no job holds the document
-    void openWhenFree(std::shared_ptr<Opening> opening);
+    /// The last one is dropped for this one. @return false if yet another one has come
+    bool overtake(const std::shared_ptr<Opening>& opening);
+    /// Ends reading and the question about the format
+    static void stop(Opening& opening);
+    /// stop(), closes "Save?", and tells the one who asked for the file
+    void drop(Opening& opening);
+
+    void begin(const std::shared_ptr<Opening>& opening);
+    /// When no job holds the document, unless the opening was dropped by then
+    void whenFree(const std::shared_ptr<Opening>& opening, std::function<void()> next);
+    void openWhenFree(const std::shared_ptr<Opening>& opening);
     /// Decides who reads the file
     void open(const std::shared_ptr<Opening>& opening);
     void askForFormat(const std::shared_ptr<Opening>& opening,
@@ -127,15 +152,15 @@ private:
     void read(const std::shared_ptr<Opening>& opening);
     /// Something has to come first: a question, or the end of a long import
     void showWhileWaiting(Opening& opening);
-    void finishReading(const std::shared_ptr<Opening>& opening, xoj::importing::ImportResult result);
+    void finishReading(const std::shared_ptr<Opening>& opening, uint64_t number, xoj::importing::ImportResult result);
     void closeAndReplace(const std::shared_ptr<Opening>& opening, xoj::importing::ImportedNotebook notebook);
     void replace(const std::shared_ptr<Opening>& opening, xoj::importing::ImportedNotebook notebook);
     void finish(const std::shared_ptr<Opening>& opening, bool opened);
 
     /// The notebook beside the file, if that is what is opened
     fs::path getFileToRead(const Opening& opening) const;
-    /// Something was saved since the file was read, perhaps this very file
-    bool isOutdated(const Opening& opening, const Document& doc) const;
+    /// What was read is not what would be read now: the file has changed or is gone, or there is a notebook beside it
+    bool isOutdated(const Opening& opening) const;
     void showFailure(const Opening& opening, const xoj::importing::ImportFailure& failure);
     void replaceByNewDocument();
 
@@ -145,7 +170,8 @@ private:
     DocumentReplacer* replacer;
     FileDialogs* dialogs;
     Host host;
-    /// Is being read
-    std::shared_ptr<Opening> reading;
+    /// The one on its way
+    std::shared_ptr<Opening> current;
+    uint64_t lastReadNumber = 0;
     xoj::util::AliveFlag aliveFlag;
 };

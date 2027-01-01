@@ -8,10 +8,12 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "util/Registration.h"    // for Registration
@@ -30,9 +32,13 @@ public:
     /**
      * Two formats may have the same extension: the user is asked then.
      * @return takes the format away again, and cancels what it is reading
-     * @throws std::invalid_argument saying what is wrong with the id or the extensions
+     * @throws std::invalid_argument saying what is wrong with the id, the name or the extensions. Which letters an id
+     * may have is not asked here: it may have the name of a folder in it
      */
     [[nodiscard]] xoj::util::Registration add(std::shared_ptr<ImportFormat> format);
+
+    /// Hears of each format which was taken away, after it was cancelled
+    void setRemovalHandler(std::function<void(const ImportFormat&)> handler) { onRemoved = std::move(handler); }
 
     const std::vector<std::shared_ptr<ImportFormat>>& getFormats() const { return formats; }
     /// nullptr if there is no format with this id
@@ -53,6 +59,7 @@ private:
 
     std::vector<std::shared_ptr<ImportFormat>> formats;
     std::set<std::string> builtinExtensions;
+    std::function<void(const ImportFormat&)> onRemoved;
     xoj::util::AliveFlag aliveFlag;
 };
 

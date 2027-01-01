@@ -55,6 +55,7 @@ namespace {
 constexpr const char* SAVE = "1";
 constexpr const char* DISCARD = "2";
 constexpr const char* CANCEL = "3";
+constexpr const char* LATER = "-6";  // GTK_RESPONSE_CANCEL
 
 std::vector<GtkWindow*> shownWindows(GType type) {
     std::vector<GtkWindow*> found;
@@ -746,9 +747,8 @@ TEST_F(FileQuestionsGtk, whatWasDrawnDuringTheQuestionAboutTheVersionIsAskedAbou
             {"restored", [&](auto& o, auto cb) { o.openRestoredWork(dir / "new.xoj", {}, cb); }},
             {"asked for", [&](auto& o, auto cb) { o.openFile(dir / "new.xoj", cb); }},
             {"by force", [&](auto& o, auto cb) { o.openFile(dir / "new.xoj", cb, -1, true); }},
-            {"at the start", [&](auto& o, auto cb) {
-                 o.openFileWithoutSavingTheCurrentDocument(dir / "new.xoj", false, -1, cb);
-             }}};
+            {"at the start",
+             [&](auto& o, auto cb) { o.openFileWithoutSavingTheCurrentDocument(dir / "new.xoj", false, -1, cb); }}};
     for (const auto& [name, openIt]: ways) {
         SCOPED_TRACE(name);
         control->getDocumentOpener().openFileWithoutSavingTheCurrentDocument({}, false, -1, [](bool) {});
@@ -839,12 +839,15 @@ TEST_F(FileQuestionsGtk, aFileOfTheCacheIsNotOpened) {
 TEST_F(FileQuestionsGtk, anAutosaveIsOfferedWhenItsNotebookIsOpened) {
     writeNotebook(dir / "left.xopp", 1);
     writeNotebook(dir / ".left.autosave.xopp", 2);
-    fs::last_write_time(dir / ".left.autosave.xopp",
-                        fs::last_write_time(dir / "left.xopp") + std::chrono::seconds(10));
+    fs::last_write_time(dir / ".left.autosave.xopp", fs::last_write_time(dir / "left.xopp") + std::chrono::seconds(10));
     {  // Its lock is free afterwards, as after a program which was killed
         AutosaveRecord record(Util::getStateSubfolder("autosaves"));
         ASSERT_TRUE(record.write({dir / ".left.autosave.xopp", dir / "left.xopp"}));
     }
+    fs::remove(Util::getConfigFile("emergencysave.xopp"));
+    control->getWorkRecovery().offerAll();  // As the start does
+    ASSERT_TRUE(waitFor([] { return question("Restore autosaved work?") != nullptr; }));
+    answer(question("Restore autosaved work?"), LATER);
     const auto result = makeResult();
     control->getDocumentOpener().openFile(dir / "left.xopp", into(result));
     EXPECT_EQ(*result, true);

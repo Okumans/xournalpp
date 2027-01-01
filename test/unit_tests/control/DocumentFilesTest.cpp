@@ -53,6 +53,16 @@ public:
         }
         questions.push_back({question, std::move(labels), std::move(callback)});
     }
+    std::function<void()> askUntilClosed(const std::string& question, const std::string& details,
+                                         const std::vector<XojMsgBox::Button>& buttons,
+                                         xoj::util::move_only_function<void(int)> callback,
+                                         int defaultResponse) override {
+        ask(question, details, buttons, std::move(callback), defaultResponse);
+        return [this, n = ++lastNumber] {
+            closed.push_back(n);
+            questions.clear();
+        };
+    }
     void showError(const std::string& message) override { errors.push_back(message); }
     void showMarkup(const std::string& message, GtkMessageType) override { errors.push_back(message); }
     void chooseFileToOpen(const std::vector<xoj::importing::ImportFileType>&, std::function<void(fs::path)>) override {}
@@ -71,6 +81,8 @@ public:
     }
 
     std::vector<Question> questions;
+    int lastNumber = 0;
+    std::vector<int> closed;  ///< The questions which the program took away
     std::vector<std::string> errors;
     fs::path suggested;
     xoj::util::move_only_function<void(std::optional<fs::path>)> chooser;
@@ -209,6 +221,66 @@ TEST_F(DocumentFilesTest, savingBeforeClosingAsksAgainIfSomethingChangedMeanwhil
     finishJob(true);
     EXPECT_EQ(closed, true);
     EXPECT_EQ(doc.getPageCount(), 0U);
+}
+
+TEST_F(DocumentFilesTest, aNewerCloseTakesTheQuestionOfTheOlderOne) {
+    change();
+    std::optional<bool> first;
+    closer->close([&first](bool ok) { first = ok; }, true);
+    close();
+    EXPECT_EQ(dialogs.closed, std::vector{1});
+    ASSERT_EQ(dialogs.questions.size(), 1U);
+    EXPECT_FALSE(first) << "only from the main loop: the newer one is not done yet";
+    pump();
+    EXPECT_EQ(first, false);
+    EXPECT_FALSE(closed);
+    dialogs.answer(DISCARD);
+    EXPECT_EQ(closed, true);
+
+    // The system does not wait for this one
+    doc.addPage(xoj::test::writeTo(doc), std::make_shared<XojPage>(100, 100));
+    change();
+    first.reset();
+    closer->close([&first](bool ok) { first = ok; }, true, false);
+    close();
+    EXPECT_EQ(closed, false);
+    EXPECT_EQ(dialogs.questions.size(), 1U);
+    EXPECT_FALSE(closer->withdrawQuestion());
+    dialogs.answer(DISCARD);
+    EXPECT_EQ(first, true);
+}
+
+TEST_F(DocumentFilesTest, anAnswerCountsOnlyForTheDocumentItWasAskedAbout) {
+    const auto replaceDocument = [this] {
+        Document other(&handler);
+        other.addPage(xoj::test::writeTo(other), std::make_shared<XojPage>(300, 300));
+        doc = std::move(other);
+    };
+    for (const int response: {SAVE, DISCARD}) {
+        doc.setFilepath({});
+        change();
+        close();
+        EXPECT_EQ(dialogs.questions.front().labels.front(), "Save As...");
+        replaceDocument();
+        std::ofstream(dir / "other.xopp") << "old";
+        doc.setFilepath(dir / "other.xopp");
+        dialogs.answer(response);
+        EXPECT_FALSE(closed);
+        EXPECT_TRUE(jobs.empty());
+        EXPECT_FALSE(dialogs.chooser);
+        ASSERT_EQ(dialogs.questions.size(), 1U);
+        EXPECT_EQ(dialogs.questions.front().labels.front(), "Save") << "it has a file";
+        dialogs.answer(CANCEL);
+        EXPECT_EQ(closed, false);
+    }
+
+    // Nothing to ask about the one which is open now
+    close();
+    replaceDocument();
+    undoRedo.clearContents();
+    dialogs.answer(DISCARD);
+    EXPECT_EQ(closed, true);
+    EXPECT_TRUE(dialogs.questions.empty());
 }
 
 TEST_F(DocumentFilesTest, aCloseWaitsForTheBlockingJob) {

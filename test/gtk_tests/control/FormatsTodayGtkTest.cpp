@@ -271,13 +271,13 @@ TEST_F(FormatsToday, aNotebookAmongDroppedFilesIsNotOpened) {
     const size_t elements = elementCount();
     drop({dir / "picture.png", dir / "other.xoj"});
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
-    EXPECT_NE(takeDialog().find("1 file(s) skipped: drop a notebook or a PDF alone"), std::string::npos);
+    EXPECT_NE(takeDialog().find("1 file(s) skipped: a notebook, a PDF or another document"), std::string::npos);
     control->clearSelectionEndText();
     EXPECT_EQ(elementCount(), elements + 1);
 
     drop({dir / "other.xoj", dir / "other.xoj"});
     ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
-    EXPECT_NE(takeDialog().find("2 file(s) skipped: drop a notebook or a PDF alone"), std::string::npos);
+    EXPECT_NE(takeDialog().find("2 file(s) skipped: a notebook, a PDF or another document"), std::string::npos);
     EXPECT_TRUE(control->getDocument()->getReadFrom().empty());
 }
 

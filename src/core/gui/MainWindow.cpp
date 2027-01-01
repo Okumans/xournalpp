@@ -35,7 +35,7 @@
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
 #include "gui/ShortcutSheet.h"                          // for ShortcutSheet
-#include "gui/Toast.h"                                  // for showToast
+#include "gui/Toast.h"                                  // for showToast, showLongToast
 #include "gui/inputdevices/BareKeyShortcuts.h"          // for handleBareKey
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUCHSCREEN
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
@@ -207,8 +207,9 @@ void finishDrop(const std::shared_ptr<DropBatchState>& batch) {
         reasons.push_back(FS(_F("{1} file(s) skipped: not a supported or readable image.") % batch->skippedDamaged));
     }
     if (batch->skippedNotebooks > 0) {
-        reasons.push_back(
-                FS(_F("{1} file(s) skipped: drop a notebook or a PDF alone to open it.") % batch->skippedNotebooks));
+        reasons.push_back(FS(_F("{1} file(s) skipped: a notebook, a PDF or another document is opened only if it is "
+                                "dropped alone.") %
+                             batch->skippedNotebooks));
     }
 
     std::string body;
@@ -926,7 +927,7 @@ auto MainWindow::dropAcceptCallback(GtkDropTarget* /*target*/, GdkDrop* drop, Ma
 auto MainWindow::dropReceivedCallback(GtkDropTarget* /*target*/, const GValue* value, double /*x*/, double /*y*/,
                                       MainWindow* win) -> gboolean {
     if (const auto why = whyNothingCanBeDropped(*win->control); !why.empty()) {
-        xoj::gui::showToast(win->toastOverlay, why, xoj::gui::REFUSAL_SECONDS);
+        xoj::gui::showLongToast(win->toastOverlay, why, xoj::gui::REFUSAL_SECONDS);
         return FALSE;
     }
 

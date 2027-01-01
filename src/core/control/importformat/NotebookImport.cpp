@@ -129,6 +129,7 @@ void NotebookImport::startRestoring(const fs::path& file, const fs::path& docume
 
 void NotebookImport::cancel() {
     if (const auto open = std::exchange(this->question, nullptr)) {
+        open->close();
         open->done(ImportCancelled{});
     }
 }
@@ -152,7 +153,8 @@ void NotebookImport::read(const fs::path& file, const std::optional<fs::path>& r
 
         std::string msg = FS(_F("Error opening file \"{1}\".\n\n"
                                 "<tt>{2}</tt>\n<b>{3}</b>") %
-                             Util::toDisplayName(file) % formatErrorMessages(errorMessages) % e.what());
+                             StringUtils::markup_escape(Util::toDisplayName(file)) %
+                             formatErrorMessages(errorMessages) % StringUtils::markup_escape(e.what()));
         if (restoredDocument) {
             msg += "\n\n" + keepRecoveryCopy(file);
         }
@@ -202,21 +204,23 @@ void NotebookImport::read(const fs::path& file, const std::optional<fs::path>& r
 
     enum { YES = 1, NO };
     const std::vector<XojMsgBox::Button> buttons = {{_("Yes"), YES}, {_("No"), NO}};
-    this->question = std::make_shared<Question>(Question{std::move(done), std::move(notebook)});
-    dialogs->ask(_("File version mismatch"),
-                 _("The file being loaded has a file format version newer than the one currently supported by this "
-                   "version of Xournal++, so it may not load properly. Open anyways?"),
-                 buttons, aliveFlag.bind([this, asked = this->question](int response) {
-                     if (this->question != asked) {
-                         return;  // cancelled meanwhile
-                     }
-                     this->question.reset();
-                     if (response == YES) {
-                         asked->done(std::move(asked->notebook));
-                     } else {
-                         asked->done(ImportCancelled{});
-                     }
-                 }));
+    this->question = std::make_shared<Question>(Question{std::move(done), std::move(notebook), [] {}});
+    const auto asked = this->question;
+    asked->close = dialogs->askUntilClosed(
+            _("File version mismatch"),
+            _("The file being loaded has a file format version newer than the one currently supported by this "
+              "version of Xournal++, so it may not load properly. Open anyways?"),
+            buttons, aliveFlag.bind([this, asked](int response) {
+                if (this->question != asked) {
+                    return;  // cancelled meanwhile
+                }
+                this->question.reset();
+                if (response == YES) {
+                    asked->done(std::move(asked->notebook));
+                } else {
+                    asked->done(ImportCancelled{});
+                }
+            }));
 }
 
 }  // namespace xoj::importing

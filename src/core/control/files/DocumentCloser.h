@@ -9,6 +9,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "util/raii/AliveFlag.h"  // for AliveFlag
@@ -38,7 +39,9 @@ public:
                    FileDialogs& dialogs, Host host);
 
     /**
-     * Close the current document, prompting to save unsaved changes.
+     * Close the current document, prompting to save unsaved changes. There is one question at a time: if an older close
+     * still asks, its question goes, and it gets false from the main loop.
+     * Only a question without "Cancel" stays; then the new close gets false.
      *
      * @param callback Called after trying to close the document, with param true in case of success, false otherwise.
      * @param allowDestroy Whether clicking "Discard" should destroy the current document.
@@ -60,6 +63,10 @@ public:
      */
     void runWhenFree(std::function<void(bool isFree)> callback);
 
+    /// The close which asks is not wanted any more: takes its question away. It gets false from the main loop
+    /// @return false if it has to be answered: it stays
+    bool withdrawQuestion();
+
     /// The blocking jobs are done: does, from the main loop, what was asked for meanwhile
     void runWaitingCloses();
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
@@ -79,6 +86,14 @@ private:
         std::function<void()> cancel;  ///< if the job failed. Empty: it has to be run anyway
     };
     std::vector<Waiting> waiting;
+
+    /// The open question about unsaved changes
+    struct Question {
+        std::function<void(bool)> callback;
+        std::function<void()> close;
+        bool allowCancel;
+    };
+    std::shared_ptr<Question> question;
 
     xoj::util::AliveFlag aliveFlag;
 };

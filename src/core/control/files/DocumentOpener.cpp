@@ -14,7 +14,6 @@
 #include "control/settings/PageTemplateSettings.h"      // for PageTemplateSettings
 #include "control/xojfile/LoadHandler.h"                // for LoadHandler
 #include "model/Document.h"                             // for Document
-#include "util/FileFingerprint.h"                       // for FileFingerprint
 #include "util/PathUtil.h"                              // for toDisplayName, getCacheSubfolder
 #include "util/StringUtils.h"                           // for char_cast
 #include "util/XojMsgBox.h"                             // for XojMsgBox::Button
@@ -32,20 +31,25 @@ using xoj::importing::ImportFormat;
 using xoj::importing::ImportFormatRegistry;
 using xoj::importing::ImportResult;
 
-DocumentOpener::DocumentOpener(const ImportFormatRegistry& formats,
-                               std::shared_ptr<xoj::importing::NotebookImport> notebooks, DocumentCloser& closer,
-                               DocumentReplacer& replacer, FileDialogs& dialogs, Host host):
+DocumentOpener::DocumentOpener(ImportFormatRegistry& formats, std::shared_ptr<xoj::importing::NotebookImport> notebooks,
+                               DocumentCloser& closer, DocumentReplacer& replacer, FileDialogs& dialogs, Host host):
         formats(&formats),
         notebooks(std::move(notebooks)),
         closer(&closer),
         replacer(&replacer),
         dialogs(&dialogs),
-        host(std::move(host)) {}
+        host(std::move(host)) {
+    formats.setRemovalHandler(aliveFlag.bind([this](const ImportFormat& format) {
+        if (this->current && this->current->readNumber != 0 && this->current->reader.get() == &format) {
+            cancelImport();  // The format was cancelled and has not said so
+        }
+    }));
+}
 
 DocumentOpener::~DocumentOpener() {
     // Nobody hears of it any more
-    if (const auto last = std::exchange(this->reading, nullptr)) {
-        last->reader->cancel();
+    if (const auto last = std::exchange(this->current, nullptr)) {
+        stop(*last);
     }
 }
 
@@ -55,13 +59,12 @@ void DocumentOpener::replaceByNewDocument() {
 
 void DocumentOpener::newFile() {
     cancelImport();
-    this->closer->close(
-            [self = this](bool closed) {
-                if (closed) {
-                    self->replaceByNewDocument();
-                }
-            },
-            true);
+    this->closer->close(aliveFlag.bind([this](bool closed) {
+        if (closed) {
+            replaceByNewDocument();
+        }
+    }),
+                        true);
 }
 
 /**
@@ -83,18 +86,21 @@ static auto shouldFileOpen(fs::path const& filepath, FileDialogs& dialogs) -> bo
 void DocumentOpener::askToOpenFile() {
     this->dialogs->chooseFileToOpen(this->formats->getFileTypes(), aliveFlag.bind([this](fs::path path) {
         g_message("%s", (_F("file: {1}") % path.string()).c_str());
-        openWhenFree(std::make_shared<Opening>(Opening{.file = std::move(path), .callback = [](bool) {}}));
+        if (path.empty()) {
+            this->dialogs->showError(
+                    _("This file is not on this computer. Copy it to a folder here, and open the copy."));
+            return;
+        }
+        begin(std::make_shared<Opening>(Opening{.file = std::move(path)}));
     }));
 }
 
 void DocumentOpener::askToAnnotatePdf() {
     this->dialogs->choosePdf(aliveFlag.bind([this](fs::path path, bool) {
         if (!path.empty()) {
-            openWhenFree(
-                    std::make_shared<Opening>(Opening{.file = std::move(path),
-                                                      .callback = [](bool) {},
-                                                      .inPlaceOfItsNotebook = true,
-                                                      .format = this->formats->find(xoj::importing::PdfImport::ID)}));
+            begin(std::make_shared<Opening>(Opening{.file = std::move(path),
+                                                    .inPlaceOfItsNotebook = true,
+                                                    .format = this->formats->find(xoj::importing::PdfImport::ID)}));
         }
     }));
 }
@@ -104,10 +110,10 @@ void DocumentOpener::openFile(fs::path filepath, std::function<void(bool)> callb
         callback(false);
         return;
     }
-    openWhenFree(std::make_shared<Opening>(Opening{.file = std::move(filepath),
-                                                   .callback = std::move(callback),
-                                                   .scrollToPage = scrollToPage,
-                                                   .forceClose = forceOpen}));
+    begin(std::make_shared<Opening>(Opening{.file = std::move(filepath),
+                                            .callback = std::move(callback),
+                                            .scrollToPage = scrollToPage,
+                                            .forceClose = forceOpen}));
 }
 
 void DocumentOpener::openFileWithoutSavingTheCurrentDocument(fs::path filepath, bool attachToDocument, int scrollToPage,
@@ -119,37 +125,80 @@ void DocumentOpener::openFileWithoutSavingTheCurrentDocument(fs::path filepath, 
         callback(true);
         return;
     }
-    open(std::make_shared<Opening>(Opening{.file = std::move(filepath),
-                                           .callback = std::move(callback),
-                                           .scrollToPage = scrollToPage,
-                                           .inPlaceOfItsNotebook = attachToDocument,
-                                           .askAboutChanges = false}));
+    const auto opening = std::make_shared<Opening>(Opening{.file = std::move(filepath),
+                                                           .callback = std::move(callback),
+                                                           .scrollToPage = scrollToPage,
+                                                           .inPlaceOfItsNotebook = attachToDocument,
+                                                           .askAboutChanges = false});
+    if (overtake(opening)) {
+        open(opening);
+    }
 }
 
 void DocumentOpener::openRestoredWork(fs::path filepath, fs::path document, std::function<void(bool)> callback) {
-    cancelImport();
-    read(std::make_shared<Opening>(Opening{.file = filepath,
-                                           .callback = std::move(callback),
-                                           .askAboutChanges = false,
-                                           .format = this->notebooks,
-                                           .reader = this->notebooks,
-                                           .read = filepath,
-                                           .restoredDocument = std::move(document)}));
+    const auto opening = std::make_shared<Opening>(Opening{.file = std::move(filepath),
+                                                           .callback = std::move(callback),
+                                                           .askAboutChanges = false,
+                                                           .format = this->notebooks,
+                                                           .restoredDocument = std::move(document)});
+    if (overtake(opening)) {
+        read(opening);
+    }
 }
 
-void DocumentOpener::openWhenFree(std::shared_ptr<Opening> opening) {
-    // A job may be writing the very file which is to be read
-    this->closer->runWhenFree([this, opening](bool isFree) {
-        if (isFree) {
-            open(opening);
-        } else {
-            opening->callback(false);
+auto DocumentOpener::overtake(const std::shared_ptr<Opening>& opening) -> bool {
+    const auto alive = aliveFlag.token();
+    if (const auto last = std::exchange(this->current, opening)) {
+        drop(*last);
+    }
+    return alive && this->current == opening;  // Who heard of the end of the last one may have opened something else
+}
+
+void DocumentOpener::stop(Opening& opening) {
+    // First, so that whatever the format answers now is too late
+    if (std::exchange(opening.readNumber, 0) != 0) {
+        opening.reader->cancel();
+    }
+    if (const auto close = std::exchange(opening.closeQuestion, nullptr)) {
+        close();
+    }
+}
+
+void DocumentOpener::drop(Opening& opening) {
+    stop(opening);
+    if (std::exchange(opening.isAskingAboutChanges, false)) {
+        this->closer->withdrawQuestion();
+    }
+    if (const auto callback = std::exchange(opening.callback, nullptr)) {
+        callback(false);
+    }
+}
+
+void DocumentOpener::begin(const std::shared_ptr<Opening>& opening) {
+    if (overtake(opening)) {
+        openWhenFree(opening);
+    }
+}
+
+void DocumentOpener::whenFree(const std::shared_ptr<Opening>& opening, std::function<void()> next) {
+    this->closer->runWhenFree(aliveFlag.bind([this, opening, next = std::move(next)](bool isFree) {
+        if (this->current != opening) {
+            return;  // Dropped, and told so
         }
-    });
+        if (isFree) {
+            next();
+        } else {
+            finish(opening, false);
+        }
+    }));
+}
+
+void DocumentOpener::openWhenFree(const std::shared_ptr<Opening>& opening) {
+    // A job may be writing the very file which is to be read
+    whenFree(opening, [this, opening] { open(opening); });
 }
 
 void DocumentOpener::open(const std::shared_ptr<Opening>& opening) {
-    cancelImport();
     host.opening(opening->file);
 
     if (std::error_code err; !fs::exists(opening->file, err)) {
@@ -161,6 +210,9 @@ void DocumentOpener::open(const std::shared_ptr<Opening>& opening) {
         return;
     }
 
+    if (opening->format && this->formats->find(opening->format->getId()) != opening->format) {
+        opening->format.reset();  // Its plugin was switched off since
+    }
     if (!opening->format) {
         auto found = this->formats->findFor(opening->file);
         if (found.empty() && !hasUnknownExtension(opening->file)) {
@@ -191,16 +243,22 @@ void DocumentOpener::askForFormat(const std::shared_ptr<Opening>& opening,
     for (const auto& format: found) {
         ids.push_back(format->getId());
     }
-    dialogs->ask(FS(_F("Open {1} with") % Util::toDisplayName(opening->file.filename())), {}, buttons,
-                 aliveFlag.bind([this, opening, ids = std::move(ids)](int response) {
-                     // Found again: its plugin may be switched off by now
-                     if (response < 1 || static_cast<size_t>(response) > ids.size() ||
-                         !(opening->format = this->formats->find(ids[static_cast<size_t>(response) - 1]))) {
-                         finish(opening, false);
-                         return;
-                     }
-                     openWhenFree(opening);
-                 }));
+    opening->closeQuestion = dialogs->askUntilClosed(
+            FS(_F("Open {1} with") % Util::toDisplayName(opening->file.filename())), {}, buttons,
+            aliveFlag.bind([this, opening, ids = std::move(ids)](int response) {
+                if (this->current != opening) {
+                    return;
+                }
+                opening->closeQuestion = nullptr;
+                // Found again: its plugin may be switched off by now
+                if (response < 1 || static_cast<size_t>(response) > ids.size() ||
+                    !(opening->format = this->formats->find(ids[static_cast<size_t>(response) - 1]))) {
+                    finish(opening, false);
+                    return;
+                }
+                openWhenFree(opening);
+            }),
+            1);
     showWhileWaiting(*opening);
 }
 
@@ -219,22 +277,29 @@ void DocumentOpener::read(const std::shared_ptr<Opening>& opening) {
         opening->reader = opening->read == opening->file ? opening->format : this->notebooks;
     }
 
-    this->reading = opening;
+    const auto number = opening->readNumber = ++this->lastReadNumber;
+    const auto alive = aliveFlag.token();
+    opening->stamp = Stamp::of(opening->read);  // Before: what is written while it is read counts as a change
     host.setBusy(true);
     try {
-        ImportDone done =
-                aliveFlag.bind([this, opening](ImportResult result) { finishReading(opening, std::move(result)); });
+        ImportDone done = alive.bind(
+                [this, opening, number](ImportResult result) { finishReading(opening, number, std::move(result)); });
         if (opening->restoredDocument) {
             this->notebooks->startRestoring(opening->read, *opening->restoredDocument, std::move(done));
         } else {
             opening->reader->start(opening->read, std::move(done));
         }
     } catch (const std::exception& e) {
-        finishReading(opening, ImportFailure{e.what()});
+        if (alive) {
+            finishReading(opening, number, ImportFailure{e.what()});
+        }
+    }
+    if (!alive) {
+        return;  // Ended by one who heard of the opening
     }
     host.setBusy(false);
 
-    if (this->reading == opening) {
+    if (opening->readNumber == number) {
         showWhileWaiting(*opening);
     }
 }
@@ -243,18 +308,20 @@ void DocumentOpener::showWhileWaiting(Opening& opening) {
     if (!this->replacer->hasDocument()) {
         // At the start of the program, which waits for the callback: it has to work meanwhile, also to save
         replaceByNewDocument();
-        std::exchange(opening.callback, [](bool) {})(false);
+        if (const auto callback = std::exchange(opening.callback, nullptr)) {
+            callback(false);
+        }
     }
-    if (!opening.restoredDocument) {
-        opening.askAboutChanges = true;  // The user may draw meanwhile
-    }
+    // The user may draw meanwhile: whatever was answered or asked for before does not count for that
+    opening.askAboutChanges = true;
+    opening.forceClose = false;
 }
 
-void DocumentOpener::finishReading(const std::shared_ptr<Opening>& opening, ImportResult result) {
-    if (this->reading != opening) {
+void DocumentOpener::finishReading(const std::shared_ptr<Opening>& opening, uint64_t number, ImportResult result) {
+    if (opening->readNumber != number) {
         return;  // It was cancelled, or has failed already
     }
-    this->reading.reset();
+    opening->readNumber = 0;
 
     if (auto* notebook = std::get_if<ImportedNotebook>(&result)) {
         if (opening->askAboutChanges) {
@@ -274,27 +341,37 @@ void DocumentOpener::closeAndReplace(const std::shared_ptr<Opening>& opening, Im
     // Shared: a std::function has to be copyable
     auto next = std::make_shared<ImportedNotebook>(std::move(notebook));
     auto hasWaited = std::make_shared<bool>(false);
-    this->closer->close(
-            [this, opening, next, hasWaited](bool closed) {
-                if (!closed) {
-                    finish(opening, false);
-                } else if (*hasWaited && isOutdated(*opening, *next->document)) {
-                    opening->askAboutChanges = false;  // That was answered just now
-                    open(opening);
-                } else {
-                    replace(opening, std::move(*next));
-                }
-            },
-            false, true, opening->forceClose);
+    auto afterClosed = aliveFlag.bind([this, opening, next, hasWaited](bool closed) {
+        if (this->current != opening) {
+            return;
+        }
+        opening->isAskingAboutChanges = false;
+        if (!closed) {
+            finish(opening, false);
+        } else if (*hasWaited && isOutdated(*opening)) {
+            opening->askAboutChanges = false;  // That was answered just now
+            open(opening);
+        } else {
+            replace(opening, std::move(*next));
+        }
+    });
+    // Not left to close(): that would ask for an opening which was dropped while the job was running
+    whenFree(opening, [this, opening, afterClosed = std::move(afterClosed)] {
+        opening->isAskingAboutChanges = true;
+        this->closer->close(afterClosed, false, true, opening->forceClose);
+    });
     *hasWaited = true;
 }
 
-auto DocumentOpener::isOutdated(const Opening& opening, const Document& doc) const -> bool {
-    if (getFileToRead(opening) != opening.read) {
-        return true;
-    }
-    const auto fingerprint = doc.getDiskFingerprint();
-    return fingerprint && fingerprint->compare(opening.read).match == Util::FileFingerprint::Match::Changed;
+auto DocumentOpener::Stamp::of(const fs::path& file) -> std::optional<Stamp> {
+    std::error_code ec;
+    const auto time = fs::last_write_time(file, ec);
+    const auto size = ec ? 0 : fs::file_size(file, ec);
+    return ec ? std::nullopt : std::optional(Stamp{time, size});
+}
+
+auto DocumentOpener::isOutdated(const Opening& opening) const -> bool {
+    return !opening.stamp || opening.stamp != Stamp::of(opening.read) || getFileToRead(opening) != opening.read;
 }
 
 void DocumentOpener::replace(const std::shared_ptr<Opening>& opening, ImportedNotebook notebook) {
@@ -311,22 +388,27 @@ void DocumentOpener::replace(const std::shared_ptr<Opening>& opening, ImportedNo
 }
 
 void DocumentOpener::finish(const std::shared_ptr<Opening>& opening, bool opened) {
+    if (this->current == opening) {
+        this->current.reset();
+    }
     // Only at the start of the program there is no document: never stay in that state
     if (!opened && !this->replacer->hasDocument()) {
         replaceByNewDocument();
     }
-    opening->callback(opened);
-}
-
-void DocumentOpener::cancelImport() {
-    if (const auto opening = this->reading) {
-        opening->reader->cancel();
-        // If the format does not say so itself
-        finishReading(opening, ImportCancelled{});
+    if (const auto callback = std::exchange(opening->callback, nullptr)) {
+        callback(opened);
     }
 }
 
-auto DocumentOpener::getImportedFile() const -> fs::path { return this->reading ? this->reading->file : fs::path{}; }
+void DocumentOpener::cancelImport() {
+    if (const auto last = std::exchange(this->current, nullptr)) {
+        drop(*last);
+    }
+}
+
+auto DocumentOpener::getImportedFile() const -> fs::path {
+    return this->current && this->current->readNumber != 0 ? this->current->file : fs::path{};
+}
 
 /// Under a name which says nothing of it, such as "notes.bak"
 static bool isNotebookByItsContent(const fs::path& filepath) {

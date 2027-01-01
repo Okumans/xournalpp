@@ -13,12 +13,6 @@ constexpr size_t MAX_EXTENSION_LENGTH = 16;
 
 bool isSmallLetterOrDigit(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); }
 
-bool isId(const std::string& id) {
-    return !id.empty() && std::ranges::all_of(id, [](char c) {
-        return isSmallLetterOrDigit(c) || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '-';
-    });
-}
-
 bool isExtension(const std::string& extension) {
     return !extension.empty() && extension.size() <= MAX_EXTENSION_LENGTH &&
            std::ranges::all_of(extension, [](char c) { return isSmallLetterOrDigit(c) || c == '_' || c == '-'; });
@@ -34,11 +28,14 @@ void ImportFormatRegistry::addBuiltin(std::shared_ptr<ImportFormat> format) {
 
 auto ImportFormatRegistry::add(std::shared_ptr<ImportFormat> format) -> xoj::util::Registration {
     const std::string id = format->getId();
-    if (!isId(id)) {
-        throw std::invalid_argument("\"" + id + "\" is no id: use letters, digits, '.', '_' and '-'");
+    if (id.empty()) {
+        throw std::invalid_argument("A format needs an id");
     }
     if (find(id)) {
         throw std::invalid_argument("There is a format \"" + id + "\" already");
+    }
+    if (format->getName().empty()) {
+        throw std::invalid_argument("The format \"" + id + "\" has no name");
     }
     const auto extensions = format->getExtensions();
     if (extensions.empty()) {
@@ -48,6 +45,9 @@ auto ImportFormatRegistry::add(std::shared_ptr<ImportFormat> format) -> xoj::uti
         if (!isExtension(extension)) {
             throw std::invalid_argument("\"" + extension +
                                         "\" is no extension: use 1 to 16 of a-z, 0-9, '_' and '-', without a dot");
+        }
+        if (std::ranges::count(extensions, extension) > 1) {
+            throw std::invalid_argument("The format \"" + id + "\" has the extension \"" + extension + "\" twice");
         }
         if (this->builtinExtensions.contains(extension)) {
             throw std::invalid_argument("\"" + extension + "\" is a format of Xournal++");
@@ -72,6 +72,9 @@ void ImportFormatRegistry::remove(const ImportFormat* format) {
     const auto removed = std::move(*it);
     this->formats.erase(it);
     removed->cancel();
+    if (this->onRemoved) {
+        this->onRemoved(*removed);
+    }
 }
 
 auto ImportFormatRegistry::find(std::string_view id) const -> std::shared_ptr<ImportFormat> {
@@ -116,7 +119,7 @@ auto ImportFormatRegistry::extensionOf(const fs::path& file) -> std::string {
     if (!extension.empty()) {
         extension.erase(0, 1);  // The dot
     }
-    if (extension.ends_with('~')) {
+    if (extension.size() > 1 && extension.ends_with('~')) {
         extension.pop_back();
     }
     return extension;

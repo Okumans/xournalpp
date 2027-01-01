@@ -30,9 +30,10 @@ protected:
     }
 
     /// What add() says, or ""
-    std::string refusal(const std::string& id, const std::vector<std::string>& extensions) {
+    std::string refusal(const std::string& id, const std::vector<std::string>& extensions,
+                        const std::string& name = "Markdown") {
         try {
-            const auto registration = registry->add(std::make_shared<MadeUpFormat>(id, extensions));
+            const auto registration = registry->add(std::make_shared<MadeUpFormat>(id, extensions, name));
             return "";
         } catch (const std::invalid_argument& e) {
             return e.what();
@@ -57,9 +58,10 @@ TEST_F(ImportFormatRegistryTest, aFormatIsFoundByTheExtension) {
     EXPECT_EQ(idsFor("/a/LAB.Markdown"), Names{"markdown"});
     EXPECT_EQ(idsFor("/a/lab.md~"), Names{"markdown"});
     EXPECT_EQ(idsFor("/a/lab.md.xoj"), Names{"xopp"});
-    for (const char* other: {"/a/lab", "/a/lab.", "/a/.md", "/a.md/lab", "/a/lab.mdx", "/a/lab~", ""}) {
+    for (const char* other: {"/a/lab", "/a/lab.", "/a/.md", "/a.md/lab", "/a/lab.mdx", "/a/lab~", "/a/lab.~", ""}) {
         EXPECT_EQ(idsFor(other), Names{}) << other;
     }
+    EXPECT_EQ(ImportFormatRegistry::extensionOf("lab.~"), "~") << "an extension, though nobody knows it";
     EXPECT_EQ(registry->find("markdown")->getId(), "markdown");
     EXPECT_EQ(registry->find("md"), nullptr);
 }
@@ -67,9 +69,10 @@ TEST_F(ImportFormatRegistryTest, aFormatIsFoundByTheExtension) {
 TEST_F(ImportFormatRegistryTest, whatIsWrongWithAFormatIsSaid) {
     EXPECT_EQ(refusal("markdown", {"md"}), "");
     EXPECT_EQ(refusal("My.Format_2-b", {"1-b_c", "abcdefghijklmnop"}), "");
-    for (const char* id: {"", "a b", "a/b", "\xc3\xa4"}) {
-        EXPECT_NE(refusal(id, {"md"}).find("is no id"), std::string::npos) << id;
-    }
+    EXPECT_EQ(refusal("My Plugin.markdown", {"md"}), "") << "a plugin has the name of its folder";
+    EXPECT_EQ(refusal("", {"md"}), "A format needs an id");
+    EXPECT_EQ(refusal("markdown", {"md"}, ""), "The format \"markdown\" has no name");
+    EXPECT_EQ(refusal("markdown", {"md", "txt", "md"}), "The format \"markdown\" has the extension \"md\" twice");
     EXPECT_EQ(refusal("xopp", {"md"}), "There is a format \"xopp\" already");
     EXPECT_EQ(refusal("markdown", {}), "The format \"markdown\" has no extension");
     for (const char* extension: {"", ".md", "MD", "tar.gz", "abcdefghijklmnopq", "m d"}) {
