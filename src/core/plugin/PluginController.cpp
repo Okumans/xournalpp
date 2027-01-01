@@ -396,6 +396,10 @@ void PluginController::apply(Slot& slot) {
     if (slot.plugin->isRunning()) {
         return;  // scriptReturned() comes back to this
     }
+    if (slot.plugin->isStarted() && (slot.reloadWanted || !slot.choice.on)) {
+        // It may be what blocks the application
+        slot.plugin->cancelJob();
+    }
     if (control->isBlocked()) {
         // onUnload() and initUi() may change the document
         control->runWhenUnblocked(aliveFlag.bind([this, id = slot.identity.id]() { applyLater(id); }));

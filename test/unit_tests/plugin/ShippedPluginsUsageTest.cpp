@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Characterization tests for what the 11 shipped plugins use of io, os, require and app functions with files.
+ * Characterization tests for what the shipped plugins use of io, os, require and app functions with files.
  *
  * @license GNU GPLv2 or later
  */
@@ -185,9 +185,9 @@ TEST(ShippedPluginsUsageTest, allShippedPluginsArePresent) {
         }
     }
     const std::set<std::string> expected = {
-            "BeamerPresentation", "ColorCycle",    "DrawingTools",      "Example",      "Export",
-            "FitToContent",       "Headings",      "HighlightPosition", "ImageActions", "LayerActions",
-            "QuickScreenshot",    "SpaceForNotes", "ToggleGrid",
+            "BeamerPresentation", "ColorCycle",      "DrawingTools",  "Example",           "Export",
+            "FitToContent",       "Flashcards",      "Headings",      "HighlightPosition", "ImageActions",
+            "LayerActions",       "QuickScreenshot", "SpaceForNotes", "ToggleGrid",
     };
     EXPECT_EQ(dirs, expected);
 }

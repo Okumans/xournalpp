@@ -14,19 +14,18 @@
  *   cwd                       the working folder
  *   echo                      copies the input to the output, to its end
  *   count                     reads the input to its end and prints the number of bytes
+ *   env NAME                  the value of this variable and a line end, or `(unset)`
  *   close-input, close-output
  *   sleep MS
  *   pid FILE                  writes its own number into FILE
  *   spawn FILE MS             starts itself with `sleep MS` and writes the number of that program into FILE
  *   wait                      waits for that program
  *   child FILE HOW ARGS... ;  starts itself with these arguments and writes the number of that program into FILE. HOW:
- *                             `shared` it has the same output, `quiet` it has none, `daemon` as shared and in a session
- *                             of its own (as shared on Windows)
- *   tidy MS FILE READY        writes READY, waits for the signal TERM, needs MS for its end and writes FILE then (only
- *                             writes READY on Windows)
- *   eprint-later MS TEXT      TEXT to the error output after MS, while what follows goes on
- *   die                       ends itself with the signal TERM (with exit code 1 on Windows)
- *   exit N
+ *                             `shared` it has the same input and output, `quiet` it has neither, `daemon` as shared and
+ * in a session of its own (as shared on Windows) tidy MS FILE READY        writes READY, waits for the signal TERM,
+ * needs MS for its end and writes FILE then (only writes READY on Windows) eprint-later MS TEXT      TEXT to the error
+ * output after MS, while what follows goes on die                       ends itself with the signal TERM (with exit
+ * code 1 on Windows) exit N
  *
  * @license GNU GPLv2 or later
  */
@@ -167,6 +166,9 @@ int main(int argc, char** argv) {
             if (command == "count") {
                 put(std::to_string(total));
             }
+        } else if (command == "env") {
+            const char* value = g_getenv(next());
+            put(std::string(value ? value : "(unset)") + "\n");
         } else if (command == "close-input") {
             closeStream(0);
         } else if (command == "close-output") {
@@ -199,7 +201,7 @@ int main(int argc, char** argv) {
             arguments.push_back(nullptr);
             const auto flags = how == "quiet" ? static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_SILENCE |
                                                                               G_SUBPROCESS_FLAGS_STDERR_SILENCE) :
-                                                G_SUBPROCESS_FLAGS_NONE;
+                                                G_SUBPROCESS_FLAGS_STDIN_INHERIT;
             GSubprocessLauncher* launcher = g_subprocess_launcher_new(flags);
 #ifndef _WIN32
             if (how == "daemon") {

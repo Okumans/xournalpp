@@ -9,9 +9,11 @@
 #include "control/jobs/SaveJob.h"         // for SaveJob
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "model/Document.h"               // for Document
+#include "util/PathUtil.h"                // for followLinks
 #include "util/PlaceholderString.h"       // for PlaceholderString
 #include "util/i18n.h"                    // for FS, _F
 
+#include "BackgroundPdf.h"    // for refusalToExport
 #include "ReplacementFile.h"  // for ReplacementFile
 
 namespace xoj::exporting {
@@ -28,11 +30,15 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
     uint64_t contentId = 0;
     {
         std::shared_lock lock(*doc);
+        // What a save refuses, prepareSave() notes itself; an export refuses the notebook's own file too
+        if (std::string refusal = refusalToExport(*doc, target); !refusal.empty()) {
+            return [refusal = std::move(refusal)]() { return refusal; };
+        }
         contentId = doc->getContentId();
         handler->prepareSave(doc, target);
     }
 
-    return [control, handler, contentId, target]() -> std::string {
+    return [control, handler, contentId, target, operations = operations()]() -> std::string {
         const ReplacementFile file(target);
         if (!file.error().empty()) {
             return FS(_F("Save file error: {1}") % file.error());
@@ -44,7 +50,10 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
             error = handler->getErrorMessage();
         } else {
             // As a save: the attachments are next to the target, and are taken back if it cannot be replaced
-            error = handler->saveAndReplace(file.path(), {}, control);
+            error = handler->saveAndReplace(file.path(), {}, control, operations.rename);
+            if (!error.empty() && operations.openElsewhere(Util::followLinks(target))) {
+                return xoj::util::ReplacementSet::openElsewhereMessage(target);
+            }
         }
         return error.empty() ? error : FS(_F("Save file error: {1}") % error);
     };

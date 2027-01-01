@@ -12,7 +12,6 @@
 #pragma once
 
 #include <cmath>         // for isfinite
-#include <exception>     // for exception
 #include <shared_mutex>  // for shared_lock
 #include <stdexcept>     // for runtime_error
 #include <string>        // for string
@@ -22,6 +21,8 @@
 #include "plugin/Plugin.h"             // for Plugin
 #include "plugin/PluginPermissions.h"  // for Permission, requirePermission
 #include "plugin/ScriptDocument.h"     // for ScriptDocument
+#include "plugin/ScriptError.h"        // for ScriptError
+#include "plugin/ScriptJob.h"          // for ScriptJob
 
 extern "C" {
 #include <lauxlib.h>  // for luaL_Reg, luaL_error
@@ -29,11 +30,6 @@ extern "C" {
 }
 
 namespace xoj::plugin {
-/// Becomes a Lua error with the place in the script. A C++ function can throw it with objects alive
-class ScriptError: public std::runtime_error {
-public:
-    using std::runtime_error::runtime_error;
-};
 /// The document cannot be changed now. A Lua error, which xoj.document.edit() turns into `nil, reason`
 class EditRefused: public std::runtime_error {
 public:
@@ -79,16 +75,7 @@ inline int applib_guarded(lua_State* L) {
                               lua_tostring(L, lua_upvalueindex(3)));
         }
     }
-    try {
-        return function(L);
-    } catch (const xoj::plugin::ScriptError& e) {
-        luaL_where(L, 1);
-        lua_pushstring(L, e.what());
-        lua_concat(L, 2);
-    } catch (const std::exception& e) {
-        lua_pushstring(L, e.what());
-    }
-    return lua_error(L);  // Outside the handler: it does not return
+    return xoj::plugin::ScriptJob::call(L, function);
 }
 
 inline void pushGuarded(lua_State* L, lua_CFunction function,

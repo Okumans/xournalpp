@@ -19,6 +19,10 @@ class Control;
 class PdfExportJob: public BaseExportJob {
 public:
     PdfExportJob(Control* control, fs::path filepath);
+    PdfExportJob(Control* control, OutputSource source, fs::path filepath);
+
+    /// Starts an export the user asked for. Asks first what askBeforeExport() asks.
+    static void start(Control* control, fs::path filepath);
 
 protected:
     ~PdfExportJob() override;

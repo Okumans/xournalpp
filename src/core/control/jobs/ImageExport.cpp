@@ -6,15 +6,15 @@
 #include <vector>   // for vector
 
 #include "control/OutputSource.h"                        // for OutputSource
-#include "control/exportformat/BackgroundPdf.h"          // for refusalToWrite
+#include "control/exportformat/BackgroundPdf.h"          // for refusalToExport
 #include "control/exportformat/PageImageExportFormat.h"  // for PageImageExportFormat
-#include "control/exportformat/ReplacementFile.h"        // for ReplacementFile
 #include "control/jobs/BaseExportJob.h"                  // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
 #include "model/PageRef.h"               // for PageRef
 #include "model/PageType.h"              // for PageType
 #include "model/XojPage.h"               // for XojPage
 #include "pdf/base/XojPdfPage.h"         // for XojPdfPageSPtr, XojPdfPage
+#include "util/ReplacementSet.h"         // for ReplacementSet
 #include "util/i18n.h"                   // for _
 #include "view/DocumentView.h"           // for DocumentView
 #include "view/LayerView.h"
@@ -227,7 +227,7 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
     {
         std::shared_lock lock(*doc);
         for (const auto& [page, number]: pages) {
-            this->lastError = xoj::exporting::refusalToWrite(*doc, getFilenameWithNumber(number));
+            this->lastError = xoj::exporting::refusalToExport(*doc, getFilenameWithNumber(number));
             if (!this->lastError.empty()) {
                 return;
             }
@@ -239,28 +239,24 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
     DocumentView view;
     size_t current = 0;
 
-    // No file is replaced before all are written
-    std::vector<xoj::exporting::ReplacementFile> written;
-    written.reserve(pages.size());
+    // All files are written before the first is replaced, and all are replaced or none
+    xoj::util::ReplacementSet files;
     for (const auto& [page, number]: pages) {
-        const auto& file = written.emplace_back(getFilenameWithNumber(number));
-        if (!file.error().empty()) {
-            this->lastError = file.error();
+        // lastError may hold what an earlier page has to tell: it is only written upon a failure
+        if (const std::string error = files.add(getFilenameWithNumber(number)); !error.empty()) {
+            this->lastError = error;
             return;
         }
-        const PageResult result = exportImagePage(page, file.path(), view);
+        const PageResult result = exportImagePage(page, files.lastPath(), view);
         if (result == PageResult::NOT_WRITTEN) {
             return;
         }
         if (result == PageResult::MISSING) {
-            written.pop_back();  // Gone meanwhile: the others are written all the same
+            files.removeLast();  // Gone meanwhile: the others are written all the same
         }
         stateListener->setCurrentState(++current);
     }
-    for (auto& file: written) {
-        if (const std::string error = file.commit(); !error.empty()) {
-            this->lastError = error;
-            return;
-        }
+    if (const std::string error = files.commit(); !error.empty()) {
+        this->lastError = error;
     }
 }

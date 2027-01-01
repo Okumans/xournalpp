@@ -289,10 +289,12 @@ TEST(ExportScripting, PdfRefusesToOverwriteTheLinkedBackground) {
               "Do not overwrite the background PDF! This will cause errors!");
     EXPECT_EQ(readFile(tmp / "doc.xoj.bg.pdf"), before);
 
-    // But not for the original of an embedded one
+    // The original of an embedded one is not needed any more, but it is the user's file, and here nobody can be asked
     ASSERT_TRUE(d.doc.readPdf(tmp / "bg.pdf", true, true));
-    EXPECT_NO_THROW(pdf(&d.doc, tmp / "bg.pdf"));
-    EXPECT_NE(readFile(tmp / "bg.pdf"), before);
+    EXPECT_EQ(
+            messageOf([&] { pdf(&d.doc, tmp / "bg.pdf"); }),
+            "\"bg.pdf\" is the original PDF which you opened. It is not replaced without asking: choose another name.");
+    EXPECT_EQ(readFile(tmp / "bg.pdf"), before);
 }
 
 #ifdef ENABLE_PLUGINS

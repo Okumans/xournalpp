@@ -10,6 +10,7 @@
 
 #include <cstddef>     // for size_t
 #include <functional>  // for function
+#include <map>         // for map
 #include <memory>      // for shared_ptr, unique_ptr
 #include <optional>    // for optional
 #include <string>      // for string
@@ -32,10 +33,15 @@ public:
     static constexpr unsigned DRAIN_MS = 1000;
     /// How long a program which was asked to end with stop() has for it
     static constexpr unsigned STOP_MS = 2000;
+    /// How much of what write() was given may wait for the program to read it
+    static constexpr size_t MAX_WAITING = 32 * 1024 * 1024;
 
     struct Request {
         std::vector<std::string> argv;     ///< The program and its arguments
         std::optional<std::string> input;  ///< Written to its input, which is closed then; without it, it is empty
+        bool keepInput = false;            ///< The input stays open for write(), also after `input`
+        /// Variables which the program gets beside those of the application. One without a value is taken away
+        std::map<std::string, std::optional<std::string>> env;
         fs::path folder;                   ///< The working folder
         /// Where the output and the errors go. nullptr: they are collected for the result
         std::shared_ptr<OutputSink> out;
@@ -73,6 +79,16 @@ public:
     void stop();
     /// Reads on, where a sink wanted no more and wants more now
     void resume();
+
+    enum class Written {
+        TAKEN,   ///< It is given to the program, which need not have read it
+        CLOSED,  ///< The program has ended or was stopped, has closed its input, or closeInput() was called
+        FULL     ///< More than MAX_WAITING would wait: nothing of it was taken
+    };
+    /// Writes to the input of the program, after what was given before. Returns at once. Only with Request::keepInput
+    Written write(std::string bytes);
+    /// Closes the input when all is written. Does nothing without Request::keepInput
+    void closeInput();
 
 private:
     struct State;

@@ -184,6 +184,14 @@ public:
     void setMadeFrom(fs::path file);
     fs::path getMadeFrom() const;
     /**
+     * The file this notebook was read from, where it does not become getFilepath(): a notebook of Xournal, or one which
+     * could not be read completely (`partly`). Only exports look at it, so that they do not replace it unasked: unlike
+     * getMadeFrom() it neither names the document nor suggests a folder.
+     */
+    void setReadFrom(fs::path file, bool partly);
+    fs::path getReadFrom() const;
+    bool wasReadPartly() const;
+    /**
      * The files which the document reads what it shows from: a linked PDF or picture, and the attachments stored next
      * to a .xoj. Not what it has its own copy of. Nothing may be written there.
      */
@@ -271,6 +279,8 @@ private:
     fs::path pdfFilepath;
     xoj::Extras extras;
     fs::path madeFrom;
+    fs::path readFrom;
+    bool readPartly = false;
     bool attachPdf = false;
 
     Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;

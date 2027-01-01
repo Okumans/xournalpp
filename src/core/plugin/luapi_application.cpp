@@ -25,6 +25,8 @@
 #include "model/TextAlignment.h"          // for TextAlignment
 #include "util/i18n.h"                    // for _F, FS
 
+#include "LuaJson.h"  // for openJsonMarks
+
 namespace {
 
 /// A function which other versions of Xournal++ have: scripts written for those get told what to do
@@ -211,6 +213,12 @@ int luaopen_xoj(lua_State* L) {
     lua_newtable(L);
     addFunctions(L, "xoj.settings.", xoj::plugin::api::settingsFunctions);
     lua_setfield(L, -2, "settings");
+
+    lua_newtable(L);
+    addFunctions(L, "xoj.json.", xoj::plugin::api::jsonFunctions);
+    xoj::plugin::openJsonMarks(L);
+    lua_setfield(L, -2, "NULL");
+    lua_setfield(L, -2, "json");
 
     lua_newtable(L);
     addFunctions(L, "xoj.process.", xoj::plugin::api::processFunctions);

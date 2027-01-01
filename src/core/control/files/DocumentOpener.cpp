@@ -204,6 +204,7 @@ void DocumentOpener::openXoppFile(fs::path filepath, int scrollToPage, std::func
                       doc = std::move(doc), filepath, scrollToPage, restoredDocument]() mutable {
         if (restoredDocument) {
             doc->setFilepath(*restoredDocument);  // Before the window hears of it: the file is the program's own
+            doc->setReadFrom({}, false);          // Nothing of the user was read
             if (!restoredDocument->empty()) {
                 // WorkRecovery already warned if the document was newer than the autosave; track changes from now on
                 doc->setDiskFingerprint(Util::FileFingerprint::read(*restoredDocument));

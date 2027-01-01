@@ -18,6 +18,8 @@ extern const BlockKind ROW_BLOCK;
 extern const BlockKind COLUMN_BLOCK;
 extern const BlockKind SPACE_BLOCK;
 extern const BlockKind LIST_BLOCK;
+extern const BlockKind PICTURE_BLOCK;
+extern const BlockKind PROGRESS_BLOCK;
 extern const BlockKind DRAWING_BLOCK;
 
 /// The block of a field, for each of fieldKinds(), and for a setting

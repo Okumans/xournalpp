@@ -598,6 +598,9 @@ void LoadHandler::setImageAttachment(const fs::path& filename) {
 
 void LoadHandler::finalizeImage() {
     xoj_assert(this->image);
+    // Taken at once: whatever becomes of this picture, what it said of its place and size is not for the next one
+    const auto frame = std::exchange(this->currentElementFrameLegacy, std::nullopt);
+    const auto naturalSize = std::exchange(this->currentElementNaturalSizeLegacy, std::nullopt);
 
     if (!this->image->hasData()) {
         g_warning("LoadHandler: Ignoring image with no data");
@@ -605,26 +608,20 @@ void LoadHandler::finalizeImage() {
         return;
     }
 
-    if (currentElementFrameLegacy) {
+    if (frame) {
         // To compute the transformation matrix, we need the natural size of the image
         // If it has been read from the xml file, use it, otherwise, we need to load the image via getNaturalSize()
-        auto [width, height] = currentElementNaturalSizeLegacy ?
-                                       *currentElementNaturalSizeLegacy :
-                                       this->image->getNaturalSize();  // Effectively loads the image
+        auto [width, height] =
+                naturalSize ? *naturalSize : this->image->getNaturalSize();  // Effectively loads the image
         if (width != 0 && height != 0) {
-            this->image->setTransformation(xoj::util::Matrix::SCALING(currentElementFrameLegacy->width / width,
-                                                                      currentElementFrameLegacy->height / height));
+            this->image->setTransformation(xoj::util::Matrix::SCALING(frame->width / width, frame->height / height));
             this->image->setNaturalSize({width, height});
         }
-        this->image->move(currentElementFrameLegacy->x, currentElementFrameLegacy->y);
-
-        currentElementFrameLegacy = std::nullopt;
-        currentElementNaturalSizeLegacy = std::nullopt;
-    } else if (currentElementNaturalSizeLegacy) {
-        if (currentElementNaturalSizeLegacy->width > 0 && currentElementNaturalSizeLegacy->height > 0) {
-            this->image->setNaturalSize(*currentElementNaturalSizeLegacy);
+        this->image->move(frame->x, frame->y);
+    } else if (naturalSize) {
+        if (naturalSize->width > 0 && naturalSize->height > 0) {
+            this->image->setNaturalSize(*naturalSize);
         }
-        currentElementNaturalSizeLegacy = std::nullopt;
     }
 
     addToLayer(std::move(this->image));
@@ -898,6 +895,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         // Xournal, nor erase data that we couldn't parse.
 
         this->doc->setFilepath("");
+        this->doc->setReadFrom(filepath, this->errorMessages && !this->errorMessages->empty());
     } else {
         this->doc->setFilepath(filepath);
         this->doc->setDiskFingerprint(diskFingerprint);

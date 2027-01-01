@@ -28,6 +28,7 @@ extern "C" {
 
 class Control;
 class Drawing;
+class PictureDecoding;
 class XojFont;
 namespace xoj::events {
 struct ChangeSet;
@@ -89,6 +90,8 @@ extern const ApiReg timerFunctions[];
 /// What can be called on a timer, and the name of its metatable
 extern const ApiReg timerMethods[];
 constexpr const char* TIMER_METATABLE = "xoj.Timer";
+/// The module xoj.json
+extern const ApiReg jsonFunctions[];
 /// The module xoj.process
 extern const ApiReg processFunctions[];
 /// What can be called on a process, and the name of its metatable
@@ -104,8 +107,8 @@ void pushTimer(lua_State* L, int id);
 void pushProcessResult(lua_State* L, const BackgroundProcess::Result& result);
 /// What xoj.image() gives
 struct ScriptImage {
-    std::shared_ptr<const std::string> bytes;  ///< of the file
-    std::shared_ptr<const Drawing> unpacked;   ///< Keeps the picture unpacked
+    std::shared_ptr<const std::string> bytes;   ///< of the file
+    std::shared_ptr<PictureDecoding> decoding;  ///< Unpacks it, and keeps it unpacked
     int width = 0;                             ///< in pixels
     int height = 0;
 };
@@ -115,6 +118,11 @@ extern const ApiReg imageFunctions[];
 void openImages(lua_State* L);
 /// The picture at `index`, or nullptr
 const ScriptImage* toImage(lua_State* L, int index);
+/**
+ * Holds the program until the picture is unpacked, for what needs its pixels now.
+ * @throw ScriptError if it cannot be read
+ */
+void needPixels(lua_State* L, const ScriptImage& image);
 
 /**
  * The element which the table at `index` describes, as layer:insert() takes it, without what the plugin keeps on it

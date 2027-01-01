@@ -45,6 +45,9 @@
 
 #include "PluginPermissions.h"  // for Permission, PermissionSet
 #include "ScriptClock.h"
+#include "ScriptCollector.h"  // for ScriptCollector
+#include "ScriptJob.h"        // for ScriptJob
+#include "ScriptMemory.h"     // for ScriptMemory
 #include "ScriptProcess.h"  // for ScriptProcess
 #include "filesystem.h"     // for path
 
@@ -123,6 +126,19 @@ struct ScriptCall {
     std::string* error = nullptr;
 };
 
+/// A function of the script which works for a long time in slices, see ScriptJob. Nobody waits for it
+struct PluginJob {
+    std::shared_ptr<const LuaFunction> run;
+    /// Pushes the arguments and returns how many
+    std::function<int(lua_State*)> arguments{};
+    /// The open document cannot be changed
+    bool readOnly = true;
+    /// Called once, however it ends, also when the plugin is unloaded or the program is closed. `message`: a sentence
+    /// for the user, if it has failed. Not called if the plugin is destroyed without that: only what it holds is let go
+    std::function<void(xoj::plugin::ScriptJob::End, const std::string& message)> done{};
+    xoj::plugin::ScriptJob::Limits limits{};
+};
+
 /// What a script can ask for itself. It is done once the call has returned
 enum class PluginRequest { RELOAD, SWITCH_OFF };
 
@@ -171,6 +187,11 @@ public:
     [[nodiscard]] auto bind(Fn fn) const {
         return this->aliveFlag.bind(std::move(fn));
     }
+
+    /// The pixels of the pictures which the plugin holds, see xoj.image
+    const std::shared_ptr<std::atomic<size_t>>& getPictureAllowance() const { return pictureAllowance; }
+    /// Calls `run` with whether the picture can be read, from the main loop, once
+    void tellPicture(std::shared_ptr<const LuaFunction> run, bool readable);
 
     /// Adds a text which a toolbar layout can place. Nothing if the id is taken
     void registerPlaceholder(const std::string& id, const std::string& description);
@@ -302,8 +323,9 @@ public:
     void removePanel(const std::string& id);
     /// nullptr if there is none
     std::shared_ptr<xoj::plugin::ScriptPanel> findPanel(const std::string& id) const;
-    /// @param withKeyboard whether its list gets the keyboard
-    void showPanel(const std::string& id, bool withKeyboard);
+    /// Whether showing a panel moves the keyboard into it: always, or only if it was not on screen
+    enum class Keyboard { TAKE, IF_NEW };
+    void showPanel(const std::string& id, Keyboard keyboard);
 
     static constexpr size_t MAX_FIELD_GROUPS = 16;
     /// Gives the group its number. @return why it cannot be added, or an empty text
@@ -352,6 +374,16 @@ public:
                      std::string& error);
     /// Kills it. Does nothing for a process which is not there
     void cancelProcess(int process) { processes.erase(process); }
+    /// CLOSED for a process which is over or was cancelled
+    BackgroundProcess::Written writeProcess(int process, std::string bytes) {
+        const auto it = processes.find(process);
+        return it == processes.end() ? BackgroundProcess::Written::CLOSED : it->second->write(std::move(bytes));
+    }
+    void closeProcessInput(int process) {
+        if (const auto it = processes.find(process); it != processes.end()) {
+            it->second->closeInput();
+        }
+    }
     /// Asks it to end; its onDone is called. Does nothing for a process which is not there
     void stopProcess(int process) {
         if (const auto it = processes.find(process); it != processes.end()) {
@@ -359,9 +391,23 @@ public:
         }
     }
 
+    /**
+     * Starts a job. One at a time. Between its slices no timer, no function for a program or a picture and no check of
+     * a value runs. But events, commands, functions of tools and panels, answers of dialogs and signals of its own
+     * windows do, and may change what the job works with. Only whoever starts it can keep them away: except for the
+     * signals, by blocking the application until it is done.
+     * @return false if one is there, or the plugin is not running
+     */
+    bool startJob(PluginJob job);
+    /// Does nothing if there is none. If a slice runs, it ends the job
+    void cancelJob();
+    /// Ends it as FAILED, soon and not at once, so also while the script runs. `message`: a sentence for the user
+    void failJob(std::string message);
+    bool hasJob() const { return job != nullptr; }
+
     /// Shows a short message of this plugin
     void showToast(std::string text);
-    /// Ends the timers and programs; none can be started after this
+    /// Ends the timers, programs and the job; none can be started after this
     void stopBackgroundWork();
 
     /// The image if `name` is a file in the folder of the plugin, else an empty string
@@ -436,6 +482,17 @@ public:
     std::weak_ptr<lua_State> getWeakLuaState() const { return lua; }
 
 private:
+    /// What is set for as long as the script runs
+    class Running;
+    /// Runs a slice of the job when the application has nothing else to do
+    void scheduleJob();
+    void stepJob();
+    /// Collects what a job has left behind, when the application has nothing else to do
+    void scheduleCollection();
+    void stepCollection();
+    /// The sentence for a script which ran for too long
+    std::string describeTimeLimit() const;
+
     /// Gives the tool to the application. @return why it cannot be, or nullptr
     const char* registerTool(const std::string& id, std::shared_ptr<xoj::plugin::ToolScript> script);
 
@@ -457,6 +514,7 @@ private:
     /// Runs `fn` from the main loop when that may be so again. `source` is what is waited with, if with any
     void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
     void fireTimer(int timer);
+    void deliverPicture(int answer);
     /// runProtected() with the time which a callback has
     bool runCallback(int nargs, bool report);
     /**
@@ -480,10 +538,15 @@ private:
     std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
     std::unique_ptr<xoj::plugin::ScriptDocument> document;
     ScriptClock clock;               ///< Before `lua`, which uses it until it is closed
+    xoj::plugin::ScriptMemory memory;  ///< Also before `lua`
     int drawingCalls = 0;            ///< See isDrawing()
     std::optional<XojFont> drawingFont;
     const std::shared_ptr<std::atomic<size_t>> textureBytes = std::make_shared<std::atomic<size_t>>(0);
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
+    std::unique_ptr<xoj::plugin::ScriptJob> job;
+    xoj::util::GSourceURef jobSource;  ///< Of its next slice
+    xoj::plugin::ScriptCollector collector;
+    xoj::util::GSourceURef collectorSource;
     struct PostponedCall {
         PluginCallback callback;
         PluginArgument argument;
@@ -511,6 +574,14 @@ private:
     int lastTimer = 0;
     std::map<int, std::unique_ptr<xoj::plugin::ScriptProcess>> processes;  ///< By their number
     int lastProcess = 0;
+    struct PictureAnswer {
+        std::shared_ptr<const LuaFunction> run;
+        bool readable = false;
+        xoj::util::GSourceURef source;  ///< Of the call
+    };
+    std::map<int, PictureAnswer> pictureAnswers;  ///< Which wait to be told
+    int lastPictureAnswer = 0;
+    std::shared_ptr<std::atomic<size_t>> pictureAllowance = std::make_shared<std::atomic<size_t>>(0);
     std::vector<std::shared_ptr<const PluginFieldGroup>> fieldGroups;  ///< In the order in which they were added
     int lastFieldGroup = 0;
     std::vector<xoj::form::PickedFile> pickedInDialogs;
@@ -522,6 +593,7 @@ private:
     bool started = false;  ///< See isStarted()
     bool loading = false;  ///< The main file runs
     bool closing = false;  ///< Nothing can be added any more
+    bool unloading = false;  ///< No job can be started any more
     bool stoppedBackgroundWork = false;
     bool readOnly = false;  ///< See isReadOnly()
     bool checking = false;  ///< See isChecking()
