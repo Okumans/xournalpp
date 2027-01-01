@@ -22,7 +22,7 @@ public:
     const xoj::FileType& getFileType() const override;
     ExportCapabilities getCapabilities() const override;
     std::string run(Control* control, const OutputSource& source, const fs::path& target,
-                    const ExportParameters& parameters) const override;
+                    const ExportParameters& parameters, ProgressListener& listener) const override;
 };
 
 }  // namespace xoj::exporting

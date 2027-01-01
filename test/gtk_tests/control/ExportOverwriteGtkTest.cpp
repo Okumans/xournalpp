@@ -14,7 +14,6 @@
 #include <glib.h>
 
 #include "control/exportformat/PngExportFormat.h"
-#include "control/jobs/CustomExportJob.h"
 #include "control/jobs/ExportParameters.h"
 #include "model/DocumentWrite.h"
 
@@ -67,9 +66,14 @@ protected:
     }
 
     void exportImages() {
-        auto params = std::make_unique<ExportParameters>(ExportParameters{
-                false, EXPORT_BACKGROUND_ALL, PdfExportBackend::DEFAULT, {EXPORT_QUALITY_DPI, 20}, {{0, 1}}, &png});
-        CustomExportJob::start(control.get(), dir / "holiday.png", std::move(params));
+        auto params =
+                std::make_unique<ExportParameters>(ExportParameters{false,
+                                                                    EXPORT_BACKGROUND_ALL,
+                                                                    PdfExportBackend::DEFAULT,
+                                                                    {EXPORT_QUALITY_DPI, 20},
+                                                                    {{0, 1}},
+                                                                    control->getExports().getFormats().find("png")});
+        control->getExports().askAndStart(dir / "holiday.png", std::move(params));
     }
 
     void answer(GtkResponseType response) {

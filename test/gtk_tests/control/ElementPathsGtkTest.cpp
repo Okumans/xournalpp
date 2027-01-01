@@ -32,6 +32,7 @@
 #include "control/exportformat/PngExportFormat.h"
 #include "control/exportformat/SvgExportFormat.h"
 #include "control/jobs/ExportParameters.h"
+#include "control/jobs/ProgressListener.h"
 #include "control/layer/LayerController.h"
 #include "control/xojfile/LegacyXoppExportHandler.h"
 #include "control/xojfile/XojExportHandler.h"
@@ -168,10 +169,10 @@ protected:
 
     /// The page written as PDF, SVG and PNG
     std::array<std::string, 3> pictures() {
-        static const xoj::exporting::PdfExportFormat pdf;
-        static const xoj::exporting::SvgExportFormat svg;
-        static const xoj::exporting::PngExportFormat png;
-        const std::array<const xoj::exporting::ExportFormat*, 3> formats = {&pdf, &svg, &png};
+        static const std::array<std::shared_ptr<const xoj::exporting::ExportFormat>, 3> formats = {
+                std::make_shared<xoj::exporting::PdfExportFormat>(),
+                std::make_shared<xoj::exporting::SvgExportFormat>(),
+                std::make_shared<xoj::exporting::PngExportFormat>()};
         std::array<std::string, 3> written;
         for (size_t i = 0; i < formats.size(); ++i) {
             xoj::test::TempDir dir;
@@ -181,7 +182,9 @@ protected:
             parameters.pageRanges = {{0, 0}};
             parameters.format = formats[i];
             const fs::path target = dir.path() / ("out." + std::string(formats[i]->getId()));
-            EXPECT_EQ(formats[i]->run(control.get(), OutputSource::headless(*document()), target, parameters), "");
+            DummyProgressListener progress;
+            EXPECT_EQ(formats[i]->run(control.get(), OutputSource::headless(*document()), target, parameters, progress),
+                      "");
             for (const auto& file: fs::directory_iterator(dir.path())) {
                 std::ifstream in(file.path(), std::ios::binary);
                 written[i].assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
