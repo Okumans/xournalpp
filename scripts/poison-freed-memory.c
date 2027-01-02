@@ -9,8 +9,8 @@
  *   cc -shared -fPIC -O2 -o poison.so scripts/poison-freed-memory.c
  *   LD_PRELOAD=$PWD/poison.so <program>
  *
- * The same file is a program which tells (exit status 0) whether the library works, as the loader of glibc only prints a
- * warning if it cannot load it:
+ * The same file is a program which tells (exit status 0) whether the library works, as the loader of glibc only prints
+ * a warning if it cannot load it:
  *
  *   cc -O0 -DPOISON_CHECK -o poison-check scripts/poison-freed-memory.c && LD_PRELOAD=$PWD/poison.so ./poison-check
  *
