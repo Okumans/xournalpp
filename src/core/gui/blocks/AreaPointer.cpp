@@ -24,37 +24,45 @@ bool isTouchEventType(GdkEventType type) {
     return type == GDK_TOUCH_BEGIN || type == GDK_TOUCH_UPDATE || type == GDK_TOUCH_END || type == GDK_TOUCH_CANCEL;
 }
 
-void runCancelWhenFree(std::shared_ptr<const AreaPainter> painter, std::shared_ptr<const void> dragData,
-                       AreaLook look) {
-    if (!painter || !painter->has(AreaHandler::CANCEL)) {
+struct StandaloneCall {
+    std::shared_ptr<const AreaPainter> painter;
+    AreaHandler handler;
+    AreaEvent event;
+    std::shared_ptr<const void> dragData;
+    AreaLook look;
+    xoj::util::GSourceURef retry;
+};
+
+void runStandaloneWhenFree(std::shared_ptr<StandaloneCall> task) {
+    if (!task->painter || !task->painter->isAlive() || !task->painter->has(task->handler)) {
         return;
     }
-    if (!painter->isFree()) {
-        painter->whenFree([painter, dragData = std::move(dragData), look]() mutable {
-            runCancelWhenFree(std::move(painter), std::move(dragData), look);
-        });
+    if (!task->painter->isFree()) {
+        waitUntilAreaFree(task->painter, task->retry, [task]() { runStandaloneWhenFree(task); });
         return;
     }
-    const AreaCallResult res = painter->call(AreaHandler::CANCEL, {}, dragData, look);
+    const AreaCallResult res = task->painter->call(task->handler, task->event, task->dragData, task->look);
     if (!res.ok && !res.error.empty()) {
-        painter->reportError(res.error);
+        task->painter->reportError(res.error);
     }
 }
 
-void runKeyUpWhenFree(std::shared_ptr<const AreaPainter> painter, AreaEvent event, AreaLook look) {
-    if (!painter || !painter->has(AreaHandler::KEY_UP)) {
-        return;
-    }
-    if (!painter->isFree()) {
-        painter->whenFree([painter, event = std::move(event), look]() mutable {
-            runKeyUpWhenFree(std::move(painter), std::move(event), look);
-        });
-        return;
-    }
-    const AreaCallResult res = painter->call(AreaHandler::KEY_UP, event, nullptr, look);
-    if (!res.ok && !res.error.empty()) {
-        painter->reportError(res.error);
-    }
+void scheduleStandalone(std::shared_ptr<const AreaPainter> painter, AreaHandler handler, AreaEvent event,
+                        std::shared_ptr<const void> dragData, AreaLook look) {
+    auto task = std::make_shared<StandaloneCall>();
+    task->painter = std::move(painter);
+    task->handler = handler;
+    task->event = std::move(event);
+    task->dragData = std::move(dragData);
+    task->look = std::move(look);
+    auto* holder = new std::shared_ptr<StandaloneCall>(std::move(task));
+    g_idle_add_full(
+            AREA_QUEUE_PRIORITY,
+            +[](gpointer d) -> gboolean {
+                runStandaloneWhenFree(*static_cast<std::shared_ptr<StandaloneCall>*>(d));
+                return G_SOURCE_REMOVE;
+            },
+            holder, +[](gpointer d) { delete static_cast<std::shared_ptr<StandaloneCall>*>(d); });
 }
 
 }  // namespace
@@ -143,39 +151,42 @@ xoj::util::Point<double> areaEventPosition(GtkWidget* widget, GdkEvent* ev,
     return {gtk_widget_get_width(widget) / 2.0, gtk_widget_get_height(widget) / 2.0};
 }
 
+bool waitUntilAreaFree(const std::shared_ptr<const AreaPainter>& painter, xoj::util::GSourceURef& retrySource,
+                       std::function<void()> wake) {
+    if (!painter || !painter->isAlive()) {
+        return false;
+    }
+    if (!painter->isFree() && painter->whenFree(wake)) {
+        return true;
+    }
+    if (!retrySource) {
+        struct Retry {
+            xoj::util::GSourceURef* source;
+            std::function<void()> wake;
+        };
+        auto* data = new Retry{&retrySource, std::move(wake)};
+        const auto run = +[](gpointer d) -> gboolean {
+            auto* r = static_cast<Retry*>(d);
+            r->source->consume();
+            auto fn = std::move(r->wake);
+            fn();
+            return G_SOURCE_REMOVE;
+        };
+        const auto destroy = +[](gpointer d) { delete static_cast<Retry*>(d); };
+        retrySource = painter->isFree() ?
+                              g_idle_add_full(AREA_QUEUE_PRIORITY, run, data, destroy) :
+                              g_timeout_add_full(G_PRIORITY_DEFAULT, AREA_BUSY_RETRY_MS, run, data, destroy);
+    }
+    return true;
+}
+
 void scheduleStandaloneAreaCancel(std::shared_ptr<const AreaPainter> painter, std::shared_ptr<const void> dragData,
                                   AreaLook look) {
-    struct CancelTask {
-        std::shared_ptr<const AreaPainter> painter;
-        std::shared_ptr<const void> dragData;
-        AreaLook look;
-    };
-    auto* task = new CancelTask{std::move(painter), std::move(dragData), std::move(look)};
-    g_idle_add_full(
-            AREA_QUEUE_PRIORITY,
-            +[](gpointer d) -> gboolean {
-                auto* t = static_cast<CancelTask*>(d);
-                runCancelWhenFree(std::move(t->painter), std::move(t->dragData), t->look);
-                return G_SOURCE_REMOVE;
-            },
-            task, +[](gpointer d) { delete static_cast<CancelTask*>(d); });
+    scheduleStandalone(std::move(painter), AreaHandler::CANCEL, {}, std::move(dragData), std::move(look));
 }
 
 void scheduleStandaloneAreaKeyUp(std::shared_ptr<const AreaPainter> painter, AreaEvent event, AreaLook look) {
-    struct KeyUpTask {
-        std::shared_ptr<const AreaPainter> painter;
-        AreaEvent event;
-        AreaLook look;
-    };
-    auto* task = new KeyUpTask{std::move(painter), std::move(event), std::move(look)};
-    g_idle_add_full(
-            AREA_QUEUE_PRIORITY,
-            +[](gpointer d) -> gboolean {
-                auto* t = static_cast<KeyUpTask*>(d);
-                runKeyUpWhenFree(std::move(t->painter), std::move(t->event), t->look);
-                return G_SOURCE_REMOVE;
-            },
-            task, +[](gpointer d) { delete static_cast<KeyUpTask*>(d); });
+    scheduleStandalone(std::move(painter), AreaHandler::KEY_UP, std::move(event), nullptr, std::move(look));
 }
 
 }  // namespace xoj::blocks

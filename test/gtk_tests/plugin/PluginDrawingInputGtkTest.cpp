@@ -23,9 +23,13 @@
 #include "control/Control.h"
 #include "control/settings/Settings.h"
 #include "gui/MainWindow.h"
+#include "gui/PageView.h"
+#include "gui/XournalView.h"
 #include "gui/blocks/AreaPaint.h"
 #include "gui/blocks/DrawingArea.h"
+#include "gui/inputdevices/InputContext.h"
 #include "gui/widgets/HeldKeys.h"
+#include "gui/widgets/XournalWidget.h"
 #include "model/Drawing.h"
 #include "plugin/Plugin.h"
 
@@ -54,6 +58,22 @@ protected:
         control->getSettings()->setThemeVariant(dark ? THEME_VARIANT_FORCE_DARK : THEME_VARIANT_FORCE_LIGHT);
         control->getWindow()->updateColorscheme();
     }
+
+    void onPage(bool down) {
+        auto* widget = xournal->getWidget();
+        InputEvent e;
+        e.type = down ? BUTTON_PRESS_EVENT : BUTTON_RELEASE_EVENT;
+        e.device = gdk_seat_get_pointer(gdk_display_get_default_seat(gtk_widget_get_display(widget)));
+        e.deviceId = DeviceId(e.device);
+        e.timestamp = static_cast<guint32>(pageEventTime += 50);
+        const auto origin = xournal->getViewFor(0)->getPixelPosition();
+        e.relative = e.absolute = {origin.x + 60.0, origin.y + 60.0};
+        e.button = 1;
+        e.deviceName = "pen";
+        e.deviceClass = INPUT_DEVICE_PEN;
+        GTK_XOURNAL(widget)->input->dispatchStylusEventForTest(e);
+    }
+    int pageEventTime = 1000;
 
     void startDrawing(const std::string& content, const std::string& more = "", const std::string& ini = "") {
         startWith("local panel = xoj.panels.add{id = 'p', label = 'P', icon = 'view-list-symbolic'}\n"
@@ -1726,6 +1746,66 @@ TEST_F(PluginDrawingInput, areaClockSharesOneThirdBudgetInRoundRobin) {
     EXPECT_GT(elapsedMs, totalWorkMs * 1.8)
             << "AreaClock must hold total work of all areas near 1/3 of wall time: work=" << totalWorkMs
             << "ms elapsed=" << elapsedMs << "ms (A=" << a << ", B=" << b << ")";
+}
+
+/// M2: a pen writing on the page makes whenFree() return false without the plugin stopping; drags, cancels, keyUp and
+/// tick must resume after the pen lifts
+TEST_F(PluginDrawingInput, penOnPageDoesNotDropDragCancelKeyUpOrTick) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function(e, g) g.k = 1; report('press') end,
+          move = function() report('move') end,
+          release = function(e, g) report('release ' .. tostring(g.k)) end,
+          cancel = function(g) report('cancel ' .. tostring(g.k)) end,
+          key = function(e) report('key ' .. e.key) end,
+          keyUp = function(e) report('up ' .. e.key) end,
+          tick = function() TICKS = (TICKS or 0) + 1 end }
+    )LUA",
+                 "xoj.commands.add{ id = 'drop', label = 'Drop', run = function() panel:setContent{} end }");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(w, GTK_TYPE_GESTURE_DRAG);
+    GtkEventController* keyCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(click && drag && keyCtrl);
+
+    auto readTicks = [this]() {
+        Plugin* p = const_cast<Plugin*>(plugins().find("calltest"));
+        lua_State* L = p->getLuaState();
+        lua_getglobal(L, "TICKS");
+        const int n = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return n;
+    };
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return readTicks() >= 2; }, 3));
+
+    // 1. Pen down during a drag (and tick running): drag release and tick both resume once pen lifts
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 1; }, 3));
+    onPage(true);
+    g_signal_emit_by_name(drag, "drag-update", 15.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 25.0, 20.0);
+    xoj::test::runMainLoop(80);
+    const int ticksWhilePenDown = readTicks();
+    EXPECT_EQ(countLinesWith("release "), 0U) << "release must wait while pen is on the page";
+    onPage(false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("release 1") == 1; }, 3))
+            << "release must arrive after pen leaves the page";
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return readTicks() >= ticksWhilePenDown + 2; }, 3))
+            << "tick must resume after pen leaves the page";
+
+    // 2. Pen down during block removal with held drag and held key: cancel and keyUp arrive after pen lifts
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    gboolean handled = FALSE;
+    g_signal_emit_by_name(keyCtrl, "key-pressed", GDK_KEY_a, 38U, GdkModifierType(0), &handled);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 2 && countLinesWith("key a") == 1; }, 3));
+    control->getCommands().run("calltest.drop");
+    onPage(true);
+    xoj::test::runMainLoop(80);
+    onPage(false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel 1") == 1 && countLinesWith("up a") == 1; }, 3))
+            << "standalone cancel and keyUp must arrive after pen leaves the page";
 }
 
 #ifndef _WIN32

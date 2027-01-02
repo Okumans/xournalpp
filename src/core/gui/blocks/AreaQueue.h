@@ -92,6 +92,7 @@ private:
     std::deque<QueuedAreaEvent> queue;
     std::string pendingError;
     xoj::util::GSourceURef queueSource;
+    xoj::util::GSourceURef freeRetry;
     guint frameTick = 0;
     bool waitingForFree = false;
     xoj::util::AliveFlag alive;

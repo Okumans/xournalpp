@@ -261,6 +261,7 @@ void AreaTicker::sync() {
             seen && !drawFailed && !tickFailed && p && p->has(AreaHandler::TICK) && gtk_widget_get_mapped(widget);
     if (!want) {
         unregister();
+        freeRetry.cancel();
         lastTick.reset();
         waitingForFree = false;
         return;
@@ -271,7 +272,7 @@ void AreaTicker::sync() {
         lastTick.reset();
         if (!waitingForFree) {
             waitingForFree = true;
-            if (!p->whenFree(alive.bind([this]() {
+            if (!waitUntilAreaFree(p, freeRetry, alive.bind([this]() {
                     waitingForFree = false;
                     sync();
                 }))) {
@@ -281,6 +282,7 @@ void AreaTicker::sync() {
         return;
     }
 
+    freeRetry.cancel();
     waitingForFree = false;
     GtkRoot* root = gtk_widget_get_root(widget);
     if (!root) {
@@ -302,6 +304,7 @@ void AreaTicker::sync() {
 void AreaTicker::unmapped() {
     seen = false;
     unregister();
+    freeRetry.cancel();
     lastTick.reset();
     waitingForFree = false;
 }

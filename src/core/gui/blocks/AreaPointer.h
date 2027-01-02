@@ -16,7 +16,8 @@
 
 #include <gtk/gtk.h>  // for GtkWidget, GtkEventController, GdkEvent, GdkDevice
 
-#include "util/Point.h"  // for Point
+#include "util/Point.h"             // for Point
+#include "util/raii/GSourceURef.h"  // for GSourceURef
 
 #include "AreaPainter.h"  // for AreaDevice, AreaEvent, AreaLook, AreaPainter
 
@@ -26,6 +27,8 @@ namespace xoj::blocks {
 
 /// After BlockView::scheduleUpdate (G_PRIORITY_HIGH_IDLE = 100) and before GDK_PRIORITY_REDRAW (120)
 inline constexpr gint AREA_QUEUE_PRIORITY = G_PRIORITY_HIGH_IDLE + 10;
+/// Short retry interval when `whenFree()` cannot register an event-driven wakeup (e.g. pen on page)
+inline constexpr guint AREA_BUSY_RETRY_MS = 20;
 
 /// What AreaInput and its sub-controllers need from the widget that owns them
 struct AreaInputHost {
@@ -47,6 +50,15 @@ AreaEvent makeAreaPointerEvent(GtkWidget* widget, GtkEventController* ctrl, doub
                                AreaDevice fallbackDevice);
 xoj::util::Point<double> areaEventPosition(GtkWidget* widget, GdkEvent* ev,
                                            std::optional<xoj::util::Point<double>> fallback);
+
+/**
+ * Waits for `painter` to become free: uses `whenFree()` without polling for jobs and blocked app, and falls back to a
+ * short timer (`AREA_BUSY_RETRY_MS`) when the owner is still alive but `whenFree()` returns false (for example while a
+ * pen writes on the page).
+ * @return false only when `painter` or its owner is gone (`!isAlive()`).
+ */
+bool waitUntilAreaFree(const std::shared_ptr<const AreaPainter>& painter, xoj::util::GSourceURef& retrySource,
+                       std::function<void()> wake);
 
 /// Runs cancel(g) when the plugin is free; captures no widget pointers so it works after the block is removed
 void scheduleStandaloneAreaCancel(std::shared_ptr<const AreaPainter> painter, std::shared_ptr<const void> dragData,

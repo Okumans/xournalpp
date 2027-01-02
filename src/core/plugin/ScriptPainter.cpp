@@ -186,6 +186,8 @@ bool ScriptPainter::has(blocks::AreaHandler handler) const {
     return functions.*(HANDLERS[static_cast<size_t>(handler)].fn) != nullptr;
 }
 
+bool ScriptPainter::isAlive() const { return !owner.expired() && plugin.isAliveForCallbacks(); }
+
 bool ScriptPainter::isFree() const { return !owner.expired() && plugin.isFreeForCallbacks(); }
 
 bool ScriptPainter::isBlocked() const { return !owner.expired() && plugin.getControl()->isBlocked(); }

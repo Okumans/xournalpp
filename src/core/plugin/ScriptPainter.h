@@ -42,6 +42,7 @@ public:
 
     std::optional<blocks::AreaDrawn> draw(const blocks::AreaLook& look) const override;
     bool has(blocks::AreaHandler handler) const override;
+    bool isAlive() const override;
     bool isFree() const override;
     bool isBlocked() const override;
     std::shared_ptr<const void> makeDrag() const override;

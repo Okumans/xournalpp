@@ -90,6 +90,8 @@ public:
     virtual std::optional<AreaDrawn> draw(const AreaLook& look) const = 0;
     /// Whether the author gave a handler for this event
     virtual bool has(AreaHandler) const { return false; }
+    /// Whether the owner is still alive (false once the plugin is disabled or panel removed)
+    virtual bool isAlive() const { return true; }
     /// Whether a callback can run right now (no job, no pen on the page, not blocked, not already running)
     virtual bool isFree() const { return true; }
     /// Whether the application is currently blocked (an active drag is cancelled)

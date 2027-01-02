@@ -102,6 +102,7 @@ private:
     bool waitingForFree = false;
     GtkWidget* clockRoot = nullptr;
     std::optional<std::chrono::steady_clock::time_point> lastTick;
+    xoj::util::GSourceURef freeRetry;
     xoj::util::AliveFlag alive;
 };
 

@@ -110,6 +110,7 @@ void AreaQueue::stopFrame() {
 void AreaQueue::stop() {
     stopFrame();
     queueSource.cancel();
+    freeRetry.cancel();
 }
 
 void AreaQueue::noteCallResult(const std::shared_ptr<const AreaPainter>& painter, const AreaCallResult& res,
@@ -196,7 +197,7 @@ void AreaQueue::runNext() {
     if (!p->isFree()) {
         if (!waitingForFree) {
             waitingForFree = true;
-            if (!p->whenFree(alive.bind([this]() {
+            if (!waitUntilAreaFree(p, freeRetry, alive.bind([this]() {
                     waitingForFree = false;
                     schedule();
                 }))) {
