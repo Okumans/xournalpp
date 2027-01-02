@@ -1495,8 +1495,10 @@ function Panel:select(row) end
 ---    zoom(e) (Ctrl+wheel or pinch; plain wheel always scrolls the panel), key(e), keyUp(e) (takes focus by click, Tab
 ---    or panel:focus; Tab, Escape and Ctrl/Alt/Super stay with the app; keyUp runs once for every key that ran, also on
 ---    focus/window/block loss) and tick(seconds, a) (runs before each frame while in sight, seconds <= 0.1, shared 1/3
----    time budget across all areas of the window). Events carry width and height; press, move and hover may return items
----    painted over the drawing; g survives setContent; release and key may change the document
+---    time budget across all areas of the window). Events carry width and height; press, move and hover may return cheap
+---    items painted over the drawing (no gradients, filled paths <= 100 steps, pictures <= 1 megapixel, <= 3000 steps,
+---    <= 50 ms within the 64 MiB limit; skipped and noted once in the log otherwise); g survives setContent; release and
+---    key may change the document and call panel:focus; a failing press or move gets no release or cancel
 --- 
 --- A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
 --- system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;

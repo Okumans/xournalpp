@@ -236,13 +236,52 @@ TEST_F(PluginDrawingExamples, plotterWheelAndSnakeWorkEndToEnd) {
     gtk_settings_reset_property(gtk_settings_get_default(), "gtk-overlay-scrolling");
 }
 
+/// The slider example in docs/plugins/panels.md draws and updates when clicked and dragged
+TEST_F(PluginDrawingExamples, sliderExampleInPanelsMdWorksEndToEnd) {
+    const auto all = examples("panels.md");
+    std::string slider;
+    for (const std::string& ex: all) {
+        if (ex.find("id = \"slider\"") != std::string::npos) {
+            slider = ex;
+            break;
+        }
+    }
+    ASSERT_FALSE(slider.empty()) << "slider example not found in docs/plugins/panels.md";
+    addPlugin("sliderex", slider, "api=2\npermissions=\n");
+    startWindow();
+    openPanel("sliderex.slider");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* area = drawing();
+    ASSERT_TRUE(area);
+    EXPECT_TRUE(xoj::blocks::test::areaError(area).empty());
+    GtkEventController* click = findController(area, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(area, GTK_TYPE_GESTURE_DRAG);
+    ASSERT_TRUE(click && drag);
+    const int width = gtk_widget_get_width(area);
+    ASSERT_GT(width, 20);
+    GdkTexture* before = xoj::blocks::test::areaTexture(area);
+    ASSERT_TRUE(before);
+    // Drag near the right end so value moves from 50% towards 100% and redraws
+    g_signal_emit_by_name(click, "pressed", 1, static_cast<double>(width - 10), 18.0);
+    g_signal_emit_by_name(drag, "drag-update", -10.0, 0.0);
+    g_signal_emit_by_name(click, "released", 1, static_cast<double>(width - 20), 18.0);
+    ASSERT_TRUE(xoj::test::waitFor(
+            [&]() {
+                GdkTexture* now = xoj::blocks::test::areaTexture(area);
+                return now != nullptr && now != before && xoj::blocks::test::areaError(area).empty();
+            },
+            3));
+    settle();
+    EXPECT_TRUE(messageDialogs().empty());
+}
+
 TEST_F(PluginDocumentation, theStampIsTheOneWhichIsShipped) {
     EXPECT_NE(pageOf("forms.md").find(textOf(PROJECT / "plugins" / "DrawingTools" / "stamp.lua")), std::string::npos);
 }
 
 TEST_F(PluginDocumentation, everyExampleOfAPanelLoads) {
     const auto all = examples("panels.md");
-    ASSERT_EQ(all.size(), 8U);
+    ASSERT_EQ(all.size(), 9U);
     for (const std::string& example: all) {
         TestPlugin& p = load(example, "api=2\npermissions=\n");
         EXPECT_TRUE(p.valid()) << p.loadProblem() << "\n" << example;
