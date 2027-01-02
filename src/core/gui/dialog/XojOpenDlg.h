@@ -21,8 +21,14 @@
 
 class Settings;
 
+namespace xoj::importing {
+struct ImportFileType;
+}
+
 namespace xoj::OpenDlg {
-void showOpenFileDialog(GtkWindow* parent, Settings* settings, std::function<void(fs::path)> callback);
+/// @param types what can be opened
+void showOpenFileDialog(GtkWindow* parent, Settings* settings, const std::vector<xoj::importing::ImportFileType>& types,
+                        std::function<void(fs::path)> callback);
 /// @param callback(path, attachPdf)
 void showAnnotatePdfDialog(GtkWindow* parent, Settings* settings, std::function<void(fs::path, bool)> callback);
 void showImportPdfDialog(GtkWindow* parent, Settings* settings, std::function<void(fs::path)> callback);

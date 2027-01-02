@@ -52,7 +52,8 @@ public:
 
     /**
      * At the start of the program: asks about the emergency save, then about the autosaves, the newest one first. Once
-     * something is restored the other questions wait for the next start, as the window holds one document.
+     * something is restored the other questions wait for the next start, as the window holds one document. Waits while
+     * a file is on its way to the window, which may have a question of its own.
      */
     void offerAll();
     /// Asks about the autosaves of this document that are newer than it. Does nothing before offerAll() was called.
@@ -60,7 +61,8 @@ public:
 
     /**
      * Opens what a crashed or killed program left behind, as an unsaved document. Asks before the open document is
-     * closed; if the user keeps that one, `callback` is not called.
+     * closed. If the user keeps that one, or something else is opened meanwhile, `callback` is not called: the work is
+     * offered again at the next start.
      * @param callback Gets nullptr, or the work if it could not be loaded: the open document stays then
      */
     void restoreWork(RestoredWork work, std::function<void(RestoredWork* failed)> callback);
@@ -75,6 +77,8 @@ private:
     void offerEmergencySave(const fs::path& file, std::vector<AutosaveRecord> records);
     void offerAutosaves(std::vector<AutosaveRecord> records);
     void askAboutNext(std::deque<Leftover> leftovers);
+    void offerAllNow();
+    void askAboutNextNow(std::deque<Leftover> leftovers);
 
     DocumentCloser* closer;
     DocumentOpener* opener;

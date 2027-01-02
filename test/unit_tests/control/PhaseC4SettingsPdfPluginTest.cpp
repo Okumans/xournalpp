@@ -43,6 +43,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/ElementRange.h"
 #include "util/raii/CairoWrappers.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "DocumentEdit.h"
 
@@ -452,9 +453,9 @@ TEST(PhaseC4SettingsPdfPluginTest, LuaAddImagesFailureKeepsStackBalancedAndOrder
 #endif
 
 TEST(PhaseC4SettingsPdfPluginTest, RecentManagerSortsNewestBeforeTruncatingToMaxRecent) {
-    // Write recently-used.xbel in the isolated XDG_DATA_HOME BEFORE gtk_recent_manager_get_default() is instantiated
-    // in this test process, placing 10 older (2024) entries first and 2 newer (2025) entries at the tail.
-    const fs::path xbelPath = fs::path(g_get_user_data_dir()) / "recently-used.xbel";
+    // 10 older (2024) entries first and 2 newer (2025) entries at the tail. In a list of its own: other tests which run
+    // before in this process add to the default one.
+    const fs::path xbelPath = fs::path(g_get_user_data_dir()) / "recently-used-of-this-test.xbel";
     std::error_code ec;
     fs::create_directories(xbelPath.parent_path(), ec);
 
@@ -484,12 +485,15 @@ TEST(PhaseC4SettingsPdfPluginTest, RecentManagerSortsNewestBeforeTruncatingToMax
         xbel << "</xbel>\n";
     }
 
-    auto recent = RecentManager::getRecentFiles();
+    const xoj::util::GObjectSPtr<GtkRecentManager> manager(
+            GTK_RECENT_MANAGER(g_object_new(GTK_TYPE_RECENT_MANAGER, "filename", xbelPath.string().c_str(), nullptr)),
+            xoj::util::adopt);
+    auto recent = RecentManager::getRecentFiles(manager.get());
     ASSERT_EQ(recent.recentXoppFiles.size(), static_cast<size_t>(RecentManager::MAX_RECENT));
     EXPECT_EQ(std::string(gtk_recent_info_get_uri(recent.recentXoppFiles[0].get())), uris[11]);
     EXPECT_EQ(std::string(gtk_recent_info_get_uri(recent.recentXoppFiles[1].get())), uris[10]);
 
-    RecentManager::clearRecentFiles();
+    fs::remove(xbelPath, ec);
 }
 
 }  // namespace

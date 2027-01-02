@@ -1,8 +1,7 @@
 /*
  * Xournal++
  *
- * How files are opened, dropped and exported today: written before the formats of plugins change it. Where a test says
- * "a fault", the behaviour is only written down.
+ * How files are opened, dropped and exported.
  *
  * @license GNU GPLv2 or later
  */
@@ -26,6 +25,7 @@
 #include "control/exportformat/XojExportFormat.h"
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
+#include "control/importformat/ImportFormatRegistry.h"
 #include "control/jobs/ExportParameters.h"
 #include "control/jobs/ProgressListener.h"
 #include "control/jobs/XournalScheduler.h"
@@ -34,8 +34,11 @@
 #include "gui/dialog/FileChooserFiltersHelper.h"
 #include "model/DocumentWrite.h"
 #include "model/XojPage.h"
+#include "util/raii/GObjectSPtr.h"
 
 #include "ExportStart.h"
+#include "HeldExport.h"
+#include "MadeUpFormat.h"
 #include "ToolFixture.h"
 #include "WaitFor.h"
 
@@ -191,7 +194,7 @@ protected:
     }
 
     /// As GTK hands over files which are dropped on the window
-    void drop(const std::vector<fs::path>& files) {
+    void drop(const std::vector<fs::path>& files, bool isTaken = true) {
         GtkWidget* windowWidget = GTK_WIDGET(control->getGtkWindow());
         GListModel* controllers = gtk_widget_observe_controllers(windowWidget);
         GtkDropTarget* target = nullptr;
@@ -218,52 +221,142 @@ protected:
         for (GFile* f: gfiles) {
             g_object_unref(f);
         }
-        EXPECT_TRUE(accepted);
+        EXPECT_EQ(accepted, isTaken);
     }
 
     fs::path dir;
 };
 }  // namespace
 
-// A fault (F-5): a file with an unknown ending is given to the reader of notebooks
-TEST_F(FormatsToday, anUnknownEndingIsReadAsANotebookAndRefused) {
+TEST_F(FormatsToday, anUnknownEndingIsNamedAndTheNotebookStays) {
     std::ofstream(dir / "lab.md") << "# Lab\n";
     const size_t before = pageCount();
     EXPECT_FALSE(open(dir / "lab.md"));
-    const std::string message = takeDialog();
-    EXPECT_NE(message.find("lab.md"), std::string::npos) << message;
+    EXPECT_EQ(takeDialog(), "Cannot open lab.md\nXournal++ does not know files which end in \".md\". A plugin may open "
+                            "them: look whether it is switched on.");
     EXPECT_EQ(pageCount(), before);
     EXPECT_TRUE(control->getDocument()->getFilepath().empty());
 }
 
-// A fault (F-5): a drop takes pictures only, and says so of any other file
-TEST_F(FormatsToday, aDroppedFileWhichIsNoPictureIsRefusedAsOne) {
+TEST_F(FormatsToday, aDropOpensWhatCanBeOpened) {
+    writePdf(dir / "lecture.pdf");
+    saveAsOwn("other.xopp");
+    control->getDocument()->setFilepath({});
+    fs::copy_file(dir / "other.xopp", dir / "other.bak");  // A notebook whatever its name is
+    for (const char* name: {"lecture.pdf", "other.xopp", "other.bak"}) {
+        SCOPED_TRACE(name);
+        drop({dir / name});
+        Document* doc = control->getDocument();
+        EXPECT_TRUE(waitFor([&] { return doc->getFilepath() == dir / name || doc->getPdfFilepath() == dir / name; }));
+        EXPECT_EQ(takeDialog(), "");
+    }
+}
+
+TEST_F(FormatsToday, aDroppedFileWhichCannotBeUsedIsRefusedWithItsReason) {
     std::ofstream(dir / "lab.md") << "# Lab\n";
-    std::ofstream(dir / "lecture.pdf") << "%PDF-1.4\n";
-    std::ofstream(dir / "other.xopp") << "<xournal/>";
-    for (const char* name: {"lab.md", "lecture.pdf", "other.xopp"}) {
+    std::ofstream(dir / "photo.jpg") << "no picture";
+    std::ofstream(dir / "nothing") << "no picture";
+    for (const auto& [name, words]: {std::pair{"lab.md", "does not know files which end in \".md\""},
+                                     std::pair{"photo.jpg", "not a supported or readable image"},
+                                     std::pair{"nothing", "not a supported or readable image"}}) {
         SCOPED_TRACE(name);
         const size_t elements = elementCount();
         drop({dir / name});
         ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
         const std::string message = takeDialog();
-        EXPECT_NE(message.find("not a supported or readable image"), std::string::npos) << message;
+        EXPECT_NE(message.find(words), std::string::npos) << message;
         EXPECT_EQ(elementCount(), elements);
         EXPECT_TRUE(control->getDocument()->getFilepath().empty());
     }
 }
 
-// A fault (F-5): the drop does not ask whether a job holds the document
-TEST_F(FormatsToday, aDropWhileAJobRunsChangesTheDocument) {
-    writePng(dir / "picture.png");
+// The content of a picture is known without its name
+TEST_F(FormatsToday, aDroppedPictureWithAnUnknownEndingIsPutOnThePage) {
+    writePng(dir / "picture.part");
     const size_t elements = elementCount();
-    control->block("a job");
-    drop({dir / "picture.png"});
+    drop({dir / "picture.part"});
     EXPECT_TRUE(waitFor([&] {
         control->clearSelectionEndText();
         return elementCount() == elements + 1;
     }));
+    EXPECT_EQ(takeDialog(), "");
+}
+
+// One notebook can be open: several files are pictures for the page, and the others are named
+TEST_F(FormatsToday, aNotebookAmongDroppedFilesIsNotOpened) {
+    writePng(dir / "picture.png");
+    writeNotebook(dir / "other.xoj", true);
+    const size_t elements = elementCount();
+    drop({dir / "picture.png", dir / "other.xoj"});
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    EXPECT_NE(takeDialog().find("1 file(s) skipped: a notebook, a PDF or another document"), std::string::npos);
+    control->clearSelectionEndText();
+    EXPECT_EQ(elementCount(), elements + 1);
+
+    drop({dir / "other.xoj", dir / "other.xoj"});
+    ASSERT_TRUE(waitFor([] { return openDialog() != nullptr; }));
+    EXPECT_NE(takeDialog().find("2 file(s) skipped: a notebook, a PDF or another document"), std::string::npos);
+    EXPECT_TRUE(control->getDocument()->getReadFrom().empty());
+}
+
+TEST_F(FormatsToday, nothingCanBeDroppedWhileAJobRuns) {
+    writePng(dir / "picture.png");
+    const size_t elements = elementCount();
+    control->block("a job");
+    drop({dir / "picture.png"}, false);
+    EXPECT_FALSE(xoj::test::waitFor([&] { return elementCount() != elements; }, 1));
     control->unblock("a job");
+    EXPECT_FALSE(xoj::test::waitFor([&] { return elementCount() != elements; }, 1));
+    EXPECT_EQ(takeDialog(), "");
+}
+
+TEST_F(FormatsToday, aDropGoesToTheFormatOfAPluginAndWaitsForItsEnd) {
+    std::ofstream(dir / "lab.md") << "# Lab\n";
+    writePng(dir / "picture.png");
+    const auto format = std::make_shared<xoj::test::MadeUpFormat>("markdown");
+    const auto registration = control->getImportFormats().add(format);
+    drop({dir / "lab.md"});
+    ASSERT_TRUE(waitFor([&] { return format->isReading(); }));
+
+    const size_t elements = elementCount();
+    drop({dir / "picture.png"}, false);
+    EXPECT_FALSE(xoj::test::waitFor([&] { return elementCount() != elements; }, 1));
+    EXPECT_TRUE(format->isReading()) << "a drop does not cancel it";
+    format->finish(3, dir / "lab.md");
+    EXPECT_EQ(pageCount(), 3U);
+}
+
+TEST_F(FormatsToday, aDropDuringAnExportIsRefusedAndAsksNothing) {
+    const auto exported = xoj::test::HeldExport::begin(control.get(), dir / "out.txt");
+    std::ofstream(dir / "lab.md") << "# Lab\n";
+    const auto format = std::make_shared<xoj::test::MadeUpFormat>("markdown");
+    auto registration = control->getImportFormats().add(format);
+    const size_t before = pageCount();
+    drop({dir / "lab.md"}, false);
+    pump();
+    EXPECT_TRUE(format->started.empty());
+    EXPECT_TRUE(control->getExports().isRunning());
+    exported->end(xoj::exporting::ExportOutcome::Done);
+    pump();
+    EXPECT_TRUE(format->started.empty()) << "it was refused, not put off";
+    EXPECT_EQ(pageCount(), before);
+    drop({dir / "lab.md"});
+    EXPECT_TRUE(waitFor([&] { return format->isReading(); }));
+    registration.reset();
+}
+
+// The files are read after the drop: a job may start before they are there
+TEST_F(FormatsToday, aDroppedPictureWaitsForAJobWhichStartedMeanwhile) {
+    writePng(dir / "picture.png");
+    const size_t elements = elementCount();
+    drop({dir / "picture.png"});
+    control->block("a job");
+    EXPECT_FALSE(xoj::test::waitFor([&] { return elementCount() != elements; }, 1));
+    control->unblock("a job");
+    EXPECT_TRUE(waitFor([&] {
+        control->clearSelectionEndText();
+        return elementCount() == elements + 1;
+    }));
 }
 
 TEST_F(FormatsToday, anOpenedPictureGivesAnUnsavedDocumentAndNoRecentFile) {
@@ -273,7 +366,7 @@ TEST_F(FormatsToday, anOpenedPictureGivesAnUnsavedDocumentAndNoRecentFile) {
     Document* doc = control->getDocument();
     EXPECT_TRUE(doc->getFilepath().empty());
     EXPECT_EQ(doc->getMadeFrom(), dir / "photo.png");
-    EXPECT_STREQ(gtk_window_get_title(control->getGtkWindow()), "Unsaved Document - Xournal++");
+    EXPECT_STREQ(gtk_window_get_title(control->getGtkWindow()), "photo (Not saved yet) - Xournal++");
     EXPECT_EQ(doc->createSaveFoldername(fs::temp_directory_path()), dir);
     EXPECT_EQ(doc->createSaveFilename(Document::XOPP, u8"%F-Note", u8"").stem(), "photo");
     gchar* uri = g_filename_to_uri((dir / "photo.png").string().c_str(), nullptr, nullptr);
@@ -281,23 +374,35 @@ TEST_F(FormatsToday, anOpenedPictureGivesAnUnsavedDocumentAndNoRecentFile) {
     g_free(uri);
 }
 
-// What the Open dialog shows as "Supported files": F-5 adds the endings of plugins
-TEST_F(FormatsToday, theFilterOfSupportedFiles) {
-    GListStore* filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
-    xoj::addFilterSupported(filters);
-    auto* filter = GTK_FILE_FILTER(g_list_model_get_item(G_LIST_MODEL(filters), 0));
-    EXPECT_STREQ(gtk_file_filter_get_name(filter), "Supported files");
-    GVariant* variant = gtk_file_filter_to_gvariant(filter);
+TEST_F(FormatsToday, theFiltersOfTheOpenDialog) {
+    const xoj::util::GObjectSPtr<GListStore> filters(g_list_store_new(GTK_TYPE_FILE_FILTER), xoj::util::adopt);
+    xoj::addFiltersToOpen(filters.get(), control->getImportFormats().getFileTypes());
+    std::vector<std::string> names;
+    for (guint i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(filters.get())); ++i) {
+        const xoj::util::GObjectSPtr<GtkFileFilter> filter(
+                GTK_FILE_FILTER(g_list_model_get_item(G_LIST_MODEL(filters.get()), i)), xoj::util::adopt);
+        names.emplace_back(gtk_file_filter_get_name(filter.get()));
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"Supported files", "Xournal files", "Xournal++ files",
+                                               "Xournal++ template", "PDF files"}));
+
+    const xoj::util::GObjectSPtr<GtkFileFilter> supported(
+            GTK_FILE_FILTER(g_list_model_get_item(G_LIST_MODEL(filters.get()), 0)), xoj::util::adopt);
+    GVariant* variant = gtk_file_filter_to_gvariant(supported.get());
     gchar* text = g_variant_print(variant, FALSE);
     const std::string rules = text;
     g_free(text);
     g_variant_unref(variant);
-    for (const char* expected: {"application/pdf", "application/x-xopp", "application/x-xopt", "[mM][oO][jJ]"}) {
-        EXPECT_NE(rules.find(expected), std::string::npos) << expected << " " << rules;
+#ifdef _WIN32
+    const std::vector<std::string> expected = {"[pP][dD][fF]", "[xX][oO][pP][pP]", "[xX][oO][pP][tT]", "[mM][oO][jJ]"};
+#else
+    const std::vector<std::string> expected = {"application/pdf", "application/x-xopp", "application/x-xojpp",
+                                               "application/x-xopt", "[mM][oO][jJ]"};
+#endif
+    for (const auto& rule: expected) {
+        EXPECT_NE(rules.find(rule), std::string::npos) << rule << " " << rules;
     }
     EXPECT_EQ(rules.find("png"), std::string::npos) << rules;
-    g_object_unref(filter);
-    g_object_unref(filters);
 }
 
 TEST_F(FormatsToday, noExportReplacesTheOwnNotebook) {
@@ -491,7 +596,7 @@ TEST_F(FormatsToday, whereNobodyCanBeAskedTheSourceIsNotReplaced) {
 TEST_F(FormatsToday, aRestoredAutosaveIsNoSource) {
     writeNotebook(dir / "autosave.xoj", true);
     bool done = false;
-    control->getDocumentOpener().openXoppFile(dir / "autosave.xoj", -1, [&](bool) { done = true; }, fs::path{});
+    control->getDocumentOpener().openRestoredWork(dir / "autosave.xoj", {}, [&](auto) { done = true; });
     ASSERT_TRUE(waitFor([&] { return done; }));
     EXPECT_TRUE(control->getDocument()->getReadFrom().empty());
 }
