@@ -69,7 +69,16 @@ jobs:
       - name: 'Show where programs crashed'
         # Some scenarios crash the program on purpose
         if: failure()
-        run: .github/arch/run.sh scripts/show-crashes.sh "$RUNNER_TEMP/cores"
+        run: |
+          .github/arch/run.sh scripts/show-crashes.sh "$RUNNER_TEMP/cores"
+      - name: 'Name the scenarios which did not pass'
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/e2e"
+          jq -r '.results[] | select(.status != "PASS") |
+            "- **\(.status) \(.name)**", (.checks[] | select(.ok | not) | "  - \(.msg): \(.detail)")' results.json >> "$GITHUB_STEP_SUMMARY"
+          # The documents and settings of the others are large and tell nothing
+          jq -r '.results[] | select(.status == "PASS") | .name' results.json | while read -r name; do rm -rf "work/$name"; done
       - name: 'Keep the names and times of the scenarios which ran'
         if: ${{ !cancelled() }}
         run: cp "$RUNNER_TEMP/e2e/e2e-timings.json" "$RUNNER_TEMP/names/e2e.${{ matrix.slice }}/"

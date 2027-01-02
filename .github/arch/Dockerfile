@@ -25,6 +25,7 @@ RUN pacman -S --noconfirm --needed adwaita-cursors adwaita-fonts adwaita-icon-th
 RUN pacman -S --noconfirm --needed texlive-basic texlive-bin texlive-latex texlive-latexrecommended texlive-latexextra \
     texlive-fontsrecommended texlive-pictures texlive-plaingeneric \
  && pacman -Scc --noconfirm
+# Two tests need a language with a decimal comma.
 # The user of GitHub's machines has the ID 1001: what the container writes belongs to them
-RUN echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen && locale-gen && useradd -m -u 1001 runner
+RUN printf '%s.UTF-8 UTF-8\n' en_US de_DE >> /etc/locale.gen && locale-gen && useradd -m -u 1001 runner
 USER runner
