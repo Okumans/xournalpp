@@ -2,6 +2,7 @@
 import os
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import shutil
@@ -458,7 +459,7 @@ def _sidebar_resize_scenario(t: T, right: bool) -> None:
         """The middle of the resize handle of a sidebar that is `width` wide"""
         return 1280 - width + 4 if right else width - 4
 
-    def drag(start: float, end: float) -> None:
+    def drag(start: float, end: float, result: int) -> None:
         t.move(x(start), 500)
         t.settle(timeout=2, quiet=0.2)
         t.down()
@@ -468,7 +469,10 @@ def _sidebar_resize_scenario(t: T, right: bool) -> None:
         t.snap("dragging")
         t.up()
         t.move(640, 40)
-        t.settle(timeout=3, quiet=0.4)
+        t.settle(timeout=3, quiet=0.4, until=has_width(result))
+
+    def has_width(expected: int) -> Callable[[Frame], bool]:
+        return lambda f: abs(_sidebar_width(f, right) - expected) <= 1
 
     def width() -> int:
         return _sidebar_width(t.frame(), right)
@@ -481,7 +485,7 @@ def _sidebar_resize_scenario(t: T, right: bool) -> None:
     t.snap("scrolled")
     t.check(abs(width() - 180) <= 1, "the sidebar starts with the default width", str(width()))
 
-    drag(180, 330)
+    drag(180, 330, 330)
     t.snap("dragged")
     t.check(abs(width() - 330) <= 1, "the edge follows the pointer", str(width()))
     # The gap between the two pages, seen in a column that both show
@@ -489,23 +493,23 @@ def _sidebar_resize_scenario(t: T, right: bool) -> None:
     t.check(int(np.abs(before[column].astype(int) - t.frame()[column].astype(int)).sum(axis=1).astype(bool).sum()) < 5,
             "the canvas is still scrolled to the same place")
 
-    drag(330, 1100)
+    drag(330, 1100, 640)
     t.check(abs(width() - 640) <= 1, "half of the window is left for the canvas", str(width()))
-    drag(640, 40)
+    drag(640, 40, 180)
     t.check(abs(width() - 180) <= 1, "the sidebar keeps its minimum width", str(width()))
 
-    drag(180, 270)
+    drag(180, 270, 270)
     t.combo("ctrl+q")
     t.check(t.wait_exit(), "the app closes")
     t.launch(t.doc_path, keep_settings=True)
     t.move(640, 40)
-    t.settle()
+    t.settle(until=has_width(270))
     t.snap("restarted")
     t.check(abs(width() - 270) <= 1, "the width is kept across a restart", str(width()))
 
     t.click(x(270), 500, count=2)
     t.move(640, 40)
-    t.settle(timeout=3, quiet=0.4)
+    t.settle(timeout=3, quiet=0.4, until=has_width(180))
     t.check(abs(width() - 180) <= 1, "a double click restores the default width", str(width()))
 
 

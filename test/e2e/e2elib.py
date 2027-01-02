@@ -1056,8 +1056,15 @@ class T:
         """A narrower or shorter window: see Session.set_output_size."""
         self.sess.set_output_size(w, h)
 
-    def settle(self, timeout: float = 4.0, quiet: float = 0.25, max_diff: int = 30) -> Frame:
-        """Wait until the screen stops changing for `quiet` seconds (caret blink tolerated via max_diff px)."""
+    def settle(self, timeout: float = 4.0, quiet: float = 0.25, max_diff: int = 30,
+               until: Callable[[Frame], bool] | None = None) -> Frame:
+        """Wait until the screen stops changing for `quiet` seconds (caret blink tolerated via max_diff px).
+
+        A busy machine can need longer than `quiet` to show the first effect of a key or click: the screen stands still
+        before it changes. Give `until`, what the screen has to show in the end, wherever a check follows: then up to
+        15 more seconds go by before that, and the check judges the frame which is returned."""
+        if until is not None:
+            self.wait_for(lambda: until(self.frame()), 15, what="the expected screen")
         t0 = time.monotonic()
         prev = self.sess.fresh_frame()
         last_change = time.monotonic()
