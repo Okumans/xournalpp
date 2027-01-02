@@ -1,0 +1,19 @@
+#!/bin/bash
+# Prints where programs crashed. Usage: show-crashes.sh <folder of the core dumps>
+# The names of the dumps have to be <process>.<path of the program with ! for each />. Needs gdb.
+set -u
+shopt -s nullglob
+cores=("$1"/*)
+if [ ${#cores[@]} = 0 ]; then
+    echo "No program crashed."
+    exit 0
+fi
+for core in "${cores[@]:0:5}"; do
+    program="$(basename "$core")"
+    program="${program#*.}"
+    program="${program//!//}"
+    echo "::group::Crash of $program"
+    gdb -q -batch -ex 'set debuginfod enabled off' -ex 'bt 60' -ex 'echo \nAll threads:\n' \
+        -ex 'thread apply all bt 30' "$program" "$core" || true
+    echo '::endgroup::'
+done
