@@ -3,7 +3,7 @@
  *
  * Lua API, module xoj.document: pages, layers and elements by handles, and edits
  *
- * A handle is a userdata with the id of the thing, and nothing else. All that can be wrong is thrown as a C++ exception
+ * A handle is a userdata with the id of the thing and the number of its document, and nothing else. All that can be wrong is thrown as a C++ exception
  * (ScriptError), which applib_guarded() turns into a Lua error: so there may be objects alive.
  *
  * @license GNU GPLv2 or later
@@ -38,7 +38,8 @@
 #include "model/kinds/ElementKind.h"           // for kindOf, findKind, makeElement
 #include "plugin/DocumentValues.h"             // for pushValue, readValue
 #include "plugin/LuaJson.h"                    // for toJson, pushJson
-#include "plugin/ScriptDocument.h"             // for ScriptDocument, DocumentWindow
+#include "plugin/ScriptDocument.h"             // for ScriptDocument, DocumentNumber, DocumentWindow
+#include "plugin/ScriptDocuments.h"            // for ScriptDocuments
 #include "util/Json.h"                         // for parse
 #include "util/Util.h"                         // for npos
 #include "view/background/PagePattern.h"       // for findPagePattern
@@ -54,9 +55,11 @@ using xoj::edit::Transaction;
 using xoj::kinds::ElementKind;
 using xoj::kinds::Property;
 using xoj::kinds::PropertyValue;
+using xoj::plugin::DocumentNumber;
 using xoj::plugin::DocumentWindow;
 using xoj::plugin::EditRefused;
 using xoj::plugin::ScriptDocument;
+using xoj::plugin::ScriptDocuments;
 using xoj::plugin::ScriptError;
 
 // The errors which edit() turns into a result. Without a place in the script: they are compared
@@ -87,33 +90,80 @@ using WholeDocument = ScriptDocument::WholeDocument;
 template <>
 constexpr const char* THING<WholeDocument> = "document";
 
+/// What a script holds. The id alone would not do: a copy of a document has the same ones for all that is in it
 template <class Id>
-void pushHandle(lua_State* L, Id id) {
-    *static_cast<Id*>(lua_newuserdata(L, sizeof(Id))) = id;
+struct Handle {
+    DocumentNumber document;
+    Id id;
+    bool operator==(const Handle&) const = default;
+};
+
+template <class Id>
+void pushHandle(lua_State* L, const ScriptDocument& doc, Id id) {
+    *static_cast<Handle<Id>*>(lua_newuserdata(L, sizeof(Handle<Id>))) = {doc.getNumber(), id};
     luaL_setmetatable(L, METATABLE<Id>);
 }
 
+/// nullptr if there is something else
 template <class Id>
-Id checkHandle(lua_State* L, int index = 1) {
-    return *static_cast<Id*>(luaL_checkudata(L, index, METATABLE<Id>));
+const Handle<Id>* testHandle(lua_State* L, int index) {
+    return static_cast<const Handle<Id>*>(luaL_testudata(L, index, METATABLE<Id>));
 }
 
 template <class Id>
-void pushHandles(lua_State* L, const std::vector<Id>& ids) {
+const Handle<Id>& readHandle(lua_State* L, int index) {
+    return *static_cast<const Handle<Id>*>(luaL_checkudata(L, index, METATABLE<Id>));
+}
+
+/// The id of the thing on which a function is called
+template <class Id>
+Id checkHandle(lua_State* L) {
+    return readHandle<Id>(L, 1).id;
+}
+
+template <class Id>
+void pushHandles(lua_State* L, const ScriptDocument& doc, const std::vector<Id>& ids) {
     lua_createtable(L, static_cast<int>(ids.size()), 0);
     lua_Integer n = 0;
     for (const Id id: ids) {
-        pushHandle(L, id);
+        pushHandle(L, doc, id);
         lua_rawseti(L, -2, ++n);
     }
 }
 
-ScriptDocument& documentOf(lua_State* L) {
+/// The one in the window, which is that of the functions of xoj.document
+ScriptDocument& openDocument(lua_State* L) {
     ScriptDocument* document = ScriptDocument::of(L);
     if (!document) {
         throw ScriptError("there is no document");
     }
     return *document;
+}
+
+/// The one of the handle on which a function is called. nullptr if it is gone
+template <class Id>
+ScriptDocument* findDocument(lua_State* L) {
+    const ScriptDocuments* all = ScriptDocuments::of(L);
+    return all ? all->find(readHandle<Id>(L, 1).document) : nullptr;
+}
+template <class Id>
+ScriptDocument& documentOf(lua_State* L) {
+    ScriptDocument* document = findDocument<Id>(L);
+    if (!document) {
+        // All but the open one are there for a job
+        throw ScriptError("this job has ended");
+    }
+    return *document;
+}
+
+/// The id of another handle which a function gets. It has to be of the same document: in `doc` its id could be that of
+/// another thing
+template <class Id>
+Id idIn(const ScriptDocument& doc, const Handle<Id>& handle) {
+    if (handle.document != doc.getNumber()) {
+        throw ScriptError(std::string("the ") + THING<Id> + " is of another document");
+    }
+    return handle.id;
 }
 
 /// `id` was not found
@@ -139,8 +189,11 @@ template <class Id>
     }
 }
 
-Transaction& editOf(ScriptDocument& doc) {
+Transaction& editOf(lua_State* L, ScriptDocument& doc) {
     if (!doc.getEdit()) {
+        if (&doc != ScriptDocument::of(L)) {
+            throw ScriptError("these pages cannot be changed: an export works on a copy");
+        }
         throw ScriptError("changes are made inside of xoj.document.edit(text, function() ... end)");
     }
     return *doc.getEdit();
@@ -379,7 +432,7 @@ void pushLink(lua_State* L, ScriptDocument& doc, ElementId id) {
         target->follow(link);
     }
     if (link.page) {
-        pushHandle(L, *link.page);
+        pushHandle(L, doc, *link.page);
     } else if (link.address) {
         lua_pushlstring(L, link.address->data(), link.address->size());
     } else {
@@ -392,9 +445,10 @@ LinkTargetPtr readLink(lua_State* L, ScriptDocument& doc, int index) {
     if (lua_isboolean(L, index) && !lua_toboolean(L, index)) {
         return nullptr;
     }
-    if (const auto* page = static_cast<const PageId*>(luaL_testudata(L, index, METATABLE<PageId>))) {
-        pageInfo(doc, *page);
-        return std::make_shared<PageTarget>(*page);
+    if (const auto* page = testHandle<PageId>(L, index)) {
+        const PageId id = idIn(doc, *page);
+        pageInfo(doc, id);
+        return std::make_shared<PageTarget>(id);
     }
     if (lua_type(L, index) != LUA_TSTRING) {
         throw ScriptError("must be an address, a page, or false: no link");
@@ -482,7 +536,7 @@ constexpr Field<PageId> PAGE_FIELDS[] = {
         {"layerInUse",
          [](lua_State* L, ScriptDocument& doc, PageId id) {
              if (const LayerId used = pageInfo(doc, id).layerInUse; used != LayerId::NONE) {
-                 pushHandle(L, used);
+                 pushHandle(L, doc, used);
              } else {
                  lua_pushnil(L);
              }
@@ -495,7 +549,7 @@ constexpr Field<PageId> PAGE_FIELDS[] = {
 constexpr Field<LayerId> LAYER_FIELDS[] = {
         {"id", pushId<LayerId>},
         {"number", [](lua_State* L, ScriptDocument& doc, LayerId id) { pushPlace(L, layerInfo(doc, id).number); }},
-        {"page", [](lua_State* L, ScriptDocument& doc, LayerId id) { pushHandle(L, layerInfo(doc, id).page); }},
+        {"page", [](lua_State* L, ScriptDocument& doc, LayerId id) { pushHandle(L, doc, layerInfo(doc, id).page); }},
         {"name",
          [](lua_State* L, ScriptDocument& doc, LayerId id) { lua_pushstring(L, layerInfo(doc, id).name.c_str()); }},
         {"visible",
@@ -575,8 +629,8 @@ constexpr Field<ElementId> ELEMENT_FIELDS[] = {
              lua_pushlstring(L, kind.data(), kind.size());
          }},
         {"page",
-         [](lua_State* L, ScriptDocument& doc, ElementId id) { pushHandle(L, layerInfo(doc, layerOf(doc, id)).page); }},
-        {"layer", [](lua_State* L, ScriptDocument& doc, ElementId id) { pushHandle(L, layerOf(doc, id)); }},
+         [](lua_State* L, ScriptDocument& doc, ElementId id) { pushHandle(L, doc, layerInfo(doc, layerOf(doc, id)).page); }},
+        {"layer", [](lua_State* L, ScriptDocument& doc, ElementId id) { pushHandle(L, doc, layerOf(doc, id)); }},
         {"x", pushBoxField<[](const Box& b) { return b.x; }>,
          [](lua_State* L, ScriptDocument& doc, Transaction& edit, ElementId id) {
              const double x = xoj::plugin::readNumber(L, 3);
@@ -689,7 +743,7 @@ int applib_index(lua_State* L) {
         return 1;
     }
     lua_pop(L, 1);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = documentOf<Id>(L);
     size_t length = 0;
     const char* text = lua_tolstring(L, 2, &length);
     const std::string_view name(text, length);
@@ -713,8 +767,8 @@ int applib_newindex(lua_State* L) {
         throw ScriptError(inQuotes(name) + " of this " + THING<Id> + " can only be read");
     }
     lua_settop(L, 3);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    ScriptDocument& doc = documentOf<Id>(L);
+    Transaction& edit = editOf(L, doc);
     if (field) {
         named(name, [&] { field->set(L, doc, edit, id); });
     } else {
@@ -725,8 +779,8 @@ int applib_newindex(lua_State* L) {
 
 template <class Id>
 int applib_equal(lua_State* L) {
-    const auto* a = static_cast<const Id*>(luaL_testudata(L, 1, METATABLE<Id>));
-    const auto* b = static_cast<const Id*>(luaL_testudata(L, 2, METATABLE<Id>));
+    const auto* a = testHandle<Id>(L, 1);
+    const auto* b = testHandle<Id>(L, 2);
     lua_pushboolean(L, a && b && *a == *b);
     return 1;
 }
@@ -766,13 +820,13 @@ int pushElements(lua_State* L, ScriptDocument& doc, const std::vector<LayerId>& 
     if (const Transaction* edit = doc.getEdit(); edit && edit->whyNot() == Refusal::DOCUMENT_CHANGED) {
         throw EditRefused(CHANGED);
     }
-    pushHandles(L, ids);
+    pushHandles(L, doc, ids);
     return 1;
 }
 
-int pushFromList(lua_State* L, const auto& ids, size_t place) {
+int pushFromList(lua_State* L, const ScriptDocument& doc, const auto& ids, size_t place) {
     if (place < ids.size()) {
-        pushHandle(L, ids[place]);
+        pushHandle(L, doc, ids[place]);
     } else {
         lua_pushnil(L);
     }
@@ -804,7 +858,7 @@ void xoj::plugin::api::openDocumentHandles(lua_State* L) {
 /// xoj.document.data: the only field of a table which has functions else
 static int applib_moduleIndex(lua_State* L) {
     if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "data") {
-        pushData(L, documentOf(L), WholeDocument{});
+        pushData(L, openDocument(L), WholeDocument{});
     } else {
         lua_pushnil(L);
     }
@@ -813,22 +867,22 @@ static int applib_moduleIndex(lua_State* L) {
 static int applib_moduleNewIndex(lua_State* L) {
     lua_settop(L, 3);
     if (lua_type(L, 2) == LUA_TSTRING && std::string_view(lua_tostring(L, 2)) == "data") {
-        ScriptDocument& doc = documentOf(L);
-        named("data", [&] { setData(L, doc, editOf(doc), WholeDocument{}); });
+        ScriptDocument& doc = openDocument(L);
+        named("data", [&] { setData(L, doc, editOf(L, doc), WholeDocument{}); });
     } else {
         lua_rawset(L, 1);
     }
     return 0;
 }
 
-void xoj::plugin::api::pushPageHandle(lua_State* L, PageId id) { pushHandle(L, id); }
-void xoj::plugin::api::pushLayerHandle(lua_State* L, LayerId id) { pushHandle(L, id); }
+void xoj::plugin::api::pushPageHandle(lua_State* L, const ScriptDocument& doc, PageId id) { pushHandle(L, doc, id); }
+void xoj::plugin::api::pushLayerHandle(lua_State* L, const ScriptDocument& doc, LayerId id) { pushHandle(L, doc, id); }
 
 auto xoj::plugin::api::toDocumentTarget(lua_State* L, int index) -> DocumentTarget {
     DocumentTarget target;
     const auto readAs = [&]<class Id>(Id) {
-        if (const auto* id = static_cast<const Id*>(luaL_testudata(L, index, METATABLE<Id>))) {
-            target = *id;
+        if (const auto* handle = testHandle<Id>(L, index)) {
+            target = idIn(openDocument(L), *handle);
         }
     };
     readAs(PageId{});
@@ -876,7 +930,7 @@ static int applib_documentEdit(lua_State* L) {
     int status = LUA_OK;
     EditResult result = EditResult::CANCELLED;
     {
-        ScriptDocument& doc = documentOf(L);
+        ScriptDocument& doc = openDocument(L);
         std::string text = xoj::plugin::readText(L, 1);
         if (text.empty()) {
             throw ScriptError("an edit needs a text for the undo menu");
@@ -926,7 +980,8 @@ static int applib_documentEdit(lua_State* L) {
  * Example: for _, page in ipairs(xoj.document.pages()) do print(page.number, page.width) end
  */
 static int applib_documentPages(lua_State* L) {
-    pushHandles(L, documentOf(L).getPages());
+    ScriptDocument& doc = openDocument(L);
+    pushHandles(L, doc, doc.getPages());
     return 1;
 }
 
@@ -940,7 +995,8 @@ static int applib_documentPages(lua_State* L) {
  */
 static int applib_documentPage(lua_State* L) {
     luaL_checkinteger(L, 1);
-    return pushFromList(L, documentOf(L).getPages(), readPlace(L, 1));
+    ScriptDocument& doc = openDocument(L);
+    return pushFromList(L, doc, doc.getPages(), readPlace(L, 1));
 }
 
 /**
@@ -951,7 +1007,7 @@ static int applib_documentPage(lua_State* L) {
  * Example: print(xoj.document.pageCount())
  */
 static int applib_documentPageCount(lua_State* L) {
-    lua_pushinteger(L, static_cast<lua_Integer>(documentOf(L).getPages().size()));
+    lua_pushinteger(L, static_cast<lua_Integer>(openDocument(L).getPages().size()));
     return 1;
 }
 
@@ -963,7 +1019,8 @@ static int applib_documentPageCount(lua_State* L) {
  * Example: print(xoj.document.currentPage().number)
  */
 static int applib_documentCurrentPage(lua_State* L) {
-    pushHandle(L, windowOf(documentOf(L)).getCurrentPage());
+    ScriptDocument& doc = openDocument(L);
+    pushHandle(L, doc, windowOf(doc).getCurrentPage());
     return 1;
 }
 
@@ -976,7 +1033,8 @@ static int applib_documentCurrentPage(lua_State* L) {
  * Example: for _, page in ipairs(xoj.document.selectedPages()) do print(page.number) end
  */
 static int applib_documentSelectedPages(lua_State* L) {
-    pushHandles(L, windowOf(documentOf(L)).getSelectedPages());
+    ScriptDocument& doc = openDocument(L);
+    pushHandles(L, doc, windowOf(doc).getSelectedPages());
     return 1;
 }
 
@@ -990,7 +1048,7 @@ static int applib_documentSelectedPages(lua_State* L) {
  * Example: for _, e in ipairs(xoj.document.elements{ kind = "text" }) do print(e.text) end
  */
 static int applib_documentElements(lua_State* L) {
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = openDocument(L);
     checkOptions(L, 1, {"kind", "hasData"});
     const auto wanted = readWanted(L, 1);
     std::vector<LayerId> layers;
@@ -1015,8 +1073,8 @@ static int applib_documentElements(lua_State* L) {
  */
 static int applib_documentInsertPage(lua_State* L) {
     lua_settop(L, 2);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    ScriptDocument& doc = openDocument(L);
+    Transaction& edit = editOf(L, doc);
     checkOptions(L, 2, {"width", "height", "background", "backgroundColor"});
     const std::vector<PageId> pages = doc.getPages();
     const size_t number = std::min(readPlace(L, 1), pages.size());
@@ -1048,7 +1106,7 @@ static int applib_documentInsertPage(lua_State* L) {
     if (id == PageId::NONE) {
         throwRefused(doc, id);
     }
-    pushHandle(L, id);
+    pushHandle(L, doc, id);
     return 1;
 }
 
@@ -1060,7 +1118,8 @@ static int applib_documentInsertPage(lua_State* L) {
  * Example: for _, e in ipairs(xoj.document.selection()) do print(e.kind) end
  */
 static int applib_documentSelection(lua_State* L) {
-    pushHandles(L, windowOf(documentOf(L)).getSelection());
+    ScriptDocument& doc = openDocument(L);
+    pushHandles(L, doc, windowOf(doc).getSelection());
     return 1;
 }
 
@@ -1077,21 +1136,22 @@ static int applib_documentSelection(lua_State* L) {
 static int applib_documentSelect(lua_State* L) {
     lua_settop(L, 1);
     luaL_checktype(L, 1, LUA_TTABLE);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = openDocument(L);
     DocumentWindow& window = windowOf(doc);
     std::vector<ElementId> ids;
     LayerId layer = LayerId::NONE;
     for (lua_Integer i = 1; lua_rawgeti(L, 1, i) != LUA_TNIL; ++i) {
-        const auto* id = static_cast<const ElementId*>(luaL_testudata(L, -1, METATABLE<ElementId>));
-        if (!id) {
+        const auto* handle = testHandle<ElementId>(L, -1);
+        if (!handle) {
             throw ScriptError("only elements can be selected");
         }
-        const LayerId its = layerOf(doc, *id);
+        const ElementId id = idIn(doc, *handle);
+        const LayerId its = layerOf(doc, id);
         if (layer != LayerId::NONE && layer != its) {
             throw ScriptError("the elements must be on the same layer to be selected");
         }
         layer = its;
-        ids.push_back(*id);
+        ids.push_back(id);
         lua_pop(L, 1);
     }
     switch (window.select(ids.empty() ? PageId::NONE : layerInfo(doc, layer).page, layer, ids)) {
@@ -1118,7 +1178,8 @@ static int applib_documentSelect(lua_State* L) {
  */
 static int applib_pageExists(lua_State* L) {
     const PageId id = checkHandle<PageId>(L);
-    return pushExists(L, documentOf(L).hasPage(id));
+    ScriptDocument* doc = findDocument<PageId>(L);
+    return pushExists(L, doc && doc->hasPage(id));
 }
 
 /**
@@ -1130,9 +1191,9 @@ static int applib_pageExists(lua_State* L) {
  */
 static int applib_pageLayers(lua_State* L) {
     const PageId id = checkHandle<PageId>(L);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = documentOf<PageId>(L);
     pageInfo(doc, id);
-    pushHandles(L, doc.getLayers(id));
+    pushHandles(L, doc, doc.getLayers(id));
     return 1;
 }
 
@@ -1147,9 +1208,9 @@ static int applib_pageLayers(lua_State* L) {
 static int applib_pageLayer(lua_State* L) {
     const PageId id = checkHandle<PageId>(L);
     luaL_checkinteger(L, 2);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = documentOf<PageId>(L);
     pageInfo(doc, id);
-    return pushFromList(L, doc.getLayers(id), readPlace(L, 2));
+    return pushFromList(L, doc, doc.getLayers(id), readPlace(L, 2));
 }
 
 /**
@@ -1163,15 +1224,15 @@ static int applib_pageLayer(lua_State* L) {
 static int applib_pageElements(lua_State* L) {
     const PageId id = checkHandle<PageId>(L);
     lua_settop(L, 2);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = documentOf<PageId>(L);
     pageInfo(doc, id);
     checkOptions(L, 2, {"kind", "layer", "hasData"});
     const auto wanted = readWanted(L, 2);
     std::vector<LayerId> layers = doc.getLayers(id);
     if (option(L, 2, "layer")) {
         LayerId layer = LayerId::NONE;
-        if (const auto* handle = static_cast<const LayerId*>(luaL_testudata(L, -1, METATABLE<LayerId>))) {
-            layer = *handle;
+        if (const auto* handle = testHandle<LayerId>(L, -1)) {
+            layer = idIn(doc, *handle);
         } else if (const size_t number = readPlace(L, -1); number < layers.size()) {
             layer = layers[number];
         }
@@ -1195,8 +1256,8 @@ static int applib_pageElements(lua_State* L) {
 static int applib_pageInsertLayer(lua_State* L) {
     const PageId id = checkHandle<PageId>(L);
     lua_settop(L, 3);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    ScriptDocument& doc = documentOf<PageId>(L);
+    Transaction& edit = editOf(L, doc);
     checkOptions(L, 3, {"name"});
     const size_t number = readPlace(L, 2);
     auto layer = option(L, 3, "name") ?
@@ -1206,7 +1267,7 @@ static int applib_pageInsertLayer(lua_State* L) {
     if (made == LayerId::NONE) {
         throwRefused(doc, id);
     }
-    pushHandle(L, made);
+    pushHandle(L, doc, made);
     return 1;
 }
 
@@ -1220,8 +1281,8 @@ static int applib_pageInsertLayer(lua_State* L) {
 static int applib_pageMove(lua_State* L) {
     const PageId id = checkHandle<PageId>(L);
     luaL_checkinteger(L, 2);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    ScriptDocument& doc = documentOf<PageId>(L);
+    Transaction& edit = editOf(L, doc);
     const size_t to = readPlace(L, 2);
     const size_t from = pageInfo(doc, id).number;
     if (!edit.movePages({id}, to <= from ? to : to + 1)) {
@@ -1237,8 +1298,8 @@ static int applib_pageMove(lua_State* L) {
  */
 static int applib_pageRemove(lua_State* L) {
     const PageId id = checkHandle<PageId>(L);
-    ScriptDocument& doc = documentOf(L);
-    if (!editOf(doc).removePages({id})) {
+    ScriptDocument& doc = documentOf<PageId>(L);
+    if (!editOf(L, doc).removePages({id})) {
         throwRefused(doc, id, "the last page cannot be deleted: a document needs one");
     }
     return 0;
@@ -1287,7 +1348,8 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::pageMethods[] = {
  */
 static int applib_layerExists(lua_State* L) {
     const LayerId id = checkHandle<LayerId>(L);
-    return pushExists(L, documentOf(L).hasLayer(id));
+    ScriptDocument* doc = findDocument<LayerId>(L);
+    return pushExists(L, doc && doc->hasLayer(id));
 }
 
 /**
@@ -1300,7 +1362,7 @@ static int applib_layerExists(lua_State* L) {
  */
 static int applib_layerElements(lua_State* L) {
     const LayerId id = checkHandle<LayerId>(L);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = documentOf<LayerId>(L);
     layerInfo(doc, id);
     checkOptions(L, 2, {"kind", "hasData"});
     return pushElements(L, doc, {id}, readWanted(L, 2));
@@ -1410,8 +1472,8 @@ static int applib_layerInsert(lua_State* L) {
     const LayerId id = checkHandle<LayerId>(L);
     luaL_checktype(L, 2, LUA_TTABLE);
     lua_settop(L, 3);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    ScriptDocument& doc = documentOf<LayerId>(L);
+    Transaction& edit = editOf(L, doc);
     const Element::Index position = readPosition(L, 3);
     ElementPtr e = xoj::plugin::api::readNewElement(L, 2);
     const std::optional<std::string> data =
@@ -1428,7 +1490,7 @@ static int applib_layerInsert(lua_State* L) {
     if (made == ElementId::NONE) {
         throwRefused(doc, id);
     }
-    pushHandle(L, made);
+    pushHandle(L, doc, made);
     return 1;
 }
 
@@ -1442,8 +1504,8 @@ static int applib_layerInsert(lua_State* L) {
 static int applib_layerMove(lua_State* L) {
     const LayerId id = checkHandle<LayerId>(L);
     luaL_checkinteger(L, 2);
-    ScriptDocument& doc = documentOf(L);
-    if (!editOf(doc).moveLayer(id, readPlace(L, 2))) {
+    ScriptDocument& doc = documentOf<LayerId>(L);
+    if (!editOf(L, doc).moveLayer(id, readPlace(L, 2))) {
         throwRefused(doc, id);
     }
     return 0;
@@ -1456,8 +1518,8 @@ static int applib_layerMove(lua_State* L) {
  */
 static int applib_layerRemove(lua_State* L) {
     const LayerId id = checkHandle<LayerId>(L);
-    ScriptDocument& doc = documentOf(L);
-    if (!editOf(doc).removeLayer(id)) {
+    ScriptDocument& doc = documentOf<LayerId>(L);
+    if (!editOf(L, doc).removeLayer(id)) {
         throwRefused(doc, id);
     }
     return 0;
@@ -1482,7 +1544,8 @@ const xoj::plugin::api::ApiReg xoj::plugin::api::layerMethods[] = {
  */
 static int applib_elementExists(lua_State* L) {
     const ElementId id = checkHandle<ElementId>(L);
-    return pushExists(L, documentOf(L).read(id, [](const Element&) {}));
+    ScriptDocument* doc = findDocument<ElementId>(L);
+    return pushExists(L, doc && doc->read(id, [](const Element&) {}));
 }
 
 /**
@@ -1494,7 +1557,7 @@ static int applib_elementExists(lua_State* L) {
  */
 static int applib_elementPosition(lua_State* L) {
     const ElementId id = checkHandle<ElementId>(L);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = documentOf<ElementId>(L);
     const auto position = doc.getPosition(id);
     if (!position) {
         throwGone(doc, id);
@@ -1512,7 +1575,7 @@ static int applib_elementPosition(lua_State* L) {
  */
 static int applib_elementProperties(lua_State* L) {
     const ElementId id = checkHandle<ElementId>(L);
-    ScriptDocument& doc = documentOf(L);
+    ScriptDocument& doc = documentOf<ElementId>(L);
     std::vector<std::pair<std::string_view, PropertyValue>> values;
     const bool found = doc.read(id, [&](const Element& e) {
         for (const Property& p: xoj::kinds::kindOf(e).properties()) {
@@ -1543,8 +1606,8 @@ static int applib_elementProperties(lua_State* L) {
  */
 static int applib_elementMove(lua_State* L) {
     const ElementId id = checkHandle<ElementId>(L);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    ScriptDocument& doc = documentOf<ElementId>(L);
+    Transaction& edit = editOf(L, doc);
     const double dx = named("dx", [&] { return xoj::plugin::readNumber(L, 2); });
     const double dy = named("dy", [&] { return xoj::plugin::readNumber(L, 3); });
     changeElement(doc, edit, id).move(dx, dy);
@@ -1562,9 +1625,10 @@ static int applib_elementMove(lua_State* L) {
  */
 static int applib_elementMoveTo(lua_State* L) {
     const ElementId id = checkHandle<ElementId>(L);
-    const LayerId layer = checkHandle<LayerId>(L, 2);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    const auto& to = readHandle<LayerId>(L, 2);
+    ScriptDocument& doc = documentOf<ElementId>(L);
+    const LayerId layer = idIn(doc, to);
+    Transaction& edit = editOf(L, doc);
     const Element::Index position = readPosition(L, 3);
     layerInfo(doc, layer);
     if (!edit.move(id, layer, position)) {
@@ -1586,8 +1650,8 @@ static int applib_elementMoveTo(lua_State* L) {
  */
 static int applib_elementReplaceText(lua_State* L) {
     const ElementId id = checkHandle<ElementId>(L);
-    ScriptDocument& doc = documentOf(L);
-    Transaction& edit = editOf(doc);
+    ScriptDocument& doc = documentOf<ElementId>(L);
+    Transaction& edit = editOf(L, doc);
     const std::string search = named("old", [&] { return xoj::plugin::readText(L, 2); });
     const std::string replacement = named("new", [&] { return xoj::plugin::readText(L, 3); });
     if (search.empty()) {
@@ -1618,8 +1682,8 @@ static int applib_elementReplaceText(lua_State* L) {
  */
 static int applib_elementRemove(lua_State* L) {
     const ElementId id = checkHandle<ElementId>(L);
-    ScriptDocument& doc = documentOf(L);
-    if (!editOf(doc).remove(id)) {
+    ScriptDocument& doc = documentOf<ElementId>(L);
+    if (!editOf(L, doc).remove(id)) {
         throwRefused(doc, id);
     }
     return 0;

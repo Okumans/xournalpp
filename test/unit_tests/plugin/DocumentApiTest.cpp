@@ -1934,4 +1934,158 @@ TEST_F(DocumentApiTest, aTextIsWrapped) {
     expectEditError("new.wrap = nil", "\"wrap\": nil is no value");
 }
 
+// ---- Handles know their document
+
+namespace {
+/// Gives the script the first page of this document as `name`, as a job does with its pages
+void givePage(Script& script, ScriptDocument& document, const char* name) {
+    xoj::plugin::api::pushPageHandle(script.L, document, document.getPages().at(0));
+    lua_setglobal(script.L, name);
+}
+}  // namespace
+
+TEST_F(DocumentApiTest, allThatIsFoundFromAPageIsOfItsDocument) {
+    ASSERT_EQ(run("xoj.document.edit('Link', function() xoj.document.elements()[1].link = xoj.document.page(2) end)"), "");
+    OwnDocument own(script->documents, doc.copyForOutput());
+    givePage(*script, own.script, "copy");
+    EXPECT_EQ(report(R"(
+        local mine = xoj.document.page(1)
+        report(copy.id == mine.id, copy == mine, tostring(copy) == tostring(mine))
+        local function same(a, b) return a.id == b.id, a == b end
+        report(same(copy.layerInUse, mine.layerInUse))
+        report(same(copy:layer(2), mine:layer(2)))
+        report(same(copy:layers()[1], mine:layers()[1]))
+        local a, b = copy:elements()[1], mine:elements()[1]
+        report(same(a, b))
+        report(same(copy:layer(1):elements()[1], b))
+        report(same(a.link, b.link))
+        report(a.page == copy, a.layer == copy:layer(1), a.layer.page == copy, a == copy:elements()[1])
+        report(b.page == mine, b.layer == mine:layer(1), b.layer.page == mine, a.link.number)
+    )"),
+              (Lines{"true false true", "true false", "true false", "true false", "true false", "true false",
+                     "true false", "true true true true", "true true true 2"}));
+}
+
+TEST_F(DocumentApiTest, aHandleOfACopyChangesOnlyTheCopy) {
+    OwnDocument own(script->documents, doc.copyForOutput());
+    givePage(*script, own.script, "copy");
+    ASSERT_EQ(own.script.begin("Import"), EditResult::DONE);
+    const std::vector<std::string> changes = {
+            "copy.width = 77",
+            "copy.backgroundColor = 0x123456",
+            "copy.data = 5",
+            "copy:layer(1).data = 5",
+            "e.data = 5",
+            "e.color = 0x123456",
+            "e.x = 99",
+            "e.link = 'https://example.org'",
+            "e:move(3, 3)",
+            "e:moveTo(copy:layer(2))",
+            "copy:elements{ kind = 'text' }[1]:replaceText('words', 'letters')",
+            "copy:layer(2):insert{ kind = 'text', text = 'new', link = copy }",
+            "copy:insertLayer():move(1)",
+            "e:remove()",
+            "copy:layer(1):remove()",
+            "copy:move(2)",
+            "copy:remove()",
+    };
+    ASSERT_EQ(run("e = copy:elements()[1]"), "");
+    for (const auto& change: changes) {
+        EXPECT_EQ(run(change), "") << change;
+        // Also while the open one is edited
+        EXPECT_EQ(report("report(xoj.document.edit('Edit', function() report(copy:exists()) end))"),
+                  (Lines{change == "copy:remove()" ? "false" : "true", "false"}));
+    }
+    // The edit of the open one is not that of the copy
+    xoj::plugin::api::pushPageHandle(script->L, own.script, own.script.getPages().at(0));
+    lua_setglobal(script->L, "last");
+    EXPECT_EQ(report("report(xoj.document.edit('Edit', function() last.height = 88 last:layer(1).data = 6 end), "
+                     "last.height, last.number)"),
+              Lines{"false 88.0 1"});
+    expectNothingHappened();
+    EXPECT_EQ(saved(own.doc), before) << "nor the copy, before the edit ends";
+    EXPECT_EQ(own.script.finish(), EditResult::DONE);
+    EXPECT_NE(saved(own.doc), before);
+    EXPECT_EQ(own.doc.getPageCount(), 1U);
+    EXPECT_EQ(own.doc.getPage(0)->getHeight(), 88);
+    expectNothingHappened();
+
+    // And the other way round
+    const std::string copy = saved(own.doc);
+    EXPECT_EQ(run("xoj.document.edit('Edit', function() xoj.document.page(1).width = 77 end)"), "");
+    EXPECT_EQ(saved(own.doc), copy);
+    expectOneStep();
+}
+
+TEST_F(DocumentApiTest, handlesOfTwoDocumentsAreNotMixed) {
+    OwnDocument own(script->documents, doc.copyForOutput());
+    givePage(*script, own.script, "copy");
+    ASSERT_EQ(own.script.begin("Import"), EditResult::DONE);
+    ASSERT_EQ(run("mine = xoj.document.page(1)"), "");
+    for (const auto& [here, there]: {std::pair<std::string, std::string>("mine", "copy"), {"copy", "mine"}}) {
+        expectEditError(here + ":elements()[1]:moveTo(" + there + ":layer(2))", "the layer is of another document");
+        expectEditError(here + ":elements{ layer = " + there + ":layer(1) }", "the layer is of another document");
+        expectEditError(here + ":elements()[1].link = " + there, "\"link\": the page is of another document");
+        expectEditError(here + ":layer(1):insert{ kind = 'text', text = 'a', link = " + there + " }",
+                        "\"link\": the page is of another document");
+    }
+    expectError("xoj.document.select(copy:elements())", "the element is of another document");
+    expectError("xoj.document.select{ mine:elements()[1], copy:elements()[1] }", "the element is of another document");
+    EXPECT_TRUE(window.selection.empty());
+
+    lua_State* L = script->L;
+    for (const char* code: {"return copy", "return copy:layer(1)", "return copy:elements()[1]"}) {
+        ASSERT_EQ(luaL_dostring(L, code), LUA_OK);
+        EXPECT_THROW(xoj::plugin::api::toDocumentTarget(L, -1), xoj::plugin::ScriptError) << code;
+        lua_settop(L, 0);
+    }
+    ASSERT_EQ(luaL_dostring(L, "return mine"), LUA_OK);
+    EXPECT_TRUE(xoj::plugin::api::toDocumentTarget(L, -1) == DocumentTarget(doc.getPage(0)->getId()));
+    lua_settop(L, 0);
+
+    EXPECT_EQ(own.script.finish(), EditResult::NOTHING);
+    expectNothingHappened();
+}
+
+TEST_F(DocumentApiTest, aCopyWithoutAnEditIsOnlyRead) {
+    OwnDocument own(script->documents, doc.copyForOutput());
+    givePage(*script, own.script, "copy");
+    EXPECT_EQ(report("report(copy.number, #copy:elements(), copy:elements{ kind = 'text' }[1].text)"),
+              Lines{"1 5 some words here"});
+    for (const char* code:
+         {"copy.width = 5", "copy.data = 5", "copy:move(2)", "copy:remove()", "copy:insertLayer()",
+          "copy:layer(1).data = 5", "copy:layer(1):move(2)", "copy:layer(1):remove()",
+          "copy:layer(1):insert{ kind = 'text', text = 'a' }", "copy:elements()[1].color = 5",
+          "copy:elements()[1]:move(1, 1)", "copy:elements()[1]:moveTo(copy:layer(2))",
+          "copy:elements()[1]:replaceText('a', 'b')", "copy:elements()[1]:remove()"}) {
+        expectError(code, "these pages cannot be changed: an export works on a copy");
+        expectEditError(code, "these pages cannot be changed: an export works on a copy");
+    }
+    EXPECT_EQ(saved(own.doc), before);
+    expectNothingHappened();
+}
+
+TEST_F(DocumentApiTest, handlesEndWithTheirDocument) {
+    std::optional<OwnDocument> own(std::in_place, script->documents, doc.copyForOutput());
+    givePage(*script, own->script, "copy");
+    ASSERT_EQ(run("layer, e, text = copy:layer(1), copy:elements()[1], tostring(copy) same = copy:layer(1).page"), "");
+    own.reset();
+    // Another one with the same ids does not take its place
+    own.emplace(script->documents, doc.copyForOutput());
+    givePage(*script, own->script, "other");
+    EXPECT_EQ(report("report(copy:exists(), layer:exists(), e:exists(), other:exists(), xoj.document.page(1):exists())"),
+              Lines{"false false false true true"});
+    EXPECT_EQ(report("report(copy == same, copy == other, copy == xoj.document.page(1), tostring(copy) == text)"),
+              Lines{"true false false true"});
+    for (const char* code:
+         {"return copy.width", "return copy.id", "copy.width = 5", "copy:elements()", "copy:layers()", "copy:move(1)",
+          "return layer.number", "layer:elements()", "layer:insert{ kind = 'text', text = 'a' }", "return e.color",
+          "e.color = 5", "e:position()", "e:properties()", "e:remove()", "e:moveTo(layer)"}) {
+        expectError(code, "this job has ended");
+        expectEditError(code, "this job has ended");
+    }
+    expectEditError("xoj.document.elements()[1].link = copy", "\"link\": the page is of another document");
+    expectNothingHappened();
+}
+
 #endif

@@ -37,6 +37,10 @@ struct ChangeSet;
 enum class Event : size_t;
 }  // namespace xoj::events
 
+namespace xoj::plugin {
+class ScriptDocument;
+}
+
 /// The functions of `app` and `xoj`: one table for each file, with the permission each needs. Ends with {nullptr,
 /// nullptr}
 namespace xoj::plugin::api {
@@ -157,12 +161,13 @@ extern const ApiReg panelMethods[];
 constexpr const char* PANEL_METATABLE = "xoj.Panel";
 /// Completes that metatable, which has the methods already
 void openPanels(lua_State* L);
-/// The page, layer or element whose handle is at `index`. std::monostate if it is something else
+/// The page, layer or element of the open document whose handle is at `index`. std::monostate if it is something else
+/// @throw ScriptError if it is one of another document
 DocumentTarget toDocumentTarget(lua_State* L, int index);
 
-/// Pushes the handle of the page or the layer
-void pushPageHandle(lua_State* L, PageId id);
-void pushLayerHandle(lua_State* L, LayerId id);
+/// Pushes the handle of the page or the layer, which is one of this document
+void pushPageHandle(lua_State* L, const ScriptDocument& doc, PageId id);
+void pushLayerHandle(lua_State* L, const ScriptDocument& doc, LayerId id);
 
 /// The module xoj.document
 extern const ApiReg documentFunctions[];

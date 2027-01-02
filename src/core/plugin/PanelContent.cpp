@@ -98,7 +98,11 @@ public:
                 }
                 row.checked = lua_toboolean(L, -1);
             } else if (key == "target") {
-                target = xoj::plugin::api::toDocumentTarget(L, -1);
+                try {
+                    target = xoj::plugin::api::toDocumentTarget(L, -1);
+                } catch (const ScriptError& e) {
+                    throw fail(std::string("\"target\": ") + e.what());
+                }
                 if (std::holds_alternative<std::monostate>(target)) {
                     throw fail("\"target\" must be a page, a layer or an element");
                 }
