@@ -249,10 +249,10 @@ double pixelsPerUnit(cairo_t* cr) {
 }
 
 /**
- * Whether Cairo can paint these words here. An error of a cairo_t stays, so that nothing would be painted after them,
+ * Whether Cairo can paint this line here. An error of a cairo_t stays, so that nothing would be painted after it,
  * and the context is that of other things too: large letters are tried on a context of their own first.
  */
-bool canShow(cairo_t* cr, PangoLayout* layout, double fontSize) {
+bool canShowLine(cairo_t* cr, PangoLayoutLine* line, double fontSize) {
     if (fontSize * pixelsPerUnit(cr) <= LARGE_LETTERS) {
         return true;
     }
@@ -270,7 +270,7 @@ bool canShow(cairo_t* cr, PangoLayout* layout, double fontSize) {
     matrix.x0 = matrix.y0 = 0;
     cairo_set_matrix(probe.get(), &matrix);
     cairo_move_to(probe.get(), 0, 0);
-    pango_cairo_show_layout(probe.get(), layout);
+    pango_cairo_show_layout_line(probe.get(), line);
     return cairo_status(probe.get()) == CAIRO_STATUS_SUCCESS;
 }
 
@@ -399,6 +399,7 @@ bool xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx, const st
     cairo_matrix_t base;
     cairo_get_matrix(cr, &base);
     const DrawingPlace* place = nullptr;  ///< what `cr` is set to: the items of one group follow each other
+    xoj::util::GObjectSPtr<PangoContext> textContext;
     bool finished = true;
     for (size_t i = 0; i < items.size() && finished; ++i) {
         if (goOn && !goOn()) {
@@ -436,15 +437,43 @@ bool xoj::view::drawDrawing(const Drawing& drawing, const Context& ctx, const st
                 }
                 break;
             case DrawingItem::Type::Text: {
-                xoj::util::CairoSaveGuard moved(cr);
-                const auto layout = drawing.layoutOf(i);
-                setColour(cr, *item.fill);
-                cairo_translate(cr, item.box.x, item.box.y);
-                cairo_move_to(cr, 0, 0);
-                if (canShow(cr, layout.get(), item.font.getSize())) {
-                    pango_cairo_show_layout(cr, layout.get());
+                if (!textContext) {
+                    textContext = Drawing::createTextContext();
                 }
-                cairo_new_path(cr);
+                for (const auto& piece: item.lines) {
+                    const std::string_view trimmed = Drawing::trimLineEnd(piece.text);
+                    if (trimmed.empty() || piece.width <= 0) {
+                        continue;
+                    }
+                    const XojFont& font = piece.font ? *piece.font : item.font;
+                    const Color color = piece.fill ? *piece.fill : *item.fill;
+                    if (color.alpha == 0) {
+                        continue;
+                    }
+                    const auto layout = Drawing::layoutLine(trimmed, font, piece.rtl, textContext.get());
+                    PangoLayoutLine* line = pango_layout_get_line_readonly(layout.get(), 0);
+                    if (!line) {
+                        continue;
+                    }
+                    PangoRectangle logical{};
+                    pango_layout_line_get_extents(line, nullptr, &logical);
+                    const double naturalWidth = pango_units_to_double(logical.width);
+                    if (naturalWidth <= 0) {
+                        continue;
+                    }
+                    const double scaleX = piece.width / naturalWidth;
+                    xoj::util::CairoSaveGuard moved(cr);
+                    setColour(cr, color);
+                    cairo_translate(cr, piece.x, piece.y);
+                    if (std::abs(scaleX - 1.0) > 1e-5) {
+                        cairo_scale(cr, scaleX, 1.0);
+                    }
+                    cairo_move_to(cr, 0, 0);
+                    if (canShowLine(cr, line, font.getSize())) {
+                        pango_cairo_show_layout_line(cr, line);
+                    }
+                    cairo_new_path(cr);
+                }
                 break;
             }
             case DrawingItem::Type::Image:

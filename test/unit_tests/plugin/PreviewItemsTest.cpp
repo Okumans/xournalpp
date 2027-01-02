@@ -623,6 +623,36 @@ TEST_F(PreviewItemsTest, theRulesOfADrawing) {
               "item 1 (path): \"color\": there is no color \"no\"");
 }
 
+TEST_F(PreviewItemsTest, itemAndGroupIds) {
+    const auto made = drawing(R"({
+        {kind = "path", points = {0, 0, 10, 0}, id = "line-1"},
+        {kind = "shape", shape = "ellipse", x = 0, y = 0, width = 5, height = 5, id = "dot"},
+        {kind = "text", text = "hi", x = 0, y = 0, id = "label"},
+        {kind = "group", x = 1, y = 2, id = "box-1",
+         {kind = "path", points = {0, 0, 10, 10}},
+         {kind = "path", points = {1, 1, 2, 2}, id = "inner"},
+         {kind = "group", y = 5,
+          {kind = "shape", shape = "rectangle", x = 0, y = 0, width = 3, height = 3}},
+         {kind = "group", id = "sub-group",
+          {kind = "text", text = "sub", x = 0, y = 0}}}})");
+    ASSERT_TRUE(made);
+    ASSERT_EQ(made->items().size(), 7U);
+    EXPECT_EQ(made->items()[0].id, "line-1");
+    EXPECT_EQ(made->items()[1].id, "dot");
+    EXPECT_EQ(made->items()[2].id, "label");
+    EXPECT_EQ(made->items()[3].id, "box-1");
+    EXPECT_EQ(made->items()[4].id, "inner");
+    EXPECT_EQ(made->items()[5].id, "box-1");
+    EXPECT_EQ(made->items()[6].id, "sub-group");
+
+    EXPECT_EQ(refusal(R"({{kind = "path", points = {}, id = ""}})"), "item 1 (path): \"id\" must not be empty");
+    EXPECT_EQ(refusal(R"({{kind = "path", points = {}, id = 42}})"), "item 1 (path): \"id\": must be a text");
+    EXPECT_EQ(refusal(R"({{kind = "group", id = ""}})"), "item 1 (group): \"id\" must not be empty");
+    EXPECT_EQ(refusal("{{kind = 'path', points = {}, id = ('a'):rep(201)}}"),
+              "item 1 (path): \"id\" has at most 200 bytes");
+    EXPECT_EQ(refusal(R"({{kind = "text", text = "a", id = "\255"}})"), "item 1 (text): \"id\": must be valid UTF-8");
+}
+
 /// xournalpp-unit --gtest_also_run_disabled_tests --gtest_filter='*DISABLED_tenThousandPoints'
 TEST_F(PreviewItemsTest, DISABLED_tenThousandPoints) {
     rules.limits = Drawing::AREA_LIMITS;

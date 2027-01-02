@@ -61,6 +61,7 @@ struct Reading {
     std::vector<std::string> names{};  ///< How each is called in a message, by what the script asked for
     std::string name{};                ///< of the item which is being read, with the groups around it
     std::shared_ptr<const DrawingPlace> place{};
+    std::string id{};  ///< inherited from enclosing group
     size_t depth = 0;  ///< how many groups are around
     /// Counted while reading: a script can name one table any number of times, also inside of itself
     size_t count = 0;
@@ -72,6 +73,9 @@ struct Reading {
 
     void add(DrawingItem item) {
         item.place = place;
+        if (item.id.empty()) {
+            item.id = id;
+        }
         items.push_back(std::move(item));
         names.push_back(name);
     }
@@ -117,6 +121,29 @@ auto named(const std::string& part, Read read) {
     } catch (const ScriptError& e) {
         throw ScriptError(part + ": " + e.what());
     }
+}
+
+/// Optional non-empty UTF-8 id of an item or group (empty string if nil/absent)
+std::string optionalId(lua_State* L, int table) {
+    std::string id;
+    if (field(L, table, "id")) {
+        if (lua_type(L, -1) != LUA_TSTRING) {
+            lua_pop(L, 1);
+            throw ScriptError("\"id\": must be a text");
+        }
+        const size_t length = lua_rawlen(L, -1);
+        if (length == 0) {
+            lua_pop(L, 1);
+            throw ScriptError("\"id\" must not be empty");
+        }
+        if (length > Drawing::MAX_ID_BYTES) {
+            lua_pop(L, 1);
+            throw ScriptError("\"id\" has at most 200 bytes");
+        }
+        id = named(inQuotes("id"), [&] { return readText(L, -1); });
+    }
+    lua_pop(L, 1);
+    return id;
 }
 
 /// A number of the table at `table`, or what is given if there is none
@@ -367,11 +394,12 @@ void readPath(Reading& r, int table) {
     lua_State* L = r.L;
     if (!r.namesChecked.contains(lua_topointer(L, table))) {
         checkFields(L, table,
-                    {"kind", "points", "steps", "close", "color", "lineWidth", "fill", "opacity", "fillOpacity"},
+                    {"kind", "points", "steps", "close", "color", "lineWidth", "fill", "opacity", "fillOpacity", "id"},
                     "a path has no");
         r.namesChecked.insert(lua_topointer(L, table));
     }
     DrawingItem item;
+    item.id = optionalId(L, table);
     const bool hasPoints = field(L, table, "points");
     const bool hasSteps = field(L, table, "steps");
     if (hasPoints == hasSteps) {
@@ -508,10 +536,12 @@ int asElement(Reading& r, int table, bool isText, std::initializer_list<std::str
 /// What has no place in a preview is an error, as the preview and the new element would differ else
 void readElement(Reading& r, int table) {
     lua_State* L = r.L;
-    const ElementPtr element = api::readNewElement(L, asElement(r, table, false, {}));
+    std::string itemId = optionalId(L, table);
+    const ElementPtr element = api::readNewElement(L, asElement(r, table, false, {"id"}));
     switch (element->getType()) {
         case ELEMENT_SHAPE: {
             DrawingItem item = itemOfShape(static_cast<const Shape&>(*element), r.rules.place);
+            item.id = std::move(itemId);
             r.takeSteps(item.path.size());
             r.add(std::move(item));
             return;
@@ -526,6 +556,7 @@ void readElement(Reading& r, int table) {
             const auto size = image.getNaturalSize();
             DrawingItem item;
             item.type = DrawingItem::Type::Image;
+            item.id = std::move(itemId);
             item.image = image.getSharedData();
             item.box = xoj::util::Rectangle<double>{matrix.shift.x, matrix.shift.y, matrix.xx * size.width,
                                                     matrix.yy * size.height};
@@ -568,6 +599,7 @@ void readWords(Reading& r, int table) {
     lua_pop(L, 1);
     DrawingItem item;
     item.type = DrawingItem::Type::Text;
+    item.id = optionalId(L, table);
     if (field(L, table, "anchor")) {
         const std::string_view name = lua_type(L, -1) == LUA_TSTRING ? bytesAt(L, -1) : "";
         const auto* found =
@@ -588,7 +620,7 @@ void readWords(Reading& r, int table) {
         }
     }
     lua_pop(L, 1);
-    const int given = asElement(r, table, true, {"anchor", "width"});
+    const int given = asElement(r, table, true, {"anchor", "width", "id"});
     const ElementPtr element = api::readNewElement(L, given);
     checkFields(L, given, {"kind", "data", "link", "text", "x", "y", "font", "color"},
                 "the " + std::string(r.rules.place) + " of a text cannot draw");
@@ -620,7 +652,7 @@ void checkGroupNames(lua_State* L, int table) {
             throw ScriptError("a group has no entry which is neither a name nor a place in its list");
         }
         const std::string_view name = bytesAt(L, -1);
-        constexpr std::string_view FIELDS[] = {"kind", "x", "y", "scale", "angle", "clip"};
+        constexpr std::string_view FIELDS[] = {"kind", "x", "y", "scale", "angle", "clip", "id"};
         if (std::find(std::begin(FIELDS), std::end(FIELDS), name) == std::end(FIELDS)) {
             throw ScriptError("a group has no " + inQuotes(name));
         }
@@ -689,12 +721,18 @@ void readGroup(Reading& r, int table) {
 
     // Scaled to nothing: there is no matrix for Cairo, but its items are read and checked like all others
     place->hidden = place->hidden || total < Drawing::MIN_SCALE;
+    const std::string groupId = optionalId(L, table);
     const auto outer = std::move(r.place);
+    const std::string outerId = r.id;
     r.place = std::move(place);
+    if (!groupId.empty()) {
+        r.id = groupId;
+    }
     ++r.depth;
     readItems(r, table, count);
     --r.depth;
     r.place = outer;
+    r.id = outerId;
 }
 
 /// The kinds which only a drawing knows, or reads on its own. Every other one is an element

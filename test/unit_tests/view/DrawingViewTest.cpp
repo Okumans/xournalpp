@@ -677,6 +677,62 @@ TEST(Drawing, aGroupIsMovedAndClippedAndNoMore) {
     EXPECT_EQ(canvas.at(5, 5), 0xff0000ffU) << "what follows is not in the group";
 }
 
+TEST(Drawing, textLinesPreserveTextAndSupportPerPieceStyle) {
+    const auto d = made({words("Ask before the exam: only page 12", 10, 10, 12, 140)});
+    ASSERT_TRUE(d);
+    ASSERT_EQ(d->items().size(), 1U);
+    const auto& lines = d->items()[0].lines;
+    ASSERT_GE(lines.size(), 2U);
+    std::string joined;
+    for (const auto& l: lines) {
+        joined += l.text;
+    }
+    EXPECT_EQ(joined, "Ask before the exam: only page 12");
+
+    // Pre-broken pieces on the same baseline with per-piece font and fill
+    DrawingItem rich;
+    rich.type = DrawingItem::Type::Text;
+    rich.font = XojFont("Sans", 12);
+    rich.fill = BLACK;
+    rich.lines = {
+            {"Red ", 10, 30, 25, false, std::nullopt, RED},
+            {"Blue", 40, 30, 30, false, XojFont("Serif", 14), BLUE},
+    };
+    const auto richDrawing = made({rich});
+    ASSERT_TRUE(richDrawing);
+    EXPECT_EQ(richDrawing->items()[0].text, "Red Blue");
+    Canvas c(120, 2);
+    c.draw(*richDrawing);
+    bool sawRed = false;
+    bool sawBlue = false;
+    for (const uint32_t px: c.pixels()) {
+        const uint8_t r = static_cast<uint8_t>((px >> 16) & 0xffU);
+        const uint8_t g = static_cast<uint8_t>((px >> 8) & 0xffU);
+        const uint8_t b = static_cast<uint8_t>(px & 0xffU);
+        if (r > 120 && b < 20 && g < 20) {
+            sawRed = true;
+        }
+        if (b > 120 && r < 20 && g < 20) {
+            sawBlue = true;
+        }
+    }
+    EXPECT_TRUE(sawRed);
+    EXPECT_TRUE(sawBlue);
+}
+
+TEST(Drawing, validatesItemIdAndElementLimits) {
+    auto badId = rect(0, 0, 10, 10, RED);
+    badId.id = std::string(Drawing::MAX_ID_BYTES + 1, 'a');
+    refused({badId}, "id");
+
+    badId.id = "\xff";
+    refused({badId}, "id");
+
+    Drawing::Problem problem;
+    EXPECT_FALSE(Drawing::make({words(std::string(2001, '\n'), 0, 0, 1)}, problem, Drawing::ELEMENT_LIMITS));
+    EXPECT_NE(problem.what.find("2000 lines"), std::string::npos);
+}
+
 class Screen: public xoj::view::Repaintable {
 public:
     Range getVisiblePart() const override { return Range(0, 0, 200, 200); }
