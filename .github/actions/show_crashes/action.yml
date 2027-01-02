@@ -7,20 +7,8 @@ runs:
     - name: 'Show where the tests crashed'
       shell: bash
       run: |
-        shopt -s nullglob
-        cores=("$RUNNER_TEMP"/cores/*)
-        if [ ${#cores[@]} = 0 ]; then
-          echo "No test program crashed."
-          exit 0
+        if [ -n "$(ls -A "$RUNNER_TEMP/cores" 2> /dev/null)" ]; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdb
         fi
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends gdb
-        for core in "${cores[@]:0:5}"; do
-          program="$(basename "$core")"
-          program="${program#*.}"
-          program="${program//!//}"
-          echo "::group::Crash of $program"
-          gdb -q -batch -ex 'set debuginfod enabled off' -ex 'bt 60' -ex 'echo \nAll threads:\n' \
-            -ex 'thread apply all bt 30' "$program" "$core" || true
-          echo '::endgroup::'
-        done
+        scripts/show-crashes.sh "$RUNNER_TEMP/cores"
