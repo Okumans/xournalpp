@@ -1118,6 +1118,7 @@ TEST_F(PluginDrawingInput, cancelBeforePressOrAfterFailedPressRestoresHover) {
 
 /// HeldKeys tracks non-printable keys (arrows, F-keys) as well as Enter/space and letters
 TEST_F(PluginDrawingInput, heldKeysTracksAllKeys) {
+    startWindow();
     GtkWidget* win = gtk_window_new();
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_window_set_child(GTK_WINDOW(win), box);
