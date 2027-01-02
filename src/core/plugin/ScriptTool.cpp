@@ -253,7 +253,7 @@ void ToolScript::runPending() {
         const MainWindow* win = control->getWindow();
         const auto what = pending.front().what;
         const bool mustWait = what == Pending::What::REPORT ? win && win->getXournal()->hasActiveInput() :
-                                                              plugin.isRunning() || control->isBlocked();
+                                                              plugin.isRunning() || plugin.isHeld();
         if (mustWait) {
             schedule(RETRY_MS);
             return;

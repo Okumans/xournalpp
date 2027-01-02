@@ -135,8 +135,10 @@ public:
     Document& operator=(const Document& doc);
 
     /**
-     * The document as it is now, for an output which reads it while this one is edited. The pages are copies (the bytes
-     * of images and of the PDF are shared, as they never change in place) and keep their ids, so links resolve as here.
+     * The document as it is now, for an output which reads it while this one is edited, saved or gets another PDF. The
+     * pages are copies and keep their ids, so links resolve as here. Shared is only what never changes in place: the
+     * bytes of images and of the PDF, the pixels of background images, the points of strokes (who changes them makes a
+     * copy first), and the documents of poppler, which have a mutex.
      * No window listens to it, and it holds no elements off its layers: see OutputSource.
      * The caller holds the lock.
      */

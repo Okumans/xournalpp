@@ -32,8 +32,9 @@ class ExportTask;
 enum class ExportOutcome;
 
 /**
- * One export at a time. While it runs the application is blocked (Control::block), the status bar names the file, shows
- * how far it is and offers to cancel it.
+ * One export at a time. The user goes on working meanwhile: an export reads a copy of the document, see OutputSource.
+ * Only what closes the document waits for it (DocumentCloser), and another export is refused. The bar at the bottom
+ * names the file, shows how far it is and offers to cancel it.
  */
 class ExportRunner {
 public:
@@ -54,6 +55,10 @@ public:
     void start(OutputSource source, fs::path target, std::unique_ptr<ExportParameters> parameters);
 
     bool isRunning() const { return running != nullptr; }
+    /// Whether another export can start. Tells the user if not
+    bool isFree();
+    /// Whether the running export is going to replace this file
+    bool isWriting(const fs::path& file) const;
     void cancel();
     /// Cancels any running export and stops listening for removed formats; called at the start of ~Control
     void close();

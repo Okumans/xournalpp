@@ -53,6 +53,7 @@ class XojPageView;
 class GladeSearchpath;
 class MetadataManager;
 class MissingPdfQuestion;
+class WorkBar;
 class XournalppCursor;
 class PageBackgroundChangeController;
 class PageController;
@@ -271,7 +272,7 @@ public:
     [[nodiscard]] OutputSource handToOutput();
     /// XournalView::endGesturesHoldingElements()
     void endGesturesHoldingElements();
-    /// Whether a job holds the application: see block()
+    /// Whether a job holds the application: see block(). An export does not, see ExportRunner::isRunning()
     bool isBlocked() const { return !blockers.empty(); }
     /// Runs `fn` from the main loop when the last job lets go of the application. Only while isBlocked()
     void runWhenUnblocked(std::function<void()> fn) { waitingForUnblock.push_back(std::move(fn)); }
@@ -296,6 +297,7 @@ public:
 
     XournalScheduler* getScheduler() const;
 
+    /// The user can do nothing until unblock(): for short work which needs the document as it is
     void block(const std::string& name);
     void unblock(const std::string& name);
     void setClipboardHandlerSelection(EditSelection* selection);
@@ -360,6 +362,8 @@ public:
     DocumentCloser& getDocumentCloser() const { return *documentCloser; }
     /// The export formats, and the export which is being written
     xoj::exporting::ExportRunner& getExports() const { return *exports; }
+    /// What shows the work which is going on. nullptr without a window
+    WorkBar* getWorkBar() const { return workBar.get(); }
     DocumentOpener& getDocumentOpener() const { return *documentOpener; }
     /// What can be opened
     xoj::importing::ImportFormatRegistry& getImportFormats() const { return *importFormats; }
@@ -477,16 +481,13 @@ private:
     /**
      * State / Blocking attributes
      */
-    GtkWidget* statusbar = nullptr;
-    GtkLabel* lbState = nullptr;
-    GtkProgressBar* pgState = nullptr;
+    std::unique_ptr<WorkBar> workBar;  ///< While there is a window
     size_t maxState = 0;
     /// The names of the blocking jobs queued or running: the window stays blocked until the last one is done
     std::vector<std::string> blockers;
     std::vector<std::function<void()>> waitingForUnblock;  ///< See runWhenUnblocked()
     std::vector<std::function<void()>> waitingForWindow;   ///< See runWhenWindowIsShown()
     bool isWindowShown = false;
-    /// A quit is waiting for a job or for the user's answer: further requests change nothing
 
     GladeSearchpath* gladeSearchPath;
 

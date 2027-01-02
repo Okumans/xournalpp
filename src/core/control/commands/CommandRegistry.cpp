@@ -197,7 +197,8 @@ auto CommandRegistry::getCommands() const -> std::vector<const Command*> {
 }
 
 void CommandRegistry::updateEnabled(const Entry& entry) {
-    g_simple_action_set_enabled(entry.action.get(), entry.command.spec.enabled && !blocked);
+    g_simple_action_set_enabled(entry.action.get(), entry.command.spec.enabled && !blocked &&
+                                                            !blockedGroups.contains(entry.command.spec.group.id));
 }
 
 void CommandRegistry::setEnabled(std::string_view id, bool enabled) {
@@ -224,6 +225,17 @@ void CommandRegistry::setLabel(std::string_view id, std::string label) {
 
 void CommandRegistry::setBlocked(bool block) {
     blocked = block;
+    for (const auto& entry: entries) {
+        updateEnabled(*entry);
+    }
+}
+
+void CommandRegistry::setGroupBlocked(const std::string& group, bool block) {
+    if (block) {
+        blockedGroups.insert(group);
+    } else {
+        blockedGroups.erase(group);
+    }
     for (const auto& entry: entries) {
         updateEnabled(*entry);
     }

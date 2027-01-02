@@ -44,6 +44,11 @@ struct BackgroundImage {
 
     bool isEmpty() const;
 
+    /// The same for all which share the image, and so its file name too: saving changes that for all of them
+    const void* getIdentity() const { return img.get(); }
+    /// The same picture, with a file name and an attachment state of its own
+    BackgroundImage withOwnName() const;
+
     /// Returns a copy-on-write rotated copy (deltaDegreesCW must be a multiple of 90).
     /// Marks the rotated image as attached so it never aliases the original page on save.
     BackgroundImage rotated(int deltaDegreesCW) const;

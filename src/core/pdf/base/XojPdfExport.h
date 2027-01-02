@@ -44,6 +44,8 @@ public:
 protected:
     /// Whether the export is to stop: writePdf() returns early then, and the target stays as it is
     virtual bool isCancelled() const { return false; }
+    /// See ProgressListener
+    virtual std::string refusalToReplace(fs::path const&) const { return {}; }
     /// Called once the target file has been replaced
     virtual void markWritten() {}
     /// Writes the whole PDF into `file`. Sets lastError and returns false if it could not.

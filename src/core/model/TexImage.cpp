@@ -1,5 +1,7 @@
 #include "TexImage.h"
 
+#include <algorithm>  // for min
+#include <cstring>    // for memcpy
 #include <memory>
 #include <utility>  // for move
 
@@ -10,6 +12,29 @@
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
 
 TexImage::TexImage(): RectangularElement(ELEMENT_TEXIMAGE) { this->setColor(Colors::black); }
+
+TexImage::TexImage(const TexImage& other):
+        RectangularElement(other), pdf(other.pdf), binaryData(other.binaryData), read(other.read), text(other.text) {
+    // Its own pixels: cairo writes into a surface which is drawn from. Not copied with cairo, as another thread may be
+    // drawing from that one right now
+    cairo_surface_t* const from = other.image.get();
+    if (!from) {
+        return;
+    }
+    const int height = cairo_image_surface_get_height(from);
+    image.reset(cairo_image_surface_create(cairo_image_surface_get_format(from), cairo_image_surface_get_width(from),
+                                           height),
+                xoj::util::adopt);
+    const unsigned char* source = cairo_image_surface_get_data(from);
+    if (source && cairo_surface_status(image.get()) == CAIRO_STATUS_SUCCESS) {
+        const int stride = std::min(cairo_image_surface_get_stride(from), cairo_image_surface_get_stride(image.get()));
+        for (int y = 0; y < height; ++y) {
+            std::memcpy(cairo_image_surface_get_data(image.get()) + y * cairo_image_surface_get_stride(image.get()),
+                        source + y * cairo_image_surface_get_stride(from), static_cast<size_t>(stride));
+        }
+        cairo_surface_mark_dirty(image.get());
+    }
+}
 
 TexImage::~TexImage() { freeImageAndPdf(); }
 

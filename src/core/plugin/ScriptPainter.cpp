@@ -190,7 +190,7 @@ bool ScriptPainter::isAlive() const { return !owner.expired() && plugin.isAliveF
 
 bool ScriptPainter::isFree() const { return !owner.expired() && plugin.isFreeForCallbacks(); }
 
-bool ScriptPainter::isBlocked() const { return !owner.expired() && plugin.getControl()->isBlocked(); }
+bool ScriptPainter::isBlocked() const { return !owner.expired() && plugin.isHeld(); }
 
 std::shared_ptr<const void> ScriptPainter::makeDrag() const {
     if (owner.expired()) {

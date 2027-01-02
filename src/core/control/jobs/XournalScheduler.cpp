@@ -64,7 +64,7 @@ void XournalScheduler::removeAllJobs() {
 
 void XournalScheduler::finishTask() {
     std::unique_lock lock{this->jobQueueMutex};
-    for (Lane* lane: {&this->renderLane, &this->backgroundLane}) {
+    for (Lane* lane: {&this->renderLane, &this->backgroundLane, &this->exportLane}) {
         if (lane->hasJob) {
             lane->jobCond.wait(lock, [lane, before = lane->jobsDone] { return lane->jobsDone != before; });
         }
@@ -72,7 +72,7 @@ void XournalScheduler::finishTask() {
 }
 
 void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask) {
-    Lane& lane = type == JOB_TYPE_RENDER ? this->renderLane : this->backgroundLane;
+    Lane& lane = laneFor(type);
     std::unique_lock lock{this->jobQueueMutex};
     std::deque<Job*>& queue = *this->jobQueue[priority];
 

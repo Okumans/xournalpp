@@ -26,7 +26,7 @@ class UndoRedoHandler;
 class DocumentCloser final {
 public:
     struct Host {
-        /// A job reads the document. runWaitingCloses() has to be called once it is done
+        /// A job reads the document, or an export is not done. runWaitingCloses() has to be called once neither is so
         std::function<bool()> isBlocked;
         /// Gives the document what is held outside of it: gestures, the selection, the text being typed
         std::function<void()> endEditing;
@@ -77,7 +77,7 @@ public:
     /// request is that of somebody else. It gets false from the main loop
     void withdraw(const void* owner);
 
-    /// The blocking jobs are done: does, from the main loop, what was asked for meanwhile
+    /// The document is free: does, from the main loop, what was asked for meanwhile
     void runWaitingCloses();
     /// The blocking job failed: closing the document, if asked for meanwhile, would hide that. Unless it is forced.
     void cancelWaitingCloses();

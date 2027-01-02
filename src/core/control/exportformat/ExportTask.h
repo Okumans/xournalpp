@@ -41,6 +41,8 @@ public:
         std::function<void(std::optional<double> fraction, std::string detail)> progress;
         /// Called once, in the UI thread
         std::function<void(ExportOutcome outcome, std::string error)> finished;
+        /// See refusalToReplace(). Called in the thread which asks
+        std::function<std::string(const fs::path& file)> refusal{};
     };
 
     ExportTask(OutputSource source, fs::path target, std::unique_ptr<ExportParameters> parameters, Listener listener);
@@ -56,6 +58,9 @@ public:
     void setCurrentState(size_t state) override;
     void setCurrentState(size_t state, std::string detail) override;
     void setProgress(std::optional<double> fraction, std::string detail = {});
+    std::string refusalToReplace(const fs::path& file) const override {
+        return listener.refusal ? listener.refusal(file) : std::string();
+    }
     void markWritten() override { written = true; }
     bool wasWritten() const { return written; }
 

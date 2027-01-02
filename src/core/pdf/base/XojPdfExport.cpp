@@ -41,6 +41,10 @@ bool XojPdfExport::replacing(fs::path const& target, const std::function<bool(fs
         lastError.clear();
         return false;
     }
+    lastError = refusalToReplace(target);
+    if (!lastError.empty()) {
+        return false;
+    }
     lastError = file.commit();
     if (lastError.empty()) {
         markWritten();
