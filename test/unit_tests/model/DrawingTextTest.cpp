@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <random>
@@ -178,8 +179,8 @@ DrawingItem makeRect(double x, double y, double w, double h, std::optional<Color
 TEST(DrawingText, stickyNoteFormatMatchesDesign) {
     DrawingItem note;
     note.type = DrawingItem::Type::Path;
-    note.path = {PathStep::move(0, 0), PathStep::line(160, 0), PathStep::line(160, 106), PathStep::line(146, 120),
-                 PathStep::line(0, 120), PathStep::close()};
+    note.path = {PathStep::move(0, 0),     PathStep::line(160, 0), PathStep::line(160, 106),
+                 PathStep::line(146, 120), PathStep::line(0, 120), PathStep::close()};
     note.fill = PAPER;
 
     DrawingItem text = makeText("Ask before the exam: only page 12", 10, 10, 12, 140, "Sans", INK);
@@ -223,8 +224,7 @@ TEST(DrawingText, stickyNoteFormatMatchesDesign) {
     // Round-trip through PNG xoDW chunk gives exact pixels
     const auto png = makePng(160, 120);
     std::string problem;
-    const auto withChunk =
-            xoj::drawing::writeIntoPng(*png, *drawing, "Ask before the exam: only page 12", problem);
+    const auto withChunk = xoj::drawing::writeIntoPng(*png, *drawing, "Ask before the exam: only page 12", problem);
     ASSERT_TRUE(withChunk.has_value()) << problem;
 
     const auto back = xoj::drawing::readFromPng(*withChunk);
@@ -242,7 +242,8 @@ TEST(DrawingText, forwardCompatibilityUnderscoreAndUnknownPreservesWords) {
             {"type":"path","_role":"bg","d":"M0 0L20 0L20 20Z",
              "fill":{"from":[0,0],"to":[20,0],"_space":"srgb","stops":[[0,"#ff0000ff"],[1,"#0000ffff"]]}},
             {"type":"text","font":["Sans",12],"fill":"#000000ff",
-             "lines":[["hi",0,12,)" + std::to_string(naturalWidthOf("hi", XojFont("Sans", 12))) + R"(,{"_hint":1}]]}
+             "lines":[["hi",0,12,)" + std::to_string(naturalWidthOf("hi", XojFont("Sans", 12))) +
+                                       R"(,{"_hint":1}]]}
         ],
         "words":"hi"
     })";
@@ -251,8 +252,8 @@ TEST(DrawingText, forwardCompatibilityUnderscoreAndUnknownPreservesWords) {
     EXPECT_EQ(ok.words, "hi");
 
     // Unknown item type: drawing is nullptr, but words still counts
-    const auto unknownType = xoj::drawing::fromJson(
-            R"({"items":[{"type":"mesh","points":[1,2]}],"words":"searchable words"})");
+    const auto unknownType =
+            xoj::drawing::fromJson(R"({"items":[{"type":"mesh","points":[1,2]}],"words":"searchable words"})");
     EXPECT_FALSE(unknownType.drawing);
     EXPECT_TRUE(unknownType.hasWords);
     EXPECT_EQ(unknownType.words, "searchable words");
@@ -345,14 +346,33 @@ TEST(DrawingText, linesArabicThaiBidiEmptyAndMissingGlyph) {
             EXPECT_EQ(back.words, c.text);
         }
     }
+
+    // Explicit proof that "rtl":true matters for a line starting with "PDF" in an Arabic paragraph
+    if (systemHasGlyphs("PDF نص عربي", XojFont("Sans", 14), true)) {
+        const double natRtl = naturalWidthOf("PDF نص عربي", XojFont("Sans", 14), true);
+        const std::string rtlJson =
+                R"({"items":[{"type":"text","font":["Sans",14],"fill":"#000000ff","lines":[["PDF نص عربي",10,28,)" +
+                std::to_string(natRtl) + R"(,{"rtl":true}]]}]})";
+        const std::string ltrJson =
+                R"({"items":[{"type":"text","font":["Sans",14],"fill":"#000000ff","lines":[["PDF نص عربي",10,28,)" +
+                std::to_string(natRtl) + R"(]]}]})";
+        const auto rtlRes = xoj::drawing::fromJson(rtlJson);
+        const auto ltrRes = xoj::drawing::fromJson(ltrJson);
+        ASSERT_TRUE(rtlRes.drawing) << rtlRes.problem;
+        ASSERT_TRUE(ltrRes.drawing) << ltrRes.problem;
+        EXPECT_TRUE(rtlRes.drawing->items()[0].lines[0].rtl);
+        EXPECT_FALSE(ltrRes.drawing->items()[0].lines[0].rtl);
+        EXPECT_GT(differingPixels(render(*rtlRes.drawing, 160, 2.0), render(*ltrRes.drawing, 160, 2.0)), 0U)
+                << "stored rtl direction must change layout of a mixed-direction line starting with PDF";
+    }
 }
 
 TEST(DrawingText, stretchThreshold07And14AndHalfALetter) {
     const XojFont font("Sans", 12);
     const auto makeLineJson = [&](std::string_view text, double storedWidth, double fontSize = 12.0) {
         return std::string(R"({"items":[{"type":"text","font":["Sans",)") + std::to_string(fontSize) +
-               R"(],"fill":"#000000ff","lines":[[")" + std::string(text) + R"(",10,24,)" +
-               std::to_string(storedWidth) + R"(]]}],"words":"w"})";
+               R"(],"fill":"#000000ff","lines":[[")" + std::string(text) + R"(",10,24,)" + std::to_string(storedWidth) +
+               R"(]]}],"words":"w"})";
     };
 
     // Long line: delta easily exceeds 0.5 * fontSize (6 pt), so [0.7, 1.4] decides
@@ -421,8 +441,8 @@ TEST(DrawingText, randomDrawingsRoundTripSamePixels) {
         if (pick(4) == 0) {
             return std::nullopt;
         }
-        return Color{static_cast<uint8_t>(pick(256)), static_cast<uint8_t>(pick(256)),
-                     static_cast<uint8_t>(pick(256)), static_cast<uint8_t>(pick(3) ? 255 : 140)};
+        return Color{static_cast<uint8_t>(pick(256)), static_cast<uint8_t>(pick(256)), static_cast<uint8_t>(pick(256)),
+                     static_cast<uint8_t>(pick(3) ? 255 : 140)};
     };
 
     for (int seed = 0; seed < 80; ++seed) {
@@ -440,8 +460,17 @@ TEST(DrawingText, randomDrawingsRoundTripSamePixels) {
                 if (pick(2) == 0) {
                     cairo_matrix_scale(&place->matrix, 0.5 + 0.25 * pick(5), 0.5 + 0.25 * pick(5));
                 }
+                if (pick(3) == 0) {
+                    // Quarter-turn rotations (exact 0/1/-1 sin/cos so 7-digit JSON stays pixel-exact)
+                    constexpr double PI_HALF = 1.5707963267948966;
+                    cairo_matrix_rotate(&place->matrix, PI_HALF * (1 + pick(3)));
+                }
                 if (pick(2) == 0) {
                     place->clips.push_back({place->matrix, {0, 0, coord(20, 120), coord(20, 120)}});
+                    if (pick(3) == 0) {
+                        place->clips.push_back(
+                                {{1, 0, 0, 1, 0, 0}, {coord(0, 30), coord(0, 30), coord(60, 150), coord(60, 150)}});
+                    }
                 }
                 item.place = place;
             }
@@ -485,7 +514,17 @@ TEST(DrawingText, randomDrawingsRoundTripSamePixels) {
                     item.type = DrawingItem::Type::Ellipse;
                     item.box = {coord(10, 120), coord(10, 120), coord(1, 50), coord(1, 50)};
                     item.stroke = color();
-                    item.fill = color();
+                    if (pick(5) == 0) {
+                        auto g = std::make_shared<DrawingGradient>();
+                        g->radial = (pick(2) == 0);
+                        g->from = {coord(10, 120), coord(10, 120)};
+                        g->to = {coord(10, 120), coord(10, 120)};
+                        g->radius = coord(5, 50);
+                        g->stops = {{0.0, RED}, {1.0, BLUE}};
+                        item.gradient = g;
+                    } else {
+                        item.fill = color();
+                    }
                     item.width = 0.5 + 0.5 * pick(8);
                     break;
                 case 2:
@@ -624,9 +663,9 @@ TEST(DrawingText, allLimitsEnforcedInBothWriterAndReader) {
         // Over 10,000 bytes in words
         EXPECT_FALSE(xoj::drawing::toJson(*atLimit, std::string(10'001, 'w')));
         // Over 10,000 bytes in text lines (reader)
-        const std::string overTextJson = R"({"items":[{"type":"text","font":["Sans",1],"fill":"#000000ff","lines":[[")" +
-                                         std::string(5001, 'a') + R"(",0,1,100],[")" + std::string(5000, 'b') +
-                                         R"(",0,2,100]]}]})";
+        const std::string overTextJson =
+                R"({"items":[{"type":"text","font":["Sans",1],"fill":"#000000ff","lines":[[")" +
+                std::string(5001, 'a') + R"(",0,1,100],[")" + std::string(5000, 'b') + R"(",0,2,100]]}]})";
         EXPECT_FALSE(xoj::drawing::fromJson(overTextJson).drawing);
     }
 
@@ -653,8 +692,8 @@ TEST(DrawingText, allLimitsEnforcedInBothWriterAndReader) {
         // A valid PNG padded with an ancillary chunk to exact sizes
         const auto basePng = makePng(8, 8);
         const size_t padAt = (1U << 20) - basePng->size() - 12;
-        const auto exact1MiB = std::make_shared<const std::string>(
-                *xoj::png::insertChunk(*basePng, "tEXt", std::string(padAt, 'x')));
+        const auto exact1MiB =
+                std::make_shared<const std::string>(*xoj::png::insertChunk(*basePng, "tEXt", std::string(padAt, 'x')));
         ASSERT_EQ(exact1MiB->size(), 1U << 20);
         DrawingItem imgItem;
         imgItem.type = DrawingItem::Type::Image;

@@ -6,7 +6,9 @@
  * @license GNU GPLv2 or later
  */
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <random>
 #include <string>
 #include <string_view>

@@ -1,5 +1,6 @@
 #include "util/PngChunk.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 

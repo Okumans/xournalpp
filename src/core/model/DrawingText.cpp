@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <glib.h>
@@ -736,10 +737,10 @@ Written toJson(const Drawing& drawing, std::string_view words, const Limits& lim
                 clips.reserve(item.place->clips.size());
                 for (const auto& c: item.place->clips) {
                     const auto& m = c.matrix;
-                    clips.push_back(Value{Array{jsonNumber(m.xx), jsonNumber(m.yx), jsonNumber(m.xy), jsonNumber(m.yy),
-                                                jsonNumber(m.x0), jsonNumber(m.y0), jsonNumber(c.box.x),
-                                                jsonNumber(c.box.y), jsonNumber(c.box.width),
-                                                jsonNumber(c.box.height)}});
+                    clips.push_back(
+                            Value{Array{jsonNumber(m.xx), jsonNumber(m.yx), jsonNumber(m.xy), jsonNumber(m.yy),
+                                        jsonNumber(m.x0), jsonNumber(m.y0), jsonNumber(c.box.x), jsonNumber(c.box.y),
+                                        jsonNumber(c.box.width), jsonNumber(c.box.height)}});
                 }
                 obj.push_back({"clip", Value{std::move(clips)}});
             }
@@ -905,9 +906,8 @@ ReadResult fromJson(std::string_view json, const Limits& limits) {
     }
 
     std::string parseError;
-    const auto parsed = xoj::json::parse(json, &parseError,
-                                         {.values = limits.maxJsonValues, .depth = xoj::json::MAX_DEPTH},
-                                         &result.jsonValues);
+    const auto parsed = xoj::json::parse(
+            json, &parseError, {.values = limits.maxJsonValues, .depth = xoj::json::MAX_DEPTH}, &result.jsonValues);
     if (!parsed) {
         result.problem = parseError;
         return result;
@@ -995,10 +995,10 @@ ReadResult fromJson(std::string_view json, const Limits& limits) {
             }
         } else if (*typeStr == "ellipse") {
             item.type = DrawingItem::Type::Ellipse;
-            if (!checkAllowedKeys(*obj,
-                                  {"type", "id", "matrix", "clip", "x", "y", "width", "height", "line", "lineWidth",
-                                   "fill"},
-                                  result.problem)) {
+            if (!checkAllowedKeys(
+                        *obj,
+                        {"type", "id", "matrix", "clip", "x", "y", "width", "height", "line", "lineWidth", "fill"},
+                        result.problem)) {
                 return result;
             }
             if (!readCommonFields(*obj, item, result.problem) || !readStrokeFields(*obj, item, result.problem) ||

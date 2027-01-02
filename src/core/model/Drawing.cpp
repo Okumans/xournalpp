@@ -271,7 +271,8 @@ void addLineExtents(Range& range, PangoLayoutLine* line, double x, double y, dou
     Range lineRange;
     for (const auto& r: {ink, logical}) {
         lineRange.addPoint(x + pango_units_to_double(r.x) * scaleX, y + pango_units_to_double(r.y));
-        lineRange.addPoint(x + pango_units_to_double(r.x + r.width) * scaleX, y + pango_units_to_double(r.y + r.height));
+        lineRange.addPoint(x + pango_units_to_double(r.x + r.width) * scaleX,
+                           y + pango_units_to_double(r.y + r.height));
     }
     lineRange.addPadding(0.05 * fontSize);
     range = range.isValid() ? range.unite(lineRange) : lineRange;
