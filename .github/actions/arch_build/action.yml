@@ -1,0 +1,37 @@
+name: Build on Arch
+description: Builds targets in the Arch container and uploads the build folder, without object files, as an artifact
+
+inputs:
+  targets:
+    required: true
+  artifact:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/arch_container
+    - name: 'Build'
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+      # As the tests were always run on this system: optimized, but with assertions. The lines of the sources are all which
+      # is kept for the debugger.
+      run: |
+        .github/arch/run.sh cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_ASSERTS=ON \
+          -DENABLE_GTEST=ON -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='-O2 -g1 -DNDEBUG' -DCMAKE_LINKER_TYPE=MOLD
+        # shellcheck disable=SC2086
+        .github/arch/run.sh cmake --build build --target $TARGETS
+    - name: 'Pack'
+      shell: bash
+      run: |
+        tar --exclude=CMakeFiles --exclude=_deps --exclude='*.o' --exclude='*.a' --exclude='.ninja*' \
+          -I 'zstd -T0 -6' -cf "$RUNNER_TEMP/build.tar.zst" build
+        ls -l "$RUNNER_TEMP/build.tar.zst"
+    - uses: actions/upload-artifact@v6
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/build.tar.zst
+        compression-level: 0
+        retention-days: 1
+        overwrite: true  # when the job is run again

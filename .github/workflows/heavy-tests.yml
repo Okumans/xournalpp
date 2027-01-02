@@ -1,6 +1,6 @@
 # The tests which need the newest GTK, in a container with Arch Linux (see .github/arch/Dockerfile): all end-to-end
 # scenarios, and the unit and GTK tests with a library which fills freed memory (see scripts/poison-freed-memory.c).
-# One machine builds, the others fetch the programs from it. Called by continuous-integration.yml.
+# They are built once, and the machines which test fetch the programs. Called by continuous-integration.yml.
 name: Heavy tests
 
 on:
@@ -10,39 +10,31 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: 'Build on Arch'
+  # Two machines build, so that the end-to-end tests, which take longest, do not wait for the other tests
+  build-program:
+    name: 'Build the program on Arch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
-      - uses: ./.github/actions/arch_container
+      - uses: ./.github/actions/arch_build
+        with:
+          targets: all translations
+          artifact: arch program
       - name: 'Check the runner of the end-to-end tests'
         run: .github/arch/run.sh python3 -B scripts/e2e/e2e.py --selftest
-      - name: 'Build Xournal++ and the tests'
-        # As the tests were always run on this system: optimized, but with assertions. The lines of the sources are all
-        # which is kept for the debugger.
-        run: |
-          .github/arch/run.sh bash -euo pipefail -c '
-            cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_ASSERTS=ON -DENABLE_GTEST=ON \
-              -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g1 -DNDEBUG" -DCMAKE_LINKER_TYPE=MOLD
-            cmake --build build --target all translations test-units test-gtk-integration
-            cc -Wall -shared -fPIC -O2 -o build/poison.so scripts/poison-freed-memory.c
-            cc -Wall -O0 -DPOISON_CHECK -o build/poison-check scripts/poison-freed-memory.c'
-      - name: 'Pack the programs'
-        run: |
-          tar --exclude=CMakeFiles --exclude=_deps --exclude='*.o' --exclude='*.a' --exclude='.ninja*' \
-            -I 'zstd -T0 -6' -cf "$RUNNER_TEMP/build.tar.zst" build
-          ls -l "$RUNNER_TEMP/build.tar.zst"
-      - uses: actions/upload-artifact@v6
+  build-tests:
+    name: 'Build the tests on Arch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/arch_build
         with:
-          name: 'arch build'
-          path: ${{ runner.temp }}/build.tar.zst
-          compression-level: 0
-          retention-days: 1
-          overwrite: true  # when the job is run again
+          targets: translations test-units test-gtk-integration
+          artifact: arch tests
   e2e:
-    needs: ['build']
+    needs: ['build-program']
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +47,7 @@ jobs:
       - uses: ./.github/actions/arch_container
       - uses: actions/download-artifact@v6
         with:
-          name: 'arch build'
+          name: 'arch program'
           path: ${{ runner.temp }}
       - name: 'Run the scenarios'
         # A scenario which fails, and passes when it is repeated alone, counts as failed
@@ -95,7 +87,7 @@ jobs:
           retention-days: 7
           overwrite: true
   poisoned:
-    needs: ['build']
+    needs: ['build-tests']
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +100,7 @@ jobs:
       - uses: ./.github/actions/arch_container
       - uses: actions/download-artifact@v6
         with:
-          name: 'arch build'
+          name: 'arch tests'
           path: ${{ runner.temp }}
       - name: 'Run the unit and GTK tests'
         env:
@@ -116,6 +108,8 @@ jobs:
           XOPP_TEST_PRELOAD: ${{ github.workspace }}/build/poison.so
         run: |
           tar -xf "$RUNNER_TEMP/build.tar.zst"
+          .github/arch/run.sh cc -Wall -shared -fPIC -O2 -o build/poison.so scripts/poison-freed-memory.c
+          .github/arch/run.sh cc -Wall -O0 -DPOISON_CHECK -o build/poison-check scripts/poison-freed-memory.c
           cd build
           run=$GITHUB_WORKSPACE/.github/arch/run.sh
           "$run" env "LD_PRELOAD=$XOPP_TEST_PRELOAD" ./poison-check
@@ -136,7 +130,7 @@ jobs:
           retention-days: 3
           overwrite: true
   complete:
-    needs: ['build', 'e2e', 'poisoned']
+    needs: ['build-program', 'build-tests', 'e2e', 'poisoned']
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     name: 'All heavy tests ran'
