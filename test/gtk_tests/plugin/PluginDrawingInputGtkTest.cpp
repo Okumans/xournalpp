@@ -226,6 +226,41 @@ TEST_F(PluginDrawingInput, areaWithoutHandlersAttachesNoControllers) {
     EXPECT_EQ(controllerCount(drawing()), 0U);
 }
 
+/// Else the click, which claims the pointer, ends the drag gesture, and no `move` ever comes from a real device
+TEST_F(PluginDrawingInput, allGesturesOfAnAreaAreInOneGroup) {
+    startDrawing("{kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base, press = function() end}", R"LUA(
+        local function show(id, zoom, press, key)
+            xoj.commands.add{ id = id, label = id, run = function()
+                panel:setContent{ { kind = 'drawing', id = 'g', label = 'G', height = 80, draw = base, zoom = zoom,
+                                    press = press, key = key } }
+            end }
+        end
+        local function f() end
+        show('zoomOnly', f, nil, nil)
+        show('both', f, f, nil)
+        show('keyAndZoom', f, nil, f)
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    const auto check = [this](const char* when) {
+        GtkEventController* click = findController(drawing(), GTK_TYPE_GESTURE_CLICK);
+        GtkEventController* drag = findController(drawing(), GTK_TYPE_GESTURE_DRAG);
+        GtkEventController* zoom = findController(drawing(), GTK_TYPE_GESTURE_ZOOM);
+        ASSERT_TRUE(click && drag && zoom) << when;
+        EXPECT_TRUE(gtk_gesture_is_grouped_with(GTK_GESTURE(click), GTK_GESTURE(drag))) << when;
+        EXPECT_TRUE(gtk_gesture_is_grouped_with(GTK_GESTURE(click), GTK_GESTURE(zoom))) << when;
+    };
+    check("press from the start");
+    run("zoomOnly");
+    run("both");
+    check("press added to an area with zoom");
+    // Key + zoom without press: focus click must not block zoom gesture
+    run("keyAndZoom");
+    EXPECT_TRUE(findController(drawing(), GTK_TYPE_GESTURE_CLICK) != nullptr);
+    EXPECT_TRUE(findController(drawing(), GTK_TYPE_GESTURE_ZOOM) != nullptr);
+    EXPECT_FALSE(gtk_gesture_is_grouped_with(GTK_GESTURE(findController(drawing(), GTK_TYPE_GESTURE_CLICK)),
+                                             GTK_GESTURE(findController(drawing(), GTK_TYPE_GESTURE_ZOOM))));
+}
+
 TEST_F(PluginDrawingInput, noCallbackRunsInsideGtkEventAndEventsCarrySize) {
     startDrawing(R"LUA(
         { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,

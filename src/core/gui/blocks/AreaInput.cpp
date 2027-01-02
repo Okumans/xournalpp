@@ -43,7 +43,7 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
                      .onClickAttached =
                              [this](GtkGesture* click) {
                                  if (GtkGesture* z = zoom.zoomGesture()) {
-                                     gtk_gesture_group(click, z);
+                                     gtk_gesture_group(z, click);  // The first one joins the group of the second
                                  }
                              },
              }),
@@ -54,7 +54,7 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
                      .onZoomAttached =
                              [this](GtkGesture* z) {
                                  if (GtkGesture* click = drag.clickGesture()) {
-                                     gtk_gesture_group(click, z);
+                                     gtk_gesture_group(z, click);  // The first one joins the group of the second
                                  }
                              },
              }),
