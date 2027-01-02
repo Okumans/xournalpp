@@ -18,6 +18,7 @@
 #include "DamagedPng.h"
 #include "LuaApiFixture.h"
 #include "TinyJpeg.h"
+#include "WaitFor.h"
 
 #ifdef ENABLE_PLUGINS
 
@@ -131,6 +132,16 @@ end)
     const auto bounds = element->getBoundingBox();
     EXPECT_DOUBLE_EQ(bounds.width, 20);
     EXPECT_DOUBLE_EQ(bounds.height, 40);
+}
+
+TEST_F(LuaImageGtk, aPictureOfBytesTellsWhenItIsUnpacked) {
+    TestPlugin& p = withPicture(R"lua(
+picture = xoj.image({bytes = xoj.image("stamp.png").bytes}, {onReady = function(ok, message) report(ok, message) end})
+report("made")
+)lua");
+    ASSERT_TRUE(p.call("run"));
+    EXPECT_TRUE(xoj::test::waitFor([&] { return p.output().size() == 2; }));
+    EXPECT_EQ(p.output(), (std::vector<std::string>{"made", "true nil"}));
 }
 
 TEST_F(LuaImageGtk, whatCannotBeReadOrInsertedIsAnError) {

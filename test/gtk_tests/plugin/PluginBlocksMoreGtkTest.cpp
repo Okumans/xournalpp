@@ -177,6 +177,24 @@ cmd('new', function() show(xoj.image('a.png')) end)
     }));
 }
 
+TEST_F(PluginMoreBlocks, thePictureOfAnElementIsShown) {
+    startWithPictures(R"LUA(
+cmd('show', function()
+    local e
+    xoj.document.edit('Insert', function()
+        e = xoj.document.currentPage().layerInUse:insert{
+            kind = 'image', image = xoj.image('a.png'), x = 5, y = 5, width = 200, height = 10 }
+    end)
+    set{ { kind = 'picture', id = 'p', label = 'A', image = e.image } }
+end)
+)LUA",
+                      {{"a.png", 40, 30}});
+    run("show");
+    waitForPaint("picture p");
+    EXPECT_EQ(painted(block("picture p")).width, 40) << "as the file, not as the element";
+    EXPECT_EQ(painted(block("picture p")).height, 30);
+}
+
 TEST_F(PluginMoreBlocks, picturesOverTheLimitShowTheirLabel) {
     // 13 megapixels each: three fit into the 50 of a panel. The same picture twice counts once
     startWithPictures(R"LUA(

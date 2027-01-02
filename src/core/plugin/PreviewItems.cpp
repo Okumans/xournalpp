@@ -517,6 +517,10 @@ void readElement(Reading& r, int table) {
             return;
         }
         case ELEMENT_IMAGE: {
+            // That of an element can be one which a drawing cannot show
+            field(L, table, "image");
+            api::needPixels(L, *api::toImage(L, -1));
+            lua_pop(L, 1);
             const auto& image = static_cast<const Image&>(*element);
             const auto& matrix = image.getTransformation();
             const auto size = image.getNaturalSize();
@@ -586,7 +590,7 @@ void readWords(Reading& r, int table) {
     lua_pop(L, 1);
     const int given = asElement(r, table, true, {"anchor", "width"});
     const ElementPtr element = api::readNewElement(L, given);
-    checkFields(L, given, {"kind", "data", "text", "x", "y", "font", "color"},
+    checkFields(L, given, {"kind", "data", "link", "text", "x", "y", "font", "color"},
                 "the " + std::string(r.rules.place) + " of a text cannot draw");
     const auto& text = static_cast<const Text&>(*element);
     item.text = text.getText();

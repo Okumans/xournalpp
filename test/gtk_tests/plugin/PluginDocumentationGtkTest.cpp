@@ -102,6 +102,44 @@ TEST_F(PluginDocumentation, everyExampleOfADrawingDraws) {
     EXPECT_EQ(toolCount, 2U);
 }
 
+/// The commands of document.md run on a page with two pictures and a long text, all selected
+TEST_F(PluginDocumentation, everyExampleOfTheDocumentDoesItsWork) {
+    const auto all = examples("document.md");
+    ASSERT_EQ(all.size(), 3U);
+    const std::vector<std::vector<std::string>> expected = {
+            {"true false false", "1 3"}, {"false false false", "2 4"}, {"false true false", "1 3"}};
+    const auto path = [](const char* name) { return "[==[" + (PROJECT / name).string() + "]==]"; };
+    for (size_t i = 0; i < all.size(); ++i) {
+        TestPlugin& p = load("xoj.commands.add = function(command) go = command.run end\n" + all[i] + R"lua(
+function run()
+  local page = xoj.document.currentPage()
+  xoj.document.edit("Prepare", function()
+    for i, name in ipairs{ )lua" +
+                             path("plugins/DrawingTools/stamp.png") + ", " +
+                             path("test/files/page-patterns/dotted-config.png") + R"lua( } do
+      page.layerInUse:insert{ kind = "image", image = xoj.image(name), x = 50 * i, y = 50, width = 40, height = 40 }
+    end
+    page.layerInUse:insert{ kind = "text", text = ("word "):rep(200), x = 5, y = 200 }
+  end)
+  assert(xoj.document.select(page.layerInUse:elements()))
+  go()
+  local one, two, text = table.unpack(page:layer(1):elements())
+  report(one.image.bytes == two.image.bytes, text.wrap == page.width / 2, one.link)
+  report(#page:layers(), #page:elements())
+  if page:layer(2) then assert(page:layer(2):elements()[1].link == page) end
+end
+)lua");
+        ASSERT_TRUE(p.valid()) << p.loadProblem() << "\n" << all[i];
+        ASSERT_TRUE(p.call("run")) << all[i];
+        pump();
+        EXPECT_EQ(p.output(), expected[i]) << all[i];
+        undo();
+        undo();
+        EXPECT_FALSE(canUndo()) << "the example is one step";
+        plugins.clear();
+    }
+}
+
 class PluginDrawingExamples: public PanelTest {
 protected:
     GtkWidget* drawing() const {

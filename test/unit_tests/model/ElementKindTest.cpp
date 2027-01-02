@@ -141,9 +141,9 @@ TEST(ElementKindTest, aWrongValueIsRefusedAndChangesNothing) {
         const std::string before = bytesOf(e);
         for (size_t i = 0; i < values.size(); ++i) {
             const auto& v = values[i];
-            const bool noneIsAValue =
-                    std::holds_alternative<None>(v) && (p.name == name::FILL || p.name == name::TEXT_HIGHLIGHT ||
-                                                        (p.name == name::FILL_OPACITY && !kindOf(e).find(name::FILL)));
+            const bool noneIsAValue = std::holds_alternative<None>(v) &&
+                                      (p.name == name::FILL || p.name == name::TEXT_HIGHLIGHT || p.name == name::WRAP ||
+                                       (p.name == name::FILL_OPACITY && !kindOf(e).find(name::FILL)));
             if (noneIsAValue) {
                 continue;
             }

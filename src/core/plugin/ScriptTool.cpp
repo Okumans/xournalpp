@@ -33,6 +33,7 @@
 
 #include "Plugin.h"        // for Plugin, ScriptCall, LuaFunction
 #include "PreviewItems.h"  // for readPreview
+#include "ScriptDocument.h"  // for ScriptDocument
 #include "ToolOption.h"    // for ToolOption
 
 extern "C" {
@@ -80,7 +81,7 @@ void setPoint(lua_State* L, const xoj::util::Point<double>& p) {
 }
 
 /// The table `e`
-void pushEvent(lua_State* L, const ToolEvent& e, const xoj::util::Point<double>& start) {
+void pushEvent(lua_State* L, const ScriptDocument& doc, const ToolEvent& e, const xoj::util::Point<double>& start) {
     lua_createtable(L, 0, 13);
     setPoint(L, {e.x, e.y});
     lua_createtable(L, 0, 2);
@@ -92,9 +93,9 @@ void pushEvent(lua_State* L, const ToolEvent& e, const xoj::util::Point<double>&
     setFlag(L, "shift", e.shift);
     setFlag(L, "control", e.control);
     setFlag(L, "alt", e.alt);
-    api::pushPageHandle(L, e.page);
+    api::pushPageHandle(L, doc, e.page);
     lua_setfield(L, -2, "page");
-    api::pushLayerHandle(L, e.layer);
+    api::pushLayerHandle(L, doc, e.layer);
     lua_setfield(L, -2, "layer");
     if (e.color) {
         lua_pushinteger(L, static_cast<lua_Integer>(static_cast<uint32_t>(*e.color) & 0xffffffU));
@@ -160,7 +161,7 @@ bool ToolScript::draw(const std::shared_ptr<const LuaFunction>& run, int gesture
     std::string error;
     ScriptCall how;
     how.arguments = [&](lua_State* L) {
-        pushEvent(L, e, start);
+        pushEvent(L, *plugin.getScriptDocument(), e, start);
         if (isPress) {
             lua_newtable(L);
             lua_pushvalue(L, -1);
@@ -290,7 +291,7 @@ void ToolScript::runRelease(const Pending& release) {
         std::string error;
         ScriptCall how;
         how.arguments = [&](lua_State* L) {
-            pushEvent(L, release.event, release.start);
+            pushEvent(L, *plugin.getScriptDocument(), release.event, release.start);
             if (const auto table = tables.find(release.gesture); table != tables.end()) {
                 table->second->push(L);
             } else {

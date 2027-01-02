@@ -14,7 +14,7 @@ Numbers are points of the page from its upper left corner, y downwards. A color 
 | `"group"` | `x, y`, `scale`, `angle`, `clip`, and the items as a list |
 | `"shape"` | as for `layer:insert`; only `"rectangle"` and `"ellipse"`, without dashes |
 | `"text"` | `text`, `x, y`, `font` (`{name, size}`), `color`, `anchor`, `width` |
-| `"image"` | `image` (from `xoj.image`), `x, y, width, height`, as for `layer:insert` |
+| `"image"` | `image` (from `xoj.image` or of an element), `x, y, width, height`, as for `layer:insert` |
 
 An item which is no path and no group is an element as `layer:insert` takes it, so that one table serves for the preview
 and for the new element. Paths, groups, gradients, `anchor` and `width` of a text are for previews only: an element in a
