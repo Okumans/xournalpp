@@ -29,7 +29,6 @@
 #include "gui/blocks/AreaPaint.h"
 #include "gui/blocks/DrawingArea.h"
 #include "gui/inputdevices/InputContext.h"
-#include "gui/sidebar/BuiltInTabs.h"
 #include "gui/widgets/HeldKeys.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Drawing.h"
@@ -2356,7 +2355,7 @@ TEST_F(PluginDrawingInput, textSizeDoesNotKeepAreaFontAfterInputCallback) {
     g_object_set(settings, "gtk-xft-dpi", dpiBefore, nullptr);
 }
 
-/// S3 (fault 14): overlay on an unseen area is freed from memory after keepUnseen expires
+/// S3 (fault 14): overlay on an area scrolled out of sight is freed from memory after keepUnseen expires
 TEST_F(PluginDrawingInput, unseenOverlayIsFreedFromMemory) {
     area::setKeepUnseen(std::chrono::milliseconds(50));
     startWith(R"LUA(
@@ -2366,21 +2365,28 @@ TEST_F(PluginDrawingInput, unseenOverlayIsFreedFromMemory) {
               draw = function() return {}, 'empty' end,
               hover = function()
                   return { { kind = 'shape', shape = 'rectangle', x = 0, y = 0, width = 80, height = 60, fill = 'red' } }
-              end }
+              end },
+            { kind = 'label', text = ('line\n'):rep(200) },
         }
     )LUA");
     ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() != nullptr; }, 5));
     GtkWidget* w = drawing();
+    GtkWidget* scroller = gtk_widget_get_ancestor(w, GTK_TYPE_SCROLLED_WINDOW);
+    ASSERT_TRUE(scroller);
+    GtkAdjustment* vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_adjustment_get_upper(vadj) > 2000.0; }, 3));
+
     GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
     ASSERT_TRUE(motion);
     g_signal_emit_by_name(motion, "motion", 20.0, 20.0);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) != nullptr; }, 3));
     ASSERT_GT(area::claimedBytes(), 0U);
 
-    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    // Scroll far out of sight while staying mapped so DrawingArea::unseen() (not unmap) must drop the overlay
+    gtk_adjustment_set_value(vadj, gtk_adjustment_get_upper(vadj));
     ASSERT_TRUE(xoj::test::waitFor(
             [&]() { return area::areaOverlayTexture(w) == nullptr && area::claimedBytes() == 0U; }, 3))
-            << "overlay texture of an unseen area must be freed after keepUnseen";
+            << "overlay texture of an area scrolled out of sight must be freed after keepUnseen";
 }
 
 #ifndef _WIN32
