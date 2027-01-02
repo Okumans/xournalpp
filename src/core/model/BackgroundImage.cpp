@@ -82,6 +82,16 @@ auto BackgroundImage::getPixbuf() const -> const GdkPixbuf* { return this->img ?
 
 auto BackgroundImage::isEmpty() const -> bool { return !this->img; }
 
+auto BackgroundImage::withOwnName() const -> BackgroundImage {
+    if (!this->img) {
+        return *this;
+    }
+    auto* pixbuf = this->img->pixbuf ? GDK_PIXBUF(g_object_ref(this->img->pixbuf)) : nullptr;
+    BackgroundImage out;
+    out.img = std::make_shared<Content>(pixbuf, this->img->path, this->img->attach);
+    return out;
+}
+
 auto BackgroundImage::rotated(int deltaDegreesCW) const -> BackgroundImage {
     if (!this->img || !this->img->pixbuf) {
         return *this;

@@ -268,6 +268,12 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
         this->lastError.clear();  // Nothing is replaced, so there is nothing to tell
         return;
     }
+    for (const auto& [page, number]: pages) {
+        if (std::string refusal = stateListener->refusalToReplace(getFilenameWithNumber(number)); !refusal.empty()) {
+            this->lastError = std::move(refusal);
+            return;
+        }
+    }
     if (const std::string error = files.commit(); !error.empty()) {
         this->lastError = error;
     } else {

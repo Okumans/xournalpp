@@ -280,7 +280,7 @@ TEST_F(ExportRunnerGtk, theBarNamesTheExportShowsProgressTooltipAndCancelsIt) {
     startScripted();
     ASSERT_TRUE(format->task);
     EXPECT_TRUE(exports().isRunning());
-    EXPECT_TRUE(control->isBlocked());
+    EXPECT_FALSE(control->isBlocked()) << "the user goes on working";
     EXPECT_TRUE(gtk_widget_get_visible(byId("btCancelExport")));
     EXPECT_STREQ(barText(), "Exporting \"notes.txt\"");
     EXPECT_STREQ(gtk_widget_get_tooltip_text(byId("lbState")), "Exporting \"notes.txt\"");
@@ -304,9 +304,8 @@ TEST_F(ExportRunnerGtk, theBarNamesTheExportShowsProgressTooltipAndCancelsIt) {
     pump();
     EXPECT_STREQ(barText(), "Exporting \"notes.txt\": Working");
 
-    // Clicking Cancel says "Cancelling…", returns focus to the canvas when sensitive (K3 / F-4b), and ignores late
-    // progress. While Control::block() is active in F-4a, XournalppCursor keeps the canvas insensitive until unblock().
-    gtk_widget_set_sensitive(window->getXournal()->getWidget(), true);
+    // Clicking Cancel says "Cancelling…", returns focus to the canvas, and ignores late progress
+    ASSERT_TRUE(gtk_widget_get_sensitive(window->getXournal()->getWidget()));
     gtk_widget_grab_focus(byId("btCancelExport"));
     g_signal_emit_by_name(byId("btCancelExport"), "clicked");
     EXPECT_EQ(format->cancels, 1);
@@ -548,7 +547,8 @@ TEST_F(ExportRunnerGtk, aCancelledExportWithFullDiskShowsNoErrorAndKeepsOldFiles
 
 TEST_F(ExportRunnerGtk, anExportCancelledBeforeItBeginsWritesNothing) {
     std::ofstream(dir / "out.pdf") << "old";
-    HeldWorker worker;  // Else it may have written the page before cancel(), and a message rightly says so
+    HeldWorker worker(
+            JOB_TYPE_EXPORT);  // Else it may have written the page before cancel(), and a message rightly says so
     worker.hold(*control->getScheduler(), JOB_PRIORITY_NONE);
     xoj::test::startPdfExport(control.get(), dir / "out.pdf");
     exports().cancel();

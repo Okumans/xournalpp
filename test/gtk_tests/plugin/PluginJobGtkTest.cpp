@@ -7,6 +7,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -15,15 +16,22 @@
 #include <string>
 #include <vector>
 
+#include <adwaita.h>
 #include <gtest/gtest.h>
 
 #include "control/Control.h"
+#include "control/commands/CommandRegistry.h"
+#include "control/pages/PageController.h"
 #include "gui/form/Field.h"
+#include "model/Stroke.h"
+#include "model/XojPage.h"
 #include "plugin/Plugin.h"
 #include "plugin/PluginController.h"
 #include "plugin/PluginPermissions.h"
 #include "plugin/ScriptFiles.h"
 #include "plugin/ScriptJob.h"
+#include "undo/ElementSteps.h"
+#include "undo/UndoRedoHandler.h"
 #include "util/LeavableThread.h"
 
 #include "InstalledPluginFixture.h"
@@ -47,6 +55,9 @@ constexpr ScriptJob::Limits EACH_LOOK{.slice = std::chrono::milliseconds(0)};
 
 /// Another plugin, which may do everything
 const Plugin* onlooker = nullptr;
+
+/// Lets a job go on which is in waitForTheTest()
+ScriptJob::Wake wakeJob;
 
 /// What belongs to a call of the script, as text
 std::string stateOf(const Plugin& plugin) {
@@ -110,6 +121,10 @@ void addTestFunctions(Plugin& plugin) {
         }
         return 0;
     });
+    add("waitForTheTest", [](lua_State* L) {
+        return ScriptJob::wait(
+                L, "waitForTheTest", [](const ScriptJob::Wake& wake) { wakeJob = wake; }, [](lua_State*) { return 0; });
+    });
     // Nobody wakes it
     add("wait", [](lua_State* L) { return ScriptJob::wait(L, "wait", [](const ScriptJob::Wake&) {}, {}); });
     add("throwAfterPause", [](lua_State* L) {
@@ -117,6 +132,19 @@ void addTestFunctions(Plugin& plugin) {
                 L, "throwAfterPause", [](const ScriptJob::Wake& wake) { wake(); },
                 [](lua_State*) -> int { throw std::runtime_error("the file cannot be read"); });
     });
+}
+
+void answerDialog(const char* response) {
+    GListModel* windows = gtk_window_get_toplevels();
+    for (guint i = g_list_model_get_n_items(windows); i-- > 0;) {
+        auto* w = static_cast<GtkWidget*>(g_list_model_get_item(windows, i));
+        g_object_unref(w);
+        if (ADW_IS_MESSAGE_DIALOG(w)) {
+            adw_message_dialog_response(ADW_MESSAGE_DIALOG(w), response);
+            return;
+        }
+    }
+    ADD_FAILURE() << "no dialog";
 }
 
 class PluginJobTest: public LuaApiTest {
@@ -302,6 +330,121 @@ TEST_F(PluginJobTest, timersWaitUntilTheJobIsOver) {
     drive();
     EXPECT_TRUE(xoj::test::waitFor([&]() { return test->output().size() == 2; }));
     EXPECT_EQ(test->output(), (Strings{"worked", "timer"}));
+}
+
+/// As the export of a plugin: the user goes on working, and the script hears of it when it is over
+TEST_F(PluginJobTest, aJobWhichHoldsItsPluginKeepsEverythingElseOfItAway) {
+    control->getPageController().insertPage(std::make_shared<XojPage>(300, 400), 1, false);
+    pump();
+    Plugin& plugin = loadJob(R"LUA(
+        function initUi() app.registerUi{ menu = 'Do it', callback = 'run' } end
+        function run() report('command') end
+        function ask() app.openDialog('Proceed?', {'yes'}, 'answered') end
+        function answered(button) report('answer', button) end
+        function work() waitForTheTest() report('worked') end
+        xoj.events.on('pagesEdited', function(change) report('edited', #change.pages) end)
+        xoj.events.on('toolChanged', function(change) report('tool') end)
+        ticks = 0
+        xoj.timer(50, function() ticks = ticks + 1 end))LUA");
+    const auto ticks = [&] {
+        lua_getglobal(plugin.getLuaState(), "ticks");
+        const auto n = lua_tointeger(plugin.getLuaState(), -1);
+        lua_pop(plugin.getLuaState(), 1);
+        return n;
+    };
+    test->initUi();
+    TestPlugin& other = load(R"LUA(
+        xoj.events.on('pagesEdited', function(change) report('edited', #change.pages) end))LUA");
+    ASSERT_TRUE(plugin.call("ask"));
+    pump();
+    std::string command;
+    for (const Command* c: control->getCommands().getCommands()) {
+        if (c->spec.group.id == plugin.getId()) {
+            command = c->spec.id;
+        }
+    }
+    ASSERT_NE(command, "");
+    ASSERT_TRUE(job.start(plugin, "work", {.holdsPlugin = true}));
+    pump();  // It waits by now
+    EXPECT_TRUE(plugin.isHeld());
+    EXPECT_FALSE(other.get().isHeld());
+    EXPECT_FALSE(control->isBlocked());
+
+    const auto ticksBefore = ticks();
+    EXPECT_FALSE(control->getCommands().run(command)) << "the command is not grey";
+    EXPECT_FALSE(plugin.call("run"));
+    for (size_t i = 0; i < 2; ++i) {  // Two pages, which are told one after the other
+        const PageRef edited = control->getDocument()->getPage(i);
+        auto stroke = std::make_unique<Stroke>();
+        stroke->addPoint(Point(60, 300));
+        stroke->addPoint(Point(200, 300));
+        xoj::undo::insertAsStep(*control->getDocument(), *control->getUndoRedoHandler(), edited,
+                                *edited->getSelectedLayer(), std::move(stroke));
+        pump();
+    }
+    choose(TOOL_ERASER);
+    answerDialog("1");
+    xoj::test::runMainLoop(200);
+    EXPECT_EQ(test->output(), Strings{}) << "nothing of the plugin runs beside the job";
+    EXPECT_EQ(ticks(), ticksBefore);
+    EXPECT_EQ(other.output(), (Strings{"edited 1", "edited 1"})) << "other plugins hear of it at once";
+
+    wakeJob();
+    drive();
+    EXPECT_FALSE(plugin.isHeld());
+    EXPECT_TRUE(xoj::test::waitFor([&] { return test->output().size() >= 4 && ticks() > ticksBefore; }));
+    Strings said = test->output();
+    ASSERT_FALSE(said.empty());
+    EXPECT_EQ(said.front(), "worked");
+    std::sort(said.begin(), said.end());
+    EXPECT_EQ(said, (Strings{"answer 1", "edited 2", "tool", "worked"})) << "each once, however often";
+    EXPECT_TRUE(control->getCommands().run(command));
+}
+
+/// Both may end first
+TEST_F(PluginJobTest, aHeldPluginWaitsForTheJobAndForTheApplication) {
+    Plugin& plugin = loadJob(R"LUA(
+        function work() waitForTheTest() end
+        xoj.events.on('toolChanged', function(change) report('tool') end))LUA");
+    for (const bool isJobFirst: {true, false}) {
+        SCOPED_TRACE(isJobFirst);
+        const size_t before = test->output().size();
+        job.end.reset();
+        ASSERT_TRUE(job.start(plugin, "work", {.holdsPlugin = true}));
+        pump();
+        choose(isJobFirst ? TOOL_ERASER : TOOL_PEN);
+        xoj::test::runMainLoop(50);
+        control->block("Save");
+        if (!isJobFirst) {
+            control->unblock("Save");
+            xoj::test::runMainLoop(50);
+            EXPECT_EQ(test->output().size(), before);
+        }
+        wakeJob();
+        drive();
+        if (isJobFirst) {
+            xoj::test::runMainLoop(50);
+            EXPECT_EQ(test->output().size(), before);
+            control->unblock("Save");
+        }
+        EXPECT_TRUE(xoj::test::waitFor([&] { return test->output().size() == before + 1; }));
+    }
+}
+
+TEST_F(PluginJobTest, aPluginWhichGoesLeavesNoCommandGrey) {
+    Plugin& plugin = loadJob("function work() wait() end");
+    const std::string group = plugin.getId();
+    ASSERT_TRUE(job.start(plugin, "work", {.holdsPlugin = true}));
+    plugins.clear();
+    CommandSpec spec;
+    spec.id = "again.run";
+    spec.group = {group, "Again"};
+    spec.label = "Again";
+    int ran = 0;
+    spec.run = [&] { ++ran; };
+    const auto registration = control->getCommands().add(std::move(spec));
+    EXPECT_TRUE(control->getCommands().run("again.run"));
+    EXPECT_EQ(ran, 1);
 }
 
 TEST_F(PluginJobTest, theJobWaitsWhileAnotherFunctionHasAMainLoop) {

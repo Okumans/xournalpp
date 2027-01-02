@@ -808,7 +808,7 @@ void SaveHandler::removeSupersededSidecars() {
                                              std::error_code compareError;
                                              return fs::equivalent(p, it->path(), compareError);
                                          });
-        if ((old || dropped) && !inUse && !linked) {
+        if ((old || dropped) && !inUse && !linked && !(this->keepsFile && this->keepsFile(it->path()))) {
             superseded.emplace_back(it->path());
         }
     }

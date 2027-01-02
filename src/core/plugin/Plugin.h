@@ -34,6 +34,7 @@
 
 #include <gtk/gtk.h>  // for GtkWindow
 
+#include "control/events/ChangeSet.h"  // for ChangeSet
 #include "gui/Toast.h"              // for Toast
 #include "gui/form/Form.h"          // for FormField
 #include "model/Font.h"             // for XojFont
@@ -58,7 +59,6 @@ extern "C" {
 class Plugin;
 class Control;
 namespace xoj::events {
-struct ChangeSet;
 enum class Event : size_t;
 }  // namespace xoj::events
 namespace xoj::plugin {
@@ -99,10 +99,10 @@ private:
 /// What a script gives as a callback: the name of a global function, or a function
 using PluginCallback = std::variant<std::string, std::shared_ptr<const LuaFunction>>;
 
-/// Why Lua is run, which decides what happens while a job blocks the application
+/// Why Lua is run, which decides what happens while the plugin is held, see Plugin::isHeld()
 enum class PluginCall {
-    COMMAND,          ///< A menu entry, toolbar button or key: not run while blocked
-    ANSWER,           ///< The answer of a dialog opened by a user action: run when the block ends
+    COMMAND,          ///< A menu entry, toolbar button or key: not run while held
+    ANSWER,           ///< The answer of a dialog opened by a user action: run when that ends
     CALLBACK_ANSWER,  ///< The answer of a dialog opened by a callback nobody clicked for
     SETUP,            ///< While the application starts: initUi()
     GESTURE,          ///< A function of a tool of the plugin: the user has pressed on the page
@@ -134,6 +134,9 @@ struct PluginJob {
     std::function<int(lua_State*)> arguments{};
     /// The open document cannot be changed
     bool readOnly = true;
+    /// See Plugin::isHeld(): nothing else of the plugin runs until the job is over, and its commands are grey. For a
+    /// job during which the application is not blocked, as an export
+    bool holdsPlugin = false;
     /// Called once, however it ends, also when the plugin is unloaded or the program is closed. `message`: a sentence
     /// for the user, if it has failed. Not called if the plugin is destroyed without that: only what it holds is let go
     std::function<void(xoj::plugin::ScriptJob::End, const std::string& message)> done{};
@@ -409,8 +412,8 @@ public:
     /**
      * Starts a job. One at a time. Between its slices no timer, no function for a program or a picture and no check of
      * a value runs. But events, commands, functions of tools and panels, answers of dialogs and signals of its own
-     * windows do, and may change what the job works with. Only whoever starts it can keep them away: except for the
-     * signals, by blocking the application until it is done.
+     * windows do, and may change what the job works with. Only whoever starts it can keep them away, except for the
+     * signals: with PluginJob::holdsPlugin, or by blocking the application until it is done.
      * @return false if one is there, or the plugin is not running
      */
     bool startJob(PluginJob job);
@@ -419,6 +422,11 @@ public:
     /// Ends it as FAILED, soon and not at once, so also while the script runs. `message`: a sentence for the user
     void failJob(std::string message);
     bool hasJob() const { return job != nullptr; }
+    /// Whether what the user asks the script for has to wait or is refused: the application is blocked, or the plugin
+    /// has a job which wants to be alone with the script. Other plugins do not notice the second
+    bool isHeld() const;
+    /// Runs `fn` when the plugin is not held any more, and not if it is gone by then. Only while isHeld()
+    void runWhenNotHeld(std::function<void()> fn);
 
     /// Shows a short message of this plugin
     void showToast(std::string text);
@@ -535,6 +543,7 @@ private:
     bool runProtected(int nargs, bool report = true, bool userAsked = false, std::string* error = nullptr);
     void pushFunction(const PluginCallback& fnc, int& nargs);
     void deliverEvent(int handler, xoj::events::Event event, const xoj::events::ChangeSet& set);
+    void deliverHeldEvents();
     /// Runs `fn` from the main loop when that may be so again. `source` is what is waited with, if with any
     void retryWhenFree(xoj::util::GSourceURef& source, std::function<void()> fn);
     void fireTimer(int timer);
@@ -569,6 +578,7 @@ private:
     const std::shared_ptr<std::atomic<size_t>> textureBytes = std::make_shared<std::atomic<size_t>>(0);
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
     std::unique_ptr<xoj::plugin::ScriptJob> job;
+    bool jobHolds = false;                        ///< PluginJob::holdsPlugin of it
     xoj::util::GSourceURef jobSource;             ///< Of its next slice
     std::vector<std::function<void()>> afterJob;  ///< See callWhenFree()
     xoj::plugin::ScriptCollector collector;
@@ -578,7 +588,7 @@ private:
         PluginArgument argument;
         bool userAsked = false;
     };
-    std::deque<PostponedCall> postponed;                          ///< Answers which wait for the block to end
+    std::deque<PostponedCall> postponed;                          ///< Answers which wait, see isHeld()
     std::set<std::string> reportedErrors;                         ///< Each is shown once per action of the user
     std::map<std::string, xoj::util::Registration> commands;      ///< By their id
     size_t uiEntries = 0;                                         ///< See registerUi()
@@ -589,6 +599,11 @@ private:
         int failures = 0;  ///< In a row
     };
     std::map<int, EventHandler> eventHandlers;  ///< By their number
+    struct HeldEvent {
+        xoj::events::Event event;
+        xoj::events::ChangeSet set;
+    };
+    std::map<int, HeldEvent> heldEvents;  ///< For these handlers, when the plugin is not held any more
     int lastEventHandler = 0;
     struct Timer {
         std::shared_ptr<const LuaFunction> run;

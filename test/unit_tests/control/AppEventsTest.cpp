@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -70,6 +71,36 @@ TEST(AppEvents, collectsAndTellsOnceWhenIdle) {
     EXPECT_TRUE(f.got[0].tool);
     EXPECT_FALSE(f.got[0].pageList);
     EXPECT_EQ(f.got[0].origin, "");
+}
+
+/// For whoever hears of both later, as one
+TEST(AppEvents, aSetTakesInWhatHappenedAfterIt) {
+    const auto some = pages(3);
+    ChangeSet first;
+    first.editedPages = {some[1], some[0]};
+    first.tool = true;
+    first.settings["a"] = {{"x"}, "a"};
+    first.settings["b"] = {{"x"}, "b"};
+    first.origin = "a";
+    ChangeSet later;
+    later.editedPages = {some[2], some[1]};
+    later.pageList = true;
+    later.saved = true;
+    later.settings["a"] = {{"y"}, "a"};
+    later.settings["b"] = {{"x"}, ""};
+    later.settings["c"] = {{"z"}, "c"};
+    later.origin = "a";
+    first.add(later);
+    EXPECT_EQ(first.editedPages, (std::vector<PageRef>{some[1], some[0], some[2]}));
+    EXPECT_TRUE(first.tool && first.pageList && first.saved);
+    EXPECT_FALSE(first.documentReplaced || first.selection || first.currentPage);
+    EXPECT_EQ(first.settings["a"].names, (std::set<std::string>{"x", "y"}));
+    EXPECT_EQ(first.settings["a"].origin, "a");
+    EXPECT_EQ(first.settings["b"].origin, "") << "the user changed it, too";
+    EXPECT_EQ(first.settings["c"].origin, "c");
+    EXPECT_EQ(first.origin, "a");
+    first.add(ChangeSet{});
+    EXPECT_EQ(first.origin, "") << "of several";
 }
 
 TEST(AppEvents, raisesTheRevisionAtOnceAlsoWithoutSubscribers) {

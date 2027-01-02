@@ -223,6 +223,13 @@ Changes of the Okumans/xournalpp fork:
   full disk is reported for SVG files too
 * Print and export show the document as it was when they were started, with the
   text being typed; the text editor stays open
+* You can go on working while an export runs: draw, undo, change pages and layers,
+  save. The exported file is as the notebook was when you asked for it. Only
+  closing the notebook, opening another one and a second export wait for it
+* "Save As" onto the file which an export is still writing is refused, and an
+  export does not replace a file which the notebook has begun to use meanwhile
+* The preview picture in a legacy `.xopp` or `.xoj` export shows the notebook as
+  it was exported, without changes made since
 * Undo and redo restore the exact order, width, fill and place of what they
   change, and also cover moving, resizing and merging layers in all cases
 * "Remove PDF Background" leaves lined, graph and picture pages alone; links of

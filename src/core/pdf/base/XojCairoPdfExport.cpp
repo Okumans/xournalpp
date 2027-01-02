@@ -331,6 +331,10 @@ auto XojCairoPdfExport::isCancelled() const -> bool {
     return this->progressListener && this->progressListener->isCancelled();
 }
 
+auto XojCairoPdfExport::refusalToReplace(fs::path const& file) const -> std::string {
+    return this->progressListener ? this->progressListener->refusalToReplace(file) : std::string();
+}
+
 void XojCairoPdfExport::markWritten() {
     if (this->progressListener) {
         this->progressListener->markWritten();

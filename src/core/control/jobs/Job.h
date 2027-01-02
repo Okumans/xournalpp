@@ -15,7 +15,8 @@
 #include <functional>
 #include <mutex>
 
-enum JobType { JOB_TYPE_BLOCKING, JOB_TYPE_PREVIEW, JOB_TYPE_RENDER, JOB_TYPE_AUTOSAVE };
+/// Which thread of the scheduler runs it: rendering and exports have one each, all others share one
+enum JobType { JOB_TYPE_BLOCKING, JOB_TYPE_PREVIEW, JOB_TYPE_RENDER, JOB_TYPE_AUTOSAVE, JOB_TYPE_EXPORT };
 
 /**
  * A manually ref-counted class representing an asynchronous job to be used with

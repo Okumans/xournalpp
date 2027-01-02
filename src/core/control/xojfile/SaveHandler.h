@@ -58,6 +58,8 @@ public:
      * For a preview which is rendered after the contents were built. Does not access the Document.
      */
     void setPreview(cairo_surface_t* preview);
+    /// Asked before an attachment of the replaced file is removed: whether somebody else needs it by now
+    void setKeepsFile(std::function<bool(const fs::path&)> keeps) { keepsFile = std::move(keeps); }
     /**
      * Writes the file to the given path. Does not access the Document instance
      * The attachments stored next to the file are named after the target given to prepareSave(). No existing file next
@@ -179,6 +181,7 @@ protected:
     };
     std::vector<Sidecar> sidecars;
     std::vector<fs::path> createdSidecars;
+    std::function<bool(const fs::path&)> keepsFile;  ///< See setKeepsFile()
     /// Images the document links: never removed, even if named like an attachment
     std::vector<fs::path> linkedImages;
     XmlNode* pdfBackgroundNode = nullptr;

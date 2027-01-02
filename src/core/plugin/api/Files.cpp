@@ -163,6 +163,10 @@ static int applib_export(lua_State* L) {
         return luaL_error(L, "Unsupported export format: the output file must end in .pdf, .svg or .png");
     }
 
+    if (control->getExports().isWriting(outputFile)) {
+        return luaL_error(L, "Another export is still writing this file");
+    }
+
     try {
         if (isPdf) {
             ExportHelper::exportPdf(control->handToOutput(), outputFile, range, layerRange, bgType, progressiveMode,

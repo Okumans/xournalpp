@@ -19,6 +19,7 @@
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "undo/UndoRedoHandler.h"         // for UndoRedoHandler
 #include "util/FileFingerprint.h"         // for FileFingerprint
+#include "util/raii/CairoWrappers.h"      // for CairoSurfaceSPtr
 
 #include "BlockingJob.h"  // for BlockingJob
 #include "filesystem.h"   // for path
@@ -53,7 +54,12 @@ protected:
 public:
     void run() override;
 
-    /// Renders the preview of the document and keeps it there
+    /**
+     * The picture of the first page of a document, for its file. Null without a page.
+     * @param contentId gets Document::getContentId() of what was drawn
+     */
+    static xoj::util::CairoSurfaceSPtr drawPreview(const Document& doc, uint64_t* contentId = nullptr);
+    /// Renders the preview of the document in the window and keeps it there
     static void updatePreview(Control* control);
     /**
      * updatePreview(), and the result goes into `handler`, unless the document is not the one with `contentId` anymore.
@@ -80,6 +86,7 @@ private:
     /// The document was replaced while the job was underway: what follows the save is not for the new one
     bool documentReplaced = false;
     std::string lastError;
+    std::string refusal;  ///< Why nothing is written, known from the start
     /// The contents of the file, built by the constructor
     SaveHandler handler;
     fs::path target;

@@ -172,6 +172,17 @@ protected:
         return n;
     }
 
+    /// Not output().back(): with a real pointer a `hover` may come after what a test waits for
+    std::string lastLineWith(const std::string& prefix) const {
+        std::string last;
+        for (const auto& line: output()) {
+            if (line.starts_with(prefix)) {
+                last = line;
+            }
+        }
+        return last;
+    }
+
     static bool hasLine(const Lines& lines, const std::string& exact) {
         return std::find(lines.begin(), lines.end(), exact) != lines.end();
     }
@@ -2776,7 +2787,7 @@ TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
     input.key(0xffe3 /* Control_L */, false);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("zoom ") == 1; }, 3));
     EXPECT_DOUBLE_EQ(gtk_adjustment_get_value(vadj), beforeCtrl);
-    EXPECT_NE(output().back().find("zoom 1.25 dx=0 dy=0"), std::string::npos) << output().back();
+    EXPECT_TRUE(lastLineWith("zoom ").starts_with("zoom 1.25 dx=0 dy=0")) << lastLineWith("zoom ");
 
     // 4. Real drag across setContent keeps g and delivers at least three motions (M1)
     input.moveTo(w, 30, 50);
@@ -2790,7 +2801,7 @@ TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
             << "real pointer drag must deliver at least three move calls";
     input.button(false);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("release ") == 1; }, 3));
-    EXPECT_NE(output().back().find("n=1 gen=2"), std::string::npos) << output().back();
+    EXPECT_NE(lastLineWith("release ").find("n=1 gen=2"), std::string::npos) << lastLineWith("release ");
 
     // 5. Real Escape during drag calls cancel(g), not release, and motion with button still held does not hover (C3)
     const size_t releasesBeforeEsc = countLinesWith("release ");

@@ -51,7 +51,8 @@ Scheduler::~Scheduler() {
 
 void Scheduler::start() {
     SDEBUG("Starting scheduler");
-    g_return_if_fail(this->renderLane.thread == nullptr && this->backgroundLane.thread == nullptr);
+    g_return_if_fail(this->renderLane.thread == nullptr && this->backgroundLane.thread == nullptr &&
+                     this->exportLane.thread == nullptr);
 
     {
         std::lock_guard lock{this->jobQueueMutex};
@@ -64,6 +65,9 @@ void Scheduler::start() {
             g_thread_new(renderName.c_str(), reinterpret_cast<GThreadFunc>(renderThreadCallback), this);
     this->backgroundLane.thread =
             g_thread_new(bgName.c_str(), reinterpret_cast<GThreadFunc>(backgroundThreadCallback), this);
+    const std::string exportName = name + "-export";
+    this->exportLane.thread =
+            g_thread_new(exportName.c_str(), reinterpret_cast<GThreadFunc>(exportThreadCallback), this);
 }
 
 void Scheduler::stop() {
@@ -71,28 +75,28 @@ void Scheduler::stop() {
 
     {
         std::lock_guard lock{this->jobQueueMutex};
-        if (!this->threadRunning && this->renderLane.thread == nullptr && this->backgroundLane.thread == nullptr) {
+        if (!this->threadRunning && this->renderLane.thread == nullptr && this->backgroundLane.thread == nullptr &&
+            this->exportLane.thread == nullptr) {
             return;
         }
         this->threadRunning = false;
     }
-    this->renderLane.queueCond.notify_all();
-    this->backgroundLane.queueCond.notify_all();
-
-    if (this->renderLane.thread) {
-        g_thread_join(this->renderLane.thread);
-        this->renderLane.thread = nullptr;
+    const auto lanes = {&this->renderLane, &this->backgroundLane, &this->exportLane};
+    for (Lane* lane: lanes) {
+        lane->queueCond.notify_all();
     }
-    if (this->backgroundLane.thread) {
-        g_thread_join(this->backgroundLane.thread);
-        this->backgroundLane.thread = nullptr;
+    for (Lane* lane: lanes) {
+        if (lane->thread) {
+            g_thread_join(lane->thread);
+            lane->thread = nullptr;
+        }
     }
 }
 
 void Scheduler::addJob(Job* job, JobPriority priority) {
     SDEBUG("Adding job...");
-    const bool isRender = (job->getType() == JOB_TYPE_RENDER);
-    if (isRender) {
+    Lane& lane = laneFor(job->getType());
+    if (&lane == &this->renderLane) {
         this->renderJobsEnqueuedCount.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -104,11 +108,13 @@ void Scheduler::addJob(Job* job, JobPriority priority) {
     }
 
     SDEBUG("add job: %" PRId64 "; type: %" PRId64, (uint64_t)job, (uint64_t)job->getType());
-    if (isRender) {
-        this->renderLane.queueCond.notify_one();
-    } else {
-        this->backgroundLane.queueCond.notify_one();
-    }
+    lane.queueCond.notify_one();
+}
+
+auto Scheduler::laneFor(JobType type) -> Lane& {
+    return type == JOB_TYPE_RENDER ? this->renderLane :
+           type == JOB_TYPE_EXPORT ? this->exportLane :
+                                     this->backgroundLane;
 }
 
 auto Scheduler::getNextJobLocked() -> Job* {
@@ -157,12 +163,14 @@ bool Scheduler::hasQueuedRenderJobLocked() const {
 void Scheduler::lock() {
     this->renderLane.schedulerMutex.lock();
     this->backgroundLane.schedulerMutex.lock();
+    this->exportLane.schedulerMutex.lock();
 }
 
 /**
  * Unlocks the complete scheduler
  */
 void Scheduler::unlock() {
+    this->exportLane.schedulerMutex.unlock();
     this->backgroundLane.schedulerMutex.unlock();
     this->renderLane.schedulerMutex.unlock();
 }
@@ -352,35 +360,42 @@ auto Scheduler::renderThreadCallback(Scheduler* scheduler) -> gpointer {
 }
 
 auto Scheduler::backgroundThreadCallback(Scheduler* scheduler) -> gpointer {
+    scheduler->runLane(scheduler->backgroundLane);
+    return nullptr;
+}
+
+auto Scheduler::exportThreadCallback(Scheduler* scheduler) -> gpointer {
+    scheduler->runLane(scheduler->exportLane);
+    return nullptr;
+}
+
+void Scheduler::runLane(Lane& lane) {
     while (true) {
-        std::unique_lock schedulerLock{scheduler->backgroundLane.schedulerMutex};
-        SDEBUG("Background Thread: Blocked background lane.");
+        std::unique_lock schedulerLock{lane.schedulerMutex};
 
         Job* job = nullptr;
         {
-            std::unique_lock jobLock{scheduler->jobQueueMutex};
-            SDEBUG("Background Thread: Locked job queue.");
+            std::unique_lock jobLock{this->jobQueueMutex};
 
-            if (!scheduler->threadRunning) {
+            if (!this->threadRunning) {
                 break;
             }
 
-            job = scheduler->getNextMatchingJobLocked([](Job* j) { return j->getType() != JOB_TYPE_RENDER; });
+            job = getNextMatchingJobLocked([&](Job* j) { return &laneFor(j->getType()) == &lane; });
             if (job == nullptr) {
                 schedulerLock.unlock();
-                if (!scheduler->threadRunning) {
+                if (!this->threadRunning) {
                     break;
                 }
-                scheduler->backgroundLane.queueCond.wait(jobLock);
+                lane.queueCond.wait(jobLock);
                 continue;
             }
-            scheduler->takeLocked(scheduler->backgroundLane, job);
+            takeLocked(lane, job);
         }
 
-        SDEBUG("do background job: %" PRId64, (uint64_t)job);
-        scheduler->execute(scheduler->backgroundLane, job);
+        SDEBUG("do job: %" PRId64, (uint64_t)job);
+        execute(lane, job);
     }
 
-    SDEBUG("background thread finished");
-    return nullptr;
+    SDEBUG("thread of a lane finished");
 }

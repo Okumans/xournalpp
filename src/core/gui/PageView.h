@@ -144,6 +144,7 @@ public:
     void dropGesturesOf(const xoj::canvastool::CanvasTool& tool);
     /// Whether the running gesture holds elements of the document (InputHandler::holdsElements)
     bool gestureHoldsElements() const;
+    bool hasRunningGesture() const { return inputHandler != nullptr; }
     /// The view is about to be destroyed: takes back what a running gesture did outside of it. What the gesture holds
     /// inside the view dies with it.
     void abandonGesture();

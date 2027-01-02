@@ -48,6 +48,9 @@ struct ChangeSet {
     /// The plugin whose edits these are; empty: the user, or several
     std::string origin;
 
+    /// Adds what happened afterwards, as if both had been told at once
+    void add(const ChangeSet& later);
+
     bool has(Event e) const {
         switch (e) {
             case Event::DOCUMENT_REPLACED:

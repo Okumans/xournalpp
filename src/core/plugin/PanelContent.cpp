@@ -196,10 +196,10 @@ public:
     }
 
     bool postpone(std::function<void()> later) const override {
-        if (!plugin.getControl()->isBlocked()) {
+        if (!plugin.isHeld()) {
             return false;
         }
-        plugin.getControl()->runWhenUnblocked(std::move(later));
+        plugin.runWhenNotHeld(std::move(later));
         return true;
     }
 

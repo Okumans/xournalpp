@@ -17,7 +17,7 @@ public:
     ExportJob(std::shared_ptr<ExportTask> task, std::function<std::string()> write):
             task(std::move(task)), write(std::move(write)) {}
 
-    JobType getType() override { return JOB_TYPE_BLOCKING; }
+    JobType getType() override { return JOB_TYPE_EXPORT; }
 
     void run() override {
         if (!task->isCancelled()) {
