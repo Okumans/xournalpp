@@ -49,6 +49,8 @@ public:
             maxDepth(limits.depth),
             replaceHalf(limits.halfPairs == HalfPairs::REPLACE) {}
 
+    size_t parsedValues() const { return valuesCount; }
+
     bool parseDocument(Value& out) {
         if (!isUtf8(text)) {
             pos = validUtf8Length(text);
@@ -99,6 +101,7 @@ private:
             return fail("there are too many values");
         }
         --valuesLeft;
+        ++valuesCount;
         switch (peek()) {
             case '{':
                 return parseObject(out, depth + 1);
@@ -332,6 +335,7 @@ private:
     std::string_view text;
     size_t pos = 0;
     size_t valuesLeft;
+    size_t valuesCount = 0;
     size_t maxDepth;
     bool replaceHalf;
 };
@@ -442,10 +446,14 @@ bool writeValue(std::string& out, const Value& value, size_t depth, size_t maxDe
 
 }  // namespace
 
-std::optional<Value> parse(std::string_view text, std::string* error, const Limits& limits) {
+std::optional<Value> parse(std::string_view text, std::string* error, const Limits& limits, size_t* valuesParsed) {
     Parser parser(text, limits);
     Value value;
-    if (!parser.parseDocument(value)) {
+    const bool ok = parser.parseDocument(value);
+    if (valuesParsed) {
+        *valuesParsed = parser.parsedValues();
+    }
+    if (!ok) {
         if (error) {
             *error = parser.error;
         }

@@ -61,8 +61,10 @@ bool isUtf8(std::string_view text);
  * values than the limits allow, and an escaped surrogate which has no partner (which the limits may replace by U+FFFD).
  * @param error if given, gets what was wrong and where: the bytes are counted from 1
  * @param limits more values than these are for text of others, whose values would take many times its size
+ * @param valuesParsed if given, gets the number of values parsed before succeeding or stopping
  */
-std::optional<Value> parse(std::string_view text, std::string* error = nullptr, const Limits& limits = {});
+std::optional<Value> parse(std::string_view text, std::string* error = nullptr, const Limits& limits = {},
+                           size_t* valuesParsed = nullptr);
 
 /**
  * Writes the value without white space. Members come in their order. All control characters and the two characters

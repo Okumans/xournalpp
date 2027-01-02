@@ -201,9 +201,23 @@ TEST(Json, cutOffInput) {
 
 TEST(Json, theNumberOfValuesCanBeLimited) {
     std::string error;
-    EXPECT_TRUE(parse("[1,{\"a\":2}]", &error, {.values = 4}));
-    EXPECT_FALSE(parse("[1,{\"a\":2}]", &error, {.values = 3}));
+    size_t parsed = 0;
+    EXPECT_TRUE(parse("[1,{\"a\":2}]", &error, {.values = 4}, &parsed));
+    EXPECT_EQ(parsed, 4U);
+    EXPECT_FALSE(parse("[1,{\"a\":2}]", &error, {.values = 3}, &parsed));
     EXPECT_EQ(error, "there are too many values at byte 9");
+    EXPECT_EQ(parsed, 3U);
+
+    // 2 MB of "0," stops right at the 40,000 value limit
+    std::string flood = "[";
+    flood.reserve((2U << 20) + 16);
+    while (flood.size() + 2 < (2U << 20)) {
+        flood += "0,";
+    }
+    flood += "0]";
+    EXPECT_FALSE(parse(flood, &error, {.values = 40'000}, &parsed));
+    EXPECT_EQ(parsed, 40'000U);
+    EXPECT_NE(error.find("too many values"), std::string::npos);
 }
 
 TEST(Json, aCallerMayAllowMoreLevels) {
