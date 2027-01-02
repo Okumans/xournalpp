@@ -130,7 +130,7 @@ TEST(PngChunk, refusesWrongCrcDuplicateAndReservedNames) {
 
     // Flip one bit in the CRC itself
     std::string badCrc = *withChunk;
-    badCrc[41 + 7] ^= 0x80;
+    badCrc[41 + 7] = static_cast<char>(static_cast<unsigned char>(badCrc[41 + 7]) ^ 0x80U);
     EXPECT_FALSE(xoj::png::findChunk(badCrc, "xoDW").has_value());
 
     // Duplicate xoDW chunk is refused by findChunk
