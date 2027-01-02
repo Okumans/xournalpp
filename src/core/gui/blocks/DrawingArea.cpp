@@ -309,6 +309,16 @@ private:
                 }
             }
         }
+        // Before libadwaita 1.6 a hidden sidebar stays mapped, beside the window
+        if (GtkWidget* window = GTK_WIDGET(gtk_widget_get_root(widget))) {
+            graphene_rect_t bounds;
+            const graphene_rect_t inside = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gtk_widget_get_width(window)),
+                                                              static_cast<float>(gtk_widget_get_height(window)));
+            if (result == Sight::SEEN && gtk_widget_compute_bounds(widget, window, &bounds) &&
+                !graphene_rect_intersection(&bounds, &inside, nullptr)) {
+                return Sight::NONE;
+            }
+        }
         return result;
     }
 
@@ -364,6 +374,9 @@ private:
         }
         input->setSeen(lastSight == Sight::SEEN);
         if (lastSight == Sight::NONE) {
+            if (before != Sight::NONE) {
+                input->outOfSight();
+            }
             unseen();
             return;
         }

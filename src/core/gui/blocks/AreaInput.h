@@ -39,6 +39,8 @@ public:
     void setSeen(bool seen);
     /// Called when the widget leaves the screen: cancels an active drag and stops pending frame work
     void unmapped();
+    /// Still mapped, but nobody sees it: scrolled far away, in a hidden sidebar, or in a minimized window
+    void outOfSight();
     /// Called after a drawing succeeds: re-runs hover if the pointer is inside and hover did not ask for this draw
     void afterDraw(bool fromHover);
     /// Cancels an active drag (e.g. Escape, a second finger, loss of window/block, or app locked)

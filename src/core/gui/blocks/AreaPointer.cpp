@@ -111,6 +111,18 @@ void fillAreaModifiers(AreaEvent& e, GtkEventController* ctrl) {
     e.alt = (state & GDK_ALT_MASK) != 0;
 }
 
+bool isPointerButtonDown(GtkWidget* widget) {
+    GtkNative* native = gtk_widget_get_native(widget);
+    GdkSurface* surface = native ? gtk_native_get_surface(native) : nullptr;
+    GdkSeat* seat = surface ? gdk_display_get_default_seat(gtk_widget_get_display(widget)) : nullptr;
+    GdkDevice* pointer = seat ? gdk_seat_get_pointer(seat) : nullptr;
+    GdkModifierType state{};
+    if (!pointer || !gdk_surface_get_device_position(surface, pointer, nullptr, nullptr, &state)) {
+        return false;
+    }
+    return (state & ANY_BUTTON) != 0;
+}
+
 AreaEvent makeAreaPointerEvent(GtkWidget* widget, GtkEventController* ctrl, double x, double y,
                                AreaDevice fallbackDevice) {
     AreaEvent e;

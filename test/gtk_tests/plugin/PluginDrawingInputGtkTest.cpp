@@ -2321,6 +2321,36 @@ TEST_F(PluginDrawingInput, closingSidebarDuringDragCancelsAndClearsOverlay) {
     control->setShowSidebar(true);
 }
 
+/// Before libadwaita 1.6 a hidden sidebar stays mapped, and nothing else tells the area that nobody sees it
+TEST_F(PluginDrawingInput, hiddenSidebarStopsTickAndReleasesKeys) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          key = function(e) report('key ' .. e.key) end,
+          keyUp = function(e) report('keyUp ' .. e.key) end,
+          tick = function() report('tick') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    gtk_widget_grab_focus(drawing());
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("tick") > 3; }, 3));
+    EXPECT_TRUE(keyDown(GDK_KEY_b));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key b") == 1; }, 3));
+
+    control->setShowSidebar(false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("keyUp b") == 1; }, 3));
+    EXPECT_TRUE(xoj::test::waitFor(
+            [&]() {
+                const size_t before = countLinesWith("tick");
+                xoj::test::runMainLoop(200);
+                return countLinesWith("tick") == before;
+            },
+            5))
+            << "nobody sees the area, and it goes on";
+
+    const size_t hidden = countLinesWith("tick");
+    control->setShowSidebar(true);
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("tick") > hidden + 3; }, 3));
+}
+
 /// S3 (fault 12): xoj.textSize outside an input callback does not keep the drawing area's font
 TEST_F(PluginDrawingInput, textSizeDoesNotKeepAreaFontAfterInputCallback) {
     GtkSettings* settings = gtk_settings_get_default();
@@ -2482,13 +2512,13 @@ TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
     input.moveTo(w, 40, 60);
     input.button(true);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press ") == 2; }, 3));
+    const size_t hoversBeforeEsc = countLinesWith("hover ");
     input.key(0xff1b /* Escape */, true);
     input.key(0xff1b /* Escape */, false);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 1; }, 3));
-    const size_t hoversAfterEsc = countLinesWith("hover ");
     input.moveTo(w, 55, 65);
     xoj::test::runMainLoop(80);
-    EXPECT_EQ(countLinesWith("hover "), hoversAfterEsc)
+    EXPECT_EQ(countLinesWith("hover "), hoversBeforeEsc)
             << "hover must not run while button 1 is still held after Escape";
     input.button(false);
     xoj::test::runMainLoop(80);
@@ -2514,6 +2544,7 @@ TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
     // 7. Right button (button 3) does not call press and motion while held does not call hover (C3)
     const size_t pressesBeforeRight = countLinesWith("press ");
     input.moveTo(w, 40, 40);
+    settle();  // the hover of this motion comes with the next frame
     const size_t hoversBeforeRight = countLinesWith("hover ");
     input.button(3, true);
     input.moveTo(w, 60, 50);

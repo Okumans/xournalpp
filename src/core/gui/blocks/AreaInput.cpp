@@ -105,6 +105,12 @@ void AreaInput::sync() {
 
 void AreaInput::setSeen(bool seen) { ticker.setSeen(seen); }
 
+void AreaInput::outOfSight() {
+    keys.releaseAllLive();
+    drag.cancel(true);
+    host.clearOverlay();
+}
+
 void AreaInput::unmapped() {
     ticker.unmapped();
     queue.stopFrame();

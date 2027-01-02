@@ -52,7 +52,8 @@ void AreaHover::scheduleRehover() {
         return;
     }
     const auto p = host.painter();
-    if (!p || !p->has(AreaHandler::HOVER)) {
+    // After Escape the button may still be down
+    if (!p || !p->has(AreaHandler::HOVER) || isPointerButtonDown(widget)) {
         return;
     }
     AreaEvent e = lastHoverEvent;
@@ -139,8 +140,6 @@ void AreaHover::onEnterOrMotion(GtkEventControllerMotion* ctrl, double x, double
     lastPointerDevice = device;
     lastHoverEvent = makeAreaPointerEvent(widget, base, x, y, device);
     // Do not call hover while a drag is active or any pointer button is still held (e.g. after Escape or right click)
-    constexpr auto ANY_BUTTON =
-            GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK | GDK_BUTTON4_MASK | GDK_BUTTON5_MASK;
     if (isDragging() || (gtk_event_controller_get_current_event_state(base) & ANY_BUTTON) != 0) {
         return;
     }

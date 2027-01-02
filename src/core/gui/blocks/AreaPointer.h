@@ -46,6 +46,12 @@ struct AreaInputHost {
 AreaDevice areaDeviceOf(GdkEvent* ev, GdkDevice* dev, AreaDevice fallback = AreaDevice::MOUSE);
 double areaForceOf(GdkEvent* ev, AreaDevice device);
 void fillAreaModifiers(AreaEvent& e, GtkEventController* ctrl);
+inline constexpr auto ANY_BUTTON =
+        GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK | GDK_BUTTON4_MASK | GDK_BUTTON5_MASK;
+
+/// Whether the pointer holds any button down now, also one whose press the area did not get
+bool isPointerButtonDown(GtkWidget* widget);
+
 AreaEvent makeAreaPointerEvent(GtkWidget* widget, GtkEventController* ctrl, double x, double y,
                                AreaDevice fallbackDevice);
 xoj::util::Point<double> areaEventPosition(GtkWidget* widget, GdkEvent* ev,
