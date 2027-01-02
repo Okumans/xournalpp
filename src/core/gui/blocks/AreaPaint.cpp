@@ -154,12 +154,19 @@ OverlayPaint paintOverlay(const Drawing& drawing, int areaWidth, int areaHeight,
     int w = 0;
     int h = 0;
     if (!overlayBox(drawing, areaWidth, areaHeight, scale, x, y, w, h)) {
+        out.status = OverlayStatus::EMPTY;
+        return out;
+    }
+    // Overlays paint in the main thread: refuse drawings that cannot be painted cheaply at once
+    if (!isCheap(drawing)) {
+        out.status = OverlayStatus::TOO_HEAVY;
         return out;
     }
     const int pw = static_cast<int>(std::ceil(w * scale));
     const int ph = static_cast<int>(std::ceil(h * scale));
     xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph), xoj::util::adopt);
     if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS) {
+        out.status = OverlayStatus::NO_MEMORY;
         return out;
     }
     cairo_surface_set_device_scale(surface.get(), scale, scale);
@@ -175,11 +182,13 @@ OverlayPaint paintOverlay(const Drawing& drawing, int areaWidth, int areaHeight,
         const auto goOn = [&]() { return std::chrono::steady_clock::now() - started < OVERLAY_BUDGET; };
         if (!xoj::view::drawDrawing(drawing, xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1),
                                     goOn)) {
+            out.status = OverlayStatus::TOO_SLOW;
             return out;
         }
     }
     cairo_surface_flush(surface.get());
     out.pixels = std::move(surface);
+    out.status = OverlayStatus::OK;
     out.x = x;
     out.y = y;
     out.width = w;

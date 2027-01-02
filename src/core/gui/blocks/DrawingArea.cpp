@@ -472,6 +472,14 @@ private:
         }
     }
 
+    /// Once: repeated hover or drag motions with an unpaintable overlay must not spam the log
+    void noteOverlayProblem(const std::string& problem) {
+        if (problem != state->notedOverlay) {
+            state->notedOverlay = problem;
+            state->painter->note("overlay of drawing \"" + label + "\": " + problem);
+        }
+    }
+
     void later(std::chrono::milliseconds wait) {
         if (!retry) {
             retry = g_timeout_add(
@@ -725,13 +733,30 @@ private:
         }
         if (*total - own + bytes > maxTextureBytes) {
             dropOverlayTexture();
+            noteOverlayProblem("not enough memory within the 64 MiB limit.");
             return;
         }
         const OverlayPaint paintedOverlay = paintOverlay(*overlay, width, height, scale);
         if (!paintedOverlay.pixels) {
             dropOverlayTexture();
+            switch (paintedOverlay.status) {
+                case OverlayStatus::TOO_HEAVY:
+                    noteOverlayProblem("too complex for an overlay (no gradients, filled paths at most 100 steps, "
+                                       "pictures at most 1 megapixel, at most 3000 steps).");
+                    break;
+                case OverlayStatus::TOO_SLOW:
+                    noteOverlayProblem("painting took longer than 50 ms.");
+                    break;
+                case OverlayStatus::NO_MEMORY:
+                    noteOverlayProblem("not enough memory to paint it.");
+                    break;
+                case OverlayStatus::OK:
+                case OverlayStatus::EMPTY:
+                    break;
+            }
             return;
         }
+        state->notedOverlay.clear();
         overlayTexture = textureFromSurface(paintedOverlay.pixels.get());
         overlayX = paintedOverlay.x;
         overlayY = paintedOverlay.y;

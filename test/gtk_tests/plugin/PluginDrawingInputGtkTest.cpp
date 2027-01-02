@@ -906,7 +906,9 @@ TEST_F(PluginDrawingInput, areaDestroyedInsideCallbackDoesNotCrash) {
         int calls = 0;
         std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
         std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
-            return xoj::blocks::AreaDrawn{};
+            xoj::blocks::AreaDrawn d;
+            d.words = "chart";
+            return d;
         }
         bool has(xoj::blocks::AreaHandler h) const override {
             return h == xoj::blocks::AreaHandler::PRESS || h == xoj::blocks::AreaHandler::HOVER;
@@ -954,7 +956,9 @@ TEST_F(PluginDrawingInput, busyPluginPreservesFinalMoveBeforeRelease) {
         std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
 
         std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
-            return xoj::blocks::AreaDrawn{};
+            xoj::blocks::AreaDrawn d;
+            d.words = "chart";
+            return d;
         }
         bool has(xoj::blocks::AreaHandler h) const override {
             return h == xoj::blocks::AreaHandler::PRESS || h == xoj::blocks::AreaHandler::MOVE ||
@@ -1034,7 +1038,9 @@ TEST_F(PluginDrawingInput, waitingReleaseRunsBeforeNextDragPress) {
         std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
 
         std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
-            return xoj::blocks::AreaDrawn{};
+            xoj::blocks::AreaDrawn d;
+            d.words = "chart";
+            return d;
         }
         bool has(xoj::blocks::AreaHandler h) const override {
             return h == xoj::blocks::AreaHandler::PRESS || h == xoj::blocks::AreaHandler::RELEASE;
@@ -1894,7 +1900,9 @@ TEST_F(PluginDrawingInput, keyRepeatsCoalesceWhilePluginBusy) {
         std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
 
         std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
-            return xoj::blocks::AreaDrawn{};
+            xoj::blocks::AreaDrawn d;
+            d.words = "chart";
+            return d;
         }
         bool has(xoj::blocks::AreaHandler h) const override {
             return h == xoj::blocks::AreaHandler::KEY || h == xoj::blocks::AreaHandler::KEY_UP;
@@ -2017,6 +2025,101 @@ TEST_F(PluginDrawingInput, errorAfterPanelRemoveIsShownAndErrorsAreTrackedPerHan
     ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() == nullptr && !messageDialogs().empty(); }, 3))
             << "error in release after panel:remove() must still be reported";
     destroyMessageDialogs();
+}
+
+/// S1 + S2 + S3(fault 4): heavy overlay or overlay without memory room is dropped and logged once
+TEST_F(PluginDrawingInput, overlayLogsOnceWhenTooHeavyOrNoRoom) {
+    struct OverlayNotePainter final: xoj::blocks::AreaPainter {
+        std::shared_ptr<const Drawing> nextOverlay;
+        std::vector<std::string> notes;
+        std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
+
+        std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
+            xoj::blocks::AreaDrawn d;
+            d.words = "chart";
+            return d;
+        }
+        bool has(xoj::blocks::AreaHandler h) const override { return h == xoj::blocks::AreaHandler::HOVER; }
+        xoj::blocks::AreaCallResult call(xoj::blocks::AreaHandler, const xoj::blocks::AreaEvent&,
+                                         const std::shared_ptr<const void>&,
+                                         const xoj::blocks::AreaLook&) const override {
+            xoj::blocks::AreaCallResult r;
+            r.overlay = nextOverlay;
+            return r;
+        }
+        std::shared_ptr<std::atomic<size_t>> textureBytes() const override { return bytes; }
+        void note(const std::string& msg) const override {
+            const_cast<OverlayNotePainter*>(this)->notes.push_back(msg);
+        }
+    };
+
+    auto makeDrawing = [](std::vector<DrawingItem> items) {
+        Drawing::Problem prob;
+        auto d = Drawing::make(std::move(items), prob, Drawing::PREVIEW_LIMITS);
+        EXPECT_TRUE(d) << prob.what;
+        return d;
+    };
+    DrawingItem smallRect;
+    smallRect.type = DrawingItem::Type::Path;
+    smallRect.path = {PathStep::move(0, 0), PathStep::line(100, 0), PathStep::line(100, 80), PathStep::line(0, 80),
+                      PathStep::close()};
+    smallRect.fill = Color(0xff0000U);
+    smallRect.fill->alpha = 255;
+    const auto lightOverlay = makeDrawing({smallRect});
+
+    DrawingItem heavyFill;
+    heavyFill.type = DrawingItem::Type::Path;
+    for (int i = 0; i < 3990; ++i) {
+        const double x = static_cast<double>((i * 7919) % 180);
+        const double y = static_cast<double>((i * 104729) % 100);
+        heavyFill.path.push_back(i == 0 ? PathStep::move(x, y) : PathStep::line(x, y));
+    }
+    heavyFill.fill = Color(0xff0000U);
+    heavyFill.fill->alpha = 255;
+    const auto heavyOverlay = makeDrawing({heavyFill});
+
+    startWindow();
+    auto painter = std::make_shared<OverlayNotePainter>();
+    auto state = std::make_shared<xoj::blocks::AreaState>();
+    state->painter = painter;
+    GtkWidget* areaWidget = xoj::blocks::newDrawingArea(state);
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(win), 200, 120);
+    gtk_window_set_child(GTK_WINDOW(win), areaWidget);
+    xoj::blocks::updateDrawingArea(areaWidget, "Chart", {100, std::nullopt}, "");
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(areaWidget); }, 3));
+
+    GtkEventController* motion = findController(areaWidget, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    ASSERT_TRUE(motion);
+
+    // 1. S2 + S1: heavy filled overlay is refused and logged once across repeated hover motions
+    painter->nextOverlay = heavyOverlay;
+    g_signal_emit_by_name(motion, "motion", 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !painter->notes.empty(); }, 2))
+            << "refused heavy overlay must log a note once";
+    EXPECT_EQ(area::areaOverlayTexture(areaWidget), nullptr);
+    g_signal_emit_by_name(motion, "motion", 20.0, 10.0);
+    xoj::test::runMainLoop(60);
+    EXPECT_EQ(painter->notes.size(), 1U) << "same overlay problem must only be logged once";
+
+    // 2. S1 + S3(fault 4): light overlay without room in maxTextureBytes is dropped and logged once
+    painter->notes.clear();
+    painter->nextOverlay = lightOverlay;
+    area::setMaxTextureBytes(1000);
+    g_signal_emit_by_name(motion, "motion", 30.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !painter->notes.empty(); }, 2))
+            << "overlay without memory room must log a note once";
+    EXPECT_EQ(area::areaOverlayTexture(areaWidget), nullptr);
+    g_signal_emit_by_name(motion, "motion", 40.0, 10.0);
+    xoj::test::runMainLoop(60);
+    EXPECT_EQ(painter->notes.size(), 1U);
+
+    // 3. Restoring room lets the light overlay paint cleanly
+    area::setMaxTextureBytes(xoj::blocks::MAX_TEXTURE_BYTES);
+    g_signal_emit_by_name(motion, "motion", 50.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(areaWidget) != nullptr; }, 3));
+    gtk_window_destroy(GTK_WINDOW(win));
 }
 
 #ifndef _WIN32

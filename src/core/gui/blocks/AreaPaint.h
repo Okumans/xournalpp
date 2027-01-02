@@ -52,9 +52,13 @@ struct PaintJob {
 /// Paints in this thread, up to `budget` or until it is cancelled
 void paint(PaintJob& job);
 
+/// Outcome of painting an overlay in the main thread
+enum class OverlayStatus : uint8_t { OK, EMPTY, TOO_HEAVY, TOO_SLOW, NO_MEMORY };
+
 /// The pixels of the layer over a drawing: only the box of its items clipped to the area
 struct OverlayPaint {
     xoj::util::CairoSurfaceSPtr pixels;
+    OverlayStatus status = OverlayStatus::EMPTY;
     int x = 0;
     int y = 0;
     int width = 0;
