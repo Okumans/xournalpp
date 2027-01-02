@@ -32,6 +32,9 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
 | `--compare A.json B.json` | diff two `results.json` (status and per-check) |
 | `--plain` | line-per-event output even on a terminal |
 | `--scenario-timeout S` | kill a session stuck on one scenario for S seconds (default 600) |
+| `--slice K/N` | run the K-th of N slices of similar length, cut by the times in `slice-times.json` (a new scenario counts as the median) |
+| `--write-names DIR` | write the names of all scenarios (`all.txt`) and of those which ran (`ran.txt`) for `scripts/check-test-slices.sh` |
+| `--update-slice-times FILE...` | take the times in `slice-times.json` from the `e2e-timings.json` of the slices of a run |
 | `--selftest`, `--simulate-scaler [ram\|load\|calm]` | check the scheduling policy without starting anything |
 
 ## Scheduling

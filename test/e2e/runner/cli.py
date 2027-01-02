@@ -13,11 +13,12 @@ from pathlib import Path
 import psutil
 
 from . import policy, report
-from .model import ResultDict, as_result
+from .model import ResultDict, ScenarioResult, as_result
 from .sched import Job, SchedConfig, Scheduler
 from .ui import make_ui
 from .worker import Scenario, load_scenarios
 
+SLICE_TIMES = "slice-times.json"       # in test/e2e, see policy.slice_of
 TOOLS = ["cage", "grim", "wl-copy", "wl-paste", "ffmpeg", "gdbus", "dbus-daemon", "wayland-scanner", "cc", "pkg-config"]
 
 
@@ -44,6 +45,16 @@ class Args:
     selftest: bool
     simulate_scaler: str | None
     names_file: str | None
+    slice: tuple[int, int] | None
+    write_names: str | None
+    update_slice_times: list[str] | None
+
+
+def parse_slice(text: str) -> tuple[int, int]:
+    number, slash, slices = text.partition("/")
+    if not (slash and number.isdecimal() and slices.isdecimal() and 1 <= int(number) <= int(slices)):
+        raise argparse.ArgumentTypeError(f"'{text}' has to be like 1/4")
+    return int(number), int(slices)
 
 
 def parse_args(argv: Sequence[str]) -> Args:
@@ -76,13 +87,21 @@ def parse_args(argv: Sequence[str]) -> Args:
     ap.add_argument("--simulate-scaler", metavar="TRACE", nargs="?", const="all",
                     help="print scaler decisions for a synthetic pressure trace (ram|load|calm|all); starts nothing")
     ap.add_argument("--names-file", default=None, help=argparse.SUPPRESS)  # exact scenario list
+    ap.add_argument("--slice", type=parse_slice, default=None, metavar="K/N",
+                    help="run only the K-th of N slices of similar length (for several machines)")
+    ap.add_argument("--write-names", metavar="DIR", default=None,
+                    help="write the names of all scenarios to DIR/all.txt and of those which ran to DIR/ran.txt, "
+                         "for scripts/check-test-slices.sh")
+    ap.add_argument("--update-slice-times", nargs="+", metavar="E2E-TIMINGS.json",
+                    help=f"take the times by which the slices are cut ({SLICE_TIMES}) from these files and exit")
     ns = ap.parse_args(list(argv))
     flt: str = ns.filter_opt if ns.filter_opt is not None else ns.filter
     return Args(build_dir=ns.build_dir_opt or ns.build_dir, filter=flt, src_dir=ns.src_dir, inject=ns.inject,
                 out=ns.out, no_video=ns.no_video, fps=ns.fps, renderer=ns.renderer, allow_fail=ns.allow_fail,
                 list_only=ns.list, compare=ns.compare, jobs=ns.jobs, max_jobs=ns.max_jobs, no_adaptive=ns.no_adaptive,
                 no_retry=ns.no_retry, fail_on_flaky=ns.fail_on_flaky, scenario_timeout=ns.scenario_timeout,
-                plain=ns.plain, selftest=ns.selftest, simulate_scaler=ns.simulate_scaler, names_file=ns.names_file)
+                plain=ns.plain, selftest=ns.selftest, simulate_scaler=ns.simulate_scaler, names_file=ns.names_file,
+                slice=ns.slice, write_names=ns.write_names, update_slice_times=ns.update_slice_times)
 
 
 def check_tools() -> None:
@@ -114,12 +133,24 @@ def build_helper(src: Path, build: Path) -> str:
     return str(exe)
 
 
-def select(scenarios: Sequence[Scenario], a: Args) -> list[Scenario]:
+def select(scenarios: Sequence[Scenario], a: Args, slice_times: dict[str, float]) -> list[Scenario]:
     sel = [s for s in scenarios if not a.filter or re.search(a.filter, s[0]) or re.search(a.filter, s[1])]
     if a.names_file:
         wanted = set(Path(a.names_file).read_text().split())
         sel = [s for s in sel if s[0] in wanted]
+    if a.slice:
+        names = [s[0] for s in sel]
+        mine = set(policy.slice_of(names, policy.estimates(names, slice_times), *a.slice))
+        sel = [s for s in sel if s[0] in mine]
     return sel
+
+
+def write_names(folder: Path, names: Sequence[str], results: Sequence[ScenarioResult]) -> None:
+    """A scenario which was skipped, or for which no session could be started, did not run."""
+    folder.mkdir(parents=True, exist_ok=True)
+    ran = [r.name for r in results if r.status not in ("SKIP", "ERROR")]
+    for file, content in (("all.txt", names), ("ran.txt", ran)):
+        (folder / file).write_text("".join(f"{n}\n" for n in sorted(content)))
 
 
 def plan_jobs(a: Args, n: int, footprint: int, load_aware: bool = True) -> tuple[int, str]:
@@ -146,11 +177,17 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
         sys.exit(simulate(a.simulate_scaler))
     if a.list_only and a.build_dir and not a.filter and not Path(a.build_dir).is_dir():
         a.build_dir, a.filter = None, a.build_dir      # `--list <filter>` without a build dir
-    if not a.list_only and not a.build_dir:
+    if not a.list_only and not a.build_dir and not a.update_slice_times:
         print("usage: e2e.py <build-dir> [scenario-filter] [options]", file=sys.stderr)
         sys.exit(2)
 
-    sel = select(load_scenarios(here), a)
+    scenarios = load_scenarios(here)
+    every_name = [s[0] for s in scenarios]
+    if a.update_slice_times:
+        policy.save_slice_times(here / SLICE_TIMES, every_name, [Path(f) for f in a.update_slice_times])
+        return
+    slice_times = policy.load_slice_times(here / SLICE_TIMES)
+    sel = select(scenarios, a, slice_times)
     if a.list_only:
         for n, g, _ in sel:
             print(f"{g:6} {n}")
@@ -186,7 +223,7 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
 
     names = [n for n, _, _ in sel]
     groups = {n: g for n, g, _ in sel}
-    est = policy.estimates(names, policy.ema_of(stored))
+    est = policy.estimates(names, slice_times | policy.ema_of(stored))
     job_list = [Job(n, groups[n], est[n]) for n in policy.order_longest_first(names, est)]
 
     def worker_cmd(label: str, idx: int) -> list[str]:
@@ -200,7 +237,7 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
 
     cfg = SchedConfig(worker_cmd=worker_cmd, art=art, scenario_timeout=a.scenario_timeout)
     adaptive = not a.no_adaptive and cap_n > 1
-    known = sum(1 for n in names if n in stored)
+    known = sum(1 for n in names if n in stored or n in slice_times)
     start_note = f", starting with {jobs_n} because of the current load" if jobs_n < cap_n else ""
     ui.info(f"{len(names)} scenarios in up to {cap_n} parallel session(s){start_note} ({why}); "
             f"{known} with known timings{'' if adaptive else ', adaptive scaling off'}")
@@ -247,6 +284,8 @@ def main(argv: Sequence[str], entry: Path, here: Path) -> None:
         mp4, gif = report.build_video(art, final)
     text = report.write_results(art, final, a.renderer, build, mp4, gif, extra)
     policy.save_timings(art, policy.update_timings(stored, durations))
+    if a.write_names:
+        write_names(Path(a.write_names), every_name, final)
     ui.summary(final, text, extra)
     print(f"\nartifacts: {art}\n  gallery: {art / 'index.html'}\n  video:   {mp4}\n  gif:     {gif}")
     bad = [r for r in final if r.status == "ERROR" or (r.status == "FAIL" and not a.allow_fail)

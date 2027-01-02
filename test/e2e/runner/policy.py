@@ -67,6 +67,35 @@ def order_longest_first(names: Iterable[str], est: dict[str, float]) -> list[str
     return sorted(names, key=lambda n: (-est[n], idx[n]))
 
 
+def slice_of(names: Iterable[str], est: dict[str, float], number: int, slices: int) -> list[str]:
+    """The scenarios of slice `number` (from 1) of `slices`, in the order of `names`. Each scenario, the longest first,
+    goes to the slice which has the least to do so far: with the same names and times every machine gets the same cut."""
+    names = list(names)
+    work = [0.0] * slices
+    mine: set[str] = set()
+    for n in order_longest_first(names, est):
+        i = work.index(min(work))
+        work[i] += est[n]
+        if i == number - 1:
+            mine.add(n)
+    return [n for n in names if n in mine]
+
+
+def load_slice_times(path: Path) -> dict[str, float]:
+    """The times by which the slices are cut: {scenario: seconds}, kept in the repository."""
+    times: dict[str, float] = json.loads(path.read_text())
+    return times
+
+
+def save_slice_times(path: Path, names: Iterable[str], measured: Iterable[Path]) -> None:
+    """Takes the times over from the files e2e-timings.json of all slices of a run."""
+    times = load_slice_times(path) if path.exists() else {}
+    for f in measured:
+        blob: dict[str, Timing] = json.loads(f.read_text())["scenarios"]
+        times.update({n: round(v["last"], 1) for n, v in blob.items()})
+    path.write_text(json.dumps({n: times[n] for n in sorted(names) if n in times}, indent=1) + "\n")
+
+
 # -- worker count ------------------------------------------------------------------------------------------------
 def default_jobs(cpu_logical: int, cpu_physical: int | None, avail: int, load1: float, footprint: int,
                 n_scenarios: int, max_jobs: int = 8, load_aware: bool = True) -> tuple[int, str]:
