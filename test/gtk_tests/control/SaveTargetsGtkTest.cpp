@@ -415,7 +415,7 @@ TEST_F(SaveTargetsGtkTest, aPictureOrTemplateIsNeverTheFileOfTheDocument) {
     for (const char* name: {"photo.png", "SCAN.PNG", "mine.xopt", "OTHER.XOPT"}) {
         SCOPED_TRACE(name);
         const fs::path source = dir / name;
-        if (Util::hasPngFileExt(source)) {
+        if (source.extension() == ".png" || source.extension() == ".PNG") {
             writePicture(source);
         } else {
             std::ofstream(source) << "xoj/template\ncopyLastPageSettings=true\nsize=300x200\nbackgroundType=lined\n";

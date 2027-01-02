@@ -61,11 +61,11 @@ using GtkRecentInfoSPtr = xoj::util::CLibrariesSPtr<GtkRecentInfo, GtkRecentInfo
 GtkRecentInfoSPtr getMostRecent();
 
 /**
- *
+ * The newest files of each kind, the newest one first
  */
 struct RecentFiles {
     TinyVector<GtkRecentInfoSPtr, MAX_RECENT> recentXoppFiles;
     TinyVector<GtkRecentInfoSPtr, MAX_RECENT> recentPdfFiles;
 };
-RecentFiles getRecentFiles();
+RecentFiles getRecentFiles(GtkRecentManager* recentManager = gtk_recent_manager_get_default());
 };  // namespace RecentManager

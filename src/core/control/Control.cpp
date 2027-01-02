@@ -48,6 +48,9 @@
 #include "control/files/GuiLoadBenchmark.h"        // for GuiLoadBenchmark
 #include "control/files/MissingPdfQuestion.h"      // for MissingPdfQuestion
 #include "control/files/WindowTitle.h"             // for WindowTitle
+#include "control/importformat/BuiltinImports.h"   // for addBuiltinImports
+#include "control/importformat/ImportFormatRegistry.h"  // for ImportFormatRegistry
+#include "control/importformat/NotebookImport.h"        // for NotebookImport
 #include "control/jobs/ExportParameters.h"         // for Cust...
 #include "control/jobs/SaveJob.h"                  // for SaveJob
 #include "control/jobs/Scheduler.h"                // for JOB_...
@@ -284,7 +287,9 @@ void Control::createFileClasses() {
             *this->doc, *this->undoRedo, *this->documentSaver, *this->autosave, *this->dialogs,
             DocumentCloser::Host{[this] { return isBlocked(); }, [this] { clearSelectionEndText(); },
                                  [this] { leaveDocument(); }, [this] { beforeDocumentClear(); },
-                                 [this] { afterDocumentClear(); }, [this] { exports->askAboutClose(); }});
+                                 [this] { afterDocumentClear(); },
+                                 [this](bool allowCancel) { exports->askAboutClose(allowCancel); },
+                                 [this] { exports->dismissCloseQuestion(); }});
     this->exports = std::make_unique<xoj::exporting::ExportRunner>(*this);
 
     this->documentReplacer = std::make_unique<DocumentReplacer>(
@@ -298,11 +303,20 @@ void Control::createFileClasses() {
     this->missingPdfQuestion = std::make_unique<MissingPdfQuestion>(*this->pageBackgroundChangeController, *this->doc,
                                                                     *this->undoRedo, *this, *this->dialogs);
 
+    this->importFormats = std::make_unique<xoj::importing::ImportFormatRegistry>();
+    auto notebooks = xoj::importing::addBuiltinImports(*this->importFormats, *this->settings, *this->documentReplacer,
+                                                       *this->missingPdfQuestion, *this->dialogs);
     this->documentOpener = std::make_unique<DocumentOpener>(
-            *this->settings, *this->documentCloser, *this->documentReplacer, *this->missingPdfQuestion, *this->dialogs,
+            *this->importFormats, std::move(notebooks), *this->documentCloser, *this->documentReplacer, *this->dialogs,
             DocumentOpener::Host{[this](bool busy) { getCursor()->setCursorBusy(busy); },
                                  [this](const fs::path& file) { guiLoadBenchmark->start(file); },
-                                 [this](const fs::path& file) { workRecovery->offerFor(file); }});
+                                 [this](const fs::path& file) { workRecovery->offerFor(file); },
+#ifdef ENABLE_PLUGINS
+                                 [this] { pluginController->showPluginManager(); }
+#else
+                                 {}
+#endif
+            });
 
     this->workRecovery = std::make_unique<WorkRecovery>(
             *this->documentCloser, *this->documentOpener, *this->autosave, *this->dialogs,
@@ -331,6 +345,7 @@ Control::~Control() {
     // Before the services they use
     this->workRecovery.reset();
     this->documentOpener.reset();
+    this->importFormats.reset();
     this->missingPdfQuestion.reset();
     this->documentReplacer.reset();
     this->documentCloser.reset();
@@ -1289,17 +1304,22 @@ void Control::reportUnreadableSettings() {
 }
 
 void Control::quit(bool allowCancel) {
-    if (this->quitPending) {
-        if (this->exports && this->exports->isRunning()) {
-            this->exports->askAboutClose();
-        }
+    if (this->documentCloser->isStopped()) {
         return;
     }
-    this->quitPending = true;
+    // One is under way. Only one without "Cancel" takes the place of one which has it
+    if (this->documentCloser->hasRequestOf(this) && (allowCancel || !this->documentCloser->mayCancel())) {
+        this->documentCloser->remind();
+        return;
+    }
     g_message("Quitting");
+    const auto alive = aliveFlag.token();
+    const bool isNewest = this->documentOpener->cancelImport();
+    if (!alive || (!isNewest && allowCancel)) {
+        return;
+    }
     auto afterClosed = [this, allowCancel](bool closed) {
         if (!closed) {
-            this->quitPending = false;
             g_message("Closing document failed or cancelled");
             if (!allowCancel) {
                 // Cancel is not allowed, and the user close or did not save
@@ -1308,6 +1328,7 @@ void Control::quit(bool allowCancel) {
                 emergencySave();
             }
         } else {
+            this->documentCloser->stop();  // Nothing is opened in what is taken down here
 #ifdef ENABLE_AUDIO
             if (audioController) {
                 audioController->stopRecording();
@@ -1335,7 +1356,10 @@ void Control::quit(bool allowCancel) {
         }
     };
 
-    this->documentCloser->close(std::move(afterClosed), true, allowCancel);
+    this->documentCloser->close(std::move(afterClosed), true, allowCancel, false, this);
+    if (!isNewest && alive) {
+        this->documentOpener->cancelImport();  // The system does not wait for it. The next one is refused
+    }
 }
 
 void Control::leaveDocument() {

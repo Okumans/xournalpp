@@ -193,14 +193,12 @@ void xoj::OpenDlg::showOpenTemplateDialog(GtkWindow* parent, Settings* settings,
     gtk_file_dialog_open(dialog.get(), realizedParentOrNull(parent), nullptr, onOpenFileFinish, cbData);
 }
 
-void xoj::OpenDlg::showOpenFileDialog(GtkWindow* parent, Settings* settings, std::function<void(fs::path)> callback) {
+void xoj::OpenDlg::showOpenFileDialog(GtkWindow* parent, Settings* settings,
+                                      const std::vector<xoj::importing::ImportFileType>& types,
+                                      std::function<void(fs::path)> callback) {
     auto dialog = makeFileDialog(_("Open file"), _("_Open"));
     xoj::util::GObjectSPtr<GListStore> filters(g_list_store_new(GTK_TYPE_FILE_FILTER), xoj::util::adopt);
-    xoj::addFilterSupported(filters.get());
-    xoj::addFilterXoj(filters.get());
-    xoj::addFilterXopt(filters.get());
-    xoj::addFilterXopp(filters.get());
-    xoj::addFilterPdf(filters.get());
+    xoj::addFiltersToOpen(filters.get(), types);
     xoj::addFilterAllFiles(filters.get());
     attachFilters(dialog.get(), filters.get());
     setInitialFolderToLastOpenPath(dialog.get(), settings);

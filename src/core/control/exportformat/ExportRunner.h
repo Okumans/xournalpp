@@ -66,13 +66,15 @@ public:
     fs::path suggestTarget(const ExportParameters& parameters, fs::path file) const;
 
     /// The window is to be closed while the export runs: the user decides whether to keep it open, wait, or cancel
-    void askAboutClose();
+    /// @param allowCancel Whether the notebook may stay open. If not, that is no answer
+    void askAboutClose(bool allowCancel);
+    /// Nobody waits for the end of the export any more
+    void dismissCloseQuestion();
 
 private:
     bool canStart(const std::shared_ptr<const ExportFormat>& format);
     void finished(ExportOutcome outcome, const std::string& error);
     void showState(uint64_t seq, std::optional<double> fraction, const std::string& detail);
-    void dismissCloseQuestion();
 
     Control& control;
     ExportFormatRegistry formats;

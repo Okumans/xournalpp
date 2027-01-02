@@ -130,8 +130,7 @@ auto RecentManager::getMostRecent() -> GtkRecentInfoSPtr {
     return res;
 }
 
-auto RecentManager::getRecentFiles() -> RecentFiles {
-    GtkRecentManager* recentManager = gtk_recent_manager_get_default();
+auto RecentManager::getRecentFiles(GtkRecentManager* recentManager) -> RecentFiles {
     GList* items = gtk_recent_manager_get_items(recentManager);
 
     std::vector<GtkRecentInfoSPtr> pdfFiles;

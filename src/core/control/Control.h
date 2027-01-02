@@ -109,6 +109,9 @@ class ActionDatabase;
 class Autosave;
 class NavigationHistory;
 
+namespace xoj::importing {
+class ImportFormatRegistry;
+}
 namespace xoj::stylebar {
 class StyleBarController;
 }  // namespace xoj::stylebar
@@ -358,6 +361,8 @@ public:
     /// The export formats, and the export which is being written
     xoj::exporting::ExportRunner& getExports() const { return *exports; }
     DocumentOpener& getDocumentOpener() const { return *documentOpener; }
+    /// What can be opened
+    xoj::importing::ImportFormatRegistry& getImportFormats() const { return *importFormats; }
     WorkRecovery& getWorkRecovery() const { return *workRecovery; }
     GuiLoadBenchmark& getGuiLoadBenchmark() const { return *guiLoadBenchmark; }
     WindowTitle& getWindowTitle() const { return *windowTitle; }
@@ -482,7 +487,6 @@ private:
     std::vector<std::function<void()>> waitingForWindow;   ///< See runWhenWindowIsShown()
     bool isWindowShown = false;
     /// A quit is waiting for a job or for the user's answer: further requests change nothing
-    bool quitPending = false;
 
     GladeSearchpath* gladeSearchPath;
 
@@ -524,6 +528,7 @@ private:
     std::unique_ptr<xoj::exporting::ExportRunner> exports;
     std::unique_ptr<DocumentReplacer> documentReplacer;
     std::unique_ptr<MissingPdfQuestion> missingPdfQuestion;
+    std::unique_ptr<xoj::importing::ImportFormatRegistry> importFormats;
     std::unique_ptr<DocumentOpener> documentOpener;
     std::unique_ptr<WorkRecovery> workRecovery;
 

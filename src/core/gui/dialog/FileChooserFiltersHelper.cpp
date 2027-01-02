@@ -4,6 +4,7 @@
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
 
+#include "control/importformat/ImportFormat.h"  // for ImportFileType
 #include "util/i18n.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -15,22 +16,31 @@ void addFilterAllFiles(GListStore* filters) {
     g_list_store_append(filters, filter.get());
 }
 
-void addFilterSupported(GListStore* filters) {
-    xoj::util::GObjectSPtr<GtkFileFilter> filter(gtk_file_filter_new(), xoj::util::adopt);
-    gtk_file_filter_set_name(filter.get(), _("Supported files"));
+static void addType(GtkFileFilter* filter, const importing::ImportFileType& type) {
 #ifndef _WIN32
-    gtk_file_filter_add_mime_type(filter.get(), FileTypes::XOJ.mimetype);
-    gtk_file_filter_add_mime_type(filter.get(), FileTypes::XOPP.mimetype);
-    gtk_file_filter_add_mime_type(filter.get(), FileTypes::XOPT.mimetype);
-    gtk_file_filter_add_mime_type(filter.get(), FileTypes::PDF.mimetype);
-#else
-    gtk_file_filter_add_suffix(filter.get(), FileTypes::XOJ.extension);
-    gtk_file_filter_add_suffix(filter.get(), FileTypes::XOPP.extension);
-    gtk_file_filter_add_suffix(filter.get(), FileTypes::XOPT.extension);
-    gtk_file_filter_add_suffix(filter.get(), FileTypes::PDF.extension);
+    if (!type.mimetype.empty()) {
+        gtk_file_filter_add_mime_type(filter, type.mimetype.c_str());
+        return;
+    }
 #endif
-    gtk_file_filter_add_suffix(filter.get(), "moj");  // MrWriter
-    g_list_store_append(filters, filter.get());
+    for (const auto& extension: type.extensions) {
+        gtk_file_filter_add_suffix(filter, extension.c_str());
+    }
+}
+
+void addFiltersToOpen(GListStore* filters, const std::vector<importing::ImportFileType>& types) {
+    xoj::util::GObjectSPtr<GtkFileFilter> supported(gtk_file_filter_new(), xoj::util::adopt);
+    gtk_file_filter_set_name(supported.get(), _("Supported files"));
+    g_list_store_append(filters, supported.get());
+    for (const auto& type: types) {
+        addType(supported.get(), type);
+        if (!type.name.empty()) {
+            xoj::util::GObjectSPtr<GtkFileFilter> filter(gtk_file_filter_new(), xoj::util::adopt);
+            gtk_file_filter_set_name(filter.get(), type.name.c_str());
+            addType(filter.get(), type);
+            g_list_store_append(filters, filter.get());
+        }
+    }
 }
 
 void addFilterForFile(GListStore* filters, const FileType& f) {

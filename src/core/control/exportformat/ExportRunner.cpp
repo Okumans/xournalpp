@@ -4,6 +4,7 @@
 #include <optional>      // for optional
 #include <system_error>  // for error_code
 #include <utility>       // for move, exchange
+#include <vector>        // for vector
 
 #include <adwaita.h>
 
@@ -286,9 +287,15 @@ fs::path ExportRunner::suggestTarget(const ExportParameters& parameters, fs::pat
     return file;
 }
 
-void ExportRunner::askAboutClose() {
-    if (!running || question) {
+void ExportRunner::askAboutClose(bool allowCancel) {
+    if (!running || (question && allowCancel)) {
         return;
+    }
+    dismissCloseQuestion();  // It may have "Keep Open"
+    std::vector<XojMsgBox::Button> buttons = {{_("Close When Done"), CLOSE_WHEN_DONE},
+                                              {_("Cancel Export"), CANCEL_EXPORT, ADW_RESPONSE_DESTRUCTIVE}};
+    if (allowCancel) {
+        buttons.insert(buttons.begin(), {_("Keep Open"), KEEP_OPEN});
     }
     const std::string heading =
             FS(_F("\"{1}\" is still being written") % Util::toDisplayName(running->target.filename()));
@@ -296,10 +303,7 @@ void ExportRunner::askAboutClose() {
     auto ignored = std::make_shared<bool>(false);
     questionIgnored = ignored;
     question = XojMsgBox::askQuestionWithMarkup(
-            control.getGtkWindow(), escaped, _("The notebook can close when the file is written."),
-            {{_("Keep Open"), KEEP_OPEN},
-             {_("Close When Done"), CLOSE_WHEN_DONE},
-             {_("Cancel Export"), CANCEL_EXPORT, ADW_RESPONSE_DESTRUCTIVE}},
+            control.getGtkWindow(), escaped, _("The notebook can close when the file is written."), buttons,
             control.getAliveToken().bind([this, ignored = std::move(ignored)](int response) {
                 if (*ignored) {
                     return;
@@ -310,7 +314,7 @@ void ExportRunner::askAboutClose() {
                     control.getDocumentCloser().cancelWaitingCloses();
                 }
             }),
-            KEEP_OPEN);
+            allowCancel ? KEEP_OPEN : CLOSE_WHEN_DONE);
     g_free(escaped);
     // Gone once it is answered, or with its parent
     g_object_add_weak_pointer(G_OBJECT(question), reinterpret_cast<gpointer*>(&question));
