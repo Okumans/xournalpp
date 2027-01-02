@@ -1,5 +1,6 @@
 #!/bin/bash
 # Prints where programs crashed. Usage: show-crashes.sh <folder of the core dumps>
+# At most five, in the order of their names.
 # The names of the dumps have to be <process>.<path of the program with ! for each />. Needs gdb.
 set -u
 shopt -s nullglob

@@ -166,6 +166,11 @@ for name in "${names[@]}"; do
     result=1
     echo "$name: NOT OK, ${ran:-0} tests ran, ${passed:-0} passed, exit status ${status:-none (the part was killed)}"
     grep -aE '^\[  FAILED  \]|: Failure$|Segmentation fault' "$log" | sort -u
+    # Some tests crash a second process on purpose. The dump of the part itself is to be shown before those: with zeros
+    # before its number it is the first in the folder
+    for core in "$cores/$(cat "$root/$name/pid" 2> /dev/null)".*; do
+        [ ! -f "$core" ] || mv "$core" "$cores/0000$(basename "$core")"
+    done
     # A part without the line which ends a run has stopped in the middle of a test
     [ -n "$ran" ] || grep -a '^\[ RUN      \]' "$log" | tail -n 1
 done
