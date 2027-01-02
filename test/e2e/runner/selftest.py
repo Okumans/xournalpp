@@ -42,6 +42,14 @@ def run(out: Callable[[str], object] = print) -> int:
     check(policy.order_longest_first(names, est) == ["c", "b", "d", "e", "a"], "longest-first order, stable ties")
     check(policy.estimates(["x"], {})["x"] == 10.0, "no history -> flat default")
 
+    # slices: together every scenario once, of similar length
+    times = {f"s{i}": float(1 + i * i % 37) for i in range(100)}
+    cuts = [policy.slice_of(times, times, k, 4) for k in (1, 2, 3, 4)]
+    check(sorted(n for cut in cuts for n in cut) == sorted(times), "the slices together have every scenario once")
+    lengths = [sum(times[n] for n in cut) for cut in cuts]
+    check(max(lengths) - min(lengths) <= 37, f"the slices are of similar length ({lengths})")
+    check(policy.slice_of(times, times, 1, 1) == list(times), "one slice has all scenarios")
+
     # timings EMA, merged with scenarios that did not run
     blob = policy.update_timings({}, {"a": 10.0})
     blob = policy.update_timings(blob, {"a": 20.0, "b": 4.0})

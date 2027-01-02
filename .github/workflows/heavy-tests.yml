@@ -1,0 +1,159 @@
+# The tests which need the newest GTK, in a container with Arch Linux (see .github/arch/Dockerfile): all end-to-end
+# scenarios, and the unit and GTK tests with a library which fills freed memory (see scripts/poison-freed-memory.c).
+# They are built once, and the machines which test fetch the programs. Called by continuous-integration.yml.
+name: Heavy tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # Two machines build, so that the end-to-end tests, which take longest, do not wait for the other tests
+  build-program:
+    name: 'Build the program on Arch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/arch_build
+        with:
+          targets: all translations
+          artifact: arch program
+      - name: 'Check the runner of the end-to-end tests'
+        run: .github/arch/run.sh python3 -B scripts/e2e/e2e.py --selftest
+  build-tests:
+    name: 'Build the tests on Arch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/arch_build
+        with:
+          targets: translations test-units test-gtk-integration
+          artifact: arch tests
+  e2e:
+    needs: ['build-program']
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3, 4]
+    name: 'End-to-end tests (${{ matrix.slice }}/${{ strategy.job-total }})'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/arch_container
+      - uses: actions/download-artifact@v6
+        with:
+          name: 'arch program'
+          path: ${{ runner.temp }}
+      - name: 'Run the scenarios'
+        # A scenario which fails, and passes when it is repeated alone, counts as failed
+        run: |
+          tar -xf "$RUNNER_TEMP/build.tar.zst"
+          .github/arch/run.sh scripts/e2e/run-e2e.sh build --slice ${{ matrix.slice }}/${{ strategy.job-total }} -j 3 \
+            --plain --no-video --fail-on-flaky --out "$RUNNER_TEMP/e2e" --write-names "$RUNNER_TEMP/names/e2e.${{ matrix.slice }}"
+      - name: 'Show where programs crashed'
+        # Some scenarios crash the program on purpose
+        if: failure()
+        timeout-minutes: 10
+        run: |
+          .github/arch/run.sh env DEBUGINFOD_URLS=https://debuginfod.archlinux.org DEBUGINFOD_MAXSIZE=300000000 \
+            scripts/show-crashes.sh "$RUNNER_TEMP/cores"
+      - name: 'Name the scenarios which did not pass'
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/e2e"
+          jq -r '.results[] | select(.status != "PASS") |
+            "- **\(.status) \(.name)**", (.checks[] | select(.ok | not) | "  - \(.msg): \(.detail)")' results.json >> "$GITHUB_STEP_SUMMARY"
+          # The documents and settings of the others are large and tell nothing
+          jq -r '.results[] | select(.status == "PASS") | .name' results.json | while read -r name; do rm -rf "work/$name"; done
+      - name: 'Keep the names and times of the scenarios which ran'
+        if: ${{ !cancelled() }}
+        run: cp "$RUNNER_TEMP/e2e/e2e-timings.json" "$RUNNER_TEMP/names/e2e.${{ matrix.slice }}/"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: 'heavy names e2e ${{ matrix.slice }}'
+          path: ${{ runner.temp }}/names
+          retention-days: 3
+          overwrite: true
+      - name: 'Keep the screenshots, logs and documents'
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: 'e2e results ${{ matrix.slice }}'
+          path: ${{ runner.temp }}/e2e
+          retention-days: 7
+          overwrite: true
+  poisoned:
+    needs: ['build-tests']
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2]
+    name: 'Tests with poisoned memory (${{ matrix.slice }}/${{ strategy.job-total }})'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/arch_container
+      - uses: actions/download-artifact@v6
+        with:
+          name: 'arch tests'
+          path: ${{ runner.temp }}
+      - name: 'Run the unit and GTK tests'
+        env:
+          XOPP_TEST_SLICE: ${{ matrix.slice }}/${{ strategy.job-total }}
+          XOPP_TEST_PRELOAD: ${{ github.workspace }}/build/poison.so
+        run: |
+          tar -xf "$RUNNER_TEMP/build.tar.zst"
+          .github/arch/run.sh cc -Wall -shared -fPIC -O2 -o build/poison.so scripts/poison-freed-memory.c
+          .github/arch/run.sh cc -Wall -O0 -DPOISON_CHECK -o build/poison-check scripts/poison-freed-memory.c
+          cd build
+          run=$GITHUB_WORKSPACE/.github/arch/run.sh
+          "$run" env "LD_PRELOAD=$XOPP_TEST_PRELOAD" ./poison-check
+          result=0
+          for program in test-units test-gtk-integration; do
+            XOPP_TEST_NAMES=$RUNNER_TEMP/names/$program.${{ matrix.slice }} "$run" \
+              ../scripts/run-gtk-tests-in-parts.sh wayland "./test/$program" "$RUNNER_TEMP/cores" || result=1
+          done
+          exit $result
+      - name: 'Show where the tests crashed'
+        if: failure()
+        timeout-minutes: 10
+        run: |
+          .github/arch/run.sh env DEBUGINFOD_URLS=https://debuginfod.archlinux.org DEBUGINFOD_MAXSIZE=300000000 \
+            scripts/show-crashes.sh "$RUNNER_TEMP/cores"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: 'heavy names poisoned ${{ matrix.slice }}'
+          path: ${{ runner.temp }}/names
+          retention-days: 3
+          overwrite: true
+  complete:
+    needs: ['build-program', 'build-tests', 'e2e', 'poisoned']
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    name: 'All heavy tests ran'
+    steps:
+      - name: 'Check the results of the jobs'
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOBS"
+          jq -e 'all(.[]; .result == "success")' <<< "$JOBS"
+      - uses: actions/checkout@v6
+        if: ${{ !cancelled() }}
+      - uses: actions/download-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          pattern: 'heavy names *'
+          path: names
+          merge-multiple: true
+      - name: 'Check that every scenario and every test ran'
+        if: ${{ !cancelled() }}
+        run: scripts/check-test-slices.sh names e2e test-units test-gtk-integration

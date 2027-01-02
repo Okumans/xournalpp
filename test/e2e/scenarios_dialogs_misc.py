@@ -174,7 +174,7 @@ def color_swatch(t: T) -> None:
     t.check(count_color(region(img2, 0, 0, 1280, 720), (255, 248, 184), tol=6) < 40000, "the page itself is untouched")
 
     t.key("Return")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: count_color(f, (255, 248, 184), tol=6) > 100000)
     t.snap("applied")
     t.check(frame_diff(before, after) > 20000, "Enter applies the color: the page changed")
     t.check(count_color(after, (255, 248, 184), tol=6) > 100000, "the page is drawn in the chosen color")
@@ -197,7 +197,7 @@ def color_hex(t: T) -> None:
     t.snap("typed")
     t.check(count_color(img2, (51, 102, 153), tol=6) > 4000, "the preview follows the hex code while typing")
     t.key("Return")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: count_color(f, (51, 102, 153), tol=6) > 100000)
     t.check(count_color(after, (51, 102, 153), tol=6) > 100000, "Enter applies the typed color")
     t.check(t.save(via="shortcut"), "document saved")
     color = backgrounds(t)[0].get("color", "")
@@ -225,7 +225,7 @@ def color_escape(t: T) -> None:
     t.key("Right")
     t.settle(timeout=2)
     t.key("Escape")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: frame_diff(before, f) < 4000)
     t.snap("closed")
     t.check(frame_diff(before, after) < 4000, "Escape closes the window and the page is unchanged")
     t.check(t.alive(), "application alive")
@@ -263,7 +263,7 @@ def pdf_pick(t: T) -> None:
     t.snap("moved")
     t.check(frame_diff(img, img2) > 1500, "the arrow keys move the selection")
     t.key("Return")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: frame_diff(img2, f) > 30000)
     t.check(frame_diff(img2, after) > 30000, "Enter picks the page and closes the picker")
     t.check(t.save(via="shortcut"), "document saved")
     bg = backgrounds(t)[0]
@@ -292,7 +292,7 @@ def pdf_filter(t: T) -> None:
     t.snap("only-unused")
     t.check(frame_diff(img, img2) > 15000, "the switch hides the pages that are already in use")
     t.key("Escape")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: frame_diff(before, f) < 4000)
     t.check(frame_diff(before, after) < 4000, "Escape closes the picker")
     t.check(t.alive(), "application alive")
     t.save(required=False)      # nothing changed: there may be nothing to write
@@ -331,7 +331,7 @@ def image_pick(t: T) -> None:
     # half of the 400 x 260 second image is blue, much more than its thumbnail in the dialog
     t.wait_for(lambda: count_color(region(t.frame(), 240, 200, 1040, 690), (60, 120, 230), tol=10) > 40000, 6,
                what="the image on the page")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: frame_diff(before, f) > 20000)
     t.check(frame_diff(before, after) > 20000, "Enter picks the image: the page background changed")
     t.check(t.save(via="shortcut"), "document saved")
     bg = backgrounds(t)[2]
@@ -347,7 +347,7 @@ def image_escape(t: T) -> None:
     shown, _ = open_dialog(t, "image", before)
     t.check(shown, "the image picker opens")
     t.key("Escape")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: frame_diff(before, f) < 4000)
     t.check(frame_diff(before, after) < 4000, "Escape closes the picker, the page is unchanged")
     t.check(t.alive(), "application alive")
 
@@ -422,7 +422,7 @@ def device_list(t: T) -> None:
     t.check(frame_diff(img, img2) > 200, "the row shows the new class")
     t.combo("ctrl+Return")
     t.wait_for(lambda: not device_list_shown(t.frame()), 10, what="device list closed")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: frame_diff(img2, f) > 15000)
     t.snap("applied")
     t.check(frame_diff(img2, after) > 15000, "Ctrl+Enter applies and closes the list")
     t.check(device_class(t, "ELAN Touchscreen") == 2, "the touchscreen is now a pen (2)",
@@ -448,7 +448,7 @@ def device_list_escape(t: T) -> None:
     t.settle(timeout=2)
     t.key("Escape")
     t.wait_for(lambda: not device_list_shown(t.frame()), 10, what="device list closed")
-    after = t.settle(timeout=3)
+    after = t.settle(timeout=3, until=lambda f: frame_diff(img, f) > 15000)
     t.check(frame_diff(img, after) > 15000, "Escape closes the list (the preferences stay)")
     t.check(device_class(t, "ELAN Touchscreen") == 4, "the class was not changed", str(device_class(t, "ELAN Touchscreen")))
     t.check(t.alive(), "application alive")

@@ -57,6 +57,12 @@ protected:
         // The LaTeX tool ends in an error box, whether TeX is installed or not
         control->getSettings()->latexSettings.genCmd = "xoj-no-such-tex";
         control->getSettings()->setStrokeRecognizerMinSize(10);
+        // The image tool opens a file dialog, in a folder where no file changes: when one does, GTK (seen with 4.24)
+        // asks for its details, and uses the list of the dialog after the answer even if the dialog has been closed
+        // meanwhile (gtk_file_system_model_one_query_done). With freed memory filled, that ended 1 of 30 runs of this
+        // test
+        fs::create_directories(imageFolder);
+        control->getSettings()->setLastImagePath(imageFolder);
         choose(c.type);
         ToolHandler* tools = control->getToolHandler();
         if (c.type == TOOL_PEN || c.type == TOOL_HIGHLIGHTER) {
@@ -151,6 +157,7 @@ protected:
         }
         result += " u=" + std::to_string(steps);
         closeDialogs(before);
+        control->getSettings()->setLastImagePath({});
         tearDown();
         return result;
     }
@@ -163,6 +170,13 @@ protected:
             gtk_window_destroy(last);
             pump();
         }
+    }
+
+    const fs::path imageFolder = fs::path(g_get_tmp_dir()) / ("xoj-tool-gestures-" + std::to_string(getpid()));
+
+    void TearDown() override {
+        std::error_code ignored;
+        fs::remove(imageFolder, ignored);
     }
 };
 

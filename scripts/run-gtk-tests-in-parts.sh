@@ -7,6 +7,8 @@
 # XOPP_TEST_NAMES=<folder> writes the names of all the tests of the program to all.txt there, and those which ran to
 # ran.txt. check-test-slices.sh compares them.
 #
+# XOPP_TEST_PRELOAD=<library> loads the library into the test program, and only there (see poison-freed-memory.c).
+#
 # The exit status is 0 only if every part ran at least one test and passed, and if the parts together ran every test of
 # the slice.
 set -u
@@ -19,6 +21,8 @@ usage() {
 display=$1
 program=$(realpath "$2")
 cores=$3
+command=("$program")
+[ -z "${XOPP_TEST_PRELOAD:-}" ] || command=(env "LD_PRELOAD=$(realpath "$XOPP_TEST_PRELOAD")" "$program")
 case $display in
     wayland | x11) ;;
     *) usage ;;
@@ -84,12 +88,12 @@ start() {
         export XOPP_CRASH_PID_FILE=$dir/pid
         if [ "$display" = wayland ]; then
             WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-                "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" in_cage "$program" "--gtest_filter=$2" "--gtest_output=xml:$dir/results.xml"
+                "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" in_cage "${command[@]}" "--gtest_filter=$2" "--gtest_output=xml:$dir/results.xml"
         else
             # The server numbers are far apart: two calls of xvfb-run -a can otherwise pick the same one.
             GDK_BACKEND=x11 "$scripts/rerun-on-gtk-icon-crash.sh" "$cores" \
                 xvfb-run -a -n $((100 + 20 * number)) \
-                sh -c "$write_pid" sh "$program" "--gtest_filter=$2" "--gtest_output=xml:$dir/results.xml"
+                sh -c "$write_pid" sh "${command[@]}" "--gtest_filter=$2" "--gtest_output=xml:$dir/results.xml"
         fi
         echo $? > "$dir/status"
     ) > "$dir.log" 2>&1 &
@@ -134,7 +138,7 @@ awk -v n="$shards" -v from="$first" -v to="$((first + parts))" \
 for ((i = 0; i < parts; i++)); do
     start "part$((i + 1))" "-$alone" "$shards" "$((first + i))"
 done
-if [ "$slice" = "$slices" ]; then
+if [ "$slice" = "$slices" ] && [ -s "$root/alone.txt" ]; then
     cat "$root/alone.txt" >> "$root/expected.txt"
     start random-undo "$alone" 1 0
 fi
@@ -162,6 +166,11 @@ for name in "${names[@]}"; do
     result=1
     echo "$name: NOT OK, ${ran:-0} tests ran, ${passed:-0} passed, exit status ${status:-none (the part was killed)}"
     grep -aE '^\[  FAILED  \]|: Failure$|Segmentation fault' "$log" | sort -u
+    # Some tests crash a second process on purpose. The dump of the part itself is to be shown before those: with zeros
+    # before its number it is the first in the folder
+    for core in "$cores/$(cat "$root/$name/pid" 2> /dev/null)".*; do
+        [ ! -f "$core" ] || mv "$core" "$cores/0000$(basename "$core")"
+    done
     # A part without the line which ends a run has stopped in the middle of a test
     [ -n "$ran" ] || grep -a '^\[ RUN      \]' "$log" | tail -n 1
 done

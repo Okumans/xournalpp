@@ -32,6 +32,9 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
 | `--compare A.json B.json` | diff two `results.json` (status and per-check) |
 | `--plain` | line-per-event output even on a terminal |
 | `--scenario-timeout S` | kill a session stuck on one scenario for S seconds (default 600) |
+| `--slice K/N` | run the K-th of N slices of similar length, cut by the times in `slice-times.json` (a new scenario counts as the median) |
+| `--write-names DIR` | write the names of all scenarios (`all.txt`) and of those which ran (`ran.txt`) for `scripts/check-test-slices.sh` |
+| `--update-slice-times FILE...` | take the times in `slice-times.json` from the `e2e-timings.json` of the slices of a run |
 | `--selftest`, `--simulate-scaler [ram\|load\|calm]` | check the scheduling policy without starting anything |
 
 ## Scheduling
@@ -53,6 +56,16 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
 * On a terminal a live panel shows one row per session, a progress bar with ETA, counters and scaling events. When
   stdout is not a TTY (CI, pipes) output is one line per event, `[k] [e2e] PASS name (n/m checks, 1.2s)`, ending in
   `TOTAL n: PASS=.. FLAKY=.. FAIL=.. ERROR=.. SKIP=..` and `wall time Ns with K sessions`.
+
+## On GitHub
+
+`.github/workflows/heavy-tests.yml` runs all scenarios for each pull request, in slices on several machines, in a
+container with Arch Linux whose package versions are fixed (`.github/arch/Dockerfile`; set a newer date there to update
+them). A FLAKY scenario turns the job red, and the last job checks that the slices together ran every scenario. The page
+of a red run names the scenarios, and has their screenshots, logs and documents as the artifact `e2e results <slice>`.
+
+When the slices drift apart, download the artifacts `heavy names e2e *` of a green run and give their
+`e2e-timings.json` to `--update-slice-times`.
 
 ## Notes
 

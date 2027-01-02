@@ -274,6 +274,12 @@ jobs:
         run: |
           CI=true ./test/test-units
         working-directory: ${{github.workspace}}/build
+  heavy:
+    # All end-to-end scenarios, and the tests with poisoned memory. Not needed for a merge so far: a red job shows in the
+    # list of checks, but 'All tests ran' stays green.
+    # To make them required, add 'heavy' to the `needs` of all-tests and `and .heavy.result == "success"` to its jq check.
+    name: 'Heavy tests (not required yet)'
+    uses: ./.github/workflows/heavy-tests.yml
   all-tests:
     # The one check which says whether a commit is good: it fails if any job failed or did not run, or if a test got lost
     # between the machines.
