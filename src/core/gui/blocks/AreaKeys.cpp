@@ -69,7 +69,16 @@ AreaKeys::AreaKeys(GtkWidget* widget, const AreaInputHost& host, AreaQueue& queu
 AreaKeys::~AreaKeys() { detach(); }
 
 void AreaKeys::sync(bool wantKey, bool wantPress) {
-    if (!wantKey) {
+    if (wantKey) {
+        if (const auto p = host.painter()) {
+            for (auto& entry: liveKeys) {
+                entry.painter = p;
+            }
+            for (auto& [id, dispatched]: dispatchedKeys) {
+                dispatched.painter = p;
+            }
+        }
+    } else {
         releaseAllLive();
     }
     gtk_widget_set_focusable(widget, wantKey);
@@ -137,7 +146,9 @@ void AreaKeys::ensureControllers(bool wantKey, bool wantClickToFocus) {
     } else if (!wantKey && keyController) {
         detachWindowGuard();
         if (sensitiveSignal) {
-            g_signal_handler_disconnect(widget, sensitiveSignal);
+            if (g_signal_handler_is_connected(widget, sensitiveSignal)) {
+                g_signal_handler_disconnect(widget, sensitiveSignal);
+            }
             sensitiveSignal = 0;
         }
         g_signal_handlers_disconnect_by_data(focusController, this);
@@ -185,7 +196,9 @@ void AreaKeys::detachWindowGuard() {
         return;
     }
     if (activeSignal) {
-        g_signal_handler_disconnect(focusRoot, activeSignal);
+        if (g_signal_handler_is_connected(focusRoot, activeSignal)) {
+            g_signal_handler_disconnect(focusRoot, activeSignal);
+        }
         activeSignal = 0;
     }
     g_object_remove_weak_pointer(G_OBJECT(focusRoot), reinterpret_cast<gpointer*>(&focusRoot));
@@ -227,7 +240,7 @@ gboolean AreaKeys::onKeyPressed(guint keyval, guint keycode, GdkModifierType sta
         return (keycode != 0 && k.keycode == keycode) || k.keyval == keyval || k.name == name;
     });
     if (found != liveKeys.end()) {
-        queue.push({AreaHandler::KEY, found->id, makeKeyEvent(found->name, shift, true), nullptr});
+        queue.enqueueKeyRepeat(found->id, makeKeyEvent(found->name, shift, true));
         return GDK_EVENT_STOP;
     }
 
@@ -242,7 +255,7 @@ gboolean AreaKeys::onKeyPressed(guint keyval, guint keycode, GdkModifierType sta
 
     const uint64_t id = ++nextKeyId;
     liveKeys.push_back(LiveKey{id, keyval, keycode, name, shift, p});
-    queue.push({AreaHandler::KEY, id, makeKeyEvent(name, shift, false), nullptr});
+    queue.push({AreaHandler::KEY, id, makeKeyEvent(name, shift, false)});
     return GDK_EVENT_STOP;
 }
 
@@ -257,7 +270,7 @@ void AreaKeys::onKeyReleased(guint keyval, guint keycode, GdkModifierType state)
     }
     const LiveKey released = std::move(*found);
     liveKeys.erase(found);
-    queue.push({AreaHandler::KEY_UP, released.id, makeKeyEvent(released.name, shift, false), nullptr});
+    queue.push({AreaHandler::KEY_UP, released.id, makeKeyEvent(released.name, shift, false)});
 }
 
 void AreaKeys::onFocusEnter() {
@@ -270,7 +283,7 @@ void AreaKeys::onFocusLeave() {
     releaseAllLive();
 }
 
-void AreaKeys::releaseAllLive(std::shared_ptr<const AreaPainter> overridePainter) {
+void AreaKeys::releaseAllLive() {
     if (liveKeys.empty()) {
         return;
     }
@@ -281,8 +294,7 @@ void AreaKeys::releaseAllLive(std::shared_ptr<const AreaPainter> overridePainter
             continue;  // Initial key never ran, so no keyUp
         }
         queue.eraseQueuedKey(entry.id, /*onlyRepeats=*/true);
-        auto painter = overridePainter ? overridePainter : entry.painter;
-        queue.push({AreaHandler::KEY_UP, entry.id, makeKeyEvent(entry.name, entry.shift, false), std::move(painter)});
+        queue.push({AreaHandler::KEY_UP, entry.id, makeKeyEvent(entry.name, entry.shift, false)});
     }
 }
 
@@ -297,8 +309,7 @@ void AreaKeys::handleBlockedHead(const QueuedAreaEvent& head) {
         }
         if (const auto it = dispatchedKeys.find(id); it != dispatchedKeys.end()) {
             queue.eraseQueuedKey(id, /*onlyRepeats=*/true);
-            queue.pushFront({AreaHandler::KEY_UP, id, makeKeyEvent(it->second.name, it->second.shift, false),
-                             it->second.painter});
+            queue.pushFront({AreaHandler::KEY_UP, id, makeKeyEvent(it->second.name, it->second.shift, false)});
         }
     }
 }
@@ -308,20 +319,11 @@ void AreaKeys::clearOnStopped() {
     dispatchedKeys.clear();
 }
 
-void AreaKeys::drainUnfinishedKeys(const std::deque<QueuedAreaEvent>& remaining) {
+void AreaKeys::drainUnfinishedKeys() {
     const AreaLook look = host.look();
     const auto currentPainter = host.painter();
-    std::unordered_map<uint64_t, std::shared_ptr<const AreaPainter>> overrides;
-    for (const auto& item: remaining) {
-        if (item.handler == AreaHandler::KEY_UP && item.overridePainter) {
-            overrides[item.dragId] = item.overridePainter;
-        }
-    }
     for (auto& [id, dispatched]: dispatchedKeys) {
-        auto it = overrides.find(id);
-        auto p = (it != overrides.end() && it->second)                        ? it->second :
-                 (currentPainter && currentPainter->has(AreaHandler::KEY_UP)) ? currentPainter :
-                                                                                dispatched.painter;
+        auto p = (currentPainter && currentPainter->has(AreaHandler::KEY)) ? currentPainter : dispatched.painter;
         if (p) {
             queue.flushPendingError(p);
             scheduleStandaloneAreaKeyUp(std::move(p), makeKeyEvent(dispatched.name, dispatched.shift, false), look);
@@ -329,6 +331,18 @@ void AreaKeys::drainUnfinishedKeys(const std::deque<QueuedAreaEvent>& remaining)
     }
     dispatchedKeys.clear();
     liveKeys.clear();
+}
+
+std::shared_ptr<const AreaPainter> AreaKeys::painterFor(const QueuedAreaEvent& item) const {
+    if (item.handler != AreaHandler::KEY_UP) {
+        return nullptr;
+    }
+    const auto current = host.painter();
+    if (current && current->has(AreaHandler::KEY)) {
+        return current;
+    }
+    const auto it = dispatchedKeys.find(item.dragId);
+    return it != dispatchedKeys.end() ? it->second.painter : nullptr;
 }
 
 void AreaKeys::dispatchKey(const QueuedAreaEvent& item) {
@@ -347,12 +361,13 @@ void AreaKeys::dispatchKey(const QueuedAreaEvent& item) {
     }
     const AreaCallResult res = p->call(AreaHandler::KEY, item.event, nullptr, host.look());
     if (!stillHere) {
+        reportIfAreaDied(p, res);
         return;
     }
     if (isInitial && !res.ran) {
         dispatchedKeys.erase(item.dragId);
     }
-    queue.noteCallResult(p, res, false);
+    queue.noteCallResult(AreaHandler::KEY, p, res, false);
 }
 
 void AreaKeys::dispatchKeyUp(const QueuedAreaEvent& item) {
@@ -364,10 +379,7 @@ void AreaKeys::dispatchKeyUp(const QueuedAreaEvent& item) {
     dispatchedKeys.erase(it);
 
     const auto current = host.painter();
-    const auto p = item.overridePainter                                                 ? item.overridePainter :
-                   (current && current->has(AreaHandler::KEY_UP))                       ? current :
-                   (dispatched.painter && dispatched.painter->has(AreaHandler::KEY_UP)) ? dispatched.painter :
-                                                                                          current;
+    const auto p = (current && current->has(AreaHandler::KEY)) ? current : dispatched.painter;
     if (!p || !p->has(AreaHandler::KEY_UP)) {
         queue.flushPendingError(p);
         return;
@@ -375,9 +387,10 @@ void AreaKeys::dispatchKeyUp(const QueuedAreaEvent& item) {
     const auto stillHere = queue.aliveToken();
     const AreaCallResult res = p->call(AreaHandler::KEY_UP, item.event, nullptr, host.look());
     if (!stillHere) {
+        reportIfAreaDied(p, res);
         return;
     }
-    queue.noteCallResult(p, res, false);
+    queue.noteCallResult(AreaHandler::KEY_UP, p, res, false);
     queue.flushPendingError(p);
 }
 

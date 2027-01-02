@@ -41,8 +41,9 @@ public:
     void grabFocus();
     void handleBlockedHead(const QueuedAreaEvent& head);
     void clearOnStopped();
-    void releaseAllLive(std::shared_ptr<const AreaPainter> overridePainter = nullptr);
-    void drainUnfinishedKeys(const std::deque<QueuedAreaEvent>& remaining);
+    void releaseAllLive();
+    void drainUnfinishedKeys();
+    std::shared_ptr<const AreaPainter> painterFor(const QueuedAreaEvent& item) const;
 
     void dispatchKey(const QueuedAreaEvent& item);
     void dispatchKeyUp(const QueuedAreaEvent& item);

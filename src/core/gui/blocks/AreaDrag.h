@@ -44,10 +44,11 @@ public:
 
     void sync(bool wantPress);
     void detach();
-    void cancel(bool resetControllers, std::shared_ptr<const AreaPainter> overridePainter = nullptr);
+    void cancel(bool resetControllers);
     void handleBlockedHead(const QueuedAreaEvent& head);
     void clearOnStopped();
-    void drainUnfinishedDrags(const std::deque<QueuedAreaEvent>& remaining);
+    void drainUnfinishedDrags();
+    std::shared_ptr<const AreaPainter> painterFor(const QueuedAreaEvent& item) const;
 
     /// Flushes a frame-bundled move. @return false if the widget died or the move was queued while busy
     bool flushFrameMove();
@@ -62,6 +63,10 @@ public:
     GtkGesture* clickGesture() const { return click; }
 
 private:
+    struct DragRecord {
+        std::shared_ptr<const void> data;
+        std::shared_ptr<const AreaPainter> painter;  ///< Last painter that still had `press` for this drag
+    };
     struct PendingMove {
         uint64_t dragId = 0;
         AreaEvent event;
@@ -99,9 +104,8 @@ private:
     int dragClicks = 1;
     AreaDevice dragDevice = AreaDevice::MOUSE;
     GdkEventSequence* dragSequence = nullptr;
-    std::shared_ptr<const AreaPainter> dragPainter;
 
-    std::unordered_map<uint64_t, std::shared_ptr<const void>> dragTables;  ///< `g` per active drag, survives setContent
+    std::unordered_map<uint64_t, DragRecord> dragTables;  ///< `g` and painter per active drag, survives setContent
     std::unordered_set<uint64_t> failedDrags;
     std::optional<PendingMove> pendingMove;
 };

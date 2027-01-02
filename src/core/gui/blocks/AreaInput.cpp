@@ -16,6 +16,13 @@ AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
         host(std::move(hostIn)),
         queue(widget, host,
               AreaQueue::Hooks{
+                      .painterFor =
+                              [this](const QueuedAreaEvent& item) {
+                                  if (auto p = drag.painterFor(item)) {
+                                      return p;
+                                  }
+                                  return keys.painterFor(item);
+                              },
                       .onBlockedHead =
                               [this](const QueuedAreaEvent& head) {
                                   drag.handleBlockedHead(head);
@@ -72,9 +79,9 @@ AreaInput::~AreaInput() {
     ticker.detach();
     drag.cancel(false);
     keys.releaseAllLive();
-    const auto remaining = queue.takeAll();
-    drag.drainUnfinishedDrags(remaining);
-    keys.drainUnfinishedKeys(remaining);
+    queue.clear();
+    drag.drainUnfinishedDrags();
+    keys.drainUnfinishedKeys();
     keys.detach();
     zoom.detach();
     drag.detach();

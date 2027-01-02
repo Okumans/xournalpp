@@ -300,6 +300,12 @@ blocks::AreaCallResult ScriptPainter::call(blocks::AreaHandler handler, const bl
     if (!ok) {
         if (problem.empty()) {
             out.ran = false;
+        } else if (owner.expired()) {
+            // The callback removed its own panel and then failed: report while the plugin is still alive on stack
+            out.ok = false;
+            if (plugin.isAliveForCallbacks()) {
+                plugin.reportAgain(problem);
+            }
         } else {
             out.ok = false;
             out.error = std::move(problem);

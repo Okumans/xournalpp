@@ -34,7 +34,7 @@ inline constexpr guint AREA_BUSY_RETRY_MS = 20;
 struct AreaInputHost {
     std::function<std::shared_ptr<const AreaPainter>()> painter;
     std::function<AreaLook()> look;
-    std::function<std::string&()> lastError;
+    std::function<std::string&(AreaHandler)> lastError;
     std::function<void(std::shared_ptr<const Drawing>)> setOverlay;
     std::function<void()> clearOverlay;
     std::function<uint64_t()> redrawSerial;
@@ -65,5 +65,12 @@ void scheduleStandaloneAreaCancel(std::shared_ptr<const AreaPainter> painter, st
                                   AreaLook look);
 /// Runs keyUp(e) when the plugin is free; captures no widget pointers so it works after the block is removed
 void scheduleStandaloneAreaKeyUp(std::shared_ptr<const AreaPainter> painter, AreaEvent event, AreaLook look);
+
+/// Reports an error from a callback that destroyed its own block while the plugin is still alive
+inline void reportIfAreaDied(const std::shared_ptr<const AreaPainter>& painter, const AreaCallResult& res) {
+    if (painter && !res.ok && !res.error.empty()) {
+        painter->reportError(res.error);
+    }
+}
 
 }  // namespace xoj::blocks

@@ -32,7 +32,7 @@ void AreaQueue::pushFront(QueuedAreaEvent item) {
 
 void AreaQueue::enqueueMove(uint64_t dragId, const AreaEvent& event) {
     if (!mergeTrailingMove(dragId, event)) {
-        queue.push_back({AreaHandler::MOVE, dragId, event, nullptr});
+        queue.push_back({AreaHandler::MOVE, dragId, event});
     }
     schedule();
 }
@@ -43,6 +43,18 @@ bool AreaQueue::mergeTrailingMove(uint64_t dragId, const AreaEvent& event) {
         return true;
     }
     return false;
+}
+
+void AreaQueue::enqueueKeyRepeat(uint64_t keyId, const AreaEvent& event) {
+    for (auto& item: queue) {
+        if (item.handler == AreaHandler::KEY && item.dragId == keyId && item.event.repeated) {
+            item.event = event;
+            schedule();
+            return;
+        }
+    }
+    queue.push_back({AreaHandler::KEY, keyId, event});
+    schedule();
 }
 
 bool AreaQueue::eraseDrag(uint64_t dragId) {
@@ -61,7 +73,7 @@ void AreaQueue::replaceDragWithCancel(uint64_t dragId) {
     std::erase_if(queue, [dragId](const QueuedAreaEvent& q) {
         return q.dragId == dragId && (q.handler == AreaHandler::MOVE || q.handler == AreaHandler::RELEASE);
     });
-    queue.push_front({AreaHandler::CANCEL, dragId, {}, nullptr});
+    queue.push_front({AreaHandler::CANCEL, dragId, {}});
 }
 
 bool AreaQueue::eraseQueuedKey(uint64_t keyId, bool onlyRepeats) {
@@ -78,12 +90,6 @@ bool AreaQueue::eraseQueuedKey(uint64_t keyId, bool onlyRepeats) {
         return q.dragId == keyId && (q.handler == AreaHandler::KEY || q.handler == AreaHandler::KEY_UP);
     });
     return removedInitial > 0;
-}
-
-std::deque<QueuedAreaEvent> AreaQueue::takeAll() {
-    std::deque<QueuedAreaEvent> taken;
-    taken.swap(queue);
-    return taken;
 }
 
 void AreaQueue::requestFrame() {
@@ -113,19 +119,20 @@ void AreaQueue::stop() {
     freeRetry.cancel();
 }
 
-void AreaQueue::noteCallResult(const std::shared_ptr<const AreaPainter>& painter, const AreaCallResult& res,
-                               bool pointerDown) {
+void AreaQueue::noteCallResult(AreaHandler handler, const std::shared_ptr<const AreaPainter>& painter,
+                               const AreaCallResult& res, bool pointerDown) {
     if (!res.ran) {
         return;
     }
+    std::string& remembered = host.lastError(handler);
     if (res.ok) {
-        host.lastError().clear();
+        remembered.clear();
         return;
     }
-    if (res.error.empty() || res.error == host.lastError()) {
+    if (res.error.empty() || res.error == remembered) {
         return;
     }
-    host.lastError() = res.error;
+    remembered = res.error;
     if (pointerDown) {
         pendingError = res.error;
     } else if (painter) {
@@ -142,7 +149,12 @@ void AreaQueue::flushPendingError(const std::shared_ptr<const AreaPainter>& pain
 }
 
 std::shared_ptr<const AreaPainter> AreaQueue::painterFor(const QueuedAreaEvent& item) const {
-    return item.overridePainter ? item.overridePainter : host.painter();
+    if (hooks.painterFor) {
+        if (auto p = hooks.painterFor(item)) {
+            return p;
+        }
+    }
+    return host.painter();
 }
 
 void AreaQueue::schedule() {

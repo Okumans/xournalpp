@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>     // for array
 #include <chrono>    // for milliseconds
 #include <memory>    // for shared_ptr
 #include <optional>  // for optional
@@ -42,8 +43,9 @@ public:
     std::chrono::milliseconds lastPaint{0};
     /// Its plugin has too many pixels. It is painted as soon as some are let go
     bool noRoom = false;
-    std::string noted;           ///< The problem which was last written to the log
-    std::string lastInputError;  ///< Input callback error shown once until a success in between
+    std::string noted;  ///< The problem which was last written to the log
+    /// Input callback error remembered per handler, shown once until that handler succeeds
+    std::array<std::string, static_cast<size_t>(AreaHandler::TICK) + 1> lastInputErrors;
     bool notedNoWords = false;
     bool notedSlow = false;
     uint64_t redrawSerial = 0;

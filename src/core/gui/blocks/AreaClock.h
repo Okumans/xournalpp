@@ -50,7 +50,7 @@ private:
     void add(AreaTicker* ticker);
     void remove(AreaTicker* ticker);
     void noteWork(std::chrono::steady_clock::duration took);
-    bool defer(std::function<void()> wake);
+    bool defer(const void* key, std::function<void()> wake);
     void enterQuiet(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration pause);
     void scheduleQuietTimer(std::chrono::steady_clock::time_point now);
     void onQuietDone();
@@ -62,7 +62,7 @@ private:
     GtkRoot* root;
     std::vector<AreaTicker*> entries;
     size_t cursor = 0;
-    std::vector<std::function<void()>> quietWaiters;
+    std::vector<std::pair<const void*, std::function<void()>>> quietWaiters;
 
     std::chrono::steady_clock::time_point quietUntil{};
     std::chrono::steady_clock::duration recentWork{};

@@ -61,7 +61,7 @@ void AreaClock::recordWork(GtkWidget* widget, std::chrono::steady_clock::duratio
 
 bool AreaClock::deferIfQuiet(GtkWidget* widget, std::function<void()> wake) {
     if (AreaClock* clock = existing(gtk_widget_get_root(widget))) {
-        return clock->defer(std::move(wake));
+        return clock->defer(widget, std::move(wake));
     }
     return false;
 }
@@ -112,12 +112,19 @@ void AreaClock::noteWork(std::chrono::steady_clock::duration took) {
     }
 }
 
-bool AreaClock::defer(std::function<void()> wake) {
+bool AreaClock::defer(const void* key, std::function<void()> wake) {
     const auto now = std::chrono::steady_clock::now();
     if (now >= quietUntil) {
         return false;
     }
-    quietWaiters.push_back(std::move(wake));
+    for (auto& [existingKey, existingFn]: quietWaiters) {
+        if (existingKey == key) {
+            existingFn = std::move(wake);
+            scheduleQuietTimer(now);
+            return true;
+        }
+    }
+    quietWaiters.emplace_back(key, std::move(wake));
     scheduleQuietTimer(now);
     return true;
 }
@@ -157,10 +164,10 @@ void AreaClock::onQuietDone() {
         return;
     }
     recentWork = std::chrono::steady_clock::duration::zero();
-    std::vector<std::function<void()>> waiters;
+    std::vector<std::pair<const void*, std::function<void()>>> waiters;
     waiters.swap(quietWaiters);
     const auto stillHere = alive.token();
-    for (auto& fn: waiters) {
+    for (auto& [key, fn]: waiters) {
         if (fn) {
             fn();
         }
@@ -352,9 +359,10 @@ bool AreaTicker::runOneTick(std::chrono::steady_clock::time_point now) {
     const auto stillHere = alive.token();
     const AreaCallResult res = p->call(AreaHandler::TICK, e, nullptr, host.look());
     if (!stillHere) {
+        reportIfAreaDied(p, res);
         return true;
     }
-    queue.noteCallResult(p, res, false);
+    queue.noteCallResult(AreaHandler::TICK, p, res, false);
     if (!res.ok) {
         if (host.tickFailed) {
             host.tickFailed() = true;

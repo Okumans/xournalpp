@@ -30,7 +30,6 @@ struct QueuedAreaEvent {
     AreaHandler handler;
     uint64_t dragId = 0;
     AreaEvent event;
-    std::shared_ptr<const AreaPainter> overridePainter;  ///< Set when cancel outlives the current painter
 };
 
 /// Single ordered queue for discrete area events, plus one-shot frame tick scheduling and error deferral
@@ -39,6 +38,7 @@ public:
     using HandlerFn = std::function<void(const QueuedAreaEvent&)>;
 
     struct Hooks {
+        std::function<std::shared_ptr<const AreaPainter>(const QueuedAreaEvent&)> painterFor;
         std::function<void(const QueuedAreaEvent&)> onBlockedHead;
         std::function<void()> onPluginStopped;
         std::function<void()> onFrameTick;
@@ -57,6 +57,8 @@ public:
     void pushFront(QueuedAreaEvent item);
     void enqueueMove(uint64_t dragId, const AreaEvent& event);
     bool mergeTrailingMove(uint64_t dragId, const AreaEvent& event);
+    /// Keeps at most one waiting repeated KEY per `keyId` so repeats do not pile up while busy
+    void enqueueKeyRepeat(uint64_t keyId, const AreaEvent& event);
     /// Removes all queued drag events for `dragId`. @return true if PRESS itself had not run yet
     bool eraseDrag(uint64_t dragId);
     /// Replaces remaining MOVE/RELEASE entries for `dragId` with one CANCEL at the front
@@ -64,14 +66,14 @@ public:
     /// Removes queued KEY (and when !onlyRepeats, KEY_UP) events for `keyId`.
     /// @return true if the initial non-repeated KEY was still queued and removed
     bool eraseQueuedKey(uint64_t keyId, bool onlyRepeats);
-    /// Moves all queued items out and clears the queue (used during destruction)
-    std::deque<QueuedAreaEvent> takeAll();
+    void clear() { queue.clear(); }
 
     void requestFrame();
     void stopFrame();
     void stop();
 
-    void noteCallResult(const std::shared_ptr<const AreaPainter>& painter, const AreaCallResult& res, bool pointerDown);
+    void noteCallResult(AreaHandler handler, const std::shared_ptr<const AreaPainter>& painter,
+                        const AreaCallResult& res, bool pointerDown);
     void flushPendingError(const std::shared_ptr<const AreaPainter>& painter);
 
     xoj::util::AliveToken aliveToken() const { return alive.token(); }

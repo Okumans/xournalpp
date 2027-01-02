@@ -21,9 +21,15 @@ AreaDrag::AreaDrag(GtkWidget* widget, const AreaInputHost& host, AreaQueue& queu
 AreaDrag::~AreaDrag() { detach(); }
 
 void AreaDrag::sync(bool wantPress) {
-    if (dragging && !wantPress) {
-        // The new content dropped press while a drag was live: end it cleanly with the old painter's cancel
-        cancel(true, dragPainter);
+    if (wantPress) {
+        if (const auto p = host.painter()) {
+            for (auto& [id, rec]: dragTables) {
+                rec.painter = p;
+            }
+        }
+    } else if (dragging) {
+        // The new content dropped press while a drag was live: end it cleanly with the last press painter's cancel
+        cancel(true);
     }
     ensureControllers(wantPress);
 }
@@ -121,7 +127,9 @@ void AreaDrag::detachGuards() {
         return;
     }
     if (activeSignal) {
-        g_signal_handler_disconnect(dragRoot, activeSignal);
+        if (g_signal_handler_is_connected(dragRoot, activeSignal)) {
+            g_signal_handler_disconnect(dragRoot, activeSignal);
+        }
         activeSignal = 0;
     }
     if (escapeController) {
@@ -168,7 +176,6 @@ void AreaDrag::onPressed(GtkGestureClick* gesture, gint nPress, gdouble x, gdoub
     dragClicks = e.clicks;
     dragDevice = e.device;
     dragSequence = gtk_gesture_single_get_current_sequence(GTK_GESTURE_SINGLE(gesture));
-    dragPainter = p;
     pendingMove.reset();
     if (hooks.onPointerSeen) {
         hooks.onPointerSeen({x, y}, e.device, e.device != AreaDevice::TOUCH);
@@ -179,7 +186,7 @@ void AreaDrag::onPressed(GtkGestureClick* gesture, gint nPress, gdouble x, gdoub
     }
     host.clearOverlay();
 
-    queue.push({AreaHandler::PRESS, liveDragId, e, nullptr});
+    queue.push({AreaHandler::PRESS, liveDragId, e});
 }
 
 void AreaDrag::onDragUpdate(GtkGestureDrag* gesture, gdouble offsetX, gdouble offsetY) {
@@ -230,7 +237,6 @@ void AreaDrag::onReleased(GtkEventController* ctrl, double x, double y) {
     const int clicks = dragClicks;
     const auto start = dragStart;
     dragSequence = nullptr;
-    dragPainter.reset();
     if (hooks.onPointerSeen) {
         hooks.onPointerSeen({x, y}, device, false);
     }
@@ -244,7 +250,7 @@ void AreaDrag::onReleased(GtkEventController* ctrl, double x, double y) {
     e.startX = start.x;
     e.startY = start.y;
     e.clicks = clicks;
-    queue.push({AreaHandler::RELEASE, id, e, nullptr});
+    queue.push({AreaHandler::RELEASE, id, e});
 }
 
 void AreaDrag::onGestureCancel(GtkGesture*, GdkEventSequence* seq) {
@@ -253,7 +259,7 @@ void AreaDrag::onGestureCancel(GtkGesture*, GdkEventSequence* seq) {
     }
 }
 
-void AreaDrag::cancel(bool reset, std::shared_ptr<const AreaPainter> overridePainter) {
+void AreaDrag::cancel(bool reset) {
     if (!dragging) {
         return;
     }
@@ -261,7 +267,6 @@ void AreaDrag::cancel(bool reset, std::shared_ptr<const AreaPainter> overridePai
     detachGuards();
     const uint64_t id = liveDragId;
     dragSequence = nullptr;
-    auto fallback = std::move(dragPainter);
     pendingMove.reset();
     host.clearOverlay();
 
@@ -278,11 +283,7 @@ void AreaDrag::cancel(bool reset, std::shared_ptr<const AreaPainter> overridePai
         return;
     }
 
-    auto p = overridePainter ? std::move(overridePainter) : host.painter();
-    if (!p) {
-        p = std::move(fallback);
-    }
-    queue.push({AreaHandler::CANCEL, id, {}, std::move(p)});
+    queue.push({AreaHandler::CANCEL, id, {}});
 }
 
 void AreaDrag::handleBlockedHead(const QueuedAreaEvent& head) {
@@ -295,7 +296,6 @@ void AreaDrag::handleBlockedHead(const QueuedAreaEvent& head) {
         dragging = false;
         detachGuards();
         dragSequence = nullptr;
-        dragPainter.reset();
         pendingMove.reset();
         resetControllers();
     }
@@ -309,26 +309,31 @@ void AreaDrag::clearOnStopped() {
     pendingMove.reset();
 }
 
-void AreaDrag::drainUnfinishedDrags(const std::deque<QueuedAreaEvent>& remaining) {
+void AreaDrag::drainUnfinishedDrags() {
     const AreaLook look = host.look();
     const auto currentPainter = host.painter();
-    std::unordered_map<uint64_t, std::shared_ptr<const AreaPainter>> overridePainters;
-    for (const auto& item: remaining) {
-        if (item.handler == AreaHandler::CANCEL && item.overridePainter) {
-            overridePainters[item.dragId] = item.overridePainter;
-        }
-    }
-    for (auto& [id, dragData]: dragTables) {
-        auto it = overridePainters.find(id);
-        auto p = (it != overridePainters.end() && it->second) ? it->second : currentPainter;
+    for (auto& [id, rec]: dragTables) {
+        auto p = (currentPainter && currentPainter->has(AreaHandler::PRESS)) ? currentPainter : rec.painter;
         if (p) {
             queue.flushPendingError(p);
-            scheduleStandaloneAreaCancel(std::move(p), std::move(dragData), look);
+            scheduleStandaloneAreaCancel(std::move(p), std::move(rec.data), look);
         }
     }
     dragTables.clear();
     failedDrags.clear();
     pendingMove.reset();
+}
+
+std::shared_ptr<const AreaPainter> AreaDrag::painterFor(const QueuedAreaEvent& item) const {
+    if (item.handler != AreaHandler::CANCEL && item.handler != AreaHandler::RELEASE) {
+        return nullptr;
+    }
+    const auto current = host.painter();
+    if (current && current->has(AreaHandler::PRESS)) {
+        return current;
+    }
+    const auto it = dragTables.find(item.dragId);
+    return it != dragTables.end() ? it->second.painter : nullptr;
 }
 
 bool AreaDrag::flushFrameMove() {
@@ -358,12 +363,13 @@ void AreaDrag::dispatchPress(const QueuedAreaEvent& item) {
     if (!stillHere) {
         return;
     }
-    dragTables[item.dragId] = dragData;
+    dragTables[item.dragId] = DragRecord{dragData, p};
     const AreaCallResult res = p->call(AreaHandler::PRESS, item.event, dragData, host.look());
     if (!stillHere) {
+        reportIfAreaDied(p, res);
         return;
     }
-    queue.noteCallResult(p, res, dragging);
+    queue.noteCallResult(AreaHandler::PRESS, p, res, dragging);
     if (!res.ok || !res.ran) {
         dragTables.erase(item.dragId);
         failedDrags.insert(item.dragId);
@@ -390,12 +396,13 @@ void AreaDrag::runMove(uint64_t dragId, const AreaEvent& event) {
         return;
     }
     const auto stillHere = queue.aliveToken();
-    const auto dragData = tableIt->second;
+    const auto dragData = tableIt->second.data;
     const AreaCallResult res = p->call(AreaHandler::MOVE, event, dragData, host.look());
     if (!stillHere) {
+        reportIfAreaDied(p, res);
         return;
     }
-    queue.noteCallResult(p, res, dragging);
+    queue.noteCallResult(AreaHandler::MOVE, p, res, dragging);
     if (!res.ok) {
         dragTables.erase(dragId);
         failedDrags.insert(dragId);
@@ -411,14 +418,32 @@ void AreaDrag::dispatchRelease(const QueuedAreaEvent& item) {
     host.clearOverlay();
     const bool failed = failedDrags.erase(item.dragId) > 0;
     bool hadDrag = false;
-    std::shared_ptr<const void> dragData;
+    DragRecord rec;
     if (auto it = dragTables.find(item.dragId); it != dragTables.end()) {
         hadDrag = true;
-        dragData = std::move(it->second);
+        rec = std::move(it->second);
         dragTables.erase(it);
     }
-    const auto p = host.painter();
-    if (failed || !hadDrag || !p) {
+    const auto current = host.painter();
+    if (failed || !hadDrag) {
+        queue.flushPendingError(current ? current : rec.painter);
+        if (!dragging && hooks.onDragEnded) {
+            hooks.onDragEnded();
+        }
+        return;
+    }
+    // If content replaced press before release ran (quick click), end with cancel of the last press painter
+    if (!current || !current->has(AreaHandler::PRESS)) {
+        const auto p = rec.painter;
+        const auto stillHere = queue.aliveToken();
+        if (p && p->has(AreaHandler::CANCEL)) {
+            const AreaCallResult res = p->call(AreaHandler::CANCEL, {}, rec.data, host.look());
+            if (!stillHere) {
+                reportIfAreaDied(p, res);
+                return;
+            }
+            queue.noteCallResult(AreaHandler::CANCEL, p, res, false);
+        }
         queue.flushPendingError(p);
         if (!dragging && hooks.onDragEnded) {
             hooks.onDragEnded();
@@ -426,14 +451,15 @@ void AreaDrag::dispatchRelease(const QueuedAreaEvent& item) {
         return;
     }
     const auto stillHere = queue.aliveToken();
-    if (p->has(AreaHandler::RELEASE)) {
-        const AreaCallResult res = p->call(AreaHandler::RELEASE, item.event, dragData, host.look());
+    if (current->has(AreaHandler::RELEASE)) {
+        const AreaCallResult res = current->call(AreaHandler::RELEASE, item.event, rec.data, host.look());
         if (!stillHere) {
+            reportIfAreaDied(current, res);
             return;
         }
-        queue.noteCallResult(p, res, false);
+        queue.noteCallResult(AreaHandler::RELEASE, current, res, false);
     }
-    queue.flushPendingError(p);
+    queue.flushPendingError(current);
     if (!dragging && hooks.onDragEnded) {
         hooks.onDragEnded();
     }
@@ -443,27 +469,26 @@ void AreaDrag::dispatchCancel(const QueuedAreaEvent& item) {
     host.clearOverlay();
     failedDrags.erase(item.dragId);
     auto tableIt = dragTables.find(item.dragId);
-    const auto p = item.overridePainter ? item.overridePainter : host.painter();
-    if (tableIt == dragTables.end() || !p) {
-        if (tableIt != dragTables.end()) {
-            dragTables.erase(tableIt);
-        }
-        queue.flushPendingError(p);
+    const auto current = host.painter();
+    if (tableIt == dragTables.end()) {
+        queue.flushPendingError(current);
         if (!dragging && hooks.onDragEnded) {
             hooks.onDragEnded();
         }
         return;
     }
-    auto dragData = std::move(tableIt->second);
+    DragRecord rec = std::move(tableIt->second);
     dragTables.erase(tableIt);
+    const auto p = (current && current->has(AreaHandler::PRESS)) ? current : rec.painter;
 
     const auto stillHere = queue.aliveToken();
-    if (p->has(AreaHandler::CANCEL)) {
-        const AreaCallResult res = p->call(AreaHandler::CANCEL, {}, dragData, host.look());
+    if (p && p->has(AreaHandler::CANCEL)) {
+        const AreaCallResult res = p->call(AreaHandler::CANCEL, {}, rec.data, host.look());
         if (!stillHere) {
+            reportIfAreaDied(p, res);
             return;
         }
-        queue.noteCallResult(p, res, false);
+        queue.noteCallResult(AreaHandler::CANCEL, p, res, false);
     }
     queue.flushPendingError(p);
     if (!dragging && hooks.onDragEnded) {

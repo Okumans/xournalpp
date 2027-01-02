@@ -87,12 +87,13 @@ bool AreaHover::flushFrame(bool dragging) {
     const uint64_t serialBefore = host.redrawSerial();
     const AreaCallResult res = p->call(AreaHandler::HOVER, h, nullptr, host.look());
     if (!stillHere) {
+        reportIfAreaDied(p, res);
         return false;
     }
     if (host.redrawSerial() != serialBefore) {
         host.markHoverRedraw();
     }
-    queue.noteCallResult(p, res, false);
+    queue.noteCallResult(AreaHandler::HOVER, p, res, false);
     if (res.ok && res.ran && res.overlay && !isDragging() && pointerInside) {
         host.setOverlay(*res.overlay);
     }
@@ -137,7 +138,10 @@ void AreaHover::onEnterOrMotion(GtkEventControllerMotion* ctrl, double x, double
     lastPointer = {x, y};
     lastPointerDevice = device;
     lastHoverEvent = makeAreaPointerEvent(widget, base, x, y, device);
-    if (isDragging()) {
+    // Do not call hover while a drag is active or any pointer button is still held (e.g. after Escape or right click)
+    constexpr auto ANY_BUTTON =
+            GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK | GDK_BUTTON4_MASK | GDK_BUTTON5_MASK;
+    if (isDragging() || (gtk_event_controller_get_current_event_state(base) & ANY_BUTTON) != 0) {
         return;
     }
     const auto p = host.painter();

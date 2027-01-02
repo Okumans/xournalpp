@@ -62,9 +62,10 @@ bool AreaZoom::flushFrame(bool dragging) {
     const auto stillHere = queue.aliveToken();
     const AreaCallResult res = p->call(AreaHandler::ZOOM, z, nullptr, host.look());
     if (!stillHere) {
+        reportIfAreaDied(p, res);
         return false;
     }
-    queue.noteCallResult(p, res, dragging);
+    queue.noteCallResult(AreaHandler::ZOOM, p, res, dragging);
     return true;
 }
 

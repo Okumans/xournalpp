@@ -78,7 +78,9 @@ public:
         AreaInputHost inputHost;
         inputHost.painter = [this]() { return this->state->painter; };
         inputHost.look = [this]() { return lookNow(); };
-        inputHost.lastError = [this]() -> std::string& { return this->state->lastInputError; };
+        inputHost.lastError = [this](AreaHandler h) -> std::string& {
+            return this->state->lastInputErrors[static_cast<size_t>(h)];
+        };
         inputHost.setOverlay = [this](std::shared_ptr<const Drawing> next) { setOverlay(std::move(next)); };
         inputHost.clearOverlay = [this]() { clearOverlay(); };
         inputHost.redrawSerial = [this]() { return this->state->redrawSerial; };

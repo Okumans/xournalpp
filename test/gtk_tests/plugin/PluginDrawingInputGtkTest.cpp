@@ -25,6 +25,7 @@
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
 #include "gui/XournalView.h"
+#include "gui/blocks/AreaClock.h"
 #include "gui/blocks/AreaPaint.h"
 #include "gui/blocks/DrawingArea.h"
 #include "gui/inputdevices/InputContext.h"
@@ -1806,6 +1807,216 @@ TEST_F(PluginDrawingInput, penOnPageDoesNotDropDragCancelKeyUpOrTick) {
     onPage(false);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel 1") == 1 && countLinesWith("up a") == 1; }, 3))
             << "standalone cancel and keyUp must arrive after pen leaves the page";
+}
+
+/// M3 + S4: one painter per drag/key (the last with press/key) handles cancel/keyUp for both quick clicks and held
+/// drags/keys when content drops press/key
+TEST_F(PluginDrawingInput, quickClickAndContentChangesCancelWithLastPressPainter) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, a.height }, color = 'blue' } }, 'line'
+        end
+        local function block(f)
+            local b = { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base }
+            for k, v in pairs(f) do b[k] = v end
+            return b
+        end
+        local quickSpec = {
+            press = function() report('q-press') panel:setContent{ block{} } end,
+            release = function() report('q-release') end,
+            cancel = function() report('q-cancel') end,
+            key = function(e) report('qk-' .. e.key) panel:setContent{ block{} } end,
+            keyUp = function(e) report('qu-' .. e.key) end,
+        }
+        xoj.commands.add{ id = 'quick', label = 'Q', run = function() panel:setContent{ block(quickSpec) } end }
+        xoj.commands.add{ id = 'c1', label = 'C1', run = function()
+            panel:setContent{ block{
+                press = function() report('p1') end, cancel = function() report('c1') end,
+                key = function() report('k1') end, keyUp = function() report('u1') end,
+            } }
+        end }
+        xoj.commands.add{ id = 'c2', label = 'C2', run = function()
+            panel:setContent{ block{
+                press = function() report('p2') end, cancel = function() report('c2') end,
+                key = function() report('k2') end, keyUp = function() report('u2') end,
+            } }
+        end }
+        xoj.commands.add{ id = 'empty', label = 'E', run = function() panel:setContent{ block{} } end }
+        panel:setContent{ block(quickSpec) }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+
+    // 1. M3 quick click: press and release arrive before setContent{} updates the widget
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("q-cancel") == 1; }, 3))
+            << "quick click whose press removed press must call cancel";
+    EXPECT_EQ(countLinesWith("q-release"), 0U);
+
+    // 2. M3 quick key tap: key and keyUp arrive before setContent{} removes key
+    run("quick");
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    GtkEventController* keyCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(keyCtrl);
+    gboolean handled = FALSE;
+    g_signal_emit_by_name(keyCtrl, "key-pressed", GDK_KEY_a, 38U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(keyCtrl, "key-released", GDK_KEY_a, 38U, GdkModifierType(0));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("qu-a") == 1; }, 3))
+            << "quick key tap whose key removed key must call keyUp";
+
+    // 3. S4 held drag & held key across content 1 -> content 2 -> content without press/key: content 2's cancel/keyUp
+    run("c1");
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    keyCtrl = findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(click && keyCtrl);
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    g_signal_emit_by_name(keyCtrl, "key-pressed", GDK_KEY_b, 56U, GdkModifierType(0), &handled);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("p1") == 1 && countLinesWith("k1") == 1; }, 3));
+    run("c2");
+    run("empty");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("c2") == 1 && countLinesWith("u2") == 1; }, 3))
+            << "cancel and keyUp must come from the last content that still had press/key (c2/u2, not c1/u1)";
+    EXPECT_EQ(countLinesWith("c1"), 0U);
+    EXPECT_EQ(countLinesWith("u1"), 0U);
+}
+
+/// K1: repeats of a held key coalesce to at most one waiting repeat while the plugin is busy
+TEST_F(PluginDrawingInput, keyRepeatsCoalesceWhilePluginBusy) {
+    struct BusyKeyPainter final: xoj::blocks::AreaPainter {
+        bool free = true;
+        std::vector<std::function<void()>> freeWaiters;
+        std::vector<std::string> log;
+        std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
+
+        std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
+            return xoj::blocks::AreaDrawn{};
+        }
+        bool has(xoj::blocks::AreaHandler h) const override {
+            return h == xoj::blocks::AreaHandler::KEY || h == xoj::blocks::AreaHandler::KEY_UP;
+        }
+        bool isFree() const override { return free; }
+        bool whenFree(std::function<void()> fn) const override {
+            if (free) {
+                return false;
+            }
+            const_cast<BusyKeyPainter*>(this)->freeWaiters.push_back(std::move(fn));
+            return true;
+        }
+        xoj::blocks::AreaCallResult call(xoj::blocks::AreaHandler h, const xoj::blocks::AreaEvent& e,
+                                         const std::shared_ptr<const void>&,
+                                         const xoj::blocks::AreaLook&) const override {
+            auto* self = const_cast<BusyKeyPainter*>(this);
+            if (h == xoj::blocks::AreaHandler::KEY) {
+                self->log.push_back(e.repeated ? ("rep " + e.key) : ("key " + e.key));
+                if (!e.repeated) {
+                    self->free = false;
+                }
+            } else if (h == xoj::blocks::AreaHandler::KEY_UP) {
+                self->log.push_back("up " + e.key);
+            }
+            return {};
+        }
+        void becomeFree() {
+            free = true;
+            auto list = std::move(freeWaiters);
+            freeWaiters.clear();
+            for (auto& fn: list) {
+                fn();
+            }
+        }
+        std::shared_ptr<std::atomic<size_t>> textureBytes() const override { return bytes; }
+        void note(const std::string&) const override {}
+    };
+
+    startWindow();
+    auto painter = std::make_shared<BusyKeyPainter>();
+    auto state = std::make_shared<xoj::blocks::AreaState>();
+    state->painter = painter;
+    GtkWidget* areaWidget = xoj::blocks::newDrawingArea(state);
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(win), 200, 200);
+    gtk_window_set_child(GTK_WINDOW(win), areaWidget);
+    xoj::blocks::updateDrawingArea(areaWidget, "x", {100, std::nullopt}, "");
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(areaWidget); }, 3));
+
+    GtkEventController* keyCtrl = findController(areaWidget, GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(keyCtrl);
+    gboolean handled = FALSE;
+    g_signal_emit_by_name(keyCtrl, "key-pressed", GDK_KEY_a, 38U, GdkModifierType(0), &handled);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() == 1; }, 3));
+    ASSERT_FALSE(painter->free);
+
+    // 10 repeats arrive while busy: must coalesce to 1 waiting repeat
+    for (int i = 0; i < 10; ++i) {
+        g_signal_emit_by_name(keyCtrl, "key-pressed", GDK_KEY_a, 38U, GdkModifierType(0), &handled);
+    }
+    g_signal_emit_by_name(keyCtrl, "key-released", GDK_KEY_a, 38U, GdkModifierType(0));
+    painter->becomeFree();
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() >= 3; }, 3));
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(painter->log, (std::vector<std::string>{"key a", "rep a", "up a"}));
+    gtk_window_destroy(GTK_WINDOW(win));
+}
+
+/// K2: AreaClock deduplicates quiet waiters per area
+TEST_F(PluginDrawingInput, areaClockDeduplicatesQuietWaitersPerArea) {
+    startWindow();
+    GtkWidget* win = gtk_window_new();
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(box); }, 3));
+
+    xoj::blocks::AreaClock::recordWork(box, std::chrono::milliseconds(20));
+    int wakes = 0;
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_TRUE(xoj::blocks::AreaClock::deferIfQuiet(box, [&wakes]() { ++wakes; }));
+    }
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return wakes >= 1; }, 3));
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(wakes, 1) << "multiple pokes of one area during cooldown must wake it once";
+    gtk_window_destroy(GTK_WINDOW(win));
+}
+
+/// C1 + C2: error after panel:remove() is still reported, and error suppression is remembered per handler
+TEST_F(PluginDrawingInput, errorAfterPanelRemoveIsShownAndErrorsAreTrackedPerHandler) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          hover = function() report('hover'); error('hover-boom') end,
+          press = function() report('press') end,
+          release = function() report('release'); panel:remove(); error('release-boom') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(motion && click);
+
+    // C2: hover fails -> 1 dialog; press succeeds -> hover fails again with same error -> still suppressed
+    g_signal_emit_by_name(motion, "motion", 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 3));
+    destroyMessageDialogs();
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 1; }, 3));
+    g_signal_emit_by_name(click, "cancel", nullptr);
+    settle();
+    g_signal_emit_by_name(motion, "motion", 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover") == 2; }, 3));
+    xoj::test::runMainLoop(80);
+    EXPECT_TRUE(messageDialogs().empty()) << "a success in press must not clear hover's remembered error";
+
+    // C1: release removes its own panel and throws -> error dialog must still be shown
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    g_signal_emit_by_name(click, "released", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() == nullptr && !messageDialogs().empty(); }, 3))
+            << "error in release after panel:remove() must still be reported";
+    destroyMessageDialogs();
 }
 
 #ifndef _WIN32
