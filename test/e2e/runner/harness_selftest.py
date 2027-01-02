@@ -93,7 +93,7 @@ def _stopped_capture(check: Check, art: Path) -> None:
 
 
 def _missing_module(check: Check) -> None:
-    with mock.patch.object(worker, "SCENARIO_MODULES", ["scenarios_no_such_module"]):
+    with mock.patch.object(worker, "SCENARIO_MODULES", [*worker.SCENARIO_MODULES, "scenarios_no_such_module"]):
         try:
             worker.load_scenarios(Path(e2elib.__file__).parent)
             silent = True
