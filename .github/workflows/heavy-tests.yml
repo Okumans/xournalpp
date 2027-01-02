@@ -58,8 +58,10 @@ jobs:
       - name: 'Show where programs crashed'
         # Some scenarios crash the program on purpose
         if: failure()
+        timeout-minutes: 10
         run: |
-          .github/arch/run.sh scripts/show-crashes.sh "$RUNNER_TEMP/cores"
+          .github/arch/run.sh env DEBUGINFOD_URLS=https://debuginfod.archlinux.org DEBUGINFOD_MAXSIZE=300000000 \
+            scripts/show-crashes.sh "$RUNNER_TEMP/cores"
       - name: 'Name the scenarios which did not pass'
         if: failure()
         run: |
@@ -121,7 +123,10 @@ jobs:
           exit $result
       - name: 'Show where the tests crashed'
         if: failure()
-        run: .github/arch/run.sh scripts/show-crashes.sh "$RUNNER_TEMP/cores"
+        timeout-minutes: 10
+        run: |
+          .github/arch/run.sh env DEBUGINFOD_URLS=https://debuginfod.archlinux.org DEBUGINFOD_MAXSIZE=300000000 \
+            scripts/show-crashes.sh "$RUNNER_TEMP/cores"
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:

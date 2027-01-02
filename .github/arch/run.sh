@@ -1,9 +1,9 @@
 #!/bin/bash
 # Runs a command in the Arch container, in the current folder. Usage: run.sh <command...>
-# The sources and the temporary folder have the same paths as outside, and the variables CI, GITHUB_* and XOPP_* are handed on.
+# The sources and the temporary folder have the same paths as outside, and the variables CCACHE_*, CI, GITHUB_* and XOPP_* are handed on.
 set -eu
 variables=()
-for name in $(compgen -e | grep -E '^(CI|GITHUB_.*|RUNNER_TEMP|XOPP_.*)$'); do
+for name in $(compgen -e | grep -E '^(CCACHE_.*|CI|GITHUB_.*|RUNNER_TEMP|XOPP_.*)$'); do
     variables+=(-e "$name")
 done
 # --privileged: the image loaders of GTK start in a sandbox of their own, which an ordinary container may not create.
