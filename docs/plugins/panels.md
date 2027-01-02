@@ -497,14 +497,14 @@ panel:setContent{ { kind = "drawing", id = "s", label = "Level", height = 36, cu
   remove it. It is removed automatically on `press`, `release`, `cancel` and when the pointer leaves. Because it is
   painted in the main thread, it must be cheap: no gradients, filled paths of at most 100 steps, pictures totaling at
   most 1 megapixel, at most 3000 items and steps in total, at most 50 ms to paint, and room within the plugin's 64 MiB
-  texture limit. More than 1000 items are an error. An overlay which is too complex, takes more than 50 ms, or has no room in the 64 MiB is left out and
-  noted once in the log.
+  texture limit. More than 1000 items are an error. An overlay which is too complex, takes more than 50 ms, or has no
+  room in the 64 MiB is left out and noted once in the log.
 - `move`, `hover` and `zoom` run at most once per frame; no point is lost at `press` or `release`. `release` and `key`
   may edit the document, open dialogs, move focus (`panel:focus`) and change the panel; `press`, `move`, `hover`,
   `zoom`, `cancel`, `keyUp` and `tick` may call the panel (`redraw`, `setContent`, `setValue`) but not change the
-  document, remove the panel or call `panel:focus`. Each has 50 ms. Errors are shown after the pointer is up and remembered per handler
-  (shown once until that handler succeeds). A `press` or `move` which fails gets no further `move`, no `release` and no
-  `cancel`.
+  document, remove the panel or call `panel:focus`. Each has 50 ms. Errors are shown after the pointer is up and
+  remembered per handler (shown once until that handler succeeds). A `press` or `move` which fails gets no further
+  `move`, no `release` and no `cancel`.
 
 **Keys and focus.** An area with `key(e)` can take the keyboard by clicking it, by `Tab`, or by `panel:focus(id)`, and
 shows a focus ring.

@@ -2530,6 +2530,29 @@ TEST_F(PluginDrawingInput, slowHoverAndDrawStayInTheirThird) {
     EXPECT_GE(countLinesWith("draw"), 5U);
 }
 
+/// Without a drawing there is a frame at once after each hover: only the pause keeps them apart
+TEST_F(PluginDrawingInput, slowHoverAloneStaysInItsThird) {
+    startDrawing(R"LUA({ kind = 'drawing', id = 'h', label = 'H', height = 60, draw = base, hover = function()
+        report('hover')
+        local stop = os.clock() + 0.035
+        while os.clock() < stop do end
+    end })LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkEventController* motion = findController(drawing(), GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    ASSERT_TRUE(motion);
+    const auto started = std::chrono::steady_clock::now();
+    const auto elapsed = [&]() {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    };
+    for (int i = 0; elapsed() < 1500; ++i) {
+        g_signal_emit_by_name(motion, "motion", 10.0 + i % 50, 20.0);
+        xoj::test::runMainLoop(5);
+    }
+    const double part = static_cast<double>(countLinesWith("hover")) * 35 / elapsed();
+    EXPECT_LT(part, 0.42) << countLinesWith("hover") << " hovers";
+    EXPECT_GE(countLinesWith("hover"), 5U);
+}
+
 /// Ticks come before the drawings of a frame: a slow one must not use up each turn
 TEST_F(PluginDrawingInput, slowTickLeavesTimeForDrawings) {
     startDrawing(R"LUA(

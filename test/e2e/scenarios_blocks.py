@@ -1,4 +1,4 @@
-"""Blocks of a plugin's panel with real keys and clicks."""
+"""Blocks of a plugin's panel with real keys, clicks and drags."""
 from __future__ import annotations
 
 import gzip
@@ -14,6 +14,7 @@ from scenarios_plugins import add_plugin, press, reported
 # The fill of the primary and the dangerous button in the light look, as drawn
 PRIMARY: RGB = (0x35, 0x84, 0xE4)
 DANGER: RGB = (227, 188, 190)
+FILLING: RGB = (0x20, 0x40, 0x80)  # of AREA
 SIDEBAR_WIDTH = 300
 BELOW_TABS = 95  # the line under the open tab has the accent color too
 
@@ -319,3 +320,65 @@ def fields(t: T) -> None:
     got = says("Escape", "space", "Return")
     t.check(got == [], "after Escape the keys are the page's", str(got))
     t.check(t.alive(), "application alive")
+
+
+AREA = """
+local xoj = require('xoj')
+local panel = xoj.panels.add{ id = 'p', label = 'Area', icon = 'view-list-symbolic', accelerator = '<Control><Shift>F9' }
+local function box(a)
+  return { { kind = 'path', points = { 0, 0, a.width, 0, a.width, a.height, 0, a.height }, fill = 0x204080 } }, 'box'
+end
+panel:setContent{ { kind = 'drawing', id = 'g', label = 'Area', height = 200, draw = box,
+  press = function(e, g) g.moves = 0 report('press ' .. e.clicks) end,
+  move = function(e, g) g.moves = g.moves + 1 end,
+  release = function(e, g) report(('release %.0f %.0f %s'):format(e.x - e.start.x, e.y - e.start.y, g.moves >= 3)) end,
+  cancel = function() report('cancel') end,
+  key = function(e) if not e.repeated then report('key ' .. e.key) end end,
+  keyUp = function(e) report('up ' .. e.key) end } }
+"""
+
+
+@scenario("blocks.drawing_area_input", "plugins")
+def drawing_area_input(t: T) -> None:
+    """A drawing of a plugin is dragged and gets keys: here the events come from the Wayland compositor."""
+    add_plugin(t, "area", AREA, ini="api=2\n")
+    t.start(settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
+    press(t, "ctrl+shift+F9")
+    t.check(t.wait_for(lambda: where(t, FILLING) is not None), "the keys open the panel")
+    at = where(t, FILLING)
+    assert at is not None
+    x, y = at
+
+    def after(wanted: list[str], what: str, seen: int) -> None:
+        t.wait_for(lambda: len(reported(t)) - seen >= len(wanted), timeout=3)
+        t.settle(timeout=3)
+        t.check(reported(t)[seen:] == wanted, what, str(reported(t)[seen:]))
+
+    def begin() -> int:
+        seen = len(reported(t))
+        t.move(x - 30, y)
+        t.down()
+        for step in range(1, 7):
+            t.move(x - 30 + 10 * step, y + 5 * step)
+            time.sleep(0.04)
+        return seen
+
+    seen = begin()
+    t.up()
+    after(["press 1", "release 60 30 true"], "a drag: press, its motions and release", seen)
+    time.sleep(0.6)  # no double click
+    seen = begin()
+    t.combo("Escape")
+    t.up()
+    after(["press 1", "cancel"], "Escape ends a drag", seen)
+
+    seen = len(reported(t))
+    t.combo("F8")
+    t.combo("a")
+    after(["key F8", "up F8", "key a", "up a"], "the area has the keyboard after the click", seen)
+    seen = len(reported(t))
+    t.sess.inject("kd b")
+    t.wait_for(lambda: len(reported(t)) > seen, timeout=3)
+    t.combo("Tab")
+    t.sess.inject("ku b")
+    after(["key b", "up b"], "a held key ends once when the keyboard goes on", seen)
