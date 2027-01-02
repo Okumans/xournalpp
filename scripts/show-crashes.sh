@@ -17,7 +17,7 @@ for core in "${cores[@]:0:5}"; do
     program="${program#*.}"
     program="${program//!//}"
     echo "::group::Crash of $program"
-    gdb -q -batch -ex "set debuginfod enabled $debuginfod" -ex 'bt 60' -ex 'echo \nAll threads:\n' \
+    gdb -q -batch -iex "set debuginfod enabled $debuginfod" -ex 'bt 60' -ex 'echo \nAll threads:\n' \
         -ex 'thread apply all bt 30' "$program" "$core" || true
     echo '::endgroup::'
 done
