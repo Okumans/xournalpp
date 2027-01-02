@@ -144,7 +144,14 @@ void AreaInput::onFrameTick() {
         return;
     }
     // Slow ones share the time with the drawings and ticks. Only the last place counts, so nothing is lost by waiting
-    if (AreaClock::deferIfQuiet(widget, this, alive.bind([this]() { queue.requestFrame(); }))) {
+    if (AreaClock::deferIfQuiet(widget, this, [this, here = alive.token()]() {
+            if (!here || !gtk_widget_get_mapped(widget) ||
+                (!drag.hasPendingMove() && !hover.hasPending() && !zoom.hasPending())) {
+                return false;
+            }
+            queue.requestFrame();
+            return true;
+        })) {
         return;
     }
     const auto stillHere = alive.token();

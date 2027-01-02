@@ -35,11 +35,14 @@ public:
     /// A turn ends when its work is done, or after this if no frame comes for it
     static constexpr auto LONGEST_TURN = std::chrono::milliseconds(100);
 
-    /// Records synchronous work done by an area in this window (draw, short paint, tick, or an input function)
+    /// Records synchronous work done by an area in this window (draw, short paint, tick, move, hover or zoom). Not for
+    /// `press`, `release`, `key` and the like: they do not wait, so a held key would put off all others for ever, and
+    /// `release` and `key` may take seconds in the app
     static void recordWork(GtkWidget* widget, std::chrono::steady_clock::duration took);
     /// If the window's areas are in cooldown, schedules `wake` when it ends and returns true
+    /// @param wake returns false if the area does not need its turn any more
     /// @param who waits: once for each, however often it asks
-    static bool deferIfQuiet(GtkWidget* widget, const void* who, std::function<void()> wake);
+    static bool deferIfQuiet(GtkWidget* widget, const void* who, std::function<bool()> wake);
 
 private:
     friend class AreaTicker;
@@ -53,7 +56,7 @@ private:
     void add(AreaTicker* ticker);
     void remove(AreaTicker* ticker);
     void noteWork(std::chrono::steady_clock::duration took);
-    bool defer(const void* key, std::function<void()> wake);
+    bool defer(const void* key, std::function<bool()> wake);
     void enterQuiet(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration pause);
     void scheduleQuietTimer(std::chrono::steady_clock::time_point now);
     /// After a pause: the drawing which waits longest, and the ticks, in turns. All at once, the first would use up the
@@ -68,7 +71,7 @@ private:
     GtkRoot* root;
     std::vector<AreaTicker*> entries;
     size_t cursor = 0;
-    std::vector<std::pair<const void*, std::function<void()>>> quietWaiters;
+    std::vector<std::pair<const void*, std::function<bool()>>> quietWaiters;
     const void* drawsNow = nullptr;  ///< The area whose turn it is
     bool drewLast = false;           ///< The last turn was one of a drawing
 

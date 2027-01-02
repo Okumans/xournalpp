@@ -523,9 +523,9 @@ shows a focus ring.
 frame (at most `0.1`, so a game does not jump after a break) and `a = { width, height }`. Call `panel:redraw(id)` when
 something changed, and leave `tick` out in `setContent` to stop it. `tick` stops automatically while the area is out of
 sight, the window is hidden, a pen writes on the page, or the app is blocked. All areas in a window share a third of the
-time, for `draw`, `tick` and all input functions: after work taking more than 6 ms, areas pause for twice that duration
-and take turns in order. `press`, `release`, `cancel`, `key` and `keyUp` do not wait for that. A `tick` which
-fails stays off until the next `setContent`; a failing `draw` stops `tick` as well. Each call has 50 ms.
+time, for `draw`, `tick`, `move`, `hover` and `zoom`: after work taking more than 6 ms, areas pause for twice that
+duration and take turns in order. `press`, `release`, `cancel`, `key` and `keyUp` neither wait for that nor count. A
+`tick` which fails stays off until the next `setContent`; a failing `draw` stops `tick` as well. Each call has 50 ms.
 
 See [drawing.md](drawing.md#examples-of-a-drawing-area) for complete examples (a graph plotter, a color wheel and a
 game).

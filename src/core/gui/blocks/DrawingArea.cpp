@@ -399,7 +399,12 @@ private:
         }
         // A failed drawing is not tried again for another size or theme: only when it is wanted
         if (state->wanted || (!state->failed && state->look != look)) {
-            if (AreaClock::deferIfQuiet(widget, this, alive.bind([this]() { poke(); }))) {
+            if (AreaClock::deferIfQuiet(widget, this, [this, here = alive.token()]() {
+                    if (here) {
+                        poke();
+                    }
+                    return here && tick;
+                })) {
                 return;
             }
             if (!draw(look)) {

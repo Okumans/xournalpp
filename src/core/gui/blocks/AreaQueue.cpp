@@ -9,10 +9,7 @@
 #include "AreaQueue.h"
 
 #include <algorithm>  // for erase_if
-#include <chrono>     // for steady_clock
 #include <utility>    // for move
-
-#include "AreaClock.h"  // for AreaClock
 
 namespace xoj::blocks {
 
@@ -234,15 +231,12 @@ void AreaQueue::runNext() {
 
     const auto stillHere = alive.token();
     const auto idx = static_cast<size_t>(next.handler);
-    const auto started = std::chrono::steady_clock::now();
     if (idx < handlers.size() && handlers[idx]) {
         handlers[idx](next);
     }
     if (!stillHere) {
         return;
     }
-    // These never wait, but what comes after a slow one does
-    AreaClock::recordWork(widget, std::chrono::steady_clock::now() - started);
     // One discrete event per turn so BlockView::update (priority 100) runs between setContent and the next event
     if (!queue.empty()) {
         schedule();

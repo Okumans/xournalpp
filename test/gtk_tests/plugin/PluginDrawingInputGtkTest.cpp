@@ -1986,7 +1986,7 @@ TEST_F(PluginDrawingInput, areaClockDeduplicatesQuietWaitersPerArea) {
     xoj::blocks::AreaClock::recordWork(box, std::chrono::milliseconds(20));
     int wakes = 0;
     for (int i = 0; i < 10; ++i) {
-        EXPECT_TRUE(xoj::blocks::AreaClock::deferIfQuiet(box, box, [&wakes]() { ++wakes; }));
+        EXPECT_TRUE(xoj::blocks::AreaClock::deferIfQuiet(box, box, [&wakes]() { return ++wakes > 0; }));
     }
     ASSERT_TRUE(xoj::test::waitFor([&]() { return wakes >= 1; }, 3));
     xoj::test::runMainLoop(80);
@@ -2567,6 +2567,82 @@ TEST_F(PluginDrawingInput, slowTickLeavesTimeForDrawings) {
     const auto drawn = [&](size_t n) { return countLinesWith("game") >= n && countLinesWith("other") >= n; };
     EXPECT_TRUE(xoj::test::waitFor([&]() { return drawn(6); }, 5))
             << "game " << countLinesWith("game") << ", other " << countLinesWith("other");
+}
+
+/// A held key with a slow function: each repeat must not put off the drawings and ticks of the window
+TEST_F(PluginDrawingInput, slowHeldKeyLeavesTimeForDrawings) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 60, draw = function(a) report('game') return base(a) end,
+          key = function()
+              report('key')
+              local stop = os.clock() + 0.016
+              while os.clock() < stop do end
+              panel:redraw('g')
+          end },
+        { kind = 'drawing', id = 'o', label = 'O', height = 60, draw = base, tick = function() report('tick') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn(1));
+    GtkEventController* keys = findController(drawing(), GTK_TYPE_EVENT_CONTROLLER_KEY);
+    ASSERT_TRUE(keys);
+    const size_t drawings = countLinesWith("game");
+    const size_t ticks = countLinesWith("tick");
+    const gint64 started = g_get_monotonic_time();
+    gint64 next = started;
+    while (g_get_monotonic_time() - started < 2000000) {
+        if (g_get_monotonic_time() >= next) {  // 30 a second, as a keyboard repeats
+            next += 33000;
+            gboolean handled = false;
+            g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_a, 38U, GdkModifierType(0), &handled);
+        }
+        xoj::test::runMainLoop(1);
+    }
+    EXPECT_GE(countLinesWith("game") - drawings, 10U);
+    EXPECT_GE(countLinesWith("tick") - ticks, 10U);
+}
+
+/// `key` and `release` may wait in the app, for a program or a big edit: that is no work of the areas
+TEST_F(PluginDrawingInput, longWaitInKeyDoesNotStopTheAreas) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 60, draw = base,
+          key = function() os.execute('sleep 1') report('key') end, tick = function() report('tick') end }
+    )LUA",
+                 "", "permissions=files,processes\n");
+    ASSERT_TRUE(waitDrawn());
+    gboolean handled = false;
+    g_signal_emit_by_name(findController(drawing(), GTK_TYPE_EVENT_CONTROLLER_KEY), "key-pressed", GDK_KEY_a, 38U,
+                          GdkModifierType(0), &handled);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key") == 1; }, 5));
+    const size_t ticks = countLinesWith("tick");
+    const gint64 started = g_get_monotonic_time();
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("tick") > ticks; }, 5));
+    const auto ms = (g_get_monotonic_time() - started) / 1000;
+    EXPECT_LT(ms, 500);
+}
+
+/// Areas which are gone while they wait for their turn must not use it up
+TEST_F(PluginDrawingInput, areasWhichAreGoneTakeNoTurn) {
+    startDrawing("{ kind = 'label', text = 'empty' }", R"LUA(
+        local function burn() local stop = os.clock() + 0.008 while os.clock() < stop do end end
+        local function show(name, n)
+            xoj.commands.add{ id = name, label = name, run = function()
+                local all = {}
+                for i = 1, n do
+                    all[i] = { kind = 'drawing', id = name .. i, label = 'A', height = 20,
+                               draw = function(a) report(name) burn() return base(a) end }
+                end
+                panel:setContent(all)
+            end }
+        end
+        show('many', 12)
+        show('few', 2)
+    )LUA");
+    run("many");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("many") >= 1; }, 3));
+    const gint64 started = g_get_monotonic_time();
+    run("few");
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("few") >= 2; }, 5));
+    const auto ms = (g_get_monotonic_time() - started) / 1000;
+    EXPECT_LT(ms, 400);
 }
 
 #ifndef _WIN32

@@ -59,7 +59,7 @@ void AreaClock::recordWork(GtkWidget* widget, std::chrono::steady_clock::duratio
     }
 }
 
-bool AreaClock::deferIfQuiet(GtkWidget* widget, const void* who, std::function<void()> wake) {
+bool AreaClock::deferIfQuiet(GtkWidget* widget, const void* who, std::function<bool()> wake) {
     if (AreaClock* clock = existing(gtk_widget_get_root(widget))) {
         return clock->defer(who, std::move(wake));
     }
@@ -112,7 +112,7 @@ void AreaClock::noteWork(std::chrono::steady_clock::duration took) {
     }
 }
 
-bool AreaClock::defer(const void* key, std::function<void()> wake) {
+bool AreaClock::defer(const void* key, std::function<bool()> wake) {
     const auto now = std::chrono::steady_clock::now();
     const bool quiet = now < quietUntil;
     if (!quiet && drawsNow == key) {
@@ -174,20 +174,25 @@ void AreaClock::nextTurn() {
     }
     recentWork = std::chrono::steady_clock::duration::zero();
     drawsNow = nullptr;
-    drewLast = !quietWaiters.empty() && !(drewLast && !entries.empty());
-    if (!drewLast) {
-        ensureFrameTick();
-        if (!quietWaiters.empty()) {
-            endTurnIn(LONGEST_TURN);
+    if (!drewLast || entries.empty()) {
+        // One which is gone or hidden by now does not use up a turn
+        while (!quietWaiters.empty()) {
+            const auto next = std::move(quietWaiters.front());
+            quietWaiters.erase(quietWaiters.begin());
+            if (next.second()) {
+                drewLast = true;
+                drawsNow = next.first;
+                stopFrameTick();
+                endTurnIn(LONGEST_TURN);
+                return;
+            }
         }
-        return;
     }
-    stopFrameTick();
-    const auto next = std::move(quietWaiters.front());
-    quietWaiters.erase(quietWaiters.begin());
-    drawsNow = next.first;
-    endTurnIn(LONGEST_TURN);
-    next.second();
+    drewLast = false;
+    ensureFrameTick();
+    if (!quietWaiters.empty()) {
+        endTurnIn(LONGEST_TURN);
+    }
 }
 
 void AreaClock::ensureFrameTick() {
