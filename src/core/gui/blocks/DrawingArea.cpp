@@ -13,7 +13,9 @@
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
 
-#include "AreaPaint.h"  // for PaintJob, paint, paintBeside
+#include "AreaClock.h"  // for AreaClock
+#include "AreaInput.h"  // for AreaInput
+#include "AreaPaint.h"  // for PaintJob, paint, paintBeside, paintOverlay
 #include "Colors.h"     // for namedColor
 
 namespace xoj::blocks {
@@ -59,6 +61,7 @@ class Area {
 public:
     Area(GtkWidget* widget, std::shared_ptr<AreaState> state): widget(widget), state(std::move(state)) {
         areas().push_back(this);
+        gtk_widget_add_css_class(widget, "blocks-drawing");
         AdwStyleManager* style = adw_style_manager_get_default();
         GtkSettings* settings = gtk_widget_get_settings(widget);
         listen(G_OBJECT(style), "notify::dark");
@@ -72,25 +75,45 @@ public:
         listen(G_OBJECT(settings), "notify::gtk-enable-animations");
         // Not listen(), which holds a reference: the widget would never go
         g_signal_connect_swapped(widget, "notify::scale-factor", G_CALLBACK(+[](Area* self) { self->poke(); }), this);
+        AreaInputHost inputHost;
+        inputHost.painter = [this]() { return this->state->painter; };
+        inputHost.look = [this]() { return lookNow(); };
+        inputHost.lastError = [this](AreaHandler h) -> std::string& {
+            return this->state->lastInputErrors[static_cast<size_t>(h)];
+        };
+        inputHost.setOverlay = [this](std::shared_ptr<const Drawing> next) { setOverlay(std::move(next)); };
+        inputHost.clearOverlay = [this]() { clearOverlay(); };
+        inputHost.redrawSerial = [this]() { return this->state->redrawSerial; };
+        inputHost.markHoverRedraw = [this]() { this->state->drawnForHover = true; };
+        inputHost.isDrawFailed = [this]() { return this->state->failed; };
+        inputHost.tickFailed = [this]() -> bool& { return this->state->tickFailed; };
+        input = std::make_unique<AreaInput>(widget, std::move(inputHost));
     }
 
     ~Area() {
+        input.reset();
         unwatch();
         for (const auto& [from, id]: signals) {
             g_signal_handler_disconnect(from.get(), id);
         }
         giveUpPainting();
         std::erase(areas(), this);
+        dropOverlayTexture();
         release();
     }
 
-    void update(const std::string& label, const AreaSize& newSize) {
+    void update(const std::string& label, const AreaSize& newSize, const std::string& newCursor) {
         this->label = label;
         if (newSize.height != size.height || newSize.aspect != size.aspect) {
             size = newSize;
             gtk_widget_set_vexpand(widget, !size.height && !size.aspect);
             gtk_widget_queue_resize(widget);
         }
+        if (newCursor != cursor) {
+            cursor = newCursor;
+            gtk_widget_set_cursor_from_name(widget, cursor.empty() ? nullptr : cursor.c_str());
+        }
+        input->sync();
         describe();
         poke();
     }
@@ -139,12 +162,21 @@ public:
         gtk_snapshot_push_clip(snapshot, &all);
         if (showsError()) {
             showError(snapshot, static_cast<int>(width));
-        } else if (texture) {
-            // Never scaled to another size: scaled text looks broken
-            const graphene_rect_t at =
-                    GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gdk_texture_get_width(texture.get()) / textureScale),
-                                       static_cast<float>(gdk_texture_get_height(texture.get()) / textureScale));
-            gtk_snapshot_append_texture(snapshot, texture.get(), &at);
+        } else {
+            if (texture) {
+                // Never scaled to another size: scaled text looks broken
+                const graphene_rect_t at = GRAPHENE_RECT_INIT(
+                        0, 0, static_cast<float>(gdk_texture_get_width(texture.get()) / textureScale),
+                        static_cast<float>(gdk_texture_get_height(texture.get()) / textureScale));
+                gtk_snapshot_append_texture(snapshot, texture.get(), &at);
+            }
+            if (overlayTexture) {
+                const graphene_rect_t at = GRAPHENE_RECT_INIT(
+                        static_cast<float>(overlayX), static_cast<float>(overlayY),
+                        static_cast<float>(gdk_texture_get_width(overlayTexture.get()) / overlayScale),
+                        static_cast<float>(gdk_texture_get_height(overlayTexture.get()) / overlayScale));
+                gtk_snapshot_append_texture(snapshot, overlayTexture.get(), &at);
+            }
         }
         gtk_snapshot_pop(snapshot);
     }
@@ -154,14 +186,21 @@ public:
         poke();
     }
     void unmapped() {
+        input->unmapped();
         unwatch();
         unseen();
     }
 
     GdkTexture* shownTexture() const { return showsError() ? nullptr : texture.get(); }
+    GdkTexture* shownOverlayTexture() const { return showsError() ? nullptr : overlayTexture.get(); }
+    void overlayOrigin(int& x, int& y) const {
+        x = overlayX;
+        y = overlayY;
+    }
+    AreaInput& inputHandler() { return *input; }
     std::string shownError() const { return showsError() ? state->error : std::string(); }
     bool isPainting() const { return painting != nullptr; }
-    size_t claimed() const { return claim ? claim->bytes : 0; }
+    size_t claimed() const { return (claim ? claim->bytes : 0) + (overlayClaim ? overlayClaim->bytes : 0); }
 
 private:
     bool showsError() const { return state->failed || state->noRoom; }
@@ -270,6 +309,16 @@ private:
                 }
             }
         }
+        // Before libadwaita 1.6 a hidden sidebar stays mapped, beside the window
+        if (GtkWidget* window = GTK_WIDGET(gtk_widget_get_root(widget))) {
+            graphene_rect_t bounds;
+            const graphene_rect_t inside = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gtk_widget_get_width(window)),
+                                                              static_cast<float>(gtk_widget_get_height(window)));
+            if (result == Sight::SEEN && gtk_widget_compute_bounds(widget, window, &bounds) &&
+                !graphene_rect_intersection(&bounds, &inside, nullptr)) {
+                return Sight::NONE;
+            }
+        }
         return result;
     }
 
@@ -323,7 +372,11 @@ private:
         if (before == Sight::SEEN && lastSight != Sight::SEEN && claim) {
             wakeWithoutRoom();
         }
+        input->setSeen(lastSight == Sight::SEEN);
         if (lastSight == Sight::NONE) {
+            if (before != Sight::NONE) {
+                input->outOfSight();
+            }
             unseen();
             return;
         }
@@ -337,11 +390,23 @@ private:
             dropTexture();
             gtk_widget_queue_draw(widget);
         }
+        if (overlayTexture && colorsOf(look) != overlayColors) {
+            clearOverlay();
+            gtk_widget_queue_draw(widget);
+        }
         if (painting) {
             return;  // What is wanted waits until the painting is over
         }
         // A failed drawing is not tried again for another size or theme: only when it is wanted
         if (state->wanted || (!state->failed && state->look != look)) {
+            if (AreaClock::deferIfQuiet(widget, this, [this, here = alive.token()]() {
+                    if (here) {
+                        poke();
+                    }
+                    return here && tick;
+                })) {
+                return;
+            }
             if (!draw(look)) {
                 return;
             }
@@ -351,6 +416,12 @@ private:
              look.height != paintedHeight)) {
             startPainting(look);
         }
+        if (!state->failed && overlay &&
+            (!overlayTexture || screenScale() != overlayScale || look.width != overlayAreaWidth ||
+             look.height != overlayAreaHeight)) {
+            paintOverlayNow();
+            gtk_widget_queue_draw(widget);
+        }
     }
 
     /// @return false if the area is gone
@@ -358,11 +429,20 @@ private:
         const auto painter = state->painter;
         const auto kept = state;
         const auto stillHere = alive.token();
+        const bool fromHover = std::exchange(kept->drawnForHover, false);
+        const auto t0 = std::chrono::steady_clock::now();
         std::optional<AreaDrawn> drawn = painter->draw(look);
+        const auto elapsed = std::chrono::steady_clock::now() - t0;
         if (!stillHere) {
             return false;
         }
+        if (drawn) {
+            AreaClock::recordWork(widget, elapsed);
+        }
         if (!drawn) {
+            if (fromHover) {
+                kept->drawnForHover = true;
+            }
             if (!waitingForFree) {  // once, however often it is looked at until then
                 waitingForFree = painter->whenFree(alive.bind([this]() {
                     waitingForFree = false;
@@ -395,6 +475,10 @@ private:
         }
         describe();
         gtk_widget_queue_draw(widget);
+        input->sync();
+        if (!kept->failed) {
+            input->afterDraw(fromHover);
+        }
         return true;
     }
 
@@ -403,6 +487,14 @@ private:
         if (problem != state->noted) {
             state->noted = problem;
             state->painter->note("drawing \"" + label + "\": " + problem);
+        }
+    }
+
+    /// Once: repeated hover or drag motions with an unpaintable overlay must not spam the log
+    void noteOverlayProblem(const std::string& problem) {
+        if (problem != state->notedOverlay) {
+            state->notedOverlay = problem;
+            state->painter->note("overlay of drawing \"" + label + "\": " + problem);
         }
     }
 
@@ -427,6 +519,7 @@ private:
         dropTexture();
         noteProblem(state->error);
         describe();
+        input->sync();
         gtk_widget_queue_draw(widget);
     }
 
@@ -449,8 +542,11 @@ private:
     void freeUnseen(const std::shared_ptr<std::atomic<size_t>>& total) {
         const Sight keep = sight() == Sight::SEEN ? Sight::SEEN : Sight::CLOSE_BY;
         for (Area* area: areas()) {
-            if (area != this && area->claim && area->claim->total == total && area->sight() < keep) {
+            const bool sameOwner = (area->claim && area->claim->total == total) ||
+                                   (area->overlayClaim && area->overlayClaim->total == total);
+            if (area != this && sameOwner && area->sight() < keep) {
                 area->dropTexture();
+                area->dropOverlayTexture();
             }
         }
     }
@@ -514,6 +610,7 @@ private:
         if (isCheap(*state->drawing) && state->lastPaint <= PAINT_AT_ONCE) {
             job->budget = PAINT_AT_ONCE;
             paint(*job);
+            AreaClock::recordWork(widget, job->took);
             if (job->pixels) {
                 claimFor(total, bytes);
                 show(*job, colors);
@@ -572,18 +669,23 @@ private:
         fail(FS(_F("Painting it takes longer than {1} seconds.") % seconds));
     }
 
-    void show(const PaintJob& job, const std::string& colors) {
-        cairo_surface_t* surface = cairo_surface_reference(job.pixels.get());
+    static xoj::util::GObjectSPtr<GdkTexture> textureFromSurface(cairo_surface_t* raw) {
+        cairo_surface_t* surface = cairo_surface_reference(raw);
         const int width = cairo_image_surface_get_width(surface);
         const int height = cairo_image_surface_get_height(surface);
         const int stride = cairo_image_surface_get_stride(surface);
         GBytes* bytes = g_bytes_new_with_free_func(
                 cairo_image_surface_get_data(surface), static_cast<gsize>(stride) * height,
                 +[](gpointer s) { cairo_surface_destroy(static_cast<cairo_surface_t*>(s)); }, surface);
-        texture = xoj::util::GObjectSPtr<GdkTexture>(
+        xoj::util::GObjectSPtr<GdkTexture> tex(
                 gdk_memory_texture_new(width, height, GDK_MEMORY_DEFAULT, bytes, static_cast<gsize>(stride)),
                 xoj::util::adopt);
         g_bytes_unref(bytes);
+        return tex;
+    }
+
+    void show(const PaintJob& job, const std::string& colors) {
+        texture = textureFromSurface(job.pixels.get());
         textureScale = job.scale;
         painted = job.drawing;
         paintedWidth = job.width;
@@ -603,6 +705,90 @@ private:
         gtk_widget_queue_draw(widget);
     }
 
+    void setOverlay(std::shared_ptr<const Drawing> next) {
+        overlay = std::move(next);
+        paintOverlayNow();
+        gtk_widget_queue_draw(widget);
+    }
+
+    void clearOverlay() {
+        if (overlay || overlayTexture) {
+            overlay.reset();
+            dropOverlayTexture();
+            gtk_widget_queue_draw(widget);
+        }
+    }
+
+    void dropOverlayTexture() {
+        overlayTexture.reset();
+        if (overlayClaim) {
+            overlayClaim.reset();
+            wakeWithoutRoom();
+        }
+    }
+
+    void paintOverlayNow() {
+        if (!overlay || !state->painter) {
+            dropOverlayTexture();
+            return;
+        }
+        const int width = gtk_widget_get_width(widget);
+        const int height = gtk_widget_get_height(widget);
+        const double scale = screenScale();
+        int bx = 0;
+        int by = 0;
+        int bw = 0;
+        int bh = 0;
+        if (!overlayBox(*overlay, width, height, scale, bx, by, bw, bh)) {
+            dropOverlayTexture();
+            return;
+        }
+        const auto bytes = static_cast<size_t>(std::ceil(bw * scale)) * static_cast<size_t>(std::ceil(bh * scale)) * 4;
+        const auto total = state->painter->textureBytes();
+        const size_t own = overlayClaim && overlayClaim->total == total ? overlayClaim->bytes : 0;
+        if (*total - own + bytes > maxTextureBytes) {
+            freeUnseen(total);
+        }
+        if (*total - own + bytes > maxTextureBytes) {
+            dropOverlayTexture();
+            noteOverlayProblem("not enough memory within the 64 MiB limit.");
+            return;
+        }
+        const OverlayPaint paintedOverlay = paintOverlay(*overlay, width, height, scale);
+        if (!paintedOverlay.pixels) {
+            dropOverlayTexture();
+            switch (paintedOverlay.status) {
+                case OverlayStatus::TOO_HEAVY:
+                    noteOverlayProblem("too complex for an overlay (no gradients, filled paths at most 100 steps, "
+                                       "pictures at most 1 megapixel, at most 3000 steps).");
+                    break;
+                case OverlayStatus::TOO_SLOW:
+                    noteOverlayProblem("painting took longer than 50 ms.");
+                    break;
+                case OverlayStatus::NO_MEMORY:
+                    noteOverlayProblem("not enough memory to paint it.");
+                    break;
+                case OverlayStatus::OK:
+                case OverlayStatus::EMPTY:
+                    break;
+            }
+            return;
+        }
+        overlayTexture = textureFromSurface(paintedOverlay.pixels.get());
+        overlayX = paintedOverlay.x;
+        overlayY = paintedOverlay.y;
+        overlayAreaWidth = width;
+        overlayAreaHeight = height;
+        overlayScale = scale;
+        overlayColors = colorsOf(lookNow());
+        const size_t before = overlayClaim ? overlayClaim->bytes : 0;
+        overlayClaim.reset();
+        overlayClaim = std::make_unique<Claim>(total, bytes);
+        if (bytes < before) {
+            wakeWithoutRoom();
+        }
+    }
+
     void giveUpPainting() {
         if (painting) {
             painting->cancelled = true;
@@ -617,13 +803,14 @@ private:
     }
 
     void unseen() {
-        if (texture && !forget) {
+        if ((texture || overlayTexture) && !forget) {
             forget = g_timeout_add(
                     static_cast<guint>(keepUnseen.count()),
                     +[](gpointer d) -> gboolean {
                         auto* self = static_cast<Area*>(d);
                         self->forget.consume();
                         self->dropTexture();
+                        self->dropOverlayTexture();
                         return G_SOURCE_REMOVE;
                     },
                     this);
@@ -675,6 +862,7 @@ private:
     const std::shared_ptr<AreaState> state;
     std::string label;
     AreaSize size;
+    std::string cursor;
 
     xoj::util::GObjectSPtr<GdkTexture> texture;
     double textureScale = 0;
@@ -683,6 +871,17 @@ private:
     int paintedHeight = 0;
     std::unique_ptr<Claim> claim;
     std::shared_ptr<PaintJob> painting;  ///< Set while a thread paints, also after it was given up
+
+    std::shared_ptr<const Drawing> overlay;
+    xoj::util::GObjectSPtr<GdkTexture> overlayTexture;
+    int overlayX = 0;
+    int overlayY = 0;
+    int overlayAreaWidth = 0;
+    int overlayAreaHeight = 0;
+    double overlayScale = 0;
+    std::string overlayColors;
+    std::unique_ptr<Claim> overlayClaim;
+    std::unique_ptr<AreaInput> input;
 
     xoj::util::GSourceURef retry;
     xoj::util::GSourceURef giveUp;
@@ -755,14 +954,24 @@ GtkWidget* newDrawingArea(std::shared_ptr<AreaState> state) {
     return widget;
 }
 
-void updateDrawingArea(GtkWidget* area, const std::string& label, const AreaSize& size) {
-    areaOf(area)->update(label, size);
+void updateDrawingArea(GtkWidget* area, const std::string& label, const AreaSize& size, const std::string& cursor) {
+    areaOf(area)->update(label, size, cursor);
 }
 
 void pokeDrawingArea(GtkWidget* area) { areaOf(area)->poke(); }
 
 namespace test {
 GdkTexture* areaTexture(GtkWidget* area) { return areaOf(area)->shownTexture(); }
+GdkTexture* areaOverlayTexture(GtkWidget* area) { return areaOf(area)->shownOverlayTexture(); }
+void areaOverlayOrigin(GtkWidget* area, int& x, int& y) { areaOf(area)->overlayOrigin(x, y); }
+void areaPinchBegin(GtkWidget* area, double cx, double cy) { areaOf(area)->inputHandler().simulatePinchBegin(cx, cy); }
+void areaPinchChange(GtkWidget* area, double scale, double cx, double cy) {
+    areaOf(area)->inputHandler().simulatePinchChange(scale, cx, cy);
+}
+void areaPinchEnd(GtkWidget* area) { areaOf(area)->inputHandler().simulatePinchEnd(); }
+bool areaWheel(GtkWidget* area, double dy, bool ctrl, double x, double y) {
+    return areaOf(area)->inputHandler().simulateWheel(dy, ctrl, x, y);
+}
 std::string areaError(GtkWidget* area) { return areaOf(area)->shownError(); }
 bool areaIsPainting(GtkWidget* area) { return areaOf(area)->isPainting(); }
 size_t countAreas() { return areas().size(); }

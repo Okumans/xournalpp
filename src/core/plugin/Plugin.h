@@ -48,8 +48,8 @@
 #include "ScriptCollector.h"  // for ScriptCollector
 #include "ScriptJob.h"        // for ScriptJob
 #include "ScriptMemory.h"     // for ScriptMemory
-#include "ScriptProcess.h"  // for ScriptProcess
-#include "filesystem.h"     // for path
+#include "ScriptProcess.h"    // for ScriptProcess
+#include "filesystem.h"       // for path
 
 extern "C" {
 #include <lua.h>  // for lua_State, lua_close
@@ -483,6 +483,8 @@ public:
     const std::shared_ptr<std::atomic<size_t>>& getTextureBytes() const { return textureBytes; }
     /// Whether a function which nobody asked for can be called now: no job, gesture or other call of the script
     bool isFreeForCallbacks() const;
+    /// Whether this plugin is still enabled and able to run callbacks once busy work ends
+    bool isAliveForCallbacks() const;
     /**
      * Calls `fn` when the job of the plugin has ended or the application is not blocked any more.
      * @return false if neither is what keeps the plugin from being called
@@ -560,9 +562,9 @@ private:
     std::unique_ptr<xoj::plugin::DocumentWindow> documentWindow;
     std::unique_ptr<xoj::plugin::ScriptDocument> document;    ///< The one in the window
     std::unique_ptr<xoj::plugin::ScriptDocuments> documents;  ///< It, and those of a job
-    ScriptClock clock;               ///< Before `lua`, which uses it until it is closed
-    xoj::plugin::ScriptMemory memory;  ///< Also before `lua`
-    int drawingCalls = 0;              ///< See isDrawing()
+    ScriptClock clock;                                        ///< Before `lua`, which uses it until it is closed
+    xoj::plugin::ScriptMemory memory;                         ///< Also before `lua`
+    int drawingCalls = 0;                                     ///< See isDrawing()
     std::optional<XojFont> drawingFont;
     const std::shared_ptr<std::atomic<size_t>> textureBytes = std::make_shared<std::atomic<size_t>>(0);
     std::shared_ptr<lua_State> lua;  ///< Lua engine. Nobody else keeps it
@@ -614,10 +616,10 @@ private:
     std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> dialogs;
     PluginHost* host = nullptr;
     size_t rank = 0;
-    std::string id;        ///< See getId()
-    bool started = false;  ///< See isStarted()
-    bool loading = false;  ///< The main file runs
-    bool closing = false;  ///< Nothing can be added any more
+    std::string id;          ///< See getId()
+    bool started = false;    ///< See isStarted()
+    bool loading = false;    ///< The main file runs
+    bool closing = false;    ///< Nothing can be added any more
     bool unloading = false;  ///< No job can be started any more
     bool stoppedBackgroundWork = false;
     bool readOnly = false;  ///< See isReadOnly()

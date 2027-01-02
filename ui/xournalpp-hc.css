@@ -40,8 +40,12 @@ flowbox.pdf-picker-grid > flowboxchild:focus-visible,
 list.layers-list > row.layer-row:focus-visible,
 .layer-background-row:focus-visible,
 .sidebar-action-bar button:focus-visible,
-.sidebar-resize-handle:focus-visible {
+.sidebar-resize-handle:focus-visible,
+.blocks-drawing:focus-visible {
 	outline: 2px solid @window_fg_color;
+}
+.blocks-drawing:focus-visible {
+	outline-offset: -2px;
 }
 
 .sidebar-resize-handle > .grip {

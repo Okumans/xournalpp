@@ -912,6 +912,7 @@ textview.blocks-prose, textview.blocks-prose text { background: none; }
 .blocks-messages { margin: -4px 0 -4px -4px; padding: 4px; }
 .blocks-messages:dir(rtl) { margin: -4px -4px -4px 0; }
 .blocks-messages messages:focus-visible { outline: 2px solid alpha(@accent_color, 0.65); outline-offset: 1px; }
+.blocks-drawing:focus-visible { outline: 2px solid alpha(@accent_color, 0.65); outline-offset: -2px; }
 .blocks-messages undershoot, .blocks-messages overshoot { background: none; box-shadow: none; }
 .blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging),
 .blocks-scroller > scrollbar.vertical.overlay-indicator:not(.hovering):not(.dragging) trough {

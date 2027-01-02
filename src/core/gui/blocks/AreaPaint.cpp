@@ -1,7 +1,7 @@
 #include "AreaPaint.h"
 
-#include <algorithm>           // for find, count
-#include <cmath>               // for ceil
+#include <algorithm>           // for find, count, max, min
+#include <cmath>               // for ceil, floor
 #include <condition_variable>  // for condition_variable
 #include <deque>               // for deque
 #include <mutex>               // for mutex, lock_guard
@@ -126,6 +126,74 @@ void paint(PaintJob& job) {
     if (finished) {
         job.pixels = std::move(surface);
     }
+}
+
+bool overlayBox(const Drawing& drawing, int areaWidth, int areaHeight, double scale, int& x, int& y, int& w, int& h) {
+    const Range box = drawing.repaintBounds(scale);
+    if (!box.isValid() || areaWidth <= 0 || areaHeight <= 0 || scale <= 0) {
+        return false;
+    }
+    const int x1 = std::max(0, static_cast<int>(std::floor(box.minX)));
+    const int y1 = std::max(0, static_cast<int>(std::floor(box.minY)));
+    const int x2 = std::min(areaWidth, static_cast<int>(std::ceil(box.maxX)));
+    const int y2 = std::min(areaHeight, static_cast<int>(std::ceil(box.maxY)));
+    if (x2 <= x1 || y2 <= y1) {
+        return false;
+    }
+    x = x1;
+    y = y1;
+    w = x2 - x1;
+    h = y2 - y1;
+    return true;
+}
+
+OverlayPaint paintOverlay(const Drawing& drawing, int areaWidth, int areaHeight, double scale) {
+    OverlayPaint out;
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    if (!overlayBox(drawing, areaWidth, areaHeight, scale, x, y, w, h)) {
+        out.status = OverlayStatus::EMPTY;
+        return out;
+    }
+    // Overlays paint in the main thread: refuse drawings that cannot be painted cheaply at once
+    if (!isCheap(drawing)) {
+        out.status = OverlayStatus::TOO_HEAVY;
+        return out;
+    }
+    const int pw = static_cast<int>(std::ceil(w * scale));
+    const int ph = static_cast<int>(std::ceil(h * scale));
+    xoj::util::CairoSurfaceSPtr surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph), xoj::util::adopt);
+    if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS) {
+        out.status = OverlayStatus::NO_MEMORY;
+        return out;
+    }
+    cairo_surface_set_device_scale(surface.get(), scale, scale);
+    {
+        xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+        cairo_translate(cr.get(), -x, -y);
+        if (weight(drawing) > STEPS_FINE) {
+            cairo_set_antialias(cr.get(), CAIRO_ANTIALIAS_FAST);
+            cairo_set_tolerance(cr.get(), 0.25);
+        }
+        const auto started = std::chrono::steady_clock::now();
+        constexpr auto OVERLAY_BUDGET = std::chrono::milliseconds(50);
+        const auto goOn = [&]() { return std::chrono::steady_clock::now() - started < OVERLAY_BUDGET; };
+        if (!xoj::view::drawDrawing(drawing, xoj::view::Context::createDefault(cr.get(), CAIRO_OPERATOR_OVER, 1),
+                                    goOn)) {
+            out.status = OverlayStatus::TOO_SLOW;
+            return out;
+        }
+    }
+    cairo_surface_flush(surface.get());
+    out.pixels = std::move(surface);
+    out.status = OverlayStatus::OK;
+    out.x = x;
+    out.y = y;
+    out.width = w;
+    out.height = h;
+    return out;
 }
 
 bool isCheap(const Drawing& drawing) {

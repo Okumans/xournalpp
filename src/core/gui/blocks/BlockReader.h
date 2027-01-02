@@ -20,8 +20,8 @@
 
 #include "AreaPainter.h"  // for AreaPainter
 #include "Block.h"        // for Block, Blocks, Action
-#include "Containers.h"  // for ListSpec
-#include "Picture.h"     // for Picture
+#include "Containers.h"   // for ListSpec
+#include "Picture.h"      // for Picture
 
 namespace xoj::blocks {
 
@@ -57,8 +57,8 @@ public:
     /// A number, also one which is not finite. A source which has no numbers or pictures leaves these
     virtual std::optional<double> takeNumber(std::string_view) { return std::nullopt; }
     virtual std::optional<Picture> takeImage(std::string_view) { return std::nullopt; }
-    /// Who draws an area, from the function of this name. A source which runs no code leaves this
-    virtual std::shared_ptr<const AreaPainter> takePainter(std::string_view) { return nullptr; }
+    /// Who draws an area and handles its input. A source which runs no code leaves this
+    virtual std::shared_ptr<const AreaPainter> takePainter() { return nullptr; }
 
     // What fields need. A source which has no fields leaves these
     /// All options which are left and are data, for the fields of a form, which read their own

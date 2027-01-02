@@ -311,4 +311,120 @@ TEST(AreaPaint, everyNamedColorCanBeSeenOnThePanel) {
     }
 }
 
+TEST(AreaPaint, overlayPaintsOnlyClippedBox) {
+    const auto drawing = made({box(30, 40, 10, 12)});
+    const auto painted = xoj::blocks::paintOverlay(*drawing, 200, 150, 2.0);
+    ASSERT_TRUE(painted.pixels);
+    EXPECT_GE(painted.x, 28);
+    EXPECT_LE(painted.x, 30);
+    EXPECT_GE(painted.y, 38);
+    EXPECT_LE(painted.y, 40);
+    EXPECT_LE(painted.width, 16);
+    EXPECT_LE(painted.height, 18);
+    EXPECT_EQ(cairo_image_surface_get_width(painted.pixels.get()), painted.width * 2);
+    EXPECT_EQ(cairo_image_surface_get_height(painted.pixels.get()), painted.height * 2);
+    // An item completely outside the area produces no surface
+    const auto outside = made({box(300, 300, 10, 10)});
+    EXPECT_FALSE(xoj::blocks::paintOverlay(*outside, 200, 150, 1.0).pixels);
+}
+
+TEST(AreaPaint, overlayRefusesHeavyDrawingsQuickly) {
+    const auto zig = [](size_t n) {
+        std::vector<PathStep> steps;
+        steps.reserve(n);
+        for (size_t i = 0; i < n; ++i) {
+            const double x = static_cast<double>((i * 7919) % 480);
+            const double y = static_cast<double>((i * 104729) % 2000);
+            steps.push_back(i == 0 ? PathStep::move(x, y) : PathStep::line(x, y));
+        }
+        return steps;
+    };
+    DrawingItem filled;
+    filled.type = DrawingItem::Type::Path;
+    filled.path = zig(3990);
+    filled.fill = Color(0xff0000U);
+    filled.fill->alpha = 255;
+
+    DrawingItem both = filled;
+    both.stroke = Color(0x0000ffU);
+    both.stroke->alpha = 255;
+    both.width = 3;
+
+    DrawingItem line;
+    line.type = DrawingItem::Type::Path;
+    line.path = zig(3990);
+    line.stroke = Color(0x0000ffU);
+    line.stroke->alpha = 255;
+    line.width = 3;
+
+    DrawingItem cross;
+    cross.type = DrawingItem::Type::Path;
+    cross.path = {PathStep::move(0, 50), PathStep::line(480, 50)};
+    cross.stroke = Color(0xff0000U);
+    cross.stroke->alpha = 255;
+
+    std::vector<DrawingItem> gradients;
+    for (int i = 0; i < 40; ++i) {
+        DrawingItem g = box(0, 0, 480, 2000);
+        g.fill.reset();
+        Color c1(0xff0000U);
+        c1.alpha = 128;
+        Color c2(0x0000ffU);
+        c2.alpha = 25;
+        g.gradient =
+                std::make_shared<DrawingGradient>(DrawingGradient{true, {200, 900}, {0, 0}, 1000, {{0, c1}, {1, c2}}});
+        gradients.push_back(std::move(g));
+    }
+
+    auto measure = [&](const std::shared_ptr<const Drawing>& d) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto out = xoj::blocks::paintOverlay(*d, 480, 2000, 2.0);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
+        return std::pair{ms, out};
+    };
+
+    const auto [crossMs, crossOut] = measure(made({cross}));
+    EXPECT_TRUE(crossOut.pixels);
+    EXPECT_EQ(crossOut.status, xoj::blocks::OverlayStatus::OK);
+    EXPECT_LT(crossMs.count(), 25);
+
+    // 4000x4000 picture
+    xoj::util::CairoSurfaceSPtr bigSurf(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 4000, 4000), xoj::util::adopt);
+    auto bigBytes = std::make_shared<std::string>();
+    cairo_surface_write_to_png_stream(
+            bigSurf.get(),
+            [](void* out, const unsigned char* data, unsigned int length) {
+                static_cast<std::string*>(out)->append(reinterpret_cast<const char*>(data), length);
+                return CAIRO_STATUS_SUCCESS;
+            },
+            bigBytes.get());
+    DrawingItem picture;
+    picture.type = DrawingItem::Type::Image;
+    picture.image = std::move(bigBytes);
+    picture.box = {0, 0, 480, 2000};
+
+    const auto [picMs, picOut] = measure(made({picture}));
+    const auto [lineMs, lineOut] = measure(made({line}));
+    const auto [fillMs, fillOut] = measure(made({filled}));
+    const auto [bothMs, bothOut] = measure(made({both}));
+    const auto [gradMs, gradOut] = measure(made(gradients));
+
+    // Heavy overlays must not block the main thread: refused immediately without painting
+    EXPECT_FALSE(picOut.pixels);
+    EXPECT_EQ(picOut.status, xoj::blocks::OverlayStatus::TOO_HEAVY);
+    EXPECT_LT(picMs.count(), 20);
+    EXPECT_FALSE(fillOut.pixels);
+    EXPECT_EQ(fillOut.status, xoj::blocks::OverlayStatus::TOO_HEAVY);
+    EXPECT_LT(fillMs.count(), 20);
+    EXPECT_FALSE(bothOut.pixels);
+    EXPECT_EQ(bothOut.status, xoj::blocks::OverlayStatus::TOO_HEAVY);
+    EXPECT_LT(bothMs.count(), 20);
+    EXPECT_FALSE(lineOut.pixels);
+    EXPECT_EQ(lineOut.status, xoj::blocks::OverlayStatus::TOO_HEAVY);
+    EXPECT_LT(lineMs.count(), 20);
+    EXPECT_FALSE(gradOut.pixels);
+    EXPECT_EQ(gradOut.status, xoj::blocks::OverlayStatus::TOO_HEAVY);
+    EXPECT_LT(gradMs.count(), 20);
+}
+
 }  // namespace

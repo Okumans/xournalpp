@@ -199,7 +199,8 @@ void BlockView::addKeys() {
 bool BlockView::keyPressed(guint key) {
     // Only what presses or turns something is stopped here: a list asks for itself, and text takes repeats
     GtkWidget* focus = focusOf(root.get());
-    return (GTK_IS_BUTTON(focus) || GTK_IS_SWITCH(focus)) && xoj::gui::HeldKeys::isRepeat(root.get(), key);
+    return (GTK_IS_BUTTON(focus) || GTK_IS_SWITCH(focus)) && xoj::gui::HeldKeys::isPress(key) &&
+           xoj::gui::HeldKeys::isRepeat(root.get(), key);
 }
 
 void BlockView::activate(const std::string& key) {

@@ -1,5 +1,6 @@
 #include "HeldKeys.h"
 
+#include <algorithm>      // for find_if
 #include <unordered_map>  // for unordered_map
 
 namespace xoj::gui {
@@ -33,9 +34,14 @@ void listenTo(GtkRoot* window) {
     g_signal_connect(keys, "key-pressed",
                      G_CALLBACK(+[](GtkEventControllerKey* keys, guint key, guint code, GdkModifierType, gpointer) {
                          if (Held* held = heldIn(GTK_ROOT(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys))));
-                             held && (HeldKeys::isPress(key) || g_unichar_isgraph(gdk_keyval_to_unicode(key)))) {
-                             if (const auto [at, isNew] = held->try_emplace(key, Key{false, code}); !isNew) {
-                                 at->second.repeated = true;
+                             held && key != 0) {
+                             const auto existing = std::find_if(held->begin(), held->end(), [&](const auto& down) {
+                                 return down.first == key || (code != 0 && down.second.code == code);
+                             });
+                             if (existing != held->end()) {
+                                 existing->second.repeated = true;
+                             } else {
+                                 held->emplace(key, Key{false, code});
                              }
                          }
                          return gboolean(false);
@@ -91,10 +97,15 @@ void HeldKeys::watch(GtkWidget* widget) {
                      nullptr);
 }
 
-bool HeldKeys::isRepeat(GtkWidget* widget, guint key) {
+bool HeldKeys::isRepeat(GtkWidget* widget, guint key, guint code) {
     const Held* held = heldIn(gtk_widget_get_root(widget));
-    const auto at = held ? held->find(key) : Held::const_iterator();
-    return held && at != held->end() && at->second.repeated;
+    if (!held) {
+        return false;
+    }
+    const auto at = std::find_if(held->begin(), held->end(), [&](const auto& down) {
+        return down.first == key || (code != 0 && down.second.code == code);
+    });
+    return at != held->end() && at->second.repeated;
 }
 
 }  // namespace xoj::gui

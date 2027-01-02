@@ -52,6 +52,23 @@ struct PaintJob {
 /// Paints in this thread, up to `budget` or until it is cancelled
 void paint(PaintJob& job);
 
+/// Outcome of painting an overlay in the main thread
+enum class OverlayStatus : uint8_t { OK, EMPTY, TOO_HEAVY, TOO_SLOW, NO_MEMORY };
+
+/// The pixels of the layer over a drawing: only the box of its items clipped to the area
+struct OverlayPaint {
+    xoj::util::CairoSurfaceSPtr pixels;
+    OverlayStatus status = OverlayStatus::EMPTY;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+/// Bounding box of `drawing` clipped to [0, areaWidth] x [0, areaHeight] in logical pixels; false if empty
+bool overlayBox(const Drawing& drawing, int areaWidth, int areaHeight, double scale, int& x, int& y, int& w, int& h);
+/// Paints only the clipped box of `drawing` into a surface for the overlay texture
+OverlayPaint paintOverlay(const Drawing& drawing, int areaWidth, int areaHeight, double scale);
+
 /// Whether painting it is cheap enough to be tried in the main thread
 bool isCheap(const Drawing& drawing);
 

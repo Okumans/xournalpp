@@ -101,7 +101,7 @@ bool ButtonKeys::keyPressed(guint key, guint keycode, GdkModifierType state) {
     GtkRoot* window = gtk_widget_get_root(area);
     GtkWidget* focus = window ? gtk_root_get_focus(window) : nullptr;
     if (!focus || !gtk_widget_get_mapped(area) || !gtk_widget_is_ancestor(focus, area) || GTK_IS_EDITABLE(focus) ||
-        GTK_IS_TEXT_VIEW(focus) || (state & MODIFIERS)) {
+        GTK_IS_TEXT_VIEW(focus) || gtk_widget_has_css_class(focus, "blocks-drawing") || (state & MODIFIERS)) {
         return false;
     }
     guint wanted = shortcutOf(key);
@@ -119,7 +119,7 @@ bool ButtonKeys::keyPressed(guint key, guint keycode, GdkModifierType state) {
     if (block.empty()) {
         return false;
     }
-    if (!xoj::gui::HeldKeys::isRepeat(area, key)) {
+    if (!xoj::gui::HeldKeys::isRepeat(area, key, keycode)) {
         press(block);
     }
     return true;

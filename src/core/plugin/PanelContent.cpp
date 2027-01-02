@@ -257,9 +257,20 @@ public:
         return value;
     }
 
-    std::shared_ptr<const xoj::blocks::AreaPainter> takePainter(std::string_view name) override {
-        auto function = takeFunction(name);
-        return function ? std::make_shared<xoj::plugin::ScriptPainter>(plugin, owner, std::move(function)) : nullptr;
+    std::shared_ptr<const xoj::blocks::AreaPainter> takePainter() override {
+        xoj::plugin::AreaFunctions functions;
+        functions.draw = takeFunction("draw");
+        functions.press = takeFunction("press");
+        functions.move = takeFunction("move");
+        functions.release = takeFunction("release");
+        functions.cancel = takeFunction("cancel");
+        functions.hover = takeFunction("hover");
+        functions.zoom = takeFunction("zoom");
+        functions.key = takeFunction("key");
+        functions.keyUp = takeFunction("keyUp");
+        functions.tick = takeFunction("tick");
+        return functions.draw ? std::make_shared<xoj::plugin::ScriptPainter>(plugin, owner, std::move(functions)) :
+                                nullptr;
     }
 
     std::optional<bool> takeBool(std::string_view name) override {

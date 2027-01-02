@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>     // for array
 #include <chrono>    // for milliseconds
 #include <memory>    // for shared_ptr
 #include <optional>  // for optional
@@ -42,19 +43,27 @@ public:
     std::chrono::milliseconds lastPaint{0};
     /// Its plugin has too many pixels. It is painted as soon as some are let go
     bool noRoom = false;
-    std::string noted;  ///< The problem which was last written to the log
+    std::string noted;         ///< The problem which was last written to the log
+    std::string notedOverlay;  ///< The overlay problem which was last written to the log
+    /// Input callback error remembered per handler, shown once until that handler succeeds
+    std::array<std::string, static_cast<size_t>(AreaHandler::TICK) + 1> lastInputErrors;
     bool notedNoWords = false;
     bool notedSlow = false;
+    uint64_t redrawSerial = 0;
+    bool drawnForHover = false;  ///< True if hover itself asked for the pending draw
+    bool tickFailed = false;     ///< Tick failed once: stays off until setContent replaces the block
 
     bool redraw() override {
         wanted = true;
+        drawnForHover = false;
+        ++redrawSerial;
         return true;
     }
 };
 
 GtkWidget* newDrawingArea(std::shared_ptr<AreaState> state);
-/// The block says something new: its label, its size, or the state is wanted
-void updateDrawingArea(GtkWidget* area, const std::string& label, const AreaSize& size);
+/// The block says something new: its label, size, cursor, or the state is wanted
+void updateDrawingArea(GtkWidget* area, const std::string& label, const AreaSize& size, const std::string& cursor = {});
 /// Looks before the next frame whether something is to be drawn or painted
 void pokeDrawingArea(GtkWidget* area);
 
@@ -62,6 +71,15 @@ void pokeDrawingArea(GtkWidget* area);
 namespace test {
 /// The pixels which the area shows, or nullptr
 GdkTexture* areaTexture(GtkWidget* area);
+/// The pixels of the layer painted over the drawing, or nullptr
+GdkTexture* areaOverlayTexture(GtkWidget* area);
+/// Origin of the overlay texture in logical pixels of the area
+void areaOverlayOrigin(GtkWidget* area, int& x, int& y);
+/// Simulated pinch and wheel gestures (when no touchscreen/XTest hardware is available)
+void areaPinchBegin(GtkWidget* area, double cx, double cy);
+void areaPinchChange(GtkWidget* area, double scale, double cx, double cy);
+void areaPinchEnd(GtkWidget* area);
+bool areaWheel(GtkWidget* area, double dy, bool ctrl, double x, double y);
 /// The message shown in place of the drawing, or empty
 std::string areaError(GtkWidget* area);
 bool areaIsPainting(GtkWidget* area);

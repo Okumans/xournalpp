@@ -111,7 +111,7 @@ show()
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
 | `messages` | `id` (needed), `label`, `items`, `empty`: the view of a chat, see "Messages" below. Not in a row |
 | `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
-| `drawing` | `id`, `label`, `draw` (needed); `height` or `aspect`: an area which the plugin draws, see "Drawings" |
+| `drawing` | `id`, `label`, `draw` (needed); `height` or `aspect`, `cursor`, `press`, `move`, `release`, `cancel`, `hover`, `zoom`, `key`, `keyUp`, `tick`: an area which the plugin draws, see "Drawings" |
 
 An option or a name which does not exist is an error which names the place, such as
 `block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
@@ -448,12 +448,87 @@ end
 panel:setContent{ { kind = "drawing", id = "chart", label = "Pages per day", aspect = 1.6, draw = draw } }
 ```
 
-**Size.** As wide as the panel. `height` (20 to 2000) or `aspect` (width divided by height, 0.1 to 10) says how high;
-without either it takes the room which is left.
+**Size and cursor.** As wide as the panel. `height` (20 to 2000) or `aspect` (width divided by height, 0.1 to 10) says
+how high; without either it takes the room which is left. `cursor` is `"arrow"` (without it), `"crosshair"`,
+`"pointer"`, `"text"`, `"move"` or `"none"`.
 
 **`draw(a)`** returns the items and, as a second value, words which say what is to be seen: a screen reader says them
 after `label`. `a` has `width`, `height`, `font` (`{name, size}`, that of the panel), `dark`, `highContrast` and
 `reducedMotion`. A `text` without a font, and `xoj.textSize` without one, use that font.
+
+**Pointer, pen, touch and zoom.** An area may take `press(e, g)`, `move(e, g)`, `release(e, g)`, `cancel(g)`,
+`hover(e)` and `zoom(e)`. `move`, `release` and `cancel` need `press`.
+
+```lua
+local xoj = require("xoj")
+local panel = xoj.panels.add{ id = "slider", label = "Slider", icon = "view-list-symbolic" }
+local value = 0.5
+local function pick(e) value = math.max(0, math.min(1, (e.x - 10) / math.max(1, e.width - 20))) panel:redraw("s") end
+local function draw(a)
+  local x = 10 + value * math.max(1, a.width - 20)
+  return {
+    { kind = "path", points = { 10, a.height / 2, a.width - 10, a.height / 2 }, color = "line", lineWidth = 4 },
+    { kind = "path", points = { 10, a.height / 2, x, a.height / 2 }, color = "accent", lineWidth = 4 },
+    { kind = "shape", shape = "ellipse", x = x - 8, y = a.height / 2 - 8, width = 16, height = 16, fill = "accent" },
+  }, ("Value: %d%%"):format(math.floor(value * 100 + 0.5))
+end
+panel:setContent{ { kind = "drawing", id = "s", label = "Level", height = 36, cursor = "pointer",
+                    draw = draw, press = pick, move = pick } }
+```
+
+- `press`, `move`, `release`: a drag with the primary button, a pen tip, an eraser or one finger (without `press`, one
+  finger scrolls the panel). `press` is ignored while a job of the plugin runs or while the page is in use. `e` has `x`,
+  `y` (which may go outside the area while dragging), `width`, `height`, `start = { x, y }`, `force` (0 to 1, or 1 where
+  the device has none), `clicks` (2 on the second press of a double click), `device` (`"mouse"`, `"pen"`, `"eraser"`,
+  `"touch"`), `shift`, `control` and `alt`. `g` is a fresh table per drag and stays on the area when `setContent` keeps
+  its `id`.
+- `cancel(g)`: called instead of `release` on Escape, a right click, a second finger, when the block is removed, when
+  the window loses the keyboard or the pointer, or when the app is blocked.
+- `hover(e)`: called when the pointer moves over the area with no button pressed (not for a finger, and not while a
+  button is still down after Escape or a right click). `e` has `x`, `y`, `width`, `height`, `device`, `shift`, `control`
+  and `alt`. After a new drawing or `release`, `hover` runs once more at the pointer's place unless `hover` itself asked
+  for that drawing.
+- `zoom(e)`: Ctrl with the wheel, or a pinch on a touchpad or touchscreen. `e` has `x`, `y` (the pointer or the middle
+  of the pinch), `width`, `height`, `factor` (since the last call), `dx` and `dy` (how the fingers moved together). The
+  plain wheel and two-finger scroll always scroll the panel; Ctrl with the wheel over an area without `zoom` goes to the
+  panel as well.
+- **Layer over the drawing.** What `press`, `move` and `hover` return is painted over the drawing in the main thread
+  without calling `draw` again: a list of items (with color names), `nil` to keep what is there, or `false` or `{}` to
+  remove it. It is removed automatically on `press`, `release`, `cancel` and when the pointer leaves. Because it is
+  painted in the main thread, it must be cheap: no gradients, filled paths of at most 100 steps, pictures totaling at
+  most 1 megapixel, at most 3000 items and steps in total, at most 50 ms to paint, and room within the plugin's 64 MiB
+  texture limit. More than 1000 items are an error. An overlay which is too complex, takes more than 50 ms, or has no
+  room in the 64 MiB is left out and noted once in the log.
+- `move`, `hover` and `zoom` run at most once per frame; no point is lost at `press` or `release`. `release` and `key`
+  may edit the document, open dialogs, move focus (`panel:focus`) and change the panel; `press`, `move`, `hover`,
+  `zoom`, `cancel`, `keyUp` and `tick` may call the panel (`redraw`, `setContent`, `setValue`) but not change the
+  document, remove the panel or call `panel:focus`. Each has 50 ms. Errors are shown after the pointer is up and
+  remembered per handler (shown once until that handler succeeds). A `press` or `move` which fails gets no further
+  `move`, no `release` and no `cancel`.
+
+**Keys and focus.** An area with `key(e)` can take the keyboard by clicking it, by `Tab`, or by `panel:focus(id)`, and
+shows a focus ring.
+- Never taken by the area: `Tab` and `Shift+Tab` (move focus), `Escape` (cancels an active drag first, else returns the
+  keyboard to the page), and any key with `Ctrl`, `Alt` or `Super`. Everything else goes to the focused area before
+  button shortcuts and single-key commands of the app.
+- `e` has `key` (character or key name as in `canvasKey`, such as `"a"`, `"7"`, `"plus"`, `"Left"`, `"space"`,
+  `"Return"`, `"F5"`; lowercase letters with `e.shift`; Latin letters by physical key on non-Latin layouts), `shift`,
+  `repeated`, `width` and `height`.
+- `keyUp(e)` has the same fields (with `repeated = false`) and runs once for every key whose `key` ran, also when the
+  area or window loses the keyboard, the block is removed or the app is blocked. A key already held before the area got
+  the keyboard does not arrive as `repeated`. A key pressed while a job of the plugin runs or while the page is in use
+  is ignored. Keys share one ordered queue with pointer events.
+
+**Clock (`tick`).** `tick(seconds, a)` runs before each frame while the area is in sight, with `seconds` since the last
+frame (at most `0.1`, so a game does not jump after a break) and `a = { width, height }`. Call `panel:redraw(id)` when
+something changed, and leave `tick` out in `setContent` to stop it. `tick` stops automatically while the area is out of
+sight, the window is hidden, a pen writes on the page, or the app is blocked. All areas in a window share a third of the
+time, for `draw`, `tick`, `move`, `hover` and `zoom`: after work taking more than 6 ms, areas pause for twice that
+duration and take turns in order. `press`, `release`, `cancel`, `key` and `keyUp` neither wait for that nor count. A
+`tick` which fails stays off until the next `setContent`; a failing `draw` stops `tick` as well. Each call has 50 ms.
+
+See [drawing.md](drawing.md#examples-of-a-drawing-area) for complete examples (a graph plotter, a color wheel and a
+game).
 
 **When it is called.** Before the area is shown, after `panel:redraw(id)` or `setContent`, and when its size, the theme,
 the accent color or the text size change. Never for an area which is far out of sight or in a minimized window, and at

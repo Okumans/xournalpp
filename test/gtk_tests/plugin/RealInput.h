@@ -83,12 +83,15 @@ public:
         setTracked(focusedWindow, GTK_WIDGET(window));
     }
     void moveTo(GtkWidget* widget) {
+        moveTo(widget, static_cast<double>(gtk_widget_get_width(widget)) / 2,
+               static_cast<double>(gtk_widget_get_height(widget)) / 2);
+    }
+    void moveTo(GtkWidget* widget, double localX, double localY) {
         GtkNative* native = gtk_widget_get_native(widget);
         ASSERT_NE(native, nullptr);
-        const graphene_point_t middle{static_cast<float>(gtk_widget_get_width(widget)) / 2,
-                                      static_cast<float>(gtk_widget_get_height(widget)) / 2};
+        const graphene_point_t local{static_cast<float>(localX), static_cast<float>(localY)};
         graphene_point_t at;
-        ASSERT_TRUE(gtk_widget_compute_point(widget, GTK_WIDGET(native), &middle, &at));
+        ASSERT_TRUE(gtk_widget_compute_point(widget, GTK_WIDGET(native), &local, &at));
         double dx = 0, dy = 0;
         gtk_native_get_surface_transform(native, &dx, &dy);
         int x = 0, y = 0;
@@ -121,15 +124,26 @@ public:
         send([&]() { return wait.received; }, "pointer motion did not arrive");
         setTracked(pointerWindow, GTK_WIDGET(native));
     }
-    void button(bool down) {
+    void button(bool down) { button(1, down); }
+    void button(unsigned btn, bool down) {
         GtkWidget* target = pointerWindow ? pointerWindow : focusedWindow;
         ASSERT_NE(target, nullptr) << "no window for pointer button event";
         const GdkEventType want = down ? GDK_BUTTON_PRESS : GDK_BUTTON_RELEASE;
-        EventWait wait(target, [want](GdkEvent* event) {
-            return gdk_event_get_event_type(event) == want && gdk_button_event_get_button(event) == 1;
+        EventWait wait(target, [want, btn](GdkEvent* event) {
+            return gdk_event_get_event_type(event) == want && gdk_button_event_get_button(event) == btn;
         });
-        fakeButton(display, 1, down, 0);
+        fakeButton(display, btn, down, 0);
         send([&]() { return wait.received; }, down ? "button press did not arrive" : "button release did not arrive");
+    }
+    /// Mouse wheel notch: down = button 5, up = button 4
+    void wheel(bool down) {
+        GtkWidget* target = pointerWindow ? pointerWindow : focusedWindow;
+        ASSERT_NE(target, nullptr) << "no window for wheel event";
+        const unsigned btn = down ? 5 : 4;
+        EventWait wait(target, [](GdkEvent* event) { return gdk_event_get_event_type(event) == GDK_SCROLL; });
+        fakeButton(display, btn, true, 0);
+        fakeButton(display, btn, false, 0);
+        send([&]() { return wait.received; }, "wheel scroll did not arrive");
     }
     /// The server repeats it while it is down
     void key(unsigned long key, bool down) {
