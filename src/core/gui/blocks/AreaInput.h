@@ -10,6 +10,8 @@
 
 #include <gtk/gtk.h>  // for GtkWidget
 
+#include "util/raii/AliveFlag.h"  // for AliveFlag
+
 #include "AreaClock.h"    // for AreaTicker
 #include "AreaDrag.h"     // for AreaDrag
 #include "AreaHover.h"    // for AreaHover
@@ -57,6 +59,7 @@ public:
 private:
     void onFrameTick();
 
+    GtkWidget* const widget;
     AreaInputHost host;
     AreaQueue queue;
     AreaHover hover;
@@ -64,6 +67,7 @@ private:
     AreaZoom zoom;
     AreaKeys keys;
     AreaTicker ticker;
+    xoj::util::AliveFlag alive;
 };
 
 }  // namespace xoj::blocks

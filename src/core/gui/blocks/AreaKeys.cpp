@@ -71,9 +71,6 @@ AreaKeys::~AreaKeys() { detach(); }
 void AreaKeys::sync(bool wantKey, bool wantPress) {
     if (wantKey) {
         if (const auto p = host.painter()) {
-            for (auto& entry: liveKeys) {
-                entry.painter = p;
-            }
             for (auto& [id, dispatched]: dispatchedKeys) {
                 dispatched.painter = p;
             }
@@ -83,7 +80,8 @@ void AreaKeys::sync(bool wantKey, bool wantPress) {
     }
     gtk_widget_set_focusable(widget, wantKey);
     gtk_widget_set_focus_on_click(widget, wantKey);
-    ensureControllers(wantKey, wantKey && !wantPress);
+    // Once there, they stay: the area may keep the focus without `key`, and a new controller would not hear it leave
+    ensureControllers(wantKey || keyController, wantKey && !wantPress);
 }
 
 void AreaKeys::detach() {
@@ -237,7 +235,7 @@ gboolean AreaKeys::onKeyPressed(guint keyval, guint keycode, GdkModifierType sta
     }
 
     const auto found = std::find_if(liveKeys.begin(), liveKeys.end(), [&](const LiveKey& k) {
-        return (keycode != 0 && k.keycode == keycode) || k.keyval == keyval || k.name == name;
+        return keycode != 0 && k.keycode != 0 ? k.keycode == keycode : k.keyval == keyval || k.name == name;
     });
     if (found != liveKeys.end()) {
         queue.enqueueKeyRepeat(found->id, makeKeyEvent(found->name, shift, true));
@@ -254,7 +252,7 @@ gboolean AreaKeys::onKeyPressed(guint keyval, guint keycode, GdkModifierType sta
     }
 
     const uint64_t id = ++nextKeyId;
-    liveKeys.push_back(LiveKey{id, keyval, keycode, name, shift, p});
+    liveKeys.push_back(LiveKey{id, keyval, keycode, name, shift});
     queue.push({AreaHandler::KEY, id, makeKeyEvent(name, shift, false)});
     return GDK_EVENT_STOP;
 }
@@ -263,7 +261,7 @@ void AreaKeys::onKeyReleased(guint keyval, guint keycode, GdkModifierType state)
     const bool shift = (state & GDK_SHIFT_MASK) != 0;
     const std::string name = resolveKeyName(widget, keyval, keycode, shift);
     const auto found = std::find_if(liveKeys.begin(), liveKeys.end(), [&](const LiveKey& k) {
-        return (keycode != 0 && k.keycode == keycode) || k.keyval == keyval || (!name.empty() && k.name == name);
+        return keycode != 0 && k.keycode != 0 ? k.keycode == keycode : k.keyval == keyval || k.name == name;
     });
     if (found == liveKeys.end()) {
         return;

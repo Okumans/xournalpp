@@ -8,11 +8,15 @@
 
 #include "AreaInput.h"
 
+#include <chrono>   // for steady_clock
 #include <utility>  // for move
+
+#include "AreaClock.h"  // for AreaClock
 
 namespace xoj::blocks {
 
 AreaInput::AreaInput(GtkWidget* widget, AreaInputHost hostIn):
+        widget(widget),
         host(std::move(hostIn)),
         queue(widget, host,
               AreaQueue::Hooks{
@@ -136,13 +140,21 @@ bool AreaInput::simulateWheel(double dy, bool ctrl, double x, double y) {
 }
 
 void AreaInput::onFrameTick() {
-    if (!drag.flushFrameMove()) {
+    if (!drag.hasPendingMove() && !hover.hasPending() && !zoom.hasPending()) {
         return;
     }
-    if (!zoom.flushFrame(drag.isDragging())) {
+    // Slow ones share the time with the drawings and ticks. Only the last place counts, so nothing is lost by waiting
+    if (AreaClock::deferIfQuiet(widget, this, alive.bind([this]() { queue.requestFrame(); }))) {
         return;
     }
-    hover.flushFrame(drag.isDragging());
+    const auto stillHere = alive.token();
+    const auto started = std::chrono::steady_clock::now();
+    if (drag.flushFrameMove() && zoom.flushFrame(drag.isDragging())) {
+        hover.flushFrame(drag.isDragging());
+    }
+    if (stillHere) {
+        AreaClock::recordWork(widget, std::chrono::steady_clock::now() - started);
+    }
 }
 
 }  // namespace xoj::blocks

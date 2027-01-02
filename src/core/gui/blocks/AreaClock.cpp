@@ -59,9 +59,9 @@ void AreaClock::recordWork(GtkWidget* widget, std::chrono::steady_clock::duratio
     }
 }
 
-bool AreaClock::deferIfQuiet(GtkWidget* widget, std::function<void()> wake) {
+bool AreaClock::deferIfQuiet(GtkWidget* widget, const void* who, std::function<void()> wake) {
     if (AreaClock* clock = existing(gtk_widget_get_root(widget))) {
-        return clock->defer(widget, std::move(wake));
+        return clock->defer(who, std::move(wake));
     }
     return false;
 }
@@ -114,17 +114,22 @@ void AreaClock::noteWork(std::chrono::steady_clock::duration took) {
 
 bool AreaClock::defer(const void* key, std::function<void()> wake) {
     const auto now = std::chrono::steady_clock::now();
-    if (now >= quietUntil) {
+    const bool quiet = now < quietUntil;
+    if (!quiet && drawsNow == key) {
+        drawsNow = nullptr;
+        endTurnIn(std::chrono::milliseconds(1));
         return false;
     }
-    for (auto& [existingKey, existingFn]: quietWaiters) {
-        if (existingKey == key) {
-            existingFn = std::move(wake);
-            scheduleQuietTimer(now);
-            return true;
-        }
+    if (!quiet && !drawsNow && quietWaiters.empty()) {
+        return false;
     }
-    quietWaiters.emplace_back(key, std::move(wake));
+    const auto found =
+            std::find_if(quietWaiters.begin(), quietWaiters.end(), [&](const auto& w) { return w.first == key; });
+    if (found != quietWaiters.end()) {
+        found->second = std::move(wake);
+    } else {
+        quietWaiters.emplace_back(key, std::move(wake));
+    }
     scheduleQuietTimer(now);
     return true;
 }
@@ -135,6 +140,7 @@ void AreaClock::enterQuiet(std::chrono::steady_clock::time_point now, std::chron
         quietUntil = until;
     }
     stopFrameTick();
+    quietTimer.cancel();  // it may be one for the end of a turn
     if (!entries.empty() || !quietWaiters.empty()) {
         scheduleQuietTimer(now);
     }
@@ -145,39 +151,43 @@ void AreaClock::scheduleQuietTimer(std::chrono::steady_clock::time_point now) {
         return;
     }
     const auto remainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(quietUntil - now).count();
-    const guint delay = static_cast<guint>(std::max<int64_t>(1, remainingMs + 1));
+    endTurnIn(std::chrono::milliseconds(std::max<int64_t>(1, remainingMs + 1)));
+}
+
+void AreaClock::endTurnIn(std::chrono::milliseconds wait) {
     quietTimer = g_timeout_add(
-            delay,
+            static_cast<guint>(wait.count()),
             +[](gpointer d) -> gboolean {
                 auto* self = static_cast<AreaClock*>(d);
                 self->quietTimer.consume();
-                self->onQuietDone();
+                self->nextTurn();
                 return G_SOURCE_REMOVE;
             },
             this);
 }
 
-void AreaClock::onQuietDone() {
+void AreaClock::nextTurn() {
     const auto now = std::chrono::steady_clock::now();
     if (now < quietUntil) {
         scheduleQuietTimer(now);
         return;
     }
     recentWork = std::chrono::steady_clock::duration::zero();
-    std::vector<std::pair<const void*, std::function<void()>>> waiters;
-    waiters.swap(quietWaiters);
-    const auto stillHere = alive.token();
-    for (auto& [key, fn]: waiters) {
-        if (fn) {
-            fn();
-        }
-        if (!stillHere) {
-            return;
-        }
-    }
-    if (!entries.empty()) {
+    drawsNow = nullptr;
+    drewLast = !quietWaiters.empty() && !(drewLast && !entries.empty());
+    if (!drewLast) {
         ensureFrameTick();
+        if (!quietWaiters.empty()) {
+            endTurnIn(LONGEST_TURN);
+        }
+        return;
     }
+    stopFrameTick();
+    const auto next = std::move(quietWaiters.front());
+    quietWaiters.erase(quietWaiters.begin());
+    drawsNow = next.first;
+    endTurnIn(LONGEST_TURN);
+    next.second();
 }
 
 void AreaClock::ensureFrameTick() {
@@ -236,8 +246,11 @@ void AreaClock::onFrame() {
             }
         }
     }
-    if (!entries.empty() && std::chrono::steady_clock::now() >= quietUntil) {
+    if (std::chrono::steady_clock::now() >= quietUntil) {
         ensureFrameTick();
+        if (!quietWaiters.empty()) {
+            endTurnIn(std::chrono::milliseconds(1));
+        }
     }
 }
 

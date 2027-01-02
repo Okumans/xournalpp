@@ -32,11 +32,14 @@ class AreaClock final {
 public:
     static constexpr auto QUIET_THRESHOLD = std::chrono::milliseconds(6);
     static constexpr double MAX_TICK_DT = 0.1;
+    /// A turn ends when its work is done, or after this if no frame comes for it
+    static constexpr auto LONGEST_TURN = std::chrono::milliseconds(100);
 
-    /// Records synchronous work done by an area in this window (draw, short paint, or tick)
+    /// Records synchronous work done by an area in this window (draw, short paint, tick, or an input function)
     static void recordWork(GtkWidget* widget, std::chrono::steady_clock::duration took);
     /// If the window's areas are in cooldown, schedules `wake` when it ends and returns true
-    static bool deferIfQuiet(GtkWidget* widget, std::function<void()> wake);
+    /// @param who waits: once for each, however often it asks
+    static bool deferIfQuiet(GtkWidget* widget, const void* who, std::function<void()> wake);
 
 private:
     friend class AreaTicker;
@@ -53,7 +56,10 @@ private:
     bool defer(const void* key, std::function<void()> wake);
     void enterQuiet(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration pause);
     void scheduleQuietTimer(std::chrono::steady_clock::time_point now);
-    void onQuietDone();
+    /// After a pause: the drawing which waits longest, and the ticks, in turns. All at once, the first would use up the
+    /// time of the others, always the same ones: a frame runs the ticks before the drawings
+    void nextTurn();
+    void endTurnIn(std::chrono::milliseconds wait);
     void ensureFrameTick();
     void stopFrameTick();
     void onFrame();
@@ -63,6 +69,8 @@ private:
     std::vector<AreaTicker*> entries;
     size_t cursor = 0;
     std::vector<std::pair<const void*, std::function<void()>>> quietWaiters;
+    const void* drawsNow = nullptr;  ///< The area whose turn it is
+    bool drewLast = false;           ///< The last turn was one of a drawing
 
     std::chrono::steady_clock::time_point quietUntil{};
     std::chrono::steady_clock::duration recentWork{};

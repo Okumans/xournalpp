@@ -497,12 +497,12 @@ panel:setContent{ { kind = "drawing", id = "s", label = "Level", height = 36, cu
   remove it. It is removed automatically on `press`, `release`, `cancel` and when the pointer leaves. Because it is
   painted in the main thread, it must be cheap: no gradients, filled paths of at most 100 steps, pictures totaling at
   most 1 megapixel, at most 3000 items and steps in total, at most 50 ms to paint, and room within the plugin's 64 MiB
-  texture limit. An overlay which is too complex, takes more than 50 ms, or has no room in the 64 MiB is left out and
+  texture limit. More than 1000 items are an error. An overlay which is too complex, takes more than 50 ms, or has no room in the 64 MiB is left out and
   noted once in the log.
 - `move`, `hover` and `zoom` run at most once per frame; no point is lost at `press` or `release`. `release` and `key`
   may edit the document, open dialogs, move focus (`panel:focus`) and change the panel; `press`, `move`, `hover`,
   `zoom`, `cancel`, `keyUp` and `tick` may call the panel (`redraw`, `setContent`, `setValue`) but not change the
-  document or call `panel:focus`. Each has 50 ms. Errors are shown after the pointer is up and remembered per handler
+  document, remove the panel or call `panel:focus`. Each has 50 ms. Errors are shown after the pointer is up and remembered per handler
   (shown once until that handler succeeds). A `press` or `move` which fails gets no further `move`, no `release` and no
   `cancel`.
 
@@ -516,13 +516,15 @@ shows a focus ring.
   `repeated`, `width` and `height`.
 - `keyUp(e)` has the same fields (with `repeated = false`) and runs once for every key whose `key` ran, also when the
   area or window loses the keyboard, the block is removed or the app is blocked. A key already held before the area got
-  the keyboard does not arrive as `repeated`. Keys share one ordered queue with pointer events.
+  the keyboard does not arrive as `repeated`. A key pressed while a job of the plugin runs or while the page is in use
+  is ignored. Keys share one ordered queue with pointer events.
 
 **Clock (`tick`).** `tick(seconds, a)` runs before each frame while the area is in sight, with `seconds` since the last
 frame (at most `0.1`, so a game does not jump after a break) and `a = { width, height }`. Call `panel:redraw(id)` when
 something changed, and leave `tick` out in `setContent` to stop it. `tick` stops automatically while the area is out of
 sight, the window is hidden, a pen writes on the page, or the app is blocked. All areas in a window share a third of the
-time: after work taking more than 6 ms, areas pause for twice that duration and take turns in order. A `tick` which
+time, for `draw`, `tick` and all input functions: after work taking more than 6 ms, areas pause for twice that duration
+and take turns in order. `press`, `release`, `cancel`, `key` and `keyUp` do not wait for that. A `tick` which
 fails stays off until the next `setContent`; a failing `draw` stops `tick` as well. Each call has 50 ms.
 
 See [drawing.md](drawing.md#examples-of-a-drawing-area) for complete examples (a graph plotter, a color wheel and a

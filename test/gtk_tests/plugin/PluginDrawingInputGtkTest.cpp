@@ -1986,7 +1986,7 @@ TEST_F(PluginDrawingInput, areaClockDeduplicatesQuietWaitersPerArea) {
     xoj::blocks::AreaClock::recordWork(box, std::chrono::milliseconds(20));
     int wakes = 0;
     for (int i = 0; i < 10; ++i) {
-        EXPECT_TRUE(xoj::blocks::AreaClock::deferIfQuiet(box, [&wakes]() { ++wakes; }));
+        EXPECT_TRUE(xoj::blocks::AreaClock::deferIfQuiet(box, box, [&wakes]() { ++wakes; }));
     }
     ASSERT_TRUE(xoj::test::waitFor([&]() { return wakes >= 1; }, 3));
     xoj::test::runMainLoop(80);
@@ -2418,6 +2418,192 @@ TEST_F(PluginDrawingInput, unseenOverlayIsFreedFromMemory) {
             [&]() { return area::areaOverlayTexture(w) == nullptr && area::claimedBytes() == 0U; }, 3))
             << "overlay texture of an area scrolled out of sight must be freed after keepUnseen";
 }
+
+/// The key is known by its place: with Shift let go while it is held, it types another sign, and is still no new press
+TEST_F(PluginDrawingInput, buttonRunsNotForEachRepeatWhenShiftIsLetGo) {
+    startDrawing("{ kind = 'button', id = 'x', label = 'Other', run = function() end },"
+                 "{ kind = 'button', id = 'b', label = 'Run', key = 'b', run = function() report('run') end }");
+    ASSERT_TRUE(gtk_widget_grab_focus(blockButton("Other")));
+    keyDown(GDK_KEY_B, GDK_SHIFT_MASK, 56);
+    for (int i = 0; i < 4; ++i) {
+        keyDown(GDK_KEY_b, GdkModifierType(0), 56);
+    }
+    keyUp(GDK_KEY_b, 56);
+    EXPECT_LE(countLinesWith("run"), 1U);
+}
+
+/// Content without `key` and with it again, while the area has the focus: a key held after that ends with the focus
+TEST_F(PluginDrawingInput, keyEndsAfterContentWithoutKey) {
+    startDrawing("{ kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base, key = function(e) report('key "
+                 "' .. e.key) end, keyUp = function(e) report('up ' .. e.key) end }",
+                 R"LUA(
+        xoj.commands.add{ id = 'with', label = 'W', run = function()
+            panel:setContent{ { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base, key = function(e) report('key ' .. e.key) end, keyUp = function(e) report('up ' .. e.key) end } }
+        end }
+        xoj.commands.add{ id = 'without', label = 'O', run = function() panel:setContent{ { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base } } end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    ASSERT_TRUE(gtk_widget_grab_focus(w));
+    run("without");
+    run("with");
+    if (gtk_window_get_focus(gtkWindow()) != w) {
+        ASSERT_TRUE(gtk_widget_grab_focus(w));
+    }
+    gboolean handled = false;
+    g_signal_emit_by_name(findController(w, GTK_TYPE_EVENT_CONTROLLER_KEY), "key-pressed", GDK_KEY_a, 38U,
+                          GdkModifierType(0), &handled);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key a") == 1; }, 3));
+    gtk_widget_grab_focus(xournal->getWidget());
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("up a") == 1; }, 3));
+}
+
+/// On a keyboard with the key "<", the comma with Shift types the same sign
+TEST_F(PluginDrawingInput, twoKeysWithTheSameSignEndEachForItself) {
+    startDrawing("{ kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base, key = function(e) report('key "
+                 "' .. e.key) end, keyUp = function(e) report('up ' .. e.key) end }");
+    ASSERT_TRUE(waitDrawn());
+    GtkEventController* keys = findController(drawing(), GTK_TYPE_EVENT_CONTROLLER_KEY);
+    gboolean handled = false;
+    g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_less, 94U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_comma, 59U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(keys, "key-released", GDK_KEY_less, 59U, GDK_SHIFT_MASK);
+    g_signal_emit_by_name(keys, "key-released", GDK_KEY_greater, 94U, GDK_SHIFT_MASK);
+    xoj::test::waitFor([&]() { return output().size() == 4; }, 3);
+    EXPECT_EQ(output(), (Lines{"key less", "key comma", "up comma", "up less"}));
+}
+
+/// "1" goes down, and with Shift pressed meanwhile "!" goes up
+TEST_F(PluginDrawingInput, keyEndsAlsoWhenItIsLetGoWithAnotherSign) {
+    startDrawing("{ kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base, key = function(e) report('key "
+                 "' .. e.key) end, keyUp = function(e) report('up ' .. e.key) end }");
+    ASSERT_TRUE(waitDrawn());
+    GtkEventController* keys = findController(drawing(), GTK_TYPE_EVENT_CONTROLLER_KEY);
+    gboolean handled = false;
+    g_signal_emit_by_name(keys, "key-pressed", GDK_KEY_1, 10U, GdkModifierType(0), &handled);
+    g_signal_emit_by_name(keys, "key-released", GDK_KEY_exclam, 10U, GDK_SHIFT_MASK);
+    xoj::test::waitFor([&]() { return output().size() == 2; }, 3);
+    EXPECT_EQ(output(), (Lines{"key 1", "up 1"}));
+}
+
+TEST_F(PluginDrawingInput, secondsOfTickHaveALimit) {
+    startDrawing("{ kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base, tick = function(s) "
+                 "report(s > 0.1 and 'too much' or 'tick') end }");
+    ASSERT_TRUE(waitDrawn());
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("tick") >= 2; }, 3));
+    g_usleep(300000);  // the app is busy
+    const size_t before = output().size();
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return output().size() >= before + 2; }, 3));
+    EXPECT_EQ(countLinesWith("too much"), 0U);
+}
+
+/// All functions of all areas share a third of the time, also those of the pointer and the drawings
+TEST_F(PluginDrawingInput, slowHoverAndDrawStayInTheirThird) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'h', label = 'H', height = 60, draw = base, hover = function() burn('hover') end },
+        { kind = 'drawing', id = 'd', label = 'D', height = 60,
+          draw = function(a) burn('draw') return base(a) end })LUA",
+                 R"LUA(
+        function burn(what)
+            report(what)
+            local stop = os.clock() + 0.02
+            while os.clock() < stop do end
+        end
+        xoj.commands.add{ id = 'redraw', label = 'R', run = function() panel:redraw('d') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn(1));
+    GtkEventController* motion = findController(drawing(), GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    ASSERT_TRUE(motion);
+    const size_t before = output().size();
+    const auto started = std::chrono::steady_clock::now();
+    const auto elapsed = [&]() {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    };
+    for (int i = 0; elapsed() < 1500; ++i) {
+        g_signal_emit_by_name(motion, "motion", 10.0 + i % 50, 20.0);
+        run("redraw");
+        xoj::test::runMainLoop(5);
+    }
+    const double part = static_cast<double>(output().size() - before) * 20 / elapsed();
+    EXPECT_LT(part, 0.42) << countLinesWith("hover") << " hovers, " << countLinesWith("draw") << " drawings";
+    EXPECT_GE(countLinesWith("hover"), 5U);
+    EXPECT_GE(countLinesWith("draw"), 5U);
+}
+
+/// Ticks come before the drawings of a frame: a slow one must not use up each turn
+TEST_F(PluginDrawingInput, slowTickLeavesTimeForDrawings) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 60, draw = function(a) report('game') return base(a) end,
+          tick = function()
+              local stop = os.clock() + 0.012
+              while os.clock() < stop do end
+              panel:redraw('g') panel:redraw('other')
+          end },
+        { kind = 'drawing', id = 'other', label = 'O', height = 60, draw = function(a) report('other') return base(a) end }
+    )LUA");
+    const auto drawn = [&](size_t n) { return countLinesWith("game") >= n && countLinesWith("other") >= n; };
+    EXPECT_TRUE(xoj::test::waitFor([&]() { return drawn(6); }, 5))
+            << "game " << countLinesWith("game") << ", other " << countLinesWith("other");
+}
+
+#ifndef _WIN32
+/// Keys without Ctrl, Alt or Super which are accelerators of the window go to the area, and go up there as well
+TEST_F(PluginDrawingInput, realX11AcceleratorsWithoutModifierGoToTheArea) {
+    startDrawing(
+            "{ kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base, key = function(e) report('key ' .. "
+            "e.key) end, keyUp = function(e) report('up ' .. e.key) end }",
+            "xoj.commands.add{ id = 'f8', label = 'F8', accelerator = 'F8', run = function() report('command') end }");
+    ASSERT_TRUE(waitDrawn());
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server (GDK_BACKEND=x11)";
+    }
+    ASSERT_TRUE(gtk_widget_grab_focus(drawing()));
+    settle();
+    input.key(0xffc5 /* F8 */, true);
+    input.key(0xffc5 /* F8 */, false);
+    xoj::test::waitFor([&]() { return output().size() >= 2; }, 3);
+    EXPECT_EQ(output(), (Lines{"key F8", "up F8"}));
+}
+
+/// The state of Ctrl and Shift comes from the server: Ctrl+J is for the app, and Shift let go makes no new press
+TEST_F(PluginDrawingInput, realX11ControlIsForTheAppAndShiftMakesNoNewPress) {
+    startDrawing("{ kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base, key = function(e) report('key "
+                 "' .. e.key .. (e.shift and ' shift' or '')) end },"
+                 "{ kind = 'button', id = 'x', label = 'Other', run = function() end },"
+                 "{ kind = 'button', id = 'b', label = 'Run', key = 'b', run = function() report('run') end }");
+    ASSERT_TRUE(waitDrawn());
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server (GDK_BACKEND=x11)";
+    }
+    constexpr unsigned long CONTROL = 0xffe3;
+    constexpr unsigned long SHIFT = 0xffe1;
+    ASSERT_TRUE(gtk_widget_grab_focus(drawing()));
+    settle();
+    input.key(CONTROL, true);
+    input.key('j', true);
+    input.key('j', false);
+    input.key(CONTROL, false);
+    input.key(SHIFT, true);
+    input.key('k', true);
+    input.key('k', false);
+    input.key(SHIFT, false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !output().empty(); }, 3));
+    settle();
+    EXPECT_EQ(output(), (Lines{"key k shift"}));
+
+    ASSERT_TRUE(gtk_widget_grab_focus(blockButton("Other")));
+    settle();
+    input.key(SHIFT, true);
+    input.key('b', true);
+    input.key(SHIFT, false);
+    xoj::test::runMainLoop(900);  // the server repeats it after 0.5 s or so
+    input.key('b', false);
+    settle();
+    EXPECT_LE(countLinesWith("run"), 1U);
+}
+#endif
 
 #ifndef _WIN32
 /// Real X11 events through XTest: hover, drag across setContent, double click, Escape cancel, plain wheel vs Ctrl+wheel

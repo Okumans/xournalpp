@@ -119,7 +119,7 @@ bool ButtonKeys::keyPressed(guint key, guint keycode, GdkModifierType state) {
     if (block.empty()) {
         return false;
     }
-    if (!xoj::gui::HeldKeys::isRepeat(area, key)) {
+    if (!xoj::gui::HeldKeys::isRepeat(area, key, keycode)) {
         press(block);
     }
     return true;

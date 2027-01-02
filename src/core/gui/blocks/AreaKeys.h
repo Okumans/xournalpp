@@ -55,7 +55,6 @@ private:
         guint keycode = 0;
         std::string name;
         bool shift = false;
-        std::shared_ptr<const AreaPainter> painter;
     };
     struct DispatchedKey {
         std::string name;

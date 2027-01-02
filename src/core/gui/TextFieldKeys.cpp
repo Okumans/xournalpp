@@ -51,6 +51,11 @@ gboolean keyPressed(GtkEventControllerKey* controller, guint, guint, GdkModifier
     auto* window = GTK_WINDOW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
     GtkWidget* focus = gtk_window_get_focus(window);
     GtkApplication* app = gtk_window_get_application(window);
+    // A drawing area of a plugin takes all keys without Ctrl, Alt or Super, and says so itself
+    if (focus && gtk_widget_has_css_class(focus, "blocks-drawing") &&
+        gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller))) {
+        return gtk_event_controller_key_forward(controller, focus);
+    }
     // A label of a text to read, with a part of it marked: its Ctrl+C is the one of a field
     const bool marked =
             focus && GTK_IS_LABEL(focus) && gtk_label_get_selection_bounds(GTK_LABEL(focus), nullptr, nullptr);
@@ -78,6 +83,17 @@ void giveTextFieldsTheirKeys(GtkWindow* window) {
     // Capture, and added after GTK's own accelerator controller: it runs before it
     gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
     g_signal_connect(keys, "key-pressed", G_CALLBACK(keyPressed), nullptr);
+    // GTK gives the release only to the controller which took the press
+    g_signal_connect(keys, "key-released",
+                     G_CALLBACK(+[](GtkEventControllerKey* controller, guint, guint, GdkModifierType, gpointer) {
+                         GtkWidget* focus = gtk_window_get_focus(
+                                 GTK_WINDOW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller))));
+                         if (focus && gtk_widget_has_css_class(focus, "blocks-drawing") &&
+                             gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller))) {
+                             gtk_event_controller_key_forward(controller, focus);
+                         }
+                     }),
+                     nullptr);
     gtk_widget_add_controller(GTK_WIDGET(window), keys);
 }
 
