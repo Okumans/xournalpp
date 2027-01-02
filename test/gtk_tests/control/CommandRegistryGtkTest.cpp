@@ -160,6 +160,31 @@ TEST_F(CommandRegistryTest, aDisabledCommandDoesNotRunButKeepsItsKey) {
     EXPECT_EQ(ran, 2);
 }
 
+/// As a plugin which exports: its commands wait, and nobody else's
+TEST_F(CommandRegistryTest, theCommandsOfOneGroupCanBeBlocked) {
+    int ran = 0;
+    const auto of = [&](const char* group, const char* id) {
+        auto spec = makeSpec(id, [&] { ++ran; });
+        spec.group = {group, group};
+        return spec;
+    };
+    add(of("one", "one.a"));
+    add(of("two", "two.a"));
+    commands().setGroupBlocked("one", true);
+    EXPECT_FALSE(commands().run("one.a"));
+    EXPECT_TRUE(commands().run("two.a"));
+    add(of("one", "one.late"));
+    EXPECT_FALSE(commands().run("one.late")) << "added meanwhile";
+    control->block("job");
+    control->unblock("job");
+    EXPECT_FALSE(commands().run("one.a")) << "a job which ends does not end this";
+    commands().setEnabled("one.a", false);
+    commands().setGroupBlocked("one", false);
+    EXPECT_FALSE(commands().run("one.a")) << "disabled meanwhile";
+    EXPECT_TRUE(commands().run("one.late"));
+    EXPECT_EQ(ran, 2);
+}
+
 TEST_F(CommandRegistryTest, builtInActionsRunByTheirNames) {
     const double before = control->getZoomControl()->getZoom();
     EXPECT_TRUE(commands().run("zoom-in"));

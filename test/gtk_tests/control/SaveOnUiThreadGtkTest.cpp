@@ -28,6 +28,7 @@
 #include "ExportStart.h"
 #include "HeldWorker.h"
 #include "ToolFixture.h"
+#include "WaitFor.h"
 
 namespace {
 
@@ -156,12 +157,14 @@ TEST_F(SaveOnUiThreadGtk, aSaveWritesWhatTheDocumentHeldWhenItWasAskedFor) {
 }
 
 TEST_F(SaveOnUiThreadGtk, anExportWritesWhatTheDocumentHeldWhenItWasAskedFor) {
-    holdWorker();
+    HeldWorker exports(JOB_TYPE_EXPORT);
+    exports.hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
     xoj::test::startExport(control.get(), dir / "export.xoj", xoj::test::exportParameters(control.get(), "xoj"));
 
     selectUpperStroke();
     control->getUndoRedoHandler()->addUndoAction(xournal->getSelection()->setColor(Color(0xff0000U)));
-    releaseWorker();
+    exports.release();
+    ASSERT_TRUE(xoj::test::waitFor([&] { return !control->getExports().isRunning(); }, 20));
 
     const std::string xml = gunzip(dir / "export.xoj");
     ASSERT_NE(xml.find("60 200 200 200"), std::string::npos) << xml;

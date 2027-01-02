@@ -3,7 +3,8 @@
  *
  * Random editing in the window, from fixed seeds. After every operation its undo and redo are compared with the saved
  * document, and at the end of a sequence everything is undone and redone. A failing sequence is shortened and printed
- * with its seed. A second test does the same with the selection left open from one operation to the next.
+ * with its seed. A second test does the same with the selection left open from one operation to the next. A third edits
+ * while one export after the other reads its copy of the document: each has to be as the document was when it began.
  *
  * A new operation is one entry in OPERATIONS.
  *
@@ -45,7 +46,14 @@
 #include "control/ToolHandler.h"
 #include "control/UndoRedoController.h"
 #include "control/edit/DocumentEditor.h"
+#include "control/exportformat/ExportFormatRegistry.h"
+#include "control/exportformat/ExportRunner.h"
+#include "control/files/Autosave.h"
 #include "control/files/DocumentOpener.h"
+#include "control/files/DocumentSaver.h"
+#include "control/jobs/AutosaveJob.h"
+#include "control/jobs/ExportParameters.h"
+#include "control/jobs/ProgressListener.h"
 #include "control/layer/LayerController.h"
 #include "control/pages/PageController.h"
 #include "control/stylebar/StyleBarController.h"
@@ -53,21 +61,27 @@
 #include "control/tools/TextEditor.h"
 #include "control/toolstyle/StyleController.h"  // for StyleController
 #include "control/xojfile/SaveHandler.h"
+#include "model/BackgroundImage.h"
 #include "model/Link.h"
 #include "model/LinkTarget.h"
+#include "model/PageBackground.h"
 #include "model/PageTransform.h"
 #include "model/PaperSize.h"
 #include "model/Shape.h"
 #include "model/Text.h"
 #include "undo/ElementSteps.h"
 #include "undo/UndoRedoHandler.h"
-#include "util/OutputStream.h"
+#include "util/Registration.h"
 #include "util/serializing/BinObjectEncoding.h"
 #include "util/serializing/ObjectInputStream.h"
 #include "util/serializing/ObjectOutputStream.h"
 
+#include "DocumentContent.h"
 #include "DocumentEdit.h"
+#include "ExportStart.h"
+#include "GatedExport.h"
 #include "ToolFixture.h"
+#include "WaitFor.h"
 #include "config.h"
 
 namespace {
@@ -237,27 +251,7 @@ public:
     }
 
     /// The document as it would be saved, without what a save adds by itself
-    std::string serialise() const {
-        struct StringOutput: OutputStream {
-            std::string data;
-            void write(const char* d, size_t n) override { data.append(d, n); }
-            void close() override {}
-        } out;
-        {
-            std::shared_lock lock(*control->getDocument());
-            SaveHandler handler;
-            handler.prepareSave(control->getDocument(), fs::path(g_get_tmp_dir()) / "xoj-random-undo.xopp");
-            handler.saveTo(&out);
-        }
-        for (const std::string tag: {"preview", "title"}) {
-            const std::string open = "<" + tag + ">", close = "</" + tag + ">";
-            if (const size_t i = out.data.find(open); i != std::string::npos) {
-                const size_t j = out.data.find(close, i);
-                out.data.erase(i, j - i + close.size());
-            }
-        }
-        return out.data;
-    }
+    std::string serialise() const { return xoj::test::serialise(*control->getDocument()); }
 };
 
 struct Operation {
@@ -1431,6 +1425,204 @@ TEST_F(RandomUndoGtk, undoAndRedoGiveBackTheDocument) { check(16, {}); }
 TEST_F(RandomUndoGtk, undoAndRedoGiveBackTheDocumentWithTheSelectionLeftOpen) {
     this->keepsSelection = true;
     check(24, SELECTION_OPERATIONS);
+}
+
+/// What an export must not notice, beside the editing
+Done save(Editor& ed, Random&) {
+    const auto done = std::make_shared<bool>(false);  // May come after the test, if it fails
+    ed.control->getDocumentSaver().save([done](bool ok) { *done = ok; });
+    EXPECT_TRUE(xoj::test::waitFor([&] { return *done; }, 30)) << "the save waits for the export";
+    return "";
+}
+
+Done autosave(Editor& ed, Random&) {
+    auto* job = new AutosaveJob(ed.control->getAutosave());
+    ed.control->getScheduler()->addJob(job, JOB_PRIORITY_NONE);
+    job->unref();
+    return "";
+}
+
+/// Two pages which share a picture, or only the one in use
+Done pictureAsPaper(Editor& ed, Random& r) {
+    const fs::path file = fs::path(g_get_tmp_dir()) / ("xoj-random-paper-" + std::to_string(r.below(3)) + ".png");
+    GdkPixbuf* pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, false, 8, 30, 40);
+    gdk_pixbuf_fill(pixbuf, r.next());
+    gdk_pixbuf_save(pixbuf, file.string().c_str(), "png", nullptr, nullptr);
+    g_object_unref(pixbuf);
+    BackgroundImage image;
+    image.loadFile(file, nullptr);
+    image.setAttach(true);
+    fs::remove(file);
+    std::vector<PageRef> pages{ed.page()};
+    if (r.coin()) {
+        pages.push_back(ed.control->getDocument()->getPage(r.index(ed.pageCount())));
+    }
+    ed.control->getPageController().setBackground(pages, PageBackground::ofImage(image));
+    ed.pump();
+    return std::to_string(pages.size());
+}
+
+Done pagesOfAPdf(Editor& ed, Random& r) {
+    if (ed.pageCount() > 5) {
+        return {};
+    }
+    ed.control->getPageController().insertPdfPages(ed.pdfPath, {0}, r.index(ed.pageCount() + 1));
+    ed.pump();
+    return "";
+}
+
+constexpr Operation OPERATIONS_BESIDE_AN_EXPORT[] = {
+        {"save", 8, false, false, save},
+        {"autosave", 4, false, false, autosave},
+        {"picture as paper", 8, false, false, pictureAsPaper},
+        {"pages of a PDF", 4, false, false, pagesOfAPdf},
+};
+
+class ExportsUnderLoadGtk: public RandomUndoGtk {
+protected:
+    void SetUp() override {
+        RandomUndoGtk::SetUp();
+        gchar* tmp = g_dir_make_tmp("xoj-exports-XXXXXX", nullptr);
+        ASSERT_NE(tmp, nullptr);
+        dir = tmp;
+        g_free(tmp);
+        ASSERT_TRUE(fs::copy_file(pdfPath, dir / "pages.pdf"));
+        opened = std::exchange(pdfPath, dir / "pages.pdf");
+    }
+    void TearDown() override {
+        if (gated) {
+            gated->release();
+            xoj::test::waitFor([&] { return !control->getExports().isRunning(); }, 30);
+        }
+        registration.reset();
+        pdfPath = opened;
+        RandomUndoGtk::TearDown();
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+
+    std::unique_ptr<ExportParameters> parameters(const char* format, bool cairo) {
+        auto parameters = xoj::test::exportParameters(control.get(), format);
+        parameters->pdfExportBackend = cairo ? PdfExportBackend::CAIRO : PdfExportBackend::DEFAULT;
+        parameters->qualityParameter = {EXPORT_QUALITY_DPI, 40};
+        return parameters;
+    }
+
+    fs::path targetIn(const char* folder, const ExportParameters& how) const {
+        fs::remove_all(dir / folder);
+        fs::create_directories(dir / folder);
+        return dir / folder / (std::string("out.") + how.format->getFileType().extension);
+    }
+
+    /// Writes what the export has to write, and starts it
+    void startExport(Random& r) {
+        const int which = r.below(8);
+        const char* const format = std::array{"pdf", "pdf", "pdf", "png", "png", "svg", "xopp-legacy", "xoj"}[which];
+        auto how = parameters(format, which == 0);
+        {
+            const OutputSource source = control->handToOutput();
+            DummyProgressListener nobody;
+            ASSERT_EQ(how->format->run(control.get(), source, targetIn("reference", *how), *how, nobody), "");
+        }
+        expected = xoj::test::contentOfFolder(dir / "reference");
+        about = format;
+
+        const auto target = targetIn("out", *how);
+        gated.reset();
+        registration.reset();
+        stepsToGo = 0;
+        if (const int kind = r.below(3); kind > 0) {
+            gated = std::make_shared<xoj::test::GatedExport>(how->format, kind == 1 ? 0 : 1);
+            registration = control->getExports().getFormats().add(gated);
+            how->format = gated;
+            stepsToGo = 1 + r.below(4);
+            about += kind == 1 ? ", held before it reads" : ", held after a page";
+        }
+        xoj::test::startExport(control.get(), target, std::move(how));
+        ASSERT_TRUE(control->getExports().isRunning());
+        checked = false;
+    }
+
+    /// If the export has ended: looks at it
+    void checkExport(const std::string& trace) {
+        if (control->getExports().isRunning() || checked) {
+            return;
+        }
+        checked = true;
+        ++exports;
+        const std::string got = xoj::test::contentOfFolder(dir / "out");
+        EXPECT_TRUE(got == expected) << trace << about << "\n" << xoj::test::firstDifference(expected, got);
+    }
+
+    fs::path dir;
+    fs::path opened;  ///< The PDF of the fixture
+    std::shared_ptr<xoj::test::GatedExport> gated;
+    xoj::util::Registration registration;
+    std::string expected;
+    std::string about;
+    int stepsToGo = 0;
+    bool checked = true;
+    size_t exports = 0;
+};
+
+TEST_F(ExportsUnderLoadGtk, eachIsAsTheDocumentWasWhenItBegan) {
+    constexpr uint32_t SEQUENCES = 10;
+    const uint32_t first = fromEnvironment("XOJ_RANDOM_UNDO_FIRST_SEED", 1);
+    const uint32_t count = fromEnvironment("XOJ_RANDOM_UNDO_SEQUENCES", SEQUENCES);
+    UndoRedoHandler* history = control->getUndoRedoHandler();
+    for (uint32_t seed = first; seed < first + count && !HasFailure(); ++seed) {
+        startAfresh();
+        edit([&] { control->getDocument()->setFilepath(dir / "own.xopp"); });
+        Random r(seed * 7919);
+        const std::string start = serialise();
+        std::string trace = "seed " + std::to_string(seed) + ":\n";
+        for (const Step& step: generate(seed, 24, OPERATIONS_BESIDE_AN_EXPORT)) {
+            settle();
+            if (!page() || !pageView()) {
+                continue;
+            }
+            if (!control->getExports().isRunning()) {
+                checkExport(trace);
+                ASSERT_NO_FATAL_FAILURE(startExport(r)) << trace;
+            }
+            Random own(step.seed);
+            const Done done = step.operation->apply(*this, own);
+            if (done) {
+                trace += "   " + std::string(step.operation->name) + " " + *done + "\n";
+            }
+            if (HasFailure()) {
+                break;
+            }
+            settle();
+            // Undo and redo are work like any other
+            for (int n = r.below(4); n > 1; --n) {
+                undo();
+            }
+            for (int n = r.below(3); n > 1; --n) {
+                redo();
+            }
+            if (gated && --stepsToGo <= 0) {
+                gated->release();
+            }
+        }
+        if (gated) {
+            gated->release();
+        }
+        const std::string end = serialise();
+        ASSERT_TRUE(xoj::test::waitFor([&] { return !control->getExports().isRunning(); }, 30)) << trace;
+        checkExport(trace);
+        EXPECT_EQ(serialise(), end) << trace << "the end of an export changes the document";
+        for (int n = 0; history->canUndo() && n < 500; ++n) {
+            undo();
+        }
+        if (const std::string undone = serialise(); !sameDocument(start, undone)) {
+            ADD_FAILURE() << trace << "undo does not give back the start\n" << difference(start, undone);
+        }
+        for (int n = 0; history->canRedo() && n < 500; ++n) {
+            redo();
+        }
+    }
+    EXPECT_TRUE(HasFailure() || exports > count) << "too few to say anything";
 }
 
 }  // namespace

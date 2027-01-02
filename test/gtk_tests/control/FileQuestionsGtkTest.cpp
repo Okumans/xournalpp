@@ -1254,6 +1254,47 @@ TEST_F(NewestRequest, aSaveDoesNotCloseWhatAnExportReads) {
     }
 }
 
+/// The user goes on working after "Close When Done". What came after the question is asked about, unless it was saved
+TEST_F(NewestRequest, workAfterCloseWhenDoneIsNotLost) {
+    for (const bool isSaved: {false, true}) {
+        SCOPED_TRACE(isSaved);
+        writeNotebook(dir / "own.xopp", 1);
+        writeNotebook(dir / "two.xopp", 2);
+        ASSERT_EQ(*open(dir / "own.xopp"), true);
+        startExport();
+        const auto result = open(dir / "two.xopp");
+        expectOnly(STILL_WRITTEN);
+        answer(question(STILL_WRITTEN), CLOSE_WHEN_DONE);
+        EXPECT_TRUE(questions().empty());
+        EXPECT_FALSE(control->isBlocked());
+
+        draw();
+        const size_t strokes = strokeCount();
+        if (isSaved) {
+            bool done = false;
+            control->getDocumentSaver().save([&](bool ok) { done = ok; });
+            EXPECT_TRUE(waitFor([&] { return done; }));
+        }
+        runMainLoop(100);
+        EXPECT_TRUE(questions().empty());
+        EXPECT_FALSE(result->has_value()) << "the end of the save is not the end of the export";
+        EXPECT_EQ(openFile(), dir / "own.xopp");
+        EXPECT_TRUE(isExporting());
+
+        exported->end(ExportOutcome::Done);
+        if (!isSaved) {
+            expectOnly("not saved yet");
+            EXPECT_EQ(strokeCount(), strokes);
+            answer(question("not saved yet"), SAVE);
+        }
+        EXPECT_TRUE(waitFor([&] { return *result == true; }));
+        EXPECT_TRUE(questions().empty());
+        EXPECT_EQ(openFile(), dir / "two.xopp");
+        ASSERT_EQ(*open(dir / "own.xopp"), true);
+        EXPECT_EQ(strokeCount(), strokes) << "in the file";
+    }
+}
+
 TEST_F(NewestRequest, anOldFileChooserDoesNotHoldTheEndOfTheProgram) {
     writeNotebook(dir / "two.xopp", 2);
     draw();

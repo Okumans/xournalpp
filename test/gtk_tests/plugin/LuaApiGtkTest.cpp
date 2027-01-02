@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "../PageViewTestPeer.h"
+#include "../control/HeldExport.h"
 #include "control/NavigationHistory.h"
 #include "control/PageBackgroundChangeController.h"
 #include "control/ScrollHandler.h"
@@ -34,6 +35,24 @@ namespace {
 using Lines = std::vector<std::string>;
 
 constexpr const char* STROKE = "{ x = {10, 50}, y = {10, 10} }";
+
+/// The user may export while a script does, but not both into one file
+TEST_F(LuaApiTest, exportBesideAnExportOfTheUser) {
+    const fs::path dir = fs::path(g_get_tmp_dir()) / ("xoj-lua-export-" + std::to_string(getpid()));
+    fs::create_directories(dir);
+    const auto exported = xoj::test::HeldExport::begin(control.get(), dir / "one.pdf");
+    const auto said =
+            run("report(pcall(app.export, { outputFile = [==[" + (dir / "one.pdf").string() +
+                "]==] })) report(pcall(app.export, { outputFile = [==[" + (dir / "two.pdf").string() + "]==] }))");
+    ASSERT_EQ(said.size(), 2U);
+    EXPECT_NE(said[0].find("Another export is still writing this file"), std::string::npos) << said[0];
+    EXPECT_EQ(said[1].substr(0, 4), "true");
+    EXPECT_FALSE(fs::exists(dir / "one.pdf"));
+    EXPECT_TRUE(fs::exists(dir / "two.pdf"));
+    EXPECT_TRUE(control->getExports().isRunning());
+    exported->end(xoj::exporting::ExportOutcome::Done);
+    fs::remove_all(dir);
+}
 
 TEST_F(LuaApiTest, aTooShortStrokeIsSkippedAndTheRestAddedInOneUndoStep) {
     auto out = run(std::string("local r = app.addStrokes{ strokes = { ") + STROKE + ", { x = {1}, y = {1} }, " +
