@@ -84,7 +84,8 @@ inline constexpr std::string_view TEXT_HIGHLIGHT_OPACITY = "textHighlightOpacity
 // Of the text as a whole
 inline constexpr std::string_view TEXT_ALIGNMENT = "textAlignment";  ///< left, center, right
 inline constexpr std::string_view JUSTIFY = "justify";
-inline constexpr std::string_view WRAP = "wrap";  ///< how long a line is at most. None: it only ends where the text says
+inline constexpr std::string_view WRAP =
+        "wrap";  ///< how long a line is at most. None: it only ends where the text says
 }  // namespace name
 
 /// What a property was, for those which set() cannot put back exactly

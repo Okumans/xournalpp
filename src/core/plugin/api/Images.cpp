@@ -11,13 +11,13 @@
 #ifdef ENABLE_PLUGINS
 
 #include <algorithm>  // for max
-#include <cmath>    // for lround
+#include <cmath>      // for lround
 #include <fstream>  // for ifstream
 #include <memory>   // for make_shared, shared_ptr
 #include <new>      // for placement new
 #include <string>   // for string
 #include <string_view>  // for string_view
-#include <utility>  // for move
+#include <utility>      // for move
 
 #include "model/Drawing.h"             // for Drawing
 #include "model/Image.h"               // for Image
@@ -305,9 +305,7 @@ void needPixels(lua_State* L, ScriptImage& image) {
     }
 }
 
-ScriptImage* toImage(lua_State* L, int index) {
-    return static_cast<ScriptImage*>(luaL_testudata(L, index, METATABLE));
-}
+ScriptImage* toImage(lua_State* L, int index) { return static_cast<ScriptImage*>(luaL_testudata(L, index, METATABLE)); }
 
 const ApiReg imageFunctions[] = {{"image", applib_image, xoj::plugin::Permission::NONE,
                                   xoj::plugin::api::ApiReg::InEdit::YES, xoj::plugin::api::IN_DRAW},

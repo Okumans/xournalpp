@@ -3,8 +3,9 @@
  *
  * Lua API, module xoj.document: pages, layers and elements by handles, and edits
  *
- * A handle is a userdata with the id of the thing and the number of its document, and nothing else. All that can be wrong is thrown as a C++ exception
- * (ScriptError), which applib_guarded() turns into a Lua error: so there may be objects alive.
+ * A handle is a userdata with the id of the thing and the number of its document, and nothing else. All that can be
+ * wrong is thrown as a C++ exception (ScriptError), which applib_guarded() turns into a Lua error: so there may be
+ * objects alive.
  *
  * @license GNU GPLv2 or later
  */
@@ -614,8 +615,7 @@ void setPicture(lua_State* L, ScriptDocument& doc, Transaction& edit, ElementId 
     auto& image = static_cast<Image&>(changeElement(doc, edit, id));
     const xoj::util::Size<double> old = image.getNaturalSize();
     xoj::plugin::api::putInto(L, image, *picture);
-    image.setTransformation(
-            image.getTransformation().scale(old.width / picture->width, old.height / picture->height));
+    image.setTransformation(image.getTransformation().scale(old.width / picture->width, old.height / picture->height));
 }
 
 constexpr Field<ElementId> ELEMENT_FIELDS[] = {
@@ -628,8 +628,8 @@ constexpr Field<ElementId> ELEMENT_FIELDS[] = {
              }
              lua_pushlstring(L, kind.data(), kind.size());
          }},
-        {"page",
-         [](lua_State* L, ScriptDocument& doc, ElementId id) { pushHandle(L, doc, layerInfo(doc, layerOf(doc, id)).page); }},
+        {"page", [](lua_State* L, ScriptDocument& doc,
+                    ElementId id) { pushHandle(L, doc, layerInfo(doc, layerOf(doc, id)).page); }},
         {"layer", [](lua_State* L, ScriptDocument& doc, ElementId id) { pushHandle(L, doc, layerOf(doc, id)); }},
         {"x", pushBoxField<[](const Box& b) { return b.x; }>,
          [](lua_State* L, ScriptDocument& doc, Transaction& edit, ElementId id) {

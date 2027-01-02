@@ -114,8 +114,9 @@ TEST_F(PluginDocumentation, everyExampleOfTheDocumentDoesItsWork) {
 function run()
   local page = xoj.document.currentPage()
   xoj.document.edit("Prepare", function()
-    for i, name in ipairs{ )lua" + path("plugins/DrawingTools/stamp.png") + ", " +
-                                     path("test/files/page-patterns/dotted-config.png") + R"lua( } do
+    for i, name in ipairs{ )lua" +
+                             path("plugins/DrawingTools/stamp.png") + ", " +
+                             path("test/files/page-patterns/dotted-config.png") + R"lua( } do
       page.layerInUse:insert{ kind = "image", image = xoj.image(name), x = 50 * i, y = 50, width = 40, height = 40 }
     end
     page.layerInUse:insert{ kind = "text", text = ("word "):rep(200), x = 5, y = 200 }

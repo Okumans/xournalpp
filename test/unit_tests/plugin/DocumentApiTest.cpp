@@ -401,7 +401,8 @@ TEST_F(DocumentApiTest, everyPropertyOfEveryKindCanBeReadAndWrittenBack) {
 TEST_F(DocumentApiTest, noPropertyHasTheNameOfAField) {
     xoj::test::forEachProperty([&](const Element&, const xoj::kinds::Property& p) {
         const std::string name(p.name);
-        for (const char* reserved: {"id", "kind", "page", "layer", "x", "y", "width", "height", "data", "link", "image"}) {
+        for (const char* reserved:
+             {"id", "kind", "page", "layer", "x", "y", "width", "height", "data", "link", "image"}) {
             EXPECT_NE(name, reserved);
         }
         luaL_getmetatable(script->L, "xoj.Element");
@@ -1622,7 +1623,8 @@ TEST_F(DocumentApiTest, allPagesOfAnotherDocumentComeInOneStep) {
 TEST_F(DocumentApiTest, theOpenDocumentStaysApartFromItsCopy) {
     OwnDocument own(script->documents, doc.copyForOutput());
     ASSERT_EQ(own.doc.getPage(0)->getId(), doc.getPage(0)->getId());
-    ASSERT_EQ(own.doc.getPage(0)->getLayers()[0]->getElementsView().front()->getElementId(), at(0, 0, 0).getElementId());
+    ASSERT_EQ(own.doc.getPage(0)->getLayers()[0]->getElementsView().front()->getElementId(),
+              at(0, 0, 0).getElementId());
     const std::string copy = saved(own.doc);
     ASSERT_EQ(own.script.begin("Import"), EditResult::DONE);
     EXPECT_EQ(report(R"(
@@ -1777,9 +1779,9 @@ TEST_F(DocumentApiTest, thePictureOfAnElementIsReadAndReplaced) {
 
 /// A document can have pictures which a plugin could not load: they are read and copied as they are, but not shown
 TEST_F(DocumentApiTest, aPictureOfAnotherFormatIsReadAndCopied) {
-    static constexpr unsigned char GIF[] = {'G', 'I', 'F', '8', '9', 'a',  3,    0, 2, 0,    0x80, 0,    0, 255,
-                                            0,   0,   0,   0,   0,   0x2c, 0,    0, 0, 0,    3,    0,    2, 0,
-                                            0,   2,   2,   0x84, 0x51, 0,  0x3b};
+    static constexpr unsigned char GIF[] = {'G', 'I', 'F', '8', '9', 'a', 3, 0,    2,    0, 0x80, 0,
+                                            0,   255, 0,   0,   0,   0,   0, 0x2c, 0,    0, 0,    0,
+                                            3,   0,   2,   0,   0,   2,   2, 0x84, 0x51, 0, 0x3b};
     const std::string gif(reinterpret_cast<const char*>(GIF), sizeof(GIF));
     {
         auto image = std::make_unique<Image>();
@@ -1799,7 +1801,8 @@ TEST_F(DocumentApiTest, aPictureOfAnotherFormatIsReadAndCopied) {
               (Lines{"gif 3 2 " + std::to_string(gif.size()), "true"}));
     // What shows it refuses it
     lua_State* L = script->L;
-    ASSERT_EQ(luaL_dostring(L, "return { kind = 'image', image = e.image, x = 0, y = 0, width = 3, height = 2 }, e.image"),
+    ASSERT_EQ(luaL_dostring(L,
+                            "return { kind = 'image', image = e.image, x = 0, y = 0, width = 3, height = 2 }, e.image"),
               LUA_OK);
     const auto expectRefused = [](const std::function<void()>& show) {
         try {
@@ -1945,7 +1948,8 @@ void givePage(Script& script, ScriptDocument& document, const char* name) {
 }  // namespace
 
 TEST_F(DocumentApiTest, allThatIsFoundFromAPageIsOfItsDocument) {
-    ASSERT_EQ(run("xoj.document.edit('Link', function() xoj.document.elements()[1].link = xoj.document.page(2) end)"), "");
+    ASSERT_EQ(run("xoj.document.edit('Link', function() xoj.document.elements()[1].link = xoj.document.page(2) end)"),
+              "");
     OwnDocument own(script->documents, doc.copyForOutput());
     givePage(*script, own.script, "copy");
     EXPECT_EQ(report(R"(
@@ -2052,12 +2056,11 @@ TEST_F(DocumentApiTest, aCopyWithoutAnEditIsOnlyRead) {
     givePage(*script, own.script, "copy");
     EXPECT_EQ(report("report(copy.number, #copy:elements(), copy:elements{ kind = 'text' }[1].text)"),
               Lines{"1 5 some words here"});
-    for (const char* code:
-         {"copy.width = 5", "copy.data = 5", "copy:move(2)", "copy:remove()", "copy:insertLayer()",
-          "copy:layer(1).data = 5", "copy:layer(1):move(2)", "copy:layer(1):remove()",
-          "copy:layer(1):insert{ kind = 'text', text = 'a' }", "copy:elements()[1].color = 5",
-          "copy:elements()[1]:move(1, 1)", "copy:elements()[1]:moveTo(copy:layer(2))",
-          "copy:elements()[1]:replaceText('a', 'b')", "copy:elements()[1]:remove()"}) {
+    for (const char* code: {"copy.width = 5", "copy.data = 5", "copy:move(2)", "copy:remove()", "copy:insertLayer()",
+                            "copy:layer(1).data = 5", "copy:layer(1):move(2)", "copy:layer(1):remove()",
+                            "copy:layer(1):insert{ kind = 'text', text = 'a' }", "copy:elements()[1].color = 5",
+                            "copy:elements()[1]:move(1, 1)", "copy:elements()[1]:moveTo(copy:layer(2))",
+                            "copy:elements()[1]:replaceText('a', 'b')", "copy:elements()[1]:remove()"}) {
         expectError(code, "these pages cannot be changed: an export works on a copy");
         expectEditError(code, "these pages cannot be changed: an export works on a copy");
     }
@@ -2073,8 +2076,9 @@ TEST_F(DocumentApiTest, handlesEndWithTheirDocument) {
     // Another one with the same ids does not take its place
     own.emplace(script->documents, doc.copyForOutput());
     givePage(*script, own->script, "other");
-    EXPECT_EQ(report("report(copy:exists(), layer:exists(), e:exists(), other:exists(), xoj.document.page(1):exists())"),
-              Lines{"false false false true true"});
+    EXPECT_EQ(
+            report("report(copy:exists(), layer:exists(), e:exists(), other:exists(), xoj.document.page(1):exists())"),
+            Lines{"false false false true true"});
     EXPECT_EQ(report("report(copy == same, copy == other, copy == xoj.document.page(1), tostring(copy) == text)"),
               Lines{"true false false true"});
     for (const char* code:
