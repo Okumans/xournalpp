@@ -57,6 +57,16 @@ itself. Without uv, install `numpy rich psutil` for `python3`; a missing module 
   stdout is not a TTY (CI, pipes) output is one line per event, `[k] [e2e] PASS name (n/m checks, 1.2s)`, ending in
   `TOTAL n: PASS=.. FLAKY=.. FAIL=.. ERROR=.. SKIP=..` and `wall time Ns with K sessions`.
 
+## On GitHub
+
+`.github/workflows/heavy-tests.yml` runs all scenarios for each pull request, in slices on several machines, in a
+container with Arch Linux whose package versions are fixed (`.github/arch/Dockerfile`; set a newer date there to update
+them). A FLAKY scenario turns the job red, and the last job checks that the slices together ran every scenario. The page
+of a red run names the scenarios, and has their screenshots, logs and documents as the artifact `e2e results <slice>`.
+
+When the slices drift apart, download the artifacts `heavy names e2e *` of a green run and give their
+`e2e-timings.json` to `--update-slice-times`.
+
 ## Notes
 
 * Isolation: private session bus (no service activation), private `XDG_*`/`HOME`, `GSETTINGS_BACKEND=memory`,

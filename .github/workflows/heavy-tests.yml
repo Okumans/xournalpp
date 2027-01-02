@@ -5,9 +5,6 @@ name: Heavy tests
 
 on:
   workflow_call:
-  push:  # TRIAL
-    branches: ['ci/heavy-tests']
-    paths-ignore: ['.github/arch/Dockerfile']
 
 permissions:
   contents: read
