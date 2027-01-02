@@ -309,7 +309,8 @@ the sidebar shows another tab.
 
 `values` holds the values of all fields, by their ids. `change` has 200 ms: keep longer work for `run`. It may edit the
 document, but each call is a step of undo of its own, so a plugin should rather do that in `run`. A change while the
-program is busy, as during a save, is told afterwards. An error in `change` is shown once; after three errors in a row
+program is busy, as during a save, is told afterwards. An export does not make it busy: the user and the plugins go on,
+and the file is as the document was before. An error in `change` is shown once; after three errors in a row
 it is not called any more for this field, until the content is set again and the user changes the field again.
 
 A button with `needsValid = true` first calls each `change` which waits, then asks all fields, and does not run while one

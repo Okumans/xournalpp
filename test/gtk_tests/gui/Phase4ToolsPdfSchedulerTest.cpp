@@ -532,6 +532,29 @@ TEST_F(Phase4ToolsPdfSchedulerTest, SchedulerTwoLaneNonBlockingRenderAndCleanShu
     pump(350);  // if timer were not cancelled after stop(), this would fire on a destroyed Scheduler
 }
 
+/// An export may take minutes: what is saved and drawn does not wait for it, and the next export does
+TEST_F(Phase4ToolsPdfSchedulerTest, AnExportHasAWorkerOfItsOwn) {
+    Scheduler scheduler;
+    std::promise<void> exportStarted, allowExportToEnd, saved, drawn, nextExported;
+    auto nextExportedFuture = nextExported.get_future();
+    const auto add = [&](Job* job) {
+        scheduler.addJob(job, JOB_PRIORITY_URGENT);
+        job->unref();
+    };
+    add(new BlockingJob(JOB_TYPE_EXPORT, exportStarted, allowExportToEnd.get_future().share()));
+    scheduler.start();
+    ASSERT_EQ(exportStarted.get_future().wait_for(10s), std::future_status::ready);
+    add(new SignalJob(JOB_TYPE_EXPORT, nextExported));
+    add(new SignalJob(JOB_TYPE_AUTOSAVE, saved));
+    add(new SignalJob(JOB_TYPE_RENDER, drawn));
+    EXPECT_EQ(saved.get_future().wait_for(10s), std::future_status::ready);
+    EXPECT_EQ(drawn.get_future().wait_for(10s), std::future_status::ready);
+    EXPECT_EQ(nextExportedFuture.wait_for(0s), std::future_status::timeout);
+    allowExportToEnd.set_value();
+    EXPECT_EQ(nextExportedFuture.wait_for(10s), std::future_status::ready);
+    scheduler.stop();
+}
+
 TEST_F(Phase4ToolsPdfSchedulerTest, LaserPointerRecreatesMaskOnMidStrokeZoomAndHoverThrottlesSmallMoves) {
     // 1. LaserPointerView mid-stroke zoom & viewport resize
     TestRepaintable repaintable;

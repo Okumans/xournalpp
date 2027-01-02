@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Holds the scheduler's worker with a job of its own, so that what is queued behind it has not started yet
+ * Holds a worker of the scheduler with a job of its own, so that what is queued behind it has not started yet
  *
  * @license GNU GPLv2 or later
  */
@@ -22,9 +22,12 @@
  */
 class HeldWorker {
 public:
+    /// @param type of the job: an export (JOB_TYPE_EXPORT) has another worker than what is saved
+    explicit HeldWorker(JobType type = JOB_TYPE_AUTOSAVE): type(type) {}
+
     /// Queues the job, and waits until the worker runs it
     void hold(Scheduler& scheduler, JobPriority priority) {
-        auto* job = new HoldingJob(state);
+        auto* job = new HoldingJob(state, type);
         scheduler.addJob(job, priority);
         job->unref();
         state->reached.get_future().wait();
@@ -41,8 +44,8 @@ private:
 
     class HoldingJob final: public Job {
     public:
-        explicit HoldingJob(std::shared_ptr<State> state): state(std::move(state)) {}
-        JobType getType() override { return JOB_TYPE_AUTOSAVE; }
+        HoldingJob(std::shared_ptr<State> state, JobType type): state(std::move(state)), type(type) {}
+        JobType getType() override { return type; }
 
     protected:
         ~HoldingJob() override = default;
@@ -53,7 +56,9 @@ private:
 
     private:
         std::shared_ptr<State> state;
+        JobType type;
     };
 
+    JobType type;
     std::shared_ptr<State> state = std::make_shared<State>();
 };

@@ -43,7 +43,7 @@ public:
         started->setCancelHandler([this] { end(xoj::exporting::ExportOutcome::Cancelled); });
     }
 
-    /// The window is blocked from now on
+    /// Runs from now on
     static std::shared_ptr<HeldExport> begin(Control* control, const fs::path& target) {
         auto format = std::make_shared<HeldExport>();
         format->registration = control->getExports().getFormats().add(format);

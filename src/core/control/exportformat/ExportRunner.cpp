@@ -1,7 +1,8 @@
 #include "ExportRunner.h"
 
-#include <algorithm>     // for clamp
+#include <algorithm>     // for any_of
 #include <optional>      // for optional
+#include <shared_mutex>  // for shared_lock
 #include <system_error>  // for error_code
 #include <utility>       // for move, exchange
 #include <vector>        // for vector
@@ -12,6 +13,7 @@
 #include "control/files/DocumentCloser.h"         // for DocumentCloser
 #include "control/jobs/ExportParameters.h"        // for ExportParameters
 #include "gui/MainWindow.h"                       // for MainWindow
+#include "gui/WorkBar.h"                          // for WorkBar
 #include "gui/XournalView.h"                      // for XournalView
 #include "gui/dialog/FileChooserFiltersHelper.h"  // for FileType
 #include "model/Document.h"                       // for Document
@@ -116,11 +118,31 @@ void ExportRunner::close() {
     }
 }
 
-bool ExportRunner::canStart(const std::shared_ptr<const ExportFormat>& format) {
+bool ExportRunner::isFree() {
     if (running) {
         XojMsgBox::showErrorToUser(control.getGtkWindow(),
                                    FS(_F("\"{1}\" is still being written. Export again once it is done.") %
                                       Util::toDisplayName(running->target.filename())));
+    }
+    return !running;
+}
+
+bool ExportRunner::isWriting(const fs::path& file) const {
+    const auto plain = [](const fs::path& path) {
+        // Of a file which is not there yet, its folder still tells whether a link leads to it
+        std::error_code ec;
+        const fs::path whole = fs::absolute(path, ec).lexically_normal();
+        const fs::path folder = fs::weakly_canonical(whole.parent_path(), ec);
+        return ec ? whole : folder / whole.filename();
+    };
+    return std::ranges::any_of(runningFiles, [&](const fs::path& target) {
+        std::error_code ec;
+        return plain(target) == plain(file) || (fs::equivalent(target, file, ec) && !ec);
+    });
+}
+
+bool ExportRunner::canStart(const std::shared_ptr<const ExportFormat>& format) {
+    if (!isFree()) {
         return false;
     }
     if (!format || formats.find(format->getId()) != format) {
@@ -166,18 +188,24 @@ void ExportRunner::start(OutputSource source, fs::path target, std::unique_ptr<E
         }
         finished(outcome, error);
     };
+    // The one in the window, which is not what is exported. It is there for longer than any job
+    listener.refusal = [&control = control](const fs::path& file) {
+        const Document& doc = *control.getDocument();
+        std::shared_lock lock(doc);
+        return refusalToExport(doc, file);
+    };
     running = std::make_shared<ExportTask>(std::move(source), std::move(target), std::move(parameters),
                                            std::move(listener));
 
-    control.block(label);
+    if (WorkBar* bar = control.getWorkBar()) {
+        bar->begin(WorkBar::Work::EXPORT, label, label);
+    }
     if (MainWindow* win = control.getWindow()) {
         auto* button = GTK_WIDGET(win->get("btCancelExport"));
         gtk_widget_set_sensitive(button, true);
         gtk_widget_set_visible(button, true);
         cancelClicked = g_signal_connect_swapped(button, "clicked",
                                                  G_CALLBACK(+[](ExportRunner* self) { self->cancel(); }), this);
-        gtk_widget_set_tooltip_text(GTK_WIDGET(win->get("lbState")), label.c_str());
-        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(win->get("pgState")), 0);
     }
 
     const auto task = running;  // It may end at once
@@ -192,30 +220,21 @@ void ExportRunner::cancel() {
     if (MainWindow* win = control.getWindow()) {
         // One click is enough: what can stop does so at the end of its step
         gtk_widget_set_sensitive(GTK_WIDGET(win->get("btCancelExport")), false);
-        auto* stateLabel = GTK_WIDGET(win->get("lbState"));
-        gtk_label_set_text(GTK_LABEL(stateLabel), _("Cancelling…"));
-        const std::string tip = FS(_F("Cancelling \"{1}\"…") % Util::toDisplayName(task->target.filename()));
-        gtk_widget_set_tooltip_text(stateLabel, tip.c_str());
+        control.getWorkBar()->setText(WorkBar::Work::EXPORT, _("Cancelling…"),
+                                      FS(_F("Cancelling \"{1}\"…") % Util::toDisplayName(task->target.filename())));
         win->getXournal()->requestFocus();
     }
     task->cancel();
 }
 
 void ExportRunner::showState(uint64_t seq, std::optional<double> fraction, const std::string& detail) {
-    MainWindow* win = control.getWindow();
-    if (!running || seq != exportSeq || running->isCancelled() || !win) {
+    WorkBar* bar = control.getWorkBar();
+    if (!running || seq != exportSeq || running->isCancelled() || !bar) {
         return;
     }
-    auto* bar = GTK_PROGRESS_BAR(win->get("pgState"));
-    if (fraction) {
-        gtk_progress_bar_set_fraction(bar, std::clamp(*fraction, 0.0, 1.0));
-    } else {
-        gtk_progress_bar_pulse(bar);
-    }
+    bar->setFraction(WorkBar::Work::EXPORT, fraction);
     const std::string text = detail.empty() ? label : FS(_F("{1}: {2}") % label % detail);
-    auto* stateLabel = GTK_WIDGET(win->get("lbState"));
-    gtk_label_set_text(GTK_LABEL(stateLabel), text.c_str());
-    gtk_widget_set_tooltip_text(stateLabel, text.c_str());
+    bar->setText(WorkBar::Work::EXPORT, text, text);
 }
 
 void ExportRunner::finished(ExportOutcome outcome, const std::string& error) {
@@ -228,9 +247,15 @@ void ExportRunner::finished(ExportOutcome outcome, const std::string& error) {
     MainWindow* win = control.getWindow();
     if (win) {
         auto* button = GTK_WIDGET(win->get("btCancelExport"));
+        // The user may be typing somewhere: only the keyboard of the button, or one which is nowhere, goes to the page
+        GtkWidget* focus = gtk_window_get_focus(control.getGtkWindow());
+        const bool focusCanvas = !focus || focus == button;
         gtk_widget_set_visible(button, false);
         g_signal_handler_disconnect(button, std::exchange(cancelClicked, 0));
-        gtk_widget_set_tooltip_text(GTK_WIDGET(win->get("lbState")), nullptr);
+        control.getWorkBar()->end(WorkBar::Work::EXPORT);
+        if (focusCanvas) {
+            win->getXournal()->requestFocus();
+        }
     }
     if (outcome == ExportOutcome::Done) {
         std::error_code ec;
@@ -252,9 +277,8 @@ void ExportRunner::finished(ExportOutcome outcome, const std::string& error) {
                                    FS(_F("{1} was already written") % Util::toDisplayName(done->target.filename()));
         XojMsgBox::showMessageToUser(control.getGtkWindow(), notice, GTK_MESSAGE_INFO);
     }
-    control.unblock(label);
-    if (win) {
-        win->getXournal()->requestFocus();
+    if (!control.isBlocked()) {  // Else unblock() lets them go on
+        control.getDocumentCloser().runWaitingCloses();
     }
 }
 

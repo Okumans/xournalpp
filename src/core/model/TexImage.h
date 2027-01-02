@@ -61,8 +61,9 @@ public:
     auto clone() const -> ElementPtr override;
 
 private:
-    /// For clone(). The PDF and the rendered surface are shared
-    TexImage(const TexImage&) = default;
+    /// For clone(). The PDF is shared, it has a mutex. A surface of cairo has none, and drawing it into a PDF changes
+    /// what the surface notes of its copies: each has its own
+    TexImage(const TexImage& other);
 
 public:
     /**

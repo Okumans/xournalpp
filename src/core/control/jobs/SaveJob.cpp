@@ -90,6 +90,10 @@ SaveJob::SaveJob(Control* control, std::function<void(bool)> callback, std::opti
             this->retainBackup = false;
             this->expectedFingerprint = doc->getDiskFingerprint();
         }
+        if (control->getExports().isWriting(this->target)) {
+            this->refusal = FS(_F("An export is still writing \"{1}\". Save under another name, or once it is done.") %
+                               Util::toDisplayName(this->target.filename()));
+        }
         this->handler.prepareSave(doc, this->target);
         // Taken with the document locked: what is drawn from here on is not in the file
         this->savedState = control->getUndoRedoHandler()->captureState();
@@ -186,16 +190,15 @@ void SaveJob::askAboutExternalChange() {
             SAVE_AS);
 }
 
-void SaveJob::updatePreview(Control* control) {
+auto SaveJob::drawPreview(const Document& doc, uint64_t* contentId) -> xoj::util::CairoSurfaceSPtr {
     const int previewSize = 128;
 
-    Document* doc = control->getDocument();
     xoj::util::CairoSurfaceSPtr crBuffer;
 
     std::shared_ptr<PdfCache> cache;
     {
-        std::shared_lock lock(*doc);
-        cache = std::make_shared<PdfCache>(doc->getPdfDocument(), nullptr);
+        std::shared_lock lock(doc);
+        cache = std::make_shared<PdfCache>(doc.getPdfDocument(), nullptr);
     }
     cache->setMinimumRenderZoom(0.01);  // As small as the picture
     xoj::util::CairoSPtr cr;
@@ -208,23 +211,24 @@ void SaveJob::updatePreview(Control* control) {
         cr.reset(cairo_create(crBuffer.get()), xoj::util::adopt);
         cairo_scale(cr.get(), zoom, zoom);
     };
-    uint64_t drawnContent = 0;
     xoj::view::PdfPart pdf;
     const bool finished = xoj::drawWithPdf(
-            *doc, cache, pdf,
+            doc, cache, pdf,
             [&]() -> std::optional<xoj::view::PdfPartRequest> {
-                if (doc->getPageCount() == 0) {
+                if (doc.getPageCount() == 0) {
                     return std::nullopt;
                 }
-                preparePicture(*doc->getPage(0));
-                return xoj::view::PdfPartRequest::of(*doc->getPage(0), cr.get());
+                preparePicture(*doc.getPage(0));
+                return xoj::view::PdfPartRequest::of(*doc.getPage(0), cr.get());
             },
             [&] {
-                drawnContent = doc->getContentId();
-                if (doc->getPageCount() == 0) {
+                if (contentId) {
+                    *contentId = doc.getContentId();
+                }
+                if (doc.getPageCount() == 0) {
                     return;
                 }
-                const PageRef page = doc->getPage(0);
+                const PageRef page = doc.getPage(0);
                 xoj::view::BackgroundFlags flags = xoj::view::backgroundWithPdf(pdf);
                 if (!page->getBackgroundType().isPdfPage()) {
                     flags.forceBackgroundColor = xoj::view::FORCE_AT_LEAST_BACKGROUND_COLOR;
@@ -232,13 +236,16 @@ void SaveJob::updatePreview(Control* control) {
                 DocumentView view;
                 view.drawPage(page, cr.get(), true /* don't render erasable */, flags);
             });
-    if (!finished) {
-        return;
-    }
+    return finished ? std::move(crBuffer) : xoj::util::CairoSurfaceSPtr();
+}
 
+void SaveJob::updatePreview(Control* control) {
+    Document* doc = control->getDocument();
+    uint64_t drawnContent = 0;
+    auto picture = drawPreview(*doc, &drawnContent);
     const DocumentWrite write(*doc);
     if (doc->getContentId() == drawnContent) {
-        doc->setPreview(std::move(crBuffer));
+        doc->setPreview(std::move(picture));
     }
 }
 
@@ -281,6 +288,10 @@ auto SaveJob::save() -> bool {
     doc->unlock_shared();
     if (this->documentReplaced) {
         this->lastError = _("Not saved: another document has been opened meanwhile.");
+        return false;
+    }
+    if (!this->refusal.empty()) {
+        this->lastError = this->refusal;
         return false;
     }
     if (!this->saveAs && holdsSomethingElse(this->target)) {

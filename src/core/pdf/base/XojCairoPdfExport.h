@@ -91,6 +91,7 @@ protected:
 protected:
     const Document* doc = nullptr;
     bool isCancelled() const override;
+    std::string refusalToReplace(fs::path const& file) const override;
     void markWritten() override;
     ProgressListener* progressListener = nullptr;
 

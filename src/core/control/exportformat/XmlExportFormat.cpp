@@ -1,6 +1,5 @@
 #include "XmlExportFormat.h"
 
-#include <cstdint>       // for uint64_t
 #include <memory>        // for shared_ptr
 #include <shared_mutex>  // for shared_lock
 
@@ -24,23 +23,20 @@ std::string XmlExportFormat::run(Control* control, const OutputSource& source, c
     return prepare(control, source, target, parameters, listener)();
 }
 
-std::function<std::string()> XmlExportFormat::prepare(Control* control, const OutputSource& source,
-                                                      const fs::path& target, const ExportParameters&,
-                                                      ProgressListener& listener) const {
+std::function<std::string()> XmlExportFormat::prepare(Control*, const OutputSource& source, const fs::path& target,
+                                                      const ExportParameters&, ProgressListener& listener) const {
     Document* doc = source.document();
     const std::shared_ptr<SaveHandler> handler = makeHandler();
-    uint64_t contentId = 0;
     {
         std::shared_lock lock(*doc);
         // What a save refuses, prepareSave() notes itself; an export refuses the notebook's own file too
         if (std::string refusal = refusalToExport(*doc, target); !refusal.empty()) {
             return [refusal = std::move(refusal)]() { return refusal; };
         }
-        contentId = doc->getContentId();
         handler->prepareSave(doc, target);
     }
 
-    return [control, handler, contentId, target, &listener, operations = operations()]() -> std::string {
+    return [doc, handler, target, &listener, operations = operations()]() -> std::string {
         if (listener.isCancelled()) {
             return {};
         }
@@ -48,7 +44,8 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
         if (!file.error().empty()) {
             return listener.isCancelled() ? std::string{} : FS(_F("Save file error: {1}") % file.error());
         }
-        SaveJob::addPreview(control, *handler, contentId);
+        handler->setPreview(SaveJob::drawPreview(*doc).get());  // Of what is exported, not of what it is by now
+        handler->setKeepsFile([&listener](const fs::path& path) { return !listener.refusalToReplace(path).empty(); });
         std::string error;
         if (file.isTarget()) {
             handler->saveTo(target, &listener);
@@ -61,11 +58,19 @@ std::function<std::string()> XmlExportFormat::prepare(Control* control, const Ou
             // Writing the notebook cannot stop half way: what is cancelled meanwhile is thrown away before the rename
             bool stopped = false;
             bool reachedReplace = false;
+            std::string refusal;
             error = handler->saveAndReplace(file.path(), {}, &listener, operations.rename, false, [&]() {
                 reachedReplace = true;
                 stopped = listener.isCancelled();
-                return stopped ? std::string("cancelled") : std::string();
+                if (stopped) {
+                    return std::string("cancelled");
+                }
+                refusal = listener.refusalToReplace(target);
+                return refusal;
             });
+            if (!refusal.empty()) {
+                return refusal;
+            }
             if (stopped || (!reachedReplace && listener.isCancelled())) {
                 return {};
             }

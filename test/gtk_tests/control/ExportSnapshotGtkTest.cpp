@@ -75,7 +75,7 @@ protected:
     }
 
     void holdWorker() {
-        held = std::make_unique<HeldWorker>();
+        held = std::make_unique<HeldWorker>(JOB_TYPE_EXPORT);
         held->hold(*control->getScheduler(), JOB_PRIORITY_URGENT);
     }
 
@@ -85,7 +85,7 @@ protected:
             return;
         }
         held->release();
-        HeldWorker last;
+        HeldWorker last(JOB_TYPE_EXPORT);
         last.release();
         last.hold(*control->getScheduler(), JOB_PRIORITY_NONE);
         pump();

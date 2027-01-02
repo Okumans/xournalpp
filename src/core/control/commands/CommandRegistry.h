@@ -15,6 +15,7 @@
 #include <functional>   // for function
 #include <memory>       // for shared_ptr
 #include <optional>     // for optional
+#include <set>          // for set
 #include <string>       // for string
 #include <string_view>  // for string_view
 #include <vector>       // for vector
@@ -135,6 +136,8 @@ public:
 
     /// Greys out all commands while a job blocks the application
     void setBlocked(bool blocked);
+    /// The same for the commands of one group, also those which are added meanwhile
+    void setGroupBlocked(const std::string& group, bool blocked);
 
     /// Gives the commands to the window, and their accelerators to its application
     void attachWindow(GtkApplicationWindow* window);
@@ -164,5 +167,6 @@ private:
     xoj::util::ListenerList<CommandListener> listeners;
     GtkApplicationWindow* window = nullptr;  ///< A weak pointer, see setWindow()
     bool blocked = false;
+    std::set<std::string> blockedGroups;
     xoj::util::AliveFlag aliveFlag;
 };

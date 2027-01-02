@@ -24,9 +24,9 @@ class Control;
  * Selected elements are off their layer and the text being typed is not drawn, and an output reads the layers only: so
  * it can only be had after both have been put back, or where there is nothing to put back.
  *
- * The canvas takes input while an output is written: so the source of a window's document is a copy, the state at the
- * moment it was asked for. Saving is different: it asks the ElementHolders, leaves the selection alone and builds the
- * whole file at once.
+ * The user goes on working while an output is written: so the source of a window's document is a copy, the state at the
+ * moment it was asked for. Document::copyForOutput() says what the two share. Saving is different: it asks the
+ * ElementHolders, leaves the selection alone and builds the whole file at once.
  */
 class OutputSource {
 public:

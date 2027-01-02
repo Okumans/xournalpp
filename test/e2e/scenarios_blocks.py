@@ -345,7 +345,7 @@ def drawing_area_input(t: T) -> None:
     t.start(settings=app_settings(themeVariant="forceLight", sidebarWidth=str(SIDEBAR_WIDTH)))
     press(t, "ctrl+shift+F9")
     t.check(t.wait_for(lambda: where(t, FILLING) is not None), "the keys open the panel")
-    t.settle(timeout=3)  # the sidebar is not at its place from the first frame on
+    t.settle(timeout=3)  # the sidebar slides in: its place counts once it stands still
     at = where(t, FILLING)
     assert at is not None
     x, y = at

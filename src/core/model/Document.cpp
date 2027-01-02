@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>  // for string
 #include <string_view>
+#include <unordered_map>
 #include <utility>  // for move, pair
 
 #include <glib-object.h>  // for g_object_unref, G_TYPE_...
@@ -39,6 +40,7 @@
 #include "ElementHolder.h"
 #include "Layer.h"
 #include "LinkDestination.h"  // for XojLinkDest, DOCUMENT_L...
+#include "PageBackground.h"   // for PageBackground
 #include "XojPage.h"          // for XojPage
 #include "filesystem.h"       // for path
 
@@ -778,7 +780,7 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
         copy->prunedPdfCache = this->prunedPdfCache;
     }
     copy->password = this->password;
-    copy->contentId = this->contentId;  // SaveJob::addPreview() compares it with the window's
+    copy->contentId = this->contentId;
     copy->imageSidecars = this->imageSidecars;
     copy->extras = this->extras;
     copy->filepath = this->filepath;
@@ -792,9 +794,22 @@ auto Document::copyForOutput() const -> std::unique_ptr<Document> {
     copy->preview = this->preview;
     copy->contents = this->contents;
 
+    // Saving this document names its images anew, for all who share them. Pages of the copy which share one still do:
+    // that is how a file knows that it needs the image only once
+    std::unordered_map<const void*, BackgroundImage> images;
     copy->pages.reserve(this->pages.size());
     for (const auto& page: this->pages) {
-        copy->own(*copy->pages.emplace_back(page->copyForOutput()));
+        XojPage& copied = *copy->pages.emplace_back(page->copyForOutput());
+        if (const BackgroundImage& image = page->getBackgroundImage(); !image.isEmpty()) {
+            auto& own = images.try_emplace(image.getIdentity()).first->second;
+            if (own.isEmpty()) {
+                own = image.withOwnName();
+            }
+            PageBackground background = page->getBackground();
+            background.image = own;
+            copied.setBackground(DocumentWrite::unshared(*copy), std::move(background));
+        }
+        copy->own(copied);
     }
     return copy;
 }

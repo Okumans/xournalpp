@@ -326,22 +326,33 @@ TEST_F(FormatsToday, aDropGoesToTheFormatOfAPluginAndWaitsForItsEnd) {
     EXPECT_EQ(pageCount(), 3U);
 }
 
-TEST_F(FormatsToday, aDropDuringAnExportIsRefusedAndAsksNothing) {
+TEST_F(FormatsToday, aPictureDroppedDuringAnExportIsPutOnThePage) {
+    writePng(dir / "picture.png");
+    const size_t elements = elementCount();
+    const auto exported = xoj::test::HeldExport::begin(control.get(), dir / "out.txt");
+    drop({dir / "picture.png"});
+    EXPECT_TRUE(waitFor([&] {
+        control->clearSelectionEndText();
+        return elementCount() == elements + 1;
+    }));
+    EXPECT_TRUE(control->getExports().isRunning());
+    EXPECT_EQ(openDialog(), nullptr);
+    exported->end(xoj::exporting::ExportOutcome::Done);
+}
+
+/// It would take the place of the notebook which is being written, so the same question comes as for File > Open
+TEST_F(FormatsToday, aNotebookDroppedDuringAnExportAsksWhetherToWait) {
     const auto exported = xoj::test::HeldExport::begin(control.get(), dir / "out.txt");
     std::ofstream(dir / "lab.md") << "# Lab\n";
     const auto format = std::make_shared<xoj::test::MadeUpFormat>("markdown");
     auto registration = control->getImportFormats().add(format);
-    const size_t before = pageCount();
-    drop({dir / "lab.md"}, false);
-    pump();
-    EXPECT_TRUE(format->started.empty());
-    EXPECT_TRUE(control->getExports().isRunning());
-    exported->end(xoj::exporting::ExportOutcome::Done);
-    pump();
-    EXPECT_TRUE(format->started.empty()) << "it was refused, not put off";
-    EXPECT_EQ(pageCount(), before);
     drop({dir / "lab.md"});
+    ASSERT_TRUE(waitFor([&] { return openDialog() != nullptr; }));
+    EXPECT_EQ(headingOf(openDialog()), "\"out.txt\" is still being written");
+    EXPECT_TRUE(format->started.empty());
+    exported->end(xoj::exporting::ExportOutcome::Done);
     EXPECT_TRUE(waitFor([&] { return format->isReading(); }));
+    EXPECT_EQ(openDialog(), nullptr);
     registration.reset();
 }
 

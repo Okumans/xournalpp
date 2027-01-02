@@ -159,6 +159,9 @@ Plugin::~Plugin() {
     xoj_assert(!clock.isRunning());
     // One which is still there goes without a word: who would be told is going as well
     job.reset();
+    if (jobHolds) {
+        control->getCommands().setGroupBlocked(id, false);
+    }
     withdraw();
     closeLua();
 }
@@ -748,12 +751,12 @@ bool Plugin::call(const PluginCallback& fnc, PluginArgument argument, PluginCall
     }
     const bool isAnswer = (kind == PluginCall::ANSWER || kind == PluginCall::CALLBACK_ANSWER);
     const bool userAsked = (kind == PluginCall::COMMAND || kind == PluginCall::ANSWER);
-    if (isAnswer && (control->isBlocked() || !postponed.empty())) {
+    if (isAnswer && (isHeld() || !postponed.empty())) {
         postpone(fnc, std::move(argument), userAsked);
         return false;
     }
-    if (kind == PluginCall::COMMAND && control->isBlocked()) {
-        g_message("Plugin \"%s\": a command is not run while the application is busy", name.c_str());
+    if (kind == PluginCall::COMMAND && isHeld()) {
+        g_message("Plugin \"%s\": a command is not run while the application or the plugin is busy", name.c_str());
         return false;
     }
     if (kind != PluginCall::SETUP) {
@@ -775,19 +778,19 @@ void Plugin::postpone(const PluginCallback& fnc, PluginArgument argument, bool u
     const bool first = postponed.empty();
     postponed.push_back({fnc, std::move(argument), userAsked});
     if (first) {
-        control->runWhenUnblocked(bind([this]() { runPostponedCalls(); }));
+        runWhenNotHeld([this]() { runPostponedCalls(); });
     }
 }
 
 void Plugin::runPostponedCalls() {
-    while (!postponed.empty() && !control->isBlocked() && !closing) {
+    while (!postponed.empty() && !isHeld() && !closing) {
         const auto item = std::move(postponed.front());
         postponed.pop_front();
         prepareUserCall();
         invoke(item.callback, item.argument, item.userAsked);
     }
-    if (!postponed.empty()) {
-        control->runWhenUnblocked(bind([this]() { runPostponedCalls(); }));
+    if (!postponed.empty() && !closing) {
+        runWhenNotHeld([this]() { runPostponedCalls(); });
     }
 }
 
@@ -832,8 +835,8 @@ bool Plugin::callForUser(const PluginCallback& fnc, std::function<int(lua_State*
 
 bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     const bool isCommand = how.kind == PluginCall::COMMAND;
-    const bool notWhileBlocked = isCommand || how.kind == PluginCall::GESTURE;
-    if (!this->lua || !this->valid || closing || (notWhileBlocked && control->isBlocked())) {
+    const bool notWhileHeld = isCommand || how.kind == PluginCall::GESTURE;
+    if (!this->lua || !this->valid || closing || (notWhileHeld && isHeld())) {
         return false;
     }
     if (isCommand) {
@@ -856,7 +859,7 @@ bool Plugin::call(const PluginCallback& fnc, const ScriptCall& how) {
     const bool forArea = how.kind == PluginCall::DRAW;
     drawingCalls += forArea;
     toolCalls += forTool;
-    const bool ok = runProtected(2, true, notWhileBlocked && !how.readOnly, how.error);
+    const bool ok = runProtected(2, true, notWhileHeld && !how.readOnly, how.error);
     toolCalls -= forTool;
     drawingCalls -= forArea;
     readOnly = wasReadOnly;
@@ -913,6 +916,16 @@ void Plugin::deliverEvent(int handler, xoj::events::Event event, const xoj::even
     if (!lua || !valid || closing || it == eventHandlers.end()) {
         return;
     }
+    if (isHeld()) {
+        // Minutes may go by: what happens in them is told once
+        const auto [held, isFirst] = heldEvents.try_emplace(handler, HeldEvent{event, set});
+        if (!isFirst) {
+            held->second.set.add(set);
+        } else if (heldEvents.size() == 1) {
+            runWhenNotHeld([this]() { deliverHeldEvents(); });
+        }
+        return;
+    }
     lua_State* L = lua.get();
     it->second.run->push(L);
     if (!xoj::plugin::api::pushChange(L, control, event, set, id)) {
@@ -920,6 +933,12 @@ void Plugin::deliverEvent(int handler, xoj::events::Event event, const xoj::even
         return;
     }
     runRepeatedCallback(eventHandlers, handler, 1, "an event handler");
+}
+
+void Plugin::deliverHeldEvents() {
+    for (const auto& [handler, held]: std::exchange(heldEvents, {})) {
+        deliverEvent(handler, held.event, held.set);  // Waits again if one of them has started a job
+    }
 }
 
 bool Plugin::runCallback(int nargs, bool report) {
@@ -949,6 +968,24 @@ bool Plugin::isFreeForCallbacks() const {
     const MainWindow* win = control->getWindow();
     return isAliveForCallbacks() && !job && !control->isBlocked() && !clock.isRunning() &&
            !(win && win->getXournal()->hasActiveInput());
+}
+
+bool Plugin::isHeld() const { return control->isBlocked() || (job && jobHolds); }
+
+void Plugin::runWhenNotHeld(std::function<void()> fn) {
+    const auto retry = bind([this, fn = std::move(fn)]() {
+        if (isHeld()) {  // By the other one of the two, or by the next job
+            runWhenNotHeld(fn);
+        } else {
+            fn();
+        }
+    });
+    if (job && jobHolds) {
+        // Later: a function which waits for the end of a job must not run the script there
+        afterJob.push_back([this, retry]() { control->getAliveToken().post(retry); });
+    } else {
+        control->runWhenUnblocked(retry);
+    }
 }
 
 bool Plugin::callWhenFree(std::function<void()> fn) {
@@ -1335,6 +1372,9 @@ bool Plugin::startJob(PluginJob request) {
                                                                   error;
         jobSource.cancel();
         job.reset();  // This function is held by its caller. A new one may be started now
+        if (std::exchange(jobHolds, false)) {
+            control->getCommands().setGroupBlocked(id, false);
+        }
         if (memory.getUsed() > before + MAX_JOB_GARBAGE) {
             collector.begin();
             scheduleCollection();
@@ -1352,6 +1392,10 @@ bool Plugin::startJob(PluginJob request) {
         return arguments ? arguments(L) : 0;
     };
     job = std::make_unique<xoj::plugin::ScriptJob>(lua.get(), clock, memory, request.limits, push, std::move(jobHost));
+    jobHolds = request.holdsPlugin;
+    if (jobHolds) {
+        control->getCommands().setGroupBlocked(id, true);
+    }
     return true;
 }
 

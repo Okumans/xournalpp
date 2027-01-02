@@ -24,7 +24,7 @@
 
 #include <glib.h>  // for GThread, GTimeVal, gpointer
 
-class Job;
+#include "Job.h"  // for Job, JobType
 
 /**
  * @file Scheduler.h
@@ -123,6 +123,7 @@ public:
 private:
     static auto renderThreadCallback(Scheduler* scheduler) -> gpointer;
     static auto backgroundThreadCallback(Scheduler* scheduler) -> gpointer;
+    static auto exportThreadCallback(Scheduler* scheduler) -> gpointer;
     auto getNextJobLocked() -> Job*;
     template <typename Pred>
     auto getNextMatchingJobLocked(Pred&& pred) -> Job*;
@@ -162,8 +163,15 @@ protected:
     /// The running job of the lane gives back the mutexes of it for this work. See Job::runOutsideLane()
     bool runOutside(Lane& lane, const std::function<void()>& work);
 
+    /// The lane for jobs of this type
+    Lane& laneFor(JobType type);
+    /// What the thread of a lane does, except for the render lane
+    void runLane(Lane& lane);
+
     Lane renderLane{};
     Lane backgroundLane{};
+    /// An export may take minutes: saving, autosaving and the previews do not wait for it
+    Lane exportLane{};
 
     bool threadRunning = false;
 

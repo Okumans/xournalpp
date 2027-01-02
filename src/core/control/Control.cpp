@@ -16,49 +16,49 @@
 #include <utility>       // for move
 #include <vector>        // for vector
 
-#include "align/AlignController.h"                 // for AlignController
-#include "control/AudioController.h"               // for Audi...
-#include "control/ClipboardController.h"           // for ClipboardController
-#include "control/CompassController.h"             // for Comp...
-#include "control/LinkFollower.h"                  // for LinkFollower
-#include "control/NavigationHistory.h"             // for Navi...
-#include "control/RecentManager.h"                 // for RecentManager
-#include "control/ScrollHandler.h"                 // for Scro...
-#include "control/SetsquareController.h"           // for Sets...
-#include "control/Tool.h"                          // for Tool
-#include "control/ToolHandler.h"                   // for Tool...
-#include "control/WorkRecovery.h"                  // for WorkRecovery
-#include "control/actions/ActionDatabase.h"        // for Acti...
-#include "control/canvastool/CanvasTool.h"         // for CanvasTool
-#include "control/canvastool/ToolCommands.h"       // for ToolCommands
-#include "control/commands/CommandRegistry.h"      // for CommandRegistry
-#include "control/commands/PlaceholderRegistry.h"  // for PlaceholderRegistry
-#include "control/edit/DocumentEditor.h"           // for DocumentEditor
-#include "control/edit/WindowWork.h"               // for WindowWork
-#include "control/events/AppEvents.h"              // for AppEvents
-#include "control/events/DocumentEventSource.h"    // for DocumentEventSource
-#include "control/exportformat/ExportFormat.h"     // for ExportFormat
-#include "control/exportformat/ExportRunner.h"     // for ExportRunner
-#include "control/files/Autosave.h"                // for Autosave
-#include "control/files/DocumentCloser.h"          // for DocumentCloser
-#include "control/files/DocumentOpener.h"          // for DocumentOpener
-#include "control/files/DocumentReplacer.h"        // for DocumentReplacer
-#include "control/files/DocumentSaver.h"           // for DocumentSaver
-#include "control/files/FileDialogs.h"             // for FileDialogs
-#include "control/files/GuiLoadBenchmark.h"        // for GuiLoadBenchmark
-#include "control/files/MissingPdfQuestion.h"      // for MissingPdfQuestion
-#include "control/files/WindowTitle.h"             // for WindowTitle
-#include "control/importformat/BuiltinImports.h"   // for addBuiltinImports
+#include "align/AlignController.h"                      // for AlignController
+#include "control/AudioController.h"                    // for Audi...
+#include "control/ClipboardController.h"                // for ClipboardController
+#include "control/CompassController.h"                  // for Comp...
+#include "control/LinkFollower.h"                       // for LinkFollower
+#include "control/NavigationHistory.h"                  // for Navi...
+#include "control/RecentManager.h"                      // for RecentManager
+#include "control/ScrollHandler.h"                      // for Scro...
+#include "control/SetsquareController.h"                // for Sets...
+#include "control/Tool.h"                               // for Tool
+#include "control/ToolHandler.h"                        // for Tool...
+#include "control/WorkRecovery.h"                       // for WorkRecovery
+#include "control/actions/ActionDatabase.h"             // for Acti...
+#include "control/canvastool/CanvasTool.h"              // for CanvasTool
+#include "control/canvastool/ToolCommands.h"            // for ToolCommands
+#include "control/commands/CommandRegistry.h"           // for CommandRegistry
+#include "control/commands/PlaceholderRegistry.h"       // for PlaceholderRegistry
+#include "control/edit/DocumentEditor.h"                // for DocumentEditor
+#include "control/edit/WindowWork.h"                    // for WindowWork
+#include "control/events/AppEvents.h"                   // for AppEvents
+#include "control/events/DocumentEventSource.h"         // for DocumentEventSource
+#include "control/exportformat/ExportFormat.h"          // for ExportFormat
+#include "control/exportformat/ExportRunner.h"          // for ExportRunner
+#include "control/files/Autosave.h"                     // for Autosave
+#include "control/files/DocumentCloser.h"               // for DocumentCloser
+#include "control/files/DocumentOpener.h"               // for DocumentOpener
+#include "control/files/DocumentReplacer.h"             // for DocumentReplacer
+#include "control/files/DocumentSaver.h"                // for DocumentSaver
+#include "control/files/FileDialogs.h"                  // for FileDialogs
+#include "control/files/GuiLoadBenchmark.h"             // for GuiLoadBenchmark
+#include "control/files/MissingPdfQuestion.h"           // for MissingPdfQuestion
+#include "control/files/WindowTitle.h"                  // for WindowTitle
+#include "control/importformat/BuiltinImports.h"        // for addBuiltinImports
 #include "control/importformat/ImportFormatRegistry.h"  // for ImportFormatRegistry
 #include "control/importformat/NotebookImport.h"        // for NotebookImport
-#include "control/jobs/ExportParameters.h"         // for Cust...
-#include "control/jobs/SaveJob.h"                  // for SaveJob
-#include "control/jobs/Scheduler.h"                // for JOB_...
-#include "control/jobs/XournalScheduler.h"         // for Xour...
-#include "control/layer/LayerController.h"         // for Laye...
-#include "control/pages/PageController.h"          // for PageController
-#include "control/pagetype/PageTypeHandler.h"      // for Page...
-#include "control/settings/MetadataManager.h"      // for Meta...
+#include "control/jobs/ExportParameters.h"              // for Cust...
+#include "control/jobs/SaveJob.h"                       // for SaveJob
+#include "control/jobs/Scheduler.h"                     // for JOB_...
+#include "control/jobs/XournalScheduler.h"              // for Xour...
+#include "control/layer/LayerController.h"              // for Laye...
+#include "control/pages/PageController.h"               // for PageController
+#include "control/pagetype/PageTypeHandler.h"           // for Page...
+#include "control/settings/MetadataManager.h"           // for Meta...
 #include "control/settings/Settings.h"
 #include "control/settings/ThemePreset.h"
 #include "control/settings/ViewModes.h"           // for ViewM..
@@ -82,6 +82,7 @@
 #include "gui/WindowPageNavigation.h"                   // for WindowPageNavigation
 #include "gui/WindowPaperQuestions.h"                   // for WindowPaperQuestions
 #include "gui/WindowToolUi.h"                           // for WindowToolUi
+#include "gui/WorkBar.h"                                // for WorkBar
 #include "gui/XournalView.h"                            // for Xour...
 #include "gui/XournalppCursor.h"                        // for Xour...
 #include "gui/dialog/AboutDialog.h"                     // for Abou...
@@ -285,11 +286,11 @@ void Control::createFileClasses() {
 
     this->documentCloser = std::make_unique<DocumentCloser>(
             *this->doc, *this->undoRedo, *this->documentSaver, *this->autosave, *this->dialogs,
-            DocumentCloser::Host{[this] { return isBlocked(); }, [this] { clearSelectionEndText(); },
-                                 [this] { leaveDocument(); }, [this] { beforeDocumentClear(); },
-                                 [this] { afterDocumentClear(); },
+            DocumentCloser::Host{[this] { return isBlocked() || exports->isRunning(); },
+                                 [this] { clearSelectionEndText(); }, [this] { leaveDocument(); },
+                                 [this] { beforeDocumentClear(); }, [this] { afterDocumentClear(); },
                                  [this](bool allowCancel) { exports->askAboutClose(allowCancel); },
-                                 [this] { exports->dismissCloseQuestion(); }});
+                                 [this] { exports->dismissCloseQuestion(); }, [this] { return isUserBusy(); }});
     this->exports = std::make_unique<xoj::exporting::ExportRunner>(*this);
 
     this->documentReplacer = std::make_unique<DocumentReplacer>(
@@ -476,6 +477,7 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 
     this->clipboard->attach(win->getXournal()->getWidget());
     this->statusLine = std::make_unique<StatusLine>(*this, *win);
+    this->workBar = std::make_unique<WorkBar>(*win);
 
     this->autosave->enableAutosave(settings->isAutosaveEnabled());
     // The plugins are loaded: a tool which is added from now on is not the one of the last time
@@ -498,9 +500,7 @@ void Control::detachWindow() {
     this->builtInTabs.clear();
     delete this->searchBar;
     this->searchBar = nullptr;
-    this->statusbar = nullptr;
-    this->lbState = nullptr;
-    this->pgState = nullptr;
+    this->workBar.reset();
     commands->detachWindow();
     this->isWindowShown = false;
     this->win = nullptr;
@@ -1167,13 +1167,9 @@ void Control::block(const string& name) {
     getCursor()->setCursorBusy(true);
     disableSidebarTmp(true);
 
-    this->statusbar = this->win->get("statusbar");
-    this->lbState = GTK_LABEL(this->win->get("lbState"));
-    this->pgState = GTK_PROGRESS_BAR(this->win->get("pgState"));
-
-    gtk_label_set_text(this->lbState, name.c_str());
-    gtk_widget_set_visible(this->statusbar, true);
-
+    if (this->workBar) {
+        this->workBar->begin(WorkBar::Work::JOB, name);
+    }
     this->maxState = 100;
 }
 
@@ -1185,8 +1181,8 @@ void Control::unblock(const std::string& name) {
     this->blockers.erase(ended);
     if (!this->blockers.empty()) {
         // The status bar names a job which is not done yet
-        if (this->lbState) {
-            gtk_label_set_text(this->lbState, this->blockers.front().c_str());
+        if (this->workBar) {
+            this->workBar->setText(WorkBar::Work::JOB, this->blockers.front());
         }
         return;
     }
@@ -1197,11 +1193,14 @@ void Control::unblock(const std::string& name) {
         commands->setBlocked(false);
         getCursor()->setCursorBusy(false);
         disableSidebarTmp(false);
-
-        gtk_widget_set_visible(this->statusbar, false);
+    }
+    if (this->workBar) {
+        this->workBar->end(WorkBar::Work::JOB);
     }
 
-    this->documentCloser->runWaitingCloses();
+    if (!this->exports->isRunning()) {  // Else its end lets them go on
+        this->documentCloser->runWaitingCloses();
+    }
     // After the closes, which were asked for first
     for (auto& fn: std::exchange(this->waitingForUnblock, {})) {
         aliveFlag.post(std::move(fn));
@@ -1212,11 +1211,10 @@ void Control::setMaximumState(size_t max) { this->maxState = max; }
 
 void Control::setCurrentState(size_t state) {
     aliveFlag.post([state, this]() {
-        if (!this->pgState || this->maxState == 0) {
-            return;
+        if (this->workBar && this->maxState != 0) {
+            this->workBar->setFraction(WorkBar::Work::JOB,
+                                       static_cast<double>(state) / static_cast<double>(this->maxState));
         }
-        gtk_progress_bar_set_fraction(this->pgState,
-                                      static_cast<gdouble>(state) / static_cast<gdouble>(this->maxState));
     });
 }
 
@@ -1238,6 +1236,9 @@ static fs::path createExportFilePath(Document* doc, const Settings* settings) {
 }
 
 void Control::exportAsPdf() {
+    if (!this->exports->isFree()) {
+        return;
+    }
     this->settleForOutput();
 
     auto suggestedPath = createExportFilePath(this->doc, this->settings);
@@ -1263,6 +1264,9 @@ void Control::exportAs() { showExportDialog(std::nullopt); }
 void Control::exportSelectedPages() { showExportDialog(pageController->selectedPages()); }
 
 void Control::showExportDialog(std::optional<std::vector<size_t>> preselectedPages) {
+    if (!this->exports->isFree()) {
+        return;
+    }
     this->settleForOutput();
 
     // First open the ExportDialog selecting the format and various parameters
@@ -1360,6 +1364,30 @@ void Control::quit(bool allowCancel) {
     if (!isNewest && alive) {
         this->documentOpener->cancelImport();  // The system does not wait for it. The next one is refused
     }
+}
+
+bool Control::isUserBusy() const {
+    if (!this->win) {
+        return false;
+    }
+    if (const XournalView* view = this->win->getXournal(); view->hasActiveInput() || view->hasRunningGesture()) {
+        return true;
+    }
+    // Of this window, or of a dialog of it
+    const auto isOurs = [main = getGtkWindow()](GtkWindow* window) {
+        do {
+            window = gtk_window_get_transient_for(window);
+        } while (window && window != main);
+        return window != nullptr;
+    };
+    GList* windows = gtk_window_list_toplevels();
+    bool isDialogOpen = false;
+    for (GList* l = windows; l; l = l->next) {
+        auto* window = GTK_WINDOW(l->data);
+        isDialogOpen |= gtk_window_get_modal(window) && gtk_widget_get_visible(GTK_WIDGET(window)) && isOurs(window);
+    }
+    g_list_free(windows);
+    return isDialogOpen;
 }
 
 void Control::leaveDocument() {
