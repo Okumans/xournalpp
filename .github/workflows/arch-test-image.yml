@@ -1,0 +1,45 @@
+# Builds the image in which heavy-tests.yml runs.
+#
+# This is the only workflow which may write packages, and it runs only after a push to this repository. Pull requests,
+# those of forks too, never get that right: they only fetch the image, which is public.
+name: Arch test image
+
+on:
+  push:
+    paths:
+      - '.github/arch/Dockerfile'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-test-image
+
+jobs:
+  image:
+    name: 'Build the image'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: 'Build and upload, if it is not there yet'
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          image=$(.github/arch/image-name.sh)
+          docker login ghcr.io -u "$ACTOR" --password-stdin <<< "$TOKEN"
+          if docker manifest inspect "$image" > /dev/null 2>&1; then
+            echo "$image is there already"
+            exit 0
+          fi
+          docker buildx create --use
+          # zstd is unpacked several times faster than the usual gzip
+          docker buildx build --provenance=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --output "type=image,name=$image,push=true,oci-mediatypes=true,compression=zstd,force-compression=true" \
+            .github/arch

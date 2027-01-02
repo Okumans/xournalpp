@@ -1,0 +1,28 @@
+name: Get the Arch container
+description: >-
+  Fetches the image of .github/arch/Dockerfile, for .github/arch/run.sh. If it is not there yet, the workflow
+  arch-test-image.yml is building it for this commit: then this waits for it.
+
+runs:
+  using: composite
+  steps:
+    - name: 'Get the image'
+      shell: bash
+      run: |
+        image=$(.github/arch/image-name.sh)
+        echo "$image"
+        for ((i = 0; i < 50; i++)); do
+          if docker pull -q "$image"; then
+            exit 0
+          fi
+          echo "Not there yet, another try in 30 seconds"
+          sleep 30
+        done
+        echo "::error::There is no $image. The workflow 'Arch test image' builds it after a push to this repository." \
+          "For a pull request of a fork which changes the Dockerfile, a maintainer has to push the branch here first."
+        exit 1
+    - name: 'Allow sandboxes'
+      shell: bash
+      # Ubuntu forbids them to unprivileged users, and the image loaders of GTK need one
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - uses: ./.github/actions/keep_core_dumps
