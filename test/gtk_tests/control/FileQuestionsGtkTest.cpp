@@ -27,6 +27,7 @@
 #include "../gui/SidebarGtkFixture.h"
 #include "control/AutosaveRecord.h"
 #include "control/WorkRecovery.h"
+#include "control/actions/ActionDatabase.h"
 #include "control/files/Autosave.h"
 #include "control/files/DocumentCloser.h"
 #include "control/files/DocumentOpener.h"
@@ -34,7 +35,11 @@
 #include "control/importformat/ImportFormatRegistry.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/settings/PageTemplateSettings.h"
+#include "control/toolstyle/ToolController.h"
 #include "control/xojfile/SaveHandler.h"
+#include "gui/PageView.h"
+#include "gui/XournalView.h"
+#include "gui/inputdevices/PositionInputData.h"
 #include "model/DocumentHandler.h"
 #include "model/DocumentListener.h"
 #include "model/Stroke.h"
@@ -1292,6 +1297,76 @@ TEST_F(NewestRequest, workAfterCloseWhenDoneIsNotLost) {
         EXPECT_EQ(openFile(), dir / "two.xopp");
         ASSERT_EQ(*open(dir / "own.xopp"), true);
         EXPECT_EQ(strokeCount(), strokes) << "in the file";
+    }
+}
+
+/// The pen is on the page, or a dialog with something typed is open, when "Close When Done" comes true: nothing of that
+/// is in the history yet
+TEST_F(NewestRequest, whatIsUnderWayWhenTheExportEndsIsNotLost) {
+    writeNotebook(dir / "two.xopp", 2);
+    for (const char* what: {"stroke", "spline", "dialog"}) {
+        SCOPED_TRACE(what);
+        writeNotebook(dir / "own.xopp", 1);
+        ASSERT_EQ(*open(dir / "own.xopp"), true);
+        startExport();
+        const auto result = open(dir / "two.xopp");
+        answer(question(STILL_WRITTEN), CLOSE_WHEN_DONE);
+
+        const bool isDialog = what == std::string_view("dialog");
+        GtkWidget* dialog = nullptr;
+        XojPageView* view = window->getXournal()->getViewFor(0);
+        ASSERT_NE(view, nullptr);
+        PositionInputData at{};
+        at.pressure = Point::NO_PRESSURE;
+        at.deviceId = DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default())));
+        const auto to = [&](double x, double y) {
+            at.x = x;
+            at.y = y;
+            return at;
+        };
+        if (isDialog) {  // As the one for a formula, see PopupWindowWrapper
+            dialog = gtk_window_new();
+            gtk_window_set_transient_for(GTK_WINDOW(dialog), control->getGtkWindow());
+            gtk_window_set_modal(GTK_WINDOW(dialog), true);
+            gtk_window_present(GTK_WINDOW(dialog));
+        } else {
+            const bool isSpline = what == std::string_view("spline");
+            control->getActionDatabase()->fireChangeActionState(Action::SELECT_TOOL, TOOL_PEN);
+            control->getToolController().setToolDrawingType(isSpline ? DRAWING_TYPE_SPLINE : DRAWING_TYPE_DEFAULT);
+            view->onButtonPressEvent(to(40, 40));
+            view->onMotionNotifyEvent(to(80, 60));
+            if (isSpline) {
+                view->onButtonReleaseEvent(to(80, 60));
+                view->onButtonPressEvent(to(120, 90));
+                view->onButtonReleaseEvent(to(120, 90));
+            }
+        }
+        exported->end(ExportOutcome::Done);
+        runMainLoop(300);
+        EXPECT_FALSE(result->has_value()) << "the notebook is closed while the user is at work";
+        EXPECT_EQ(openFile(), dir / "own.xopp");
+        if (HasFailure()) {
+            if (dialog) {
+                gtk_window_destroy(GTK_WINDOW(dialog));
+            }
+            continue;
+        }
+        if (isDialog) {
+            draw();  // What the dialog was for
+            gtk_window_destroy(GTK_WINDOW(dialog));
+        } else if (what == std::string_view("stroke")) {
+            view->onMotionNotifyEvent(to(150, 100));
+            view->onButtonReleaseEvent(to(150, 100));
+        } else {
+            window->getXournal()->endSplineAllPages();
+            control->getToolController().setToolDrawingType(DRAWING_TYPE_DEFAULT);
+        }
+        expectOnly("not saved yet");
+        EXPECT_EQ(strokeCount(), 1U);
+        answer(question("not saved yet"), SAVE);
+        EXPECT_TRUE(waitFor([&] { return *result == true; }));
+        ASSERT_EQ(*open(dir / "own.xopp"), true);
+        EXPECT_EQ(strokeCount(), 1U) << "in the file";
     }
 }
 

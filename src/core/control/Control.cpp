@@ -290,7 +290,7 @@ void Control::createFileClasses() {
                                  [this] { clearSelectionEndText(); }, [this] { leaveDocument(); },
                                  [this] { beforeDocumentClear(); }, [this] { afterDocumentClear(); },
                                  [this](bool allowCancel) { exports->askAboutClose(allowCancel); },
-                                 [this] { exports->dismissCloseQuestion(); }});
+                                 [this] { exports->dismissCloseQuestion(); }, [this] { return isUserBusy(); }});
     this->exports = std::make_unique<xoj::exporting::ExportRunner>(*this);
 
     this->documentReplacer = std::make_unique<DocumentReplacer>(
@@ -1364,6 +1364,30 @@ void Control::quit(bool allowCancel) {
     if (!isNewest && alive) {
         this->documentOpener->cancelImport();  // The system does not wait for it. The next one is refused
     }
+}
+
+bool Control::isUserBusy() const {
+    if (!this->win) {
+        return false;
+    }
+    if (const XournalView* view = this->win->getXournal(); view->hasActiveInput() || view->hasRunningGesture()) {
+        return true;
+    }
+    // Of this window, or of a dialog of it
+    const auto isOurs = [main = getGtkWindow()](GtkWindow* window) {
+        do {
+            window = gtk_window_get_transient_for(window);
+        } while (window && window != main);
+        return window != nullptr;
+    };
+    GList* windows = gtk_window_list_toplevels();
+    bool isDialogOpen = false;
+    for (GList* l = windows; l; l = l->next) {
+        auto* window = GTK_WINDOW(l->data);
+        isDialogOpen |= gtk_window_get_modal(window) && gtk_widget_get_visible(GTK_WIDGET(window)) && isOurs(window);
+    }
+    g_list_free(windows);
+    return isDialogOpen;
 }
 
 void Control::leaveDocument() {

@@ -127,6 +127,8 @@ public:
     /// elements. Other gestures go on.
     void endGesturesHoldingElements() const;
     bool hasGestureHoldingElements() const;
+    /// Whether a page has a gesture which is not in the document yet, also between its presses, as of a spline
+    bool hasRunningGesture() const;
     void resetShapeRecognizers() const;
 
     int getDisplayWidth() const;

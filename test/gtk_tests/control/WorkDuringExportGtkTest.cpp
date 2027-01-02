@@ -180,7 +180,8 @@ public:
         draw(550);
         control->getLayerController()->setLayerVisible(3, false);
         control->getLayerController()->switchToLay(page, 1);
-        addStroke(220)->setLink(std::make_shared<PageTarget>(pageAt(2)->getId()));
+        Stroke* stroke = addStroke(220);
+        edit([&] { stroke->setLink(std::make_shared<PageTarget>(pageAt(2)->getId())); });
 
         save();
         ASSERT_EQ(control->getDocument()->getFilepath(), dir / "own.xopp");
@@ -678,6 +679,68 @@ TEST_F(WorkDuringExport, aSaveOntoTheFileOfTheExportIsRefused) {
     EXPECT_TRUE(waitFor([&] { return *done; })) << "once the export is done it may";
 }
 
+/// The same file by another way to its folder, which is not there yet: no name tells that it is the same
+TEST_F(WorkDuringExport, aSaveThroughALinkOntoTheFileOfTheExportIsRefused) {
+    fs::create_directories(dir / "real");
+    std::error_code ec;
+    fs::create_directory_symlink(dir / "real", dir / "link", ec);
+    if (ec) {
+        GTEST_SKIP() << "no links here";
+    }
+    for (const bool isExportByLink: {false, true}) {
+        SCOPED_TRACE(isExportByLink);
+        fs::remove(dir / "real" / "both.xopp", ec);
+        ASSERT_NO_FATAL_FAILURE(startHeldExport({"xopp-legacy", GatedExport::BEGINNING},
+                                                dir / (isExportByLink ? "link" : "real") / "both.xopp"));
+        const auto result = std::make_shared<int>(-1);
+        saveAs(dir / (isExportByLink ? "real" : "link") / "both.xopp", [result](bool ok) { *result = ok; });
+        EXPECT_TRUE(waitFor([&] { return *result != -1 && !control->isBlocked(); }));
+        EXPECT_EQ(*result, 0);
+        EXPECT_NE(takeDialog().find("An export is still writing"), std::string::npos);
+        EXPECT_EQ(control->getDocument()->getFilepath(), dir / "own.xopp");
+        ASSERT_NO_FATAL_FAILURE(finishExport());
+        EXPECT_EQ(takeDialog(), "") << "the export fails instead";
+        edit([&] { control->getDocument()->setFilepath(dir / "own.xopp"); });
+    }
+    fs::remove(dir / "link", ec);
+}
+
+/// A link to the file itself, which is there already
+TEST_F(WorkDuringExport, aSaveOntoALinkToTheFileOfTheExportIsRefused) {
+    const fs::path target = dir / "both.xopp";
+    std::ofstream(target) << "an older export";
+    std::error_code ec;
+    fs::create_symlink(target, dir / "shortcut.xopp", ec);
+    if (ec) {
+        GTEST_SKIP() << "no links here";
+    }
+    ASSERT_NO_FATAL_FAILURE(startHeldExport({"xopp-legacy", GatedExport::BEGINNING}, target));
+    const auto result = std::make_shared<int>(-1);
+    saveAs(dir / "shortcut.xopp", [result](bool ok) { *result = ok; });
+    EXPECT_TRUE(waitFor([&] { return *result != -1 && !control->isBlocked(); }));
+    EXPECT_EQ(*result, 0);
+    EXPECT_NE(takeDialog().find("An export is still writing"), std::string::npos);
+    ASSERT_NO_FATAL_FAILURE(finishExport());
+    EXPECT_EQ(takeDialog(), "") << "the export fails instead";
+}
+
+/// The attachments of the file which the export replaces are removed with it: not one which the notebook uses by now
+TEST_F(WorkDuringExport, anExportKeepsAnAttachmentWhichTheNotebookUsesByNow) {
+    const fs::path target = dir / "old.xoj";
+    std::ofstream(target) << "an old notebook";
+    const fs::path picture = dir / "old.xoj.bg_1.png";
+    writePng(picture, 0.7);
+    const std::string before = bytesOf(picture);
+    ASSERT_NO_FATAL_FAILURE(startHeldExport({"xoj", GatedExport::BEGINNING}, target));
+    BackgroundImage image;
+    GError* error = nullptr;
+    image.loadFile(picture, &error);
+    ASSERT_EQ(error, nullptr);
+    control->getPageController().setBackground({control->getDocument()->getPage(4)}, PageBackground::ofImage(image));
+    ASSERT_NO_FATAL_FAILURE(finishExport());
+    EXPECT_EQ(bytesOf(picture), before) << "the paper of a page is gone";
+}
+
 /// It was no file of the notebook when the export began
 TEST_F(WorkDuringExport, anExportDoesNotReplaceWhatTheNotebookNeedsByNow) {
     for (const char* format: {"png", "pdf", "xoj"}) {
@@ -721,6 +784,25 @@ TEST_F(WorkDuringExport, anExportDoesNotReplaceWhatTheNotebookNeedsByNow) {
     for (const auto& entry: fs::directory_iterator(dir)) {
         EXPECT_EQ(entry.path().string().find(".part"), std::string::npos) << entry.path();
     }
+}
+
+/// Not the first picture of several: nothing at all is replaced
+TEST_F(WorkDuringExport, anExportOfSeveralPicturesDoesNotReplaceTheOneWhichIsNeeded) {
+    const fs::path folder = dir / "pictures";
+    fs::create_directories(folder);
+    for (int n = 1; n <= 5; ++n) {
+        writePng(folder / ("many-" + std::to_string(n) + ".png"), 0.1 * n);
+    }
+    const std::string before = xoj::test::contentOfFolder(folder);
+    ASSERT_NO_FATAL_FAILURE(startHeldExport({"png", GatedExport::BEFORE_REPLACING}, folder / "many.png"));
+    BackgroundImage image;
+    GError* error = nullptr;
+    image.loadFile(folder / "many-3.png", &error);
+    ASSERT_EQ(error, nullptr);
+    control->getPageController().setBackground({control->getDocument()->getPage(4)}, PageBackground::ofImage(image));
+    ASSERT_NO_FATAL_FAILURE(finishExport());
+    EXPECT_TRUE(xoj::test::contentOfFolder(folder) == before) << "replaced";
+    EXPECT_NE(takeDialog(), "") << "the user is not told";
 }
 
 /// Saying so after the dialog has been filled in would be late

@@ -45,6 +45,7 @@ std::function<std::string()> XmlExportFormat::prepare(Control*, const OutputSour
             return listener.isCancelled() ? std::string{} : FS(_F("Save file error: {1}") % file.error());
         }
         handler->setPreview(SaveJob::drawPreview(*doc).get());  // Of what is exported, not of what it is by now
+        handler->setKeepsFile([&listener](const fs::path& path) { return !listener.refusalToReplace(path).empty(); });
         std::string error;
         if (file.isTarget()) {
             handler->saveTo(target, &listener);

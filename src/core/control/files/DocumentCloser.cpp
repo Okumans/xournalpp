@@ -5,6 +5,8 @@
 #include <utility>  // for move, exchange
 #include <vector>   // for vector
 
+#include <glib.h>  // for g_timeout_add_full
+
 #include "model/Document.h"        // for Document
 #include "model/DocumentWrite.h"   // for DocumentWrite
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
@@ -108,8 +110,32 @@ void DocumentCloser::remind() {
 
 void DocumentCloser::runWaitingCloses() {
     if (isWaiting()) {
-        goOnLater(this->pending);
+        // Later, as in goOnLater()
+        aliveFlag.post([this, request = this->pending] { goOnWhenUserIsReady(request); });
     }
+}
+
+void DocumentCloser::goOnWhenUserIsReady(const std::shared_ptr<Request>& request) {
+    if (this->pending != request || !request->isWaiting) {
+        return;
+    }
+    // What may not be cancelled does not wait: the system ends the program
+    if (!request->allowCancel || request->forceClose || !host.isUserBusy || !host.isUserBusy()) {
+        goOn(request);
+        return;
+    }
+    constexpr unsigned RETRY_MS = 100;
+    retry = g_timeout_add_full(
+            G_PRIORITY_DEFAULT, RETRY_MS,
+            +[](gpointer data) -> gboolean {
+                auto* self = static_cast<DocumentCloser*>(data);
+                self->retry.consume();
+                if (self->pending) {
+                    self->goOnWhenUserIsReady(self->pending);
+                }
+                return G_SOURCE_REMOVE;
+            },
+            this, nullptr);
 }
 
 void DocumentCloser::goOnLater(const std::shared_ptr<Request>& request) {

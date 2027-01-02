@@ -417,6 +417,8 @@ private:
      */
     bool toggleSetsquare();
 
+    /// A gesture is under way on a page, or a modal dialog is open
+    bool isUserBusy() const;
     // What DocumentCloser and DocumentReplacer tell
     void leaveDocument();
     void beforeDocumentClear();

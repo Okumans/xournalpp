@@ -129,8 +129,11 @@ bool ExportRunner::isFree() {
 
 bool ExportRunner::isWriting(const fs::path& file) const {
     const auto plain = [](const fs::path& path) {
+        // Of a file which is not there yet, its folder still tells whether a link leads to it
         std::error_code ec;
-        return fs::absolute(path, ec).lexically_normal();
+        const fs::path whole = fs::absolute(path, ec).lexically_normal();
+        const fs::path folder = fs::weakly_canonical(whole.parent_path(), ec);
+        return ec ? whole : folder / whole.filename();
     };
     return std::ranges::any_of(runningFiles, [&](const fs::path& target) {
         std::error_code ec;
