@@ -25,10 +25,13 @@
 #include <utility>           // for move, pair
 #include <vector>            // for vector
 
+#include <glib.h>  // for g_ascii_iscntrl
+
 #include "control/edit/DocumentEditor.h"       // for EditResult
 #include "control/edit/Transaction.h"          // for Transaction, Refusal
 #include "model/Image.h"                       // for Image
 #include "model/Layer.h"                       // for Layer
+#include "model/LinkTarget.h"                  // for LinkTarget, LinkNavigator, PageNumbers
 #include "model/PageBackground.h"              // for PageBackground
 #include "model/PluginData.h"                  // for PluginData
 #include "model/XojPage.h"                     // for XojPage
@@ -337,6 +340,78 @@ void setData(lua_State* L, ScriptDocument& doc, Transaction&, Id id) {
     }
 }
 
+// ---- Where an element leads
+
+/// Where a link leads, as a script gets it
+class LinkReader final: public LinkNavigator {
+public:
+    void openUrl(const std::string& url) override { address = url; }
+    void showPage(PageId id) override { page = id; }
+    void showPdfDestination(const LinkDestination&) override {}  // Only links of a PDF lead there
+    std::optional<std::string> address;
+    std::optional<PageId> page;
+};
+
+/// The pages as they are in the edit
+class ScriptPageNumbers final: public PageNumbers {
+public:
+    explicit ScriptPageNumbers(ScriptDocument& doc): pages(doc.getPages()) {}
+    std::optional<size_t> numberOf(PageId page) const override {
+        const auto it = std::find(pages.begin(), pages.end(), page);
+        return it == pages.end() ? std::nullopt : std::optional(static_cast<size_t>(it - pages.begin()));
+    }
+    std::optional<PageId> pageAt(size_t number) const override {
+        return number < pages.size() ? std::optional(pages[number]) : std::nullopt;
+    }
+    std::optional<size_t> numberOfPdfPage(size_t) const override { return std::nullopt; }
+
+private:
+    std::vector<PageId> pages;
+};
+
+void pushLink(lua_State* L, ScriptDocument& doc, ElementId id) {
+    LinkTargetPtr target;
+    if (!doc.read(id, [&](const Element& e) { target = e.getLink(); })) {
+        throwGone(doc, id);
+    }
+    LinkReader link;
+    if (target) {
+        target->follow(link);
+    }
+    if (link.page) {
+        pushHandle(L, *link.page);
+    } else if (link.address) {
+        lua_pushlstring(L, link.address->data(), link.address->size());
+    } else {
+        lua_pushboolean(L, false);
+    }
+}
+
+/// An address, a page, or false
+LinkTargetPtr readLink(lua_State* L, ScriptDocument& doc, int index) {
+    if (lua_isboolean(L, index) && !lua_toboolean(L, index)) {
+        return nullptr;
+    }
+    if (const auto* page = static_cast<const PageId*>(luaL_testudata(L, index, METATABLE<PageId>))) {
+        pageInfo(doc, *page);
+        return std::make_shared<PageTarget>(*page);
+    }
+    if (lua_type(L, index) != LUA_TSTRING) {
+        throw ScriptError("must be an address, a page, or false: no link");
+    }
+    const std::string address = xoj::plugin::readText(L, index);
+    if (address.empty() || std::any_of(address.begin(), address.end(), [](char c) { return g_ascii_iscntrl(c); })) {
+        throw ScriptError("an address is not empty and has no line breaks or control characters. (\"None\" is false)");
+    }
+    // "#page=5" is the fifth page in the file and for the user, too
+    const ScriptPageNumbers pages(doc);
+    auto target = linkFromAddress(address, pages);
+    if (!target->isWithin(pages)) {
+        throw ScriptError("there is no page for " + inQuotes(address));
+    }
+    return target;
+}
+
 // ---- Fields which are no properties of a kind. All that is here cannot be the name of a property: see the test
 // DocumentApiTest.noPropertyHasTheNameOfAField
 
@@ -448,6 +523,47 @@ Element& changeElement(ScriptDocument& doc, Transaction& edit, ElementId id) {
     return *e;
 }
 
+void pushPicture(lua_State* L, ScriptDocument& doc, ElementId id) {
+    std::optional<xoj::plugin::api::ScriptImage> picture;
+    {
+        // Its size may be known only when it is unpacked
+        const ScriptClock::Uncounted reading(Plugin::getPluginFromLua(L)->getClock());
+        const bool found = doc.read(id, [&](const Element& e) {
+            if (const auto* image = dynamic_cast<const Image*>(&e)) {
+                picture = xoj::plugin::api::imageOf(*image);
+            }
+        });
+        if (!found) {
+            throwGone(doc, id);
+        }
+    }
+    if (picture) {
+        xoj::plugin::api::pushImage(L, *std::move(picture));
+    } else {
+        lua_pushnil(L);
+    }
+}
+
+/// The new one is stretched into the place of the old one
+void setPicture(lua_State* L, ScriptDocument& doc, Transaction& edit, ElementId id) {
+    const Element* now = edit.find(id);
+    if (!now) {
+        throwRefused(doc, id);
+    }
+    if (!dynamic_cast<const Image*>(now)) {
+        throw ScriptError("this " + std::string(xoj::kinds::kindOf(*now).id()) + " has none");
+    }
+    auto* picture = xoj::plugin::api::toImage(L, 3);
+    if (!picture) {
+        throw ScriptError("must be a picture, from xoj.image() or of an element");
+    }
+    auto& image = static_cast<Image&>(changeElement(doc, edit, id));
+    const xoj::util::Size<double> old = image.getNaturalSize();
+    xoj::plugin::api::putInto(L, image, *picture);
+    image.setTransformation(
+            image.getTransformation().scale(old.width / picture->width, old.height / picture->height));
+}
+
 constexpr Field<ElementId> ELEMENT_FIELDS[] = {
         {"id", pushId<ElementId>},
         {"kind",
@@ -475,6 +591,12 @@ constexpr Field<ElementId> ELEMENT_FIELDS[] = {
          }},
         {"width", pushBoxField<[](const Box& b) { return b.width; }>},
         {"height", pushBoxField<[](const Box& b) { return b.height; }>},
+        {"link", pushLink,
+         [](lua_State* L, ScriptDocument& doc, Transaction& edit, ElementId id) {
+             auto target = readLink(L, doc, 3);
+             changeElement(doc, edit, id).setLink(std::move(target));
+         }},
+        {"image", pushPicture, setPicture},
         {"data", pushData<ElementId>, setData<ElementId>},
 };
 
@@ -1194,19 +1316,18 @@ ElementPtr readPicture(lua_State* L, int index) {
     lua_pushnil(L);
     while (lua_next(L, index) != 0) {
         const std::string name = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "(not a text)";
-        if (name != "kind" && name != "data" && name != "image" &&
+        if (name != "kind" && name != "data" && name != "link" && name != "image" &&
             std::find(names.begin(), names.end(), name) == names.end()) {
             throw ScriptError("a new image has no " + inQuotes(name) + " which could be set");
         }
         lua_pop(L, 1);
     }
     option(L, index, "image");
-    const auto* picture = xoj::plugin::api::toImage(L, -1);
+    auto* picture = xoj::plugin::api::toImage(L, -1);
     if (!picture) {
         throw ScriptError("a new image needs \"image\", from xoj.image()");
     }
-    needPixels(L, *picture);
-    img->setImage(picture->bytes);
+    xoj::plugin::api::putInto(L, *img, *picture);
     const double width = picture->width;
     const double height = picture->height;
     lua_pop(L, 1);
@@ -1220,8 +1341,6 @@ ElementPtr readPicture(lua_State* L, int index) {
         }
         lua_pop(L, 1);
     }
-    // Known from unpacking it for xoj.image()
-    img->setNaturalSize({width, height});
     img->setTransformation({box[2] / width, 0, 0, box[3] / height, {box[0], box[1]}});
     return img;
 }
@@ -1246,7 +1365,7 @@ ElementPtr xoj::plugin::api::readNewElement(lua_State* L, int index) {
             throw ScriptError("the properties of an element have names");
         }
         const std::string name = lua_tostring(L, -2);
-        if (name != "kind" && name != "data") {
+        if (name != "kind" && name != "data" && name != "link") {
             const bool isBox = name == "x" || name == "y" || name == "width" || name == "height";
             const Property* p = kind->find(name);
             if (!p && !isBox) {
@@ -1275,8 +1394,10 @@ ElementPtr xoj::plugin::api::readNewElement(lua_State* L, int index) {
  *  - for a "text": text. `x` and `y` are its upper left corner
  *  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
  *    "arrow" points
- *  - for an "image": `image`, from xoj.image(), and x, y, width and height, which it is stretched into
- * Formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
+ *  - for an "image": `image`, from xoj.image() or of another element, and x, y, width and height, which it is
+ *    stretched into
+ * Formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data, and `link` where a
+ * click on it leads, see Element.link.
  *
  * @param element table
  * @param position integer|nil its place, 1 is the lowest. Default: on top
@@ -1299,6 +1420,10 @@ static int applib_layerInsert(lua_State* L) {
     if (data) {
         named("data", [&] { checkSet(doc.setData(*e, data)); });
     }
+    if (option(L, 2, "link")) {
+        named("link", [&] { e->setLink(readLink(L, doc, -1)); });
+    }
+    lua_settop(L, 3);
     const ElementId made = edit.insert(id, std::move(e), position);
     if (made == ElementId::NONE) {
         throwRefused(doc, id);

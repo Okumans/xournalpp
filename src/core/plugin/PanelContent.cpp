@@ -290,12 +290,17 @@ public:
         if (take(name) == LUA_TNIL) {
             return std::nullopt;
         }
-        const auto* image = xoj::plugin::api::toImage(L, -1);
+        auto* image = xoj::plugin::api::toImage(L, -1);
         if (!image) {
             throw wrong(name, "a picture, from xoj.image()");
         }
         // Held by the block, also if the script lets the picture go
-        xoj::blocks::Picture picture{image->decoding};
+        xoj::blocks::Picture picture;
+        try {
+            picture = {xoj::plugin::api::decodingOf(L, *image)};
+        } catch (const ScriptError& e) {
+            throw FormError(e.what());
+        }
         lua_pop(L, 1);
         return picture;
     }

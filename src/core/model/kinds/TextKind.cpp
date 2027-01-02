@@ -3,8 +3,9 @@
 #include <string>  // for string
 #include <vector>  // for vector
 
-#include "model/Text.h"  // for Text
-#include "util/i18n.h"   // for _, N_
+#include "model/Text.h"   // for Text
+#include "util/Length.h"  // for isUsableLength
+#include "util/i18n.h"    // for _, N_
 
 #include "BuiltInKinds.h"
 #include "ElementKind.h"
@@ -132,6 +133,23 @@ constexpr Property PROPERTIES[] = {
          .type = ValueType::BOOL,
          .get = [](const Element& e) -> PropertyValue { return text(e).getJustify(); },
          .set = [](Element& e, const PropertyValue& v) { return whole::setJustify(text(e), v); },
+         .undoText = FORMAT},
+        {.name = name::WRAP,
+         .type = ValueType::NUMBER,
+         .get = [](const Element& e) -> PropertyValue {
+             const double width = text(e).getWrap();
+             return width == Text::NO_WRAP ? PropertyValue(None{}) : PropertyValue(width);
+         },
+         .set =
+                 [](Element& e, const PropertyValue& v) {
+                     if (std::holds_alternative<None>(v)) {
+                         text(e).setWrap(Text::NO_WRAP);
+                         return true;
+                     }
+                     const auto width = positiveIn(v);
+                     return width && xoj::util::isUsableLength(*width) && (text(e).setWrap(*width), true);
+                 },
+         .offer = notInTheBar,
          .undoText = FORMAT},
 };
 

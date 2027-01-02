@@ -31,6 +31,7 @@
 #include "model/DocumentHandler.h"
 #include "model/DocumentListener.h"
 #include "model/Extras.h"
+#include "model/Image.h"
 #include "model/Layer.h"
 #include "model/LinkTarget.h"
 #include "model/PageListener.h"
@@ -41,9 +42,12 @@
 #include "model/XojPage.h"
 #include "plugin/DocumentValues.h"
 #include "plugin/Plugin.h"
+#include "plugin/PreviewItems.h"
 #include "plugin/ScriptClock.h"
 #include "plugin/ScriptDocument.h"
 #include "plugin/ScriptDocuments.h"
+#include "plugin/ScriptError.h"
+#include "plugin/api/Tables.h"
 #include "plugin/luapi_application.h"
 #include "undo/UndoRedoHandler.h"
 #include "util/OutputStream.h"
@@ -397,7 +401,7 @@ TEST_F(DocumentApiTest, everyPropertyOfEveryKindCanBeReadAndWrittenBack) {
 TEST_F(DocumentApiTest, noPropertyHasTheNameOfAField) {
     xoj::test::forEachProperty([&](const Element&, const xoj::kinds::Property& p) {
         const std::string name(p.name);
-        for (const char* reserved: {"id", "kind", "page", "layer", "x", "y", "width", "height"}) {
+        for (const char* reserved: {"id", "kind", "page", "layer", "x", "y", "width", "height", "data", "link", "image"}) {
             EXPECT_NE(name, reserved);
         }
         luaL_getmetatable(script->L, "xoj.Element");
@@ -1686,6 +1690,248 @@ TEST_F(DocumentApiTest, aPictureOfAFileIsReadOrSaysWhatIsWrong) {
     expectError("xoj.image()", "string expected, got nil");
     expectError("xoj.image('stamp.png', 5)", "table expected, got number");
     expectOneStep();
+}
+
+TEST_F(DocumentApiTest, aPictureIsMadeOfBytes) {
+    const std::string png = pngOf(40, 20);
+    std::ofstream(script->plugin.folder / "stamp.png", std::ios::binary) << png;
+    lua_pushlstring(script->L, png.data(), png.size());
+    lua_setglobal(script->L, "png");
+    EXPECT_EQ(report(R"(
+        local a, b = xoj.image{ bytes = png }, xoj.image("stamp.png")
+        report(a.width, a.height, a.format, a.bytes == png)
+        report(b.width, b.height, b.format, b.bytes == png)
+        xoj.document.edit("Stamp", function()
+            xoj.document.page(1):layer(1):insert{ kind = "image", image = a, x = 1, y = 2, width = 80, height = 10 }
+        end)
+    )"),
+              (Lines{"40 20 png true", "40 20 png true"}));
+    EXPECT_EQ(static_cast<const Image&>(at(0, 0, 3)).getBinaryData(), png);
+    expectOneStep();
+
+    expectError("xoj.image{}", "\"bytes\" must be a text, the content of a picture file");
+    expectError("xoj.image{ bytes = 5 }", "\"bytes\" must be a text");
+    expectError("xoj.image{ bytes = png, onReady = print }", "there is no option \"onReady\" beside \"bytes\"");
+    expectError("xoj.image{ bytes = png, [1] = 5 }", "there is no option \"number\" beside \"bytes\"");
+    expectError("xoj.image{ bytes = '' }", "\"bytes\": only PNG and JPEG pictures can be used");
+    expectError("xoj.image{ bytes = 'GIF89a' }", "\"bytes\": only PNG and JPEG pictures can be used");
+    expectError("xoj.image{ bytes = png:sub(1, 50) }", "\"bytes\": the picture cannot be read");
+    expectError("xoj.image{ bytes = ('x'):rep(16 * 1024 * 1024 + 1) }",
+                "\"bytes\" cannot be used: a picture file has at most 16 MiB");
+    // A header which claims 100000 x 100000 pixels
+    expectError("xoj.image{ bytes = png:sub(1, 16) .. ('\\0\\1\\x86\\xa0'):rep(2) .. png:sub(25) }",
+                "\"bytes\" cannot be used: a picture has at most 16 megapixels");
+}
+
+TEST_F(DocumentApiTest, thePictureOfAnElementIsReadAndReplaced) {
+    const std::string first = pngOf(40, 20), second = pngOf(10, 30, 0.5);
+    for (const auto& [name, bytes]: {std::pair("first", first), std::pair("second", second)}) {
+        lua_pushlstring(script->L, bytes.data(), bytes.size());
+        lua_setglobal(script->L, name);
+    }
+    ASSERT_EQ(run(R"(
+        xoj.document.edit("Stamp", function()
+            e = xoj.document.page(1):layer(1):insert{
+                kind = "image", image = xoj.image{ bytes = first }, x = 1, y = 2, width = 80, height = 10 }
+        end)
+    )"),
+              "");
+    undoRedo.clearContents();
+    before = saved(doc);
+    EXPECT_EQ(report(R"(
+        report(e.image.width, e.image.height, e.image.format, e.image.bytes == first)
+        report(xoj.document.edit("Same", function() e.image = e.image end))
+        local old = e.image
+        report(xoj.document.edit("Other", function()
+            e.image = xoj.image{ bytes = second }
+            report(e.image.bytes == second)
+        end))
+        report(e.image.width, e.image.height, e.image.bytes == second, old.bytes == first)
+        report(e.x, e.y, e.width, e.height)
+        for _, other in ipairs(xoj.document.elements()) do
+            if other.kind ~= "image" then report(other.image) break end
+        end
+    )"),
+              (Lines{"40 20 png true", "false", "true", "true", "10 30 true true", "1.0 2.0 80.0 10.0", "nil"}));
+    expectOneStep();
+    EXPECT_EQ(static_cast<const Image&>(at(0, 0, 3)).getNaturalSize().height, 30);
+
+    // Of one element for another
+    EXPECT_EQ(report(R"(
+        xoj.document.edit("Copy", function()
+            local other = xoj.document.page(2):layer(1):insert{
+                kind = "image", image = e.image, x = 0, y = 0, width = 5, height = 15 }
+            report(other.image.bytes == second, other.image.width, other.image.height, other.width)
+        end)
+    )"),
+              Lines{"true 10 30 5.0"});
+    EXPECT_EQ(static_cast<const Image&>(at(1, 0, 2)).getSharedData(),
+              static_cast<const Image&>(at(0, 0, 3)).getSharedData())
+            << "the bytes are there once";
+
+    expectEditError("e.image = 5", "\"image\": must be a picture, from xoj.image() or of an element");
+    expectEditError("e.image = false", "\"image\": must be a picture");
+    expectEditError("xoj.document.page(1):elements()[1].image = e.image", "\"image\": this stroke has none");
+    expectError("e.image = e.image", "changes are made inside of xoj.document.edit");
+}
+
+/// A document can have pictures which a plugin could not load: they are read and copied as they are, but not shown
+TEST_F(DocumentApiTest, aPictureOfAnotherFormatIsReadAndCopied) {
+    static constexpr unsigned char GIF[] = {'G', 'I', 'F', '8', '9', 'a',  3,    0, 2, 0,    0x80, 0,    0, 255,
+                                            0,   0,   0,   0,   0,   0x2c, 0,    0, 0, 0,    3,    0,    2, 0,
+                                            0,   2,   2,   0x84, 0x51, 0,  0x3b};
+    const std::string gif(reinterpret_cast<const char*>(GIF), sizeof(GIF));
+    {
+        auto image = std::make_unique<Image>();
+        image->setImage(gif);
+        image->setNaturalSize({3, 2});
+        const DocumentWrite write(doc);
+        doc.getPage(0)->getLayers()[0]->addElement(write, std::move(image));
+    }
+    EXPECT_EQ(report(R"(
+        e = xoj.document.elements{ kind = "image" }[1]
+        report(e.image.format, e.image.width, e.image.height, #e.image.bytes)
+        xoj.document.edit("Copy", function()
+            local copy = e.layer:insert{ kind = "image", image = e.image, x = 9, y = 0, width = 3, height = 2 }
+            report(copy.image.bytes == e.image.bytes)
+        end)
+    )"),
+              (Lines{"gif 3 2 " + std::to_string(gif.size()), "true"}));
+    // What shows it refuses it
+    lua_State* L = script->L;
+    ASSERT_EQ(luaL_dostring(L, "return { kind = 'image', image = e.image, x = 0, y = 0, width = 3, height = 2 }, e.image"),
+              LUA_OK);
+    const auto expectRefused = [](const std::function<void()>& show) {
+        try {
+            show();
+            ADD_FAILURE() << "it was taken";
+        } catch (const xoj::plugin::ScriptError& e) {
+            EXPECT_NE(std::string(e.what()).find("the picture of this element: only PNG and JPEG pictures can be used"),
+                      std::string::npos)
+                    << e.what();
+        }
+    };
+    expectRefused([&] { xoj::plugin::api::decodingOf(L, *xoj::plugin::api::toImage(L, 2)); });
+    lua_settop(L, 1);
+    lua_createtable(L, 1, 0);
+    lua_insert(L, 1);
+    lua_rawseti(L, 1, 1);
+    expectRefused([&] { xoj::plugin::readPreview(L, 1, {}); });
+    lua_settop(L, 0);
+}
+
+TEST_F(DocumentApiTest, whatIsInsertedCanBeShownFirst) {
+    const std::string png = pngOf(40, 20);
+    lua_pushlstring(script->L, png.data(), png.size());
+    lua_setglobal(script->L, "png");
+    ASSERT_EQ(run(R"(
+        xoj.document.edit("Insert", function()
+            e = xoj.document.page(1):layer(1):insert{
+                kind = "image", image = xoj.image{ bytes = png }, x = 1, y = 2, width = 80, height = 10 }
+        end)
+    )"),
+              "");
+    lua_State* L = script->L;
+    ASSERT_EQ(luaL_dostring(L, "return { { kind = 'image', image = e.image, x = 3, y = 0, width = 20, height = 10, "
+                               "                 link = 'https://example.org' },"
+                               "         { kind = 'text', text = 'a', x = 0, y = 0, link = 'https://example.org' } }"),
+              LUA_OK);
+    const auto drawing = xoj::plugin::readPreview(L, 1, {});
+    ASSERT_TRUE(drawing && *drawing);
+    ASSERT_EQ((*drawing)->items().size(), 2U);
+    EXPECT_EQ(*(*drawing)->items()[0].image, png);
+    EXPECT_EQ((*drawing)->items()[0].box.width, 20);
+    lua_settop(L, 0);
+}
+
+// ---- Links and the width of a text
+
+TEST_F(DocumentApiTest, everyElementCanBeALink) {
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        local all = d.page(1):elements()
+        report(all[1].link, d.page(2):elements{ kind = "link" }[1].link)
+        report(d.edit("Link", function()
+            for i, e in ipairs(all) do
+                if i % 2 == 0 then e.link = d.page(2) else e.link = "https://example.org/a?b#c" end
+            end
+            d.page(1):layer(2):insert{ kind = "text", text = "new", link = "mailto:me@example.org" }
+            d.page(1):layer(2):insert{ kind = "text", text = "new", link = false }
+        end))
+        report(all[1].link, all[2].link == d.page(2), all[2].link.number)
+        report(d.page(1):elements()[#all + 1].link, d.page(1):elements()[#all + 2].link)
+        report(d.edit("Same", function() for _, e in ipairs(d.elements()) do e.link = e.link end end))
+    )"),
+              (Lines{"false https://example.org", "true", "https://example.org/a?b#c true 2",
+                     "mailto:me@example.org false", "false"}));
+    EXPECT_TRUE(sameTarget(at(0, 0, 1).getLink(), std::make_shared<PageTarget>(doc.getPage(1)->getId())));
+    expectOneStep();
+    EXPECT_EQ(report("e = xoj.document.elements()[1] xoj.document.edit('No link', function() e.link = false end) "
+                     "report(e.link, e:properties().link)"),
+              Lines{"false nil"});
+    EXPECT_EQ(at(0, 0, 0).getLink(), nullptr);
+}
+
+TEST_F(DocumentApiTest, aLinkToAPageIsTheOneOfTheFile) {
+    // By its number, as the page is now in the edit
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        local e, first = d.elements()[1], d.page(1)
+        d.edit("Link", function()
+            d.insertPage(1)
+            e.link = "#page=2"
+            report(e.link == first, e.link.number)
+            e.link = "#pages=2"
+            report(e.link)
+            e.link = d.page(3)
+        end)
+        local page = e.link
+        report(page.number)
+        d.edit("Delete", function() page:remove() end)
+        report(e.link == page, e.link:exists())
+    )"),
+              (Lines{"true 2", "#pages=2", "3", "true false"}));
+    expectEditError("xoj.document.elements()[1].link = '#page=9'", "\"link\": there is no page for \"#page=9\"");
+    expectEditError("xoj.document.elements()[1].link = ''", "\"link\": an address is not empty");
+    expectEditError("xoj.document.elements()[1].link = 'https://a\\nb'", "\"link\": an address is not empty");
+    expectEditError("xoj.document.elements()[1].link = '\\xff'", "\"link\": must be valid UTF-8");
+    for (const char* value: {"5", "true", "nil", "{}", "xoj.document.elements()[2]", "xoj.document.page(1):layer(1)"}) {
+        expectEditError("xoj.document.elements()[1].link = " + std::string(value),
+                        "\"link\": must be an address, a page, or false: no link");
+    }
+    expectEditError("xoj.document.page(1):layer(1):insert{ kind = 'text', text = 'a', link = 5 }",
+                    "\"link\": must be an address");
+    expectEditError("local p = xoj.document.insertPage() p:remove() xoj.document.elements()[1].link = p",
+                    "\"link\": this page is not in the document (any more)");
+    expectError("xoj.document.elements()[1].link = 'https://example.org'", "changes are made inside of");
+}
+
+TEST_F(DocumentApiTest, aTextIsWrapped) {
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        local e = d.page(1):elements{ kind = "text" }[1]
+        local height = e.height
+        report(e.wrap, d.page(1):elements{ kind = "stroke" }[1].wrap)
+        report(d.edit("Wrap", function()
+            e.wrap = 30
+            new = d.page(2):layer(1):insert{ kind = "text", text = "some words here", x = 5, y = 6, wrap = 40 }
+        end))
+        report(e.wrap, e.width, e.height > height, new.wrap, new.width, new.x, new.y)
+    )"),
+              (Lines{"false nil", "true", "30.0 30.0 true 40.0 40.0 5.0 6.0"}));
+    EXPECT_EQ(static_cast<const Text&>(at(0, 0, 1)).getWrap(), 30);
+    expectOneStep();
+    EXPECT_EQ(report(R"(
+        xoj.document.edit("Wrap", function() new.wrap = false end)
+        report(new.wrap)
+    )"),
+              Lines{"false"});
+    EXPECT_EQ(static_cast<const Text&>(at(1, 0, 2)).getWrap(), Text::NO_WRAP);
+    for (const char* value: {"0", "-1", "-5", "2000000"}) {
+        expectEditError("new.wrap = " + std::string(value), "\"wrap\" of this text cannot be " + std::string(value));
+    }
+    expectEditError("new.wrap = true", "\"wrap\": must be a finite number");
+    expectEditError("new.wrap = nil", "\"wrap\": nil is no value");
 }
 
 #endif

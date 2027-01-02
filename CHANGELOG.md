@@ -380,6 +380,12 @@ Changes of the Okumans/xournalpp fork:
   panel, `keyUp` is guaranteed on focus/window/block loss, and `tick` shares a
   per-window 1/3 time budget and stops out of sight. Added graph plotter, color
   wheel and snake examples in `docs/plugins/drawing.md`
+* For plugin authors: elements of `xoj.document` have the fields `link` (where a
+  click leads: an address, a page, or `false`), `image` (the picture of an image,
+  with `bytes`, `format`, `width` and `height`; setting it replaces the picture)
+  and `wrap` (how long a line of a text is at most). `xoj.image{ bytes = data }`
+  makes a picture out of the content of a PNG or JPEG file. See
+  `docs/plugins/document.md`
 
 ## 1.3.8
 

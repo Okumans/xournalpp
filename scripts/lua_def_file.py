@@ -53,6 +53,12 @@ HANDLE_FIELDS = {
         "y": ("number", "the upper side"),
         "width": ("number", "read only, of its box, without the thickness of its line"),
         "height": ("number", "read only"),
+        "link": ("string|Page|false", "where a click on the element leads: an address, a page of this document, or "
+                                      "false: nowhere. \"#page=5\" is the same as the fifth page. That of a text is "
+                                      "the one of the whole text, not those of its words. The page may have been "
+                                      "deleted since, see Page:exists"),
+        "image": ("Image|nil", "the picture of an \"image\". Setting another one, from xoj.image or of an element, "
+                               "stretches it into the same place"),
         "data": ("any", DATA),
     }),
 }
@@ -87,6 +93,8 @@ ELEMENT_PROPERTIES = {
     "textHighlightOpacity": ("number|false|userdata", "false: no word is highlighted"),
     "textAlignment": ("string", "\"left\", \"center\", \"right\""),
     "justify": ("boolean", ""),
+    "wrap": ("number|false", "of a text: how long a line is at most, in points before the text was stretched. false: "
+                             "a line only ends where the text has a line break"),
 }
 
 # def gather_functions(file_name:str):
@@ -390,6 +398,9 @@ if __name__ == "__main__":
         print("---@class Image", file=f_out)
         print("---@field width integer in pixels", file=f_out)
         print("---@field height integer", file=f_out)
+        print("---@field bytes string the content of the picture file, as it is", file=f_out)
+        print("---@field format string|nil \"png\" or \"jpeg\"; that of an element can be another one, such as "
+              "\"gif\", or nil: not known", file=f_out)
         print("local Image = {}\n", file=f_out)
         print("---A tool which the plugin has added, see xoj.tools.add", file=f_out)
         print("---@class Tool", file=f_out)

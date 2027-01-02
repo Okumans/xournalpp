@@ -14,6 +14,7 @@
 #include <cstddef>  // for size_t
 #include <memory>   // for shared_ptr
 #include <string>   // for string
+#include <string_view>  // for string_view
 
 #include "model/DocumentTarget.h"              // for DocumentTarget
 #include "model/Element.h"                     // for ElementPtr
@@ -28,6 +29,7 @@ extern "C" {
 
 class Control;
 class Drawing;
+class Image;
 class PictureDecoding;
 class XojFont;
 namespace xoj::events {
@@ -105,24 +107,35 @@ extern const ApiReg formsFunctions[];
 void pushTimer(lua_State* L, int id);
 /// Pushes the table which onDone of a process gets
 void pushProcessResult(lua_State* L, const BackgroundProcess::Result& result);
-/// What xoj.image() gives
+/// What xoj.image() gives, and the picture of an element
 struct ScriptImage {
-    std::shared_ptr<const std::string> bytes;   ///< of the file
-    std::shared_ptr<PictureDecoding> decoding;  ///< Unpacks it, and keeps it unpacked
-    int width = 0;                             ///< in pixels
+    std::shared_ptr<const std::string> bytes;  ///< of the file
+    /// Unpacks it, and keeps it unpacked. That of an element has none until something needs its pixels, and can be of
+    /// another format, and larger, than xoj.image() allows
+    std::shared_ptr<PictureDecoding> decoding;
+    int width = 0;  ///< in pixels
     int height = 0;
+    std::string_view format{};  ///< "png", "jpeg", ...; empty if it is not known
+    bool ofElement = false;
 };
 /// The function xoj.image
 extern const ApiReg imageFunctions[];
 /// Makes the metatable of a picture
 void openImages(lua_State* L);
 /// The picture at `index`, or nullptr
-const ScriptImage* toImage(lua_State* L, int index);
+ScriptImage* toImage(lua_State* L, int index);
+/// The picture of an element. The caller holds the lock of the document
+ScriptImage imageOf(const Image& element);
+void pushImage(lua_State* L, ScriptImage image);
+/// Gives the element this picture, and its size in pixels. @throw ScriptError if it cannot be read
+void putInto(lua_State* L, Image& element, ScriptImage& image);
+/// @throw ScriptError if it is one of an element which xoj.image() would not take
+std::shared_ptr<PictureDecoding> decodingOf(lua_State* L, ScriptImage& image);
 /**
  * Holds the program until the picture is unpacked, for what needs its pixels now.
- * @throw ScriptError if it cannot be read
+ * @throw ScriptError if it cannot be read, and as decodingOf()
  */
-void needPixels(lua_State* L, const ScriptImage& image);
+void needPixels(lua_State* L, ScriptImage& image);
 
 /**
  * The element which the table at `index` describes, as layer:insert() takes it, without what the plugin keeps on it

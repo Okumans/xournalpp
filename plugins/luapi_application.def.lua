@@ -1128,6 +1128,8 @@ local Layer = {}
 ---@field y number the upper side
 ---@field width number read only, of its box, without the thickness of its line
 ---@field height number read only
+---@field link string|Page|false where a click on the element leads: an address, a page of this document, or false: nowhere. "#page=5" is the same as the fifth page. That of a text is the one of the whole text, not those of its words. The page may have been deleted since, see Page:exists
+---@field image Image|nil the picture of an "image". Setting another one, from xoj.image or of an element, stretches it into the same place
 ---@field data any what this plugin keeps on it, saved in the file and copied with it: a table, text, number or boolean, as in xoj.settings.set; nil if there is nothing. Other plugins do not see it. A copy: e.data.x = 1 changes nothing, set it as a whole, or to nil. An error if what is stored is broken
 ---@field color integer|nil of the line, 0xRRGGBB. An opacity is a property of its own
 ---@field lineWidth number|nil in points
@@ -1158,6 +1160,7 @@ local Layer = {}
 ---@field textHighlightOpacity number|false|userdata|nil false: no word is highlighted
 ---@field textAlignment string|nil "left", "center", "right"
 ---@field justify boolean|nil
+---@field wrap number|false|nil of a text: how long a line is at most, in points before the text was stretched. false: a line only ends where the text has a line break
 local Element = {}
 
 ---Reads and changes the open document
@@ -1186,6 +1189,8 @@ xoj.events = {}
 ---@class Image
 ---@field width integer in pixels
 ---@field height integer
+---@field bytes string the content of the picture file, as it is
+---@field format string|nil "png" or "jpeg"; that of an element can be another one, such as "gif", or nil: not known
 local Image = {}
 
 ---A tool which the plugin has added, see xoj.tools.add
@@ -1337,8 +1342,10 @@ function Layer:exists() end
 ---  - for a "text": text. `x` and `y` are its upper left corner
 ---  - for a "shape": `shape`, and for "rectangle", "diamond" and "ellipse" x, y, width and height, for "line" and
 ---    "arrow" points
----  - for an "image": `image`, from xoj.image(), and x, y, width and height, which it is stretched into
---- Formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data.
+---  - for an "image": `image`, from xoj.image() or of another element, and x, y, width and height, which it is
+---    stretched into
+--- Formulas cannot be made in this way. `data` is what the plugin keeps on it, see Element.data, and `link` where a
+--- click on it leads, see Element.link.
 --- 
 --- @param element table
 --- @param position integer|nil its place, 1 is the lowest. Default: on top
@@ -1841,6 +1848,9 @@ function xoj.events.on(event, run) end
 --- "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
 --- script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
 --- 
+--- Or one which the script has made or got itself: `xoj.image{ bytes = data }`, where `data` is the content of such a
+--- file. The same rules hold for it. The picture of an element is Element.image.
+--- 
 --- Reading the file does not wait for the picture to be unpacked, which takes long for a large one. An error at once:
 --- there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels or a side of more than 32767
 --- pixels, it is not a PNG or JPEG picture, it is a PNG which ends too soon or lacks a part, or a JPEG which ends before
@@ -1850,7 +1860,7 @@ function xoj.events.on(event, run) end
 --- 
 --- The pictures which a plugin holds have at most 100 megapixels together: those which the script or a panel still has.
 --- 
---- @param name string the file, such as "stamp.png"
+--- @param name string|{bytes:string} the file, such as "stamp.png", or the content of one
 --- @param opts? {onReady:fun(ok:boolean, message:string|nil)} onReady: called once, from the main loop, when the picture
 ---                                is unpacked: with true, or with false and what is wrong. Not after the plugin was
 ---                                switched off or loaded again

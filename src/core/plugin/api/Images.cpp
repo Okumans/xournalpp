@@ -1,7 +1,7 @@
 /*
  * Xournal++
  *
- * Lua API, xoj.image: the bytes of a picture file, for previews of tools and new elements
+ * Lua API, xoj.image: the bytes of a picture file, for previews of tools and new elements, and those of an element
  *
  * @license GNU GPLv2 or later
  */
@@ -10,16 +10,17 @@
 
 #ifdef ENABLE_PLUGINS
 
-#include <cstring>  // for strcmp
+#include <algorithm>  // for max
+#include <cmath>    // for lround
 #include <fstream>  // for ifstream
 #include <memory>   // for make_shared, shared_ptr
 #include <new>      // for placement new
 #include <string>   // for string
-#include <string_view>
-
-#include <cairo.h>
+#include <string_view>  // for string_view
+#include <utility>  // for move
 
 #include "model/Drawing.h"             // for Drawing
+#include "model/Image.h"               // for Image
 #include "model/ImageCodec.h"          // for pixelCountOfHeader, inspectPicture
 #include "model/PictureDecoding.h"     // for PictureDecoding
 #include "plugin/Plugin.h"             // for Plugin
@@ -59,6 +60,13 @@ fs::path findPicture(const Plugin& plugin, const std::string& name) {
     return inside.value_or(fs::path());
 }
 
+/// @param name how the script knows the picture, in quotes
+void checkFileSize(size_t size, const std::string& name) {
+    if (size > Drawing::MAX_IMAGE_BYTES) {
+        throw ScriptError(name + " cannot be used: a picture file has at most 16 MiB");
+    }
+}
+
 /// The file as it is
 std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::string& name) {
     std::error_code error;
@@ -66,9 +74,10 @@ std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::st
         throw ScriptError("there is no picture \"" + name + "\"");
     }
     const auto size = fs::file_size(file, error);
-    if (error || size > Drawing::MAX_IMAGE_BYTES) {
-        throw ScriptError("\"" + name + "\" cannot be used: a picture file has at most 16 MiB");
+    if (error) {
+        throw ScriptError("\"" + name + "\" cannot be read");
     }
+    checkFileSize(size, "\"" + name + "\"");
     std::string bytes(static_cast<size_t>(size), '\0');
     std::ifstream in(file, std::ios::binary);
     if (!in.read(bytes.data(), static_cast<std::streamsize>(size))) {
@@ -77,12 +86,80 @@ std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::st
     return std::make_shared<const std::string>(std::move(bytes));
 }
 
+/**
+ * Looks whether the bytes are a picture which can be used, and begins to unpack it beside the main thread.
+ * @param name how the script knows it, in quotes
+ */
+std::shared_ptr<PictureDecoding> startDecoding(lua_State* L, const std::shared_ptr<const std::string>& bytes,
+                                               const std::string& name) {
+    const auto fail = [&](const char* what) { return ScriptError(name + what); };
+    checkFileSize(bytes->size(), name);
+    // Before anything is decoded, and not by a loader: see pixelCountOfHeader()
+    if (const auto pixels = xoj::media::pixelCountOfHeader(*bytes); pixels && *pixels > Drawing::MAX_IMAGE_PIXELS) {
+        throw fail(" cannot be used: a picture has at most 16 megapixels");
+    }
+    const auto format = xoj::media::probeEncodedImage(*bytes).format;
+    if (format != xoj::media::ImageFormat::Png && format != xoj::media::ImageFormat::Jpeg) {
+        throw fail(": only PNG and JPEG pictures can be used");
+    }
+    const auto header = xoj::media::inspectPicture(*bytes);
+    if (!header) {
+        throw fail(": the picture cannot be read");
+    }
+    if (header->size.width > MAX_SIDE || header->size.height > MAX_SIDE) {
+        throw fail(" cannot be used: a picture is at most 32767 pixels wide and high");
+    }
+
+    const auto& held = Plugin::getPluginFromLua(L)->getPictureAllowance();
+    const size_t wanted = static_cast<size_t>(header->size.width) * static_cast<size_t>(header->size.height);
+    if (*held + wanted > MAX_HELD_PIXELS) {
+        // Those which the script has let go: Lua sees a few bytes of each and does not hurry
+        lua_gc(L, LUA_GCCOLLECT, 0);
+        if (*held + wanted > MAX_HELD_PIXELS) {
+            throw ScriptError("the plugin holds too many pictures: at most 100 megapixels together. Keep only those "
+                              "which are needed");
+        }
+    }
+
+    // Once: a drawing which holds the same bytes uses it
+    auto decoding = PictureDecoding::start(bytes, header->size, held);
+    if (!header->sureSize && !decoding->wait()) {
+        throw fail(": the picture cannot be read");
+    }
+    return decoding;
+}
+
+ScriptImage& newImage(lua_State* L) {
+    auto* image = new (lua_newuserdata(L, sizeof(ScriptImage))) ScriptImage;
+    luaL_setmetatable(L, METATABLE);
+    return *image;
+}
+
+/// The table { bytes = } at index 1. Pushes the bytes. May raise a Lua error
+void pushGivenBytes(lua_State* L) {
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0) {
+        lua_pop(L, 1);
+        if (lua_type(L, -1) != LUA_TSTRING || std::string_view(lua_tostring(L, -1)) != "bytes") {
+            luaL_error(L, "xoj.image: there is no option \"%s\" beside \"bytes\"",
+                       lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : luaL_typename(L, -1));
+        }
+    }
+    lua_pushliteral(L, "bytes");
+    if (lua_rawget(L, 1) != LUA_TSTRING) {
+        luaL_error(L, "xoj.image: \"bytes\" must be a text, the content of a picture file");
+    }
+}
+
 }  // namespace
 
 /**
  * Reads a picture, a PNG or JPEG file: one in the folder of the plugin, one which the user chose in a field of the kind
  * "file" (see xoj.dialog and xoj.settings.add), or with the permission "files" any. Load it once, at the top of the
  * script, and use it in every preview and new element. Its fields `width` and `height` are its pixels.
+ *
+ * Or one which the script has made or got itself: `xoj.image{ bytes = data }`, where `data` is the content of such a
+ * file. The same rules hold for it. The picture of an element is Element.image.
  *
  * Reading the file does not wait for the picture to be unpacked, which takes long for a large one. An error at once:
  * there is no such file, it may not be read, it has more than 16 MiB or 16 megapixels or a side of more than 32767
@@ -93,7 +170,7 @@ std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::st
  *
  * The pictures which a plugin holds have at most 100 megapixels together: those which the script or a panel still has.
  *
- * @param name string the file, such as "stamp.png"
+ * @param name string|{bytes:string} the file, such as "stamp.png", or the content of one
  * @param opts? {onReady:fun(ok:boolean, message:string|nil)} onReady: called once, from the main loop, when the picture
  *                                is unpacked: with true, or with false and what is wrong. Not after the plugin was
  *                                switched off or loaded again
@@ -103,8 +180,9 @@ std::shared_ptr<const std::string> readBytes(const fs::path& file, const std::st
  */
 static int applib_image(lua_State* L) {
     lua_settop(L, 2);
-    const char* name = luaL_checkstring(L, 1);
     // A Lua error skips destructors: the arguments are checked before there are objects
+    const bool isFile = lua_type(L, 1) != LUA_TTABLE;
+    const char* name = isFile ? luaL_checkstring(L, 1) : nullptr;
     int onReadyType = LUA_TNIL;
     if (!lua_isnil(L, 2)) {
         luaL_checktype(L, 2, LUA_TTABLE);
@@ -120,51 +198,29 @@ static int applib_image(lua_State* L) {
         lua_pushnil(L);
     }
     const int onReady = lua_gettop(L);
-    auto* image = new (lua_newuserdata(L, sizeof(ScriptImage))) ScriptImage;
-    luaL_setmetatable(L, METATABLE);
+    if (!isFile) {
+        pushGivenBytes(L);
+    }
+    const int given = lua_gettop(L);
+    ScriptImage* image = &newImage(L);
 
     Plugin* plugin = Plugin::getPluginFromLua(L);
     // How long a picture takes is not up to the script
     const ScriptClock::Uncounted reading(plugin->getClock());
-    image->bytes = readBytes(findPicture(*plugin, name), name);
-    const auto fail = [name](const char* what) { return ScriptError("\"" + std::string(name) + "\"" + what); };
-
-    // Before anything is decoded, and not by a loader: see pixelCountOfHeader()
-    if (const auto pixels = xoj::media::pixelCountOfHeader(*image->bytes);
-        pixels && *pixels > Drawing::MAX_IMAGE_PIXELS) {
-        throw fail(" cannot be used: a picture has at most 16 megapixels");
+    const std::string shownName = isFile ? "\"" + std::string(name) + "\"" : "\"bytes\"";
+    if (isFile) {
+        image->bytes = readBytes(findPicture(*plugin, name), name);
+    } else {
+        size_t size = 0;
+        const char* bytes = lua_tolstring(L, given, &size);
+        checkFileSize(size, shownName);
+        image->bytes = std::make_shared<const std::string>(bytes, size);
     }
-    const auto format = xoj::media::probeEncodedImage(*image->bytes).format;
-    if (format != xoj::media::ImageFormat::Png && format != xoj::media::ImageFormat::Jpeg) {
-        throw fail(": only PNG and JPEG pictures can be used");
-    }
-    const auto header = xoj::media::inspectPicture(*image->bytes);
-    if (!header) {
-        throw fail(": the picture cannot be read");
-    }
-    if (header->size.width > MAX_SIDE || header->size.height > MAX_SIDE) {
-        throw fail(" cannot be used: a picture is at most 32767 pixels wide and high");
-    }
-
-    const auto& held = plugin->getPictureAllowance();
-    const size_t wanted = static_cast<size_t>(header->size.width) * static_cast<size_t>(header->size.height);
-    if (*held + wanted > MAX_HELD_PIXELS) {
-        // Those which the script has let go: Lua sees a few bytes of each and does not hurry
-        lua_gc(L, LUA_GCCOLLECT, 0);
-        if (*held + wanted > MAX_HELD_PIXELS) {
-            throw ScriptError("the plugin holds too many pictures: at most 100 megapixels together. Keep only those "
-                              "which are needed");
-        }
-    }
-
-    // Unpacked beside the main thread, once: a drawing which holds the same bytes uses it
-    image->decoding = PictureDecoding::start(image->bytes, header->size, held);
-    if (!header->sureSize && !image->decoding->wait()) {
-        throw fail(": the picture cannot be read");
-    }
+    image->decoding = startDecoding(L, image->bytes, shownName);
     const auto size = image->decoding->size();
     image->width = size.width;
     image->height = size.height;
+    image->format = xoj::media::probeEncodedImage(*image->bytes).formatName;
 
     if (onReadyType == LUA_TFUNCTION) {
         lua_pushvalue(L, onReady);
@@ -179,11 +235,15 @@ static int applib_image(lua_State* L) {
 
 static int applib_imageIndex(lua_State* L) {
     const auto* image = static_cast<const ScriptImage*>(luaL_checkudata(L, 1, METATABLE));
-    const char* field = lua_tostring(L, 2);
-    if (field && std::strcmp(field, "width") == 0) {
+    const std::string_view field = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
+    if (field == "width") {
         lua_pushinteger(L, image->width);
-    } else if (field && std::strcmp(field, "height") == 0) {
+    } else if (field == "height") {
         lua_pushinteger(L, image->height);
+    } else if (field == "bytes") {
+        lua_pushlstring(L, image->bytes->data(), image->bytes->size());
+    } else if (field == "format" && !image->format.empty()) {
+        lua_pushlstring(L, image->format.data(), image->format.size());
     } else {
         lua_pushnil(L);
     }
@@ -208,16 +268,45 @@ void openImages(lua_State* L) {
     lua_pop(L, 1);
 }
 
-void needPixels(lua_State* L, const ScriptImage& image) {
+ScriptImage imageOf(const Image& element) {
+    const auto& size = element.getNaturalSize();
+    return {.bytes = element.getSharedData(),
+            .decoding = nullptr,
+            .width = std::max(1, static_cast<int>(std::lround(size.width))),
+            .height = std::max(1, static_cast<int>(std::lround(size.height))),
+            .format = element.getImageFormatName(),
+            .ofElement = true};
+}
+
+void pushImage(lua_State* L, ScriptImage image) { newImage(L) = std::move(image); }
+
+void putInto(lua_State* L, Image& element, ScriptImage& image) {
+    if (!image.ofElement) {
+        needPixels(L, image);
+    }
+    element.setImage(image.bytes);
+    // Known already: the element need not unpack it
+    element.setNaturalSize({static_cast<double>(image.width), static_cast<double>(image.height)});
+}
+
+std::shared_ptr<PictureDecoding> decodingOf(lua_State* L, ScriptImage& image) {
+    if (!image.decoding) {
+        const ScriptClock::Uncounted waiting(Plugin::getPluginFromLua(L)->getClock());
+        image.decoding = startDecoding(L, image.bytes, "the picture of this element");
+    }
+    return image.decoding;
+}
+
+void needPixels(lua_State* L, ScriptImage& image) {
     // How long a picture takes is not up to the script
     const ScriptClock::Uncounted waiting(Plugin::getPluginFromLua(L)->getClock());
-    if (!image.decoding->wait()) {
+    if (!decodingOf(L, image)->wait()) {
         throw ScriptError("the picture cannot be read");
     }
 }
 
-const ScriptImage* toImage(lua_State* L, int index) {
-    return static_cast<const ScriptImage*>(luaL_testudata(L, index, METATABLE));
+ScriptImage* toImage(lua_State* L, int index) {
+    return static_cast<ScriptImage*>(luaL_testudata(L, index, METATABLE));
 }
 
 const ApiReg imageFunctions[] = {{"image", applib_image, xoj::plugin::Permission::NONE,
