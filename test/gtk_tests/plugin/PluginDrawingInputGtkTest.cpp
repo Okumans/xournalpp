@@ -29,6 +29,7 @@
 #include "gui/blocks/AreaPaint.h"
 #include "gui/blocks/DrawingArea.h"
 #include "gui/inputdevices/InputContext.h"
+#include "gui/sidebar/BuiltInTabs.h"
 #include "gui/widgets/HeldKeys.h"
 #include "gui/widgets/XournalWidget.h"
 #include "model/Drawing.h"
@@ -51,6 +52,8 @@ protected:
         xoj::test::waitFor([]() { return xoj::blocks::countPaintingsBeside() == 0; }, 10);
         area::setAreaScale(0);
         area::setPaintBudget(xoj::blocks::PAINT_BUDGET);
+        area::setKeepUnseen(std::chrono::seconds(10));
+        area::setMaxTextureBytes(xoj::blocks::MAX_TEXTURE_BYTES);
         adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_DEFAULT);
         xoj::test::runMainLoop(20);
     }
@@ -2122,6 +2125,264 @@ TEST_F(PluginDrawingInput, overlayLogsOnceWhenTooHeavyOrNoRoom) {
     gtk_window_destroy(GTK_WINDOW(win));
 }
 
+/// S3 (fault 1): window losing active status cancels an active drag
+TEST_F(PluginDrawingInput, windowLosingFocusCancelsActiveDrag) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() report('press') end,
+          cancel = function() report('cancel') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 1; }, 3));
+
+    GtkWidget* other = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(other), 120, 120);
+    gtk_window_present(GTK_WINDOW(other));
+    xoj::test::waitFor([&]() { return !gtk_window_is_active(gtkWindow()); }, 1);
+    if (!gtk_window_is_active(gtkWindow()) && countLinesWith("cancel") == 0) {
+        g_object_notify(G_OBJECT(gtkWindow()), "is-active");
+    }
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel") == 1; }, 3))
+            << "deactivating the window must cancel an active drag";
+    gtk_window_destroy(GTK_WINDOW(other));
+}
+
+/// S3 (fault 2): Escape before press has run drops press cleanly without calling press or cancel
+TEST_F(PluginDrawingInput, escapeBeforePressRunsDropsPressWithoutCancel) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() report('press') end,
+          cancel = function() report('cancel') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+
+    // Same turn of the main loop: Escape arrives while press is still queued
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("press"), 0U) << "queued press must be dropped by Escape before it runs";
+    EXPECT_EQ(countLinesWith("cancel"), 0U);
+}
+
+/// S3 (fault 3): multiple Ctrl+wheel steps in one frame multiply their zoom factors
+TEST_F(PluginDrawingInput, wheelStepsInOneFrameMultiplyFactor) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          zoom = function(e) report(('zoom %.4f'):format(e.factor)) end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    EXPECT_TRUE(area::areaWheel(w, -1.0, true, 40.0, 40.0));
+    EXPECT_TRUE(area::areaWheel(w, -1.0, true, 45.0, 45.0));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("zoom ") == 1; }, 3));
+    EXPECT_EQ(output().back(), "zoom 1.5625");
+}
+
+/// S3 (faults 5 and 6): frame-bundled move while busy is queued before release, and removed block cancels after busy
+TEST_F(PluginDrawingInput, busyFrameMoveAndRemovedBlockCancelArePreserved) {
+    struct BusyDragPainter final: xoj::blocks::AreaPainter {
+        bool free = true;
+        std::vector<std::function<void()>> waiters;
+        std::vector<std::string> log;
+        std::shared_ptr<std::atomic<size_t>> bytes = std::make_shared<std::atomic<size_t>>(0);
+
+        std::optional<xoj::blocks::AreaDrawn> draw(const xoj::blocks::AreaLook&) const override {
+            xoj::blocks::AreaDrawn d;
+            d.words = "box";
+            return d;
+        }
+        bool has(xoj::blocks::AreaHandler h) const override {
+            return h == xoj::blocks::AreaHandler::PRESS || h == xoj::blocks::AreaHandler::MOVE ||
+                   h == xoj::blocks::AreaHandler::RELEASE || h == xoj::blocks::AreaHandler::CANCEL;
+        }
+        bool isFree() const override { return free; }
+        bool whenFree(std::function<void()> fn) const override {
+            if (free) {
+                return false;
+            }
+            const_cast<BusyDragPainter*>(this)->waiters.push_back(std::move(fn));
+            return true;
+        }
+        std::shared_ptr<const void> makeDrag() const override { return std::make_shared<int>(1); }
+        xoj::blocks::AreaCallResult call(xoj::blocks::AreaHandler h, const xoj::blocks::AreaEvent& e,
+                                         const std::shared_ptr<const void>&,
+                                         const xoj::blocks::AreaLook&) const override {
+            auto* self = const_cast<BusyDragPainter*>(this);
+            if (h == xoj::blocks::AreaHandler::PRESS) {
+                self->log.push_back("press");
+                self->free = false;
+            } else if (h == xoj::blocks::AreaHandler::MOVE) {
+                self->log.push_back("move " + std::to_string(static_cast<int>(e.x)));
+            } else if (h == xoj::blocks::AreaHandler::RELEASE) {
+                self->log.push_back("release " + std::to_string(static_cast<int>(e.x)));
+            } else if (h == xoj::blocks::AreaHandler::CANCEL) {
+                self->log.push_back("cancel");
+            }
+            return {};
+        }
+        void becomeFree() {
+            free = true;
+            auto list = std::exchange(waiters, {});
+            for (auto& fn: list) {
+                fn();
+            }
+        }
+        std::shared_ptr<std::atomic<size_t>> textureBytes() const override { return bytes; }
+        void note(const std::string&) const override {}
+    };
+
+    startWindow();
+    auto painter = std::make_shared<BusyDragPainter>();
+    auto state = std::make_shared<xoj::blocks::AreaState>();
+    state->painter = painter;
+    GtkWidget* areaWidget = xoj::blocks::newDrawingArea(state);
+    GtkWidget* win = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(win), 200, 120);
+    gtk_window_set_child(GTK_WINDOW(win), areaWidget);
+    xoj::blocks::updateDrawingArea(areaWidget, "G", {100, std::nullopt}, "");
+    gtk_window_present(GTK_WINDOW(win));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_widget_get_mapped(areaWidget); }, 3));
+
+    GtkEventController* click = findController(areaWidget, GTK_TYPE_GESTURE_CLICK);
+    GtkEventController* drag = findController(areaWidget, GTK_TYPE_GESTURE_DRAG);
+    ASSERT_TRUE(click && drag);
+
+    // Fault 5: let a frame tick run between drag-update and release while busy
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() == 1; }, 3));
+    ASSERT_FALSE(painter->free);
+    g_signal_emit_by_name(drag, "drag-update", 40.0, 20.0);
+    xoj::test::runMainLoop(80);  // frame tick flushes pendingMove into queue while busy
+    g_signal_emit_by_name(click, "released", 1, 70.0, 30.0);
+    painter->becomeFree();
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() >= 3; }, 3));
+    EXPECT_EQ(painter->log, (std::vector<std::string>{"press", "move 50", "release 70"}));
+
+    // Fault 6: block destroyed while plugin is busy must deliver standalone cancel once free
+    painter->log.clear();
+    g_signal_emit_by_name(click, "pressed", 1, 10.0, 10.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() == 1; }, 3));
+    ASSERT_FALSE(painter->free);
+    gtk_window_destroy(GTK_WINDOW(win));
+    xoj::test::runMainLoop(40);
+    painter->becomeFree();
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return painter->log.size() >= 2; }, 3))
+            << "cancel of a removed block must still run after the plugin becomes free";
+    EXPECT_EQ(painter->log, (std::vector<std::string>{"press", "cancel"}));
+}
+
+/// S3 (fault 8): error from press is still shown when the drag ends with cancel instead of release
+TEST_F(PluginDrawingInput, failedPressFollowedByCancelShowsError) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function() report('press-fail') error('press-boom') end,
+          cancel = function() report('cancel') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press-fail") == 1; }, 3));
+    EXPECT_TRUE(messageDialogs().empty()) << "error stays deferred while pointer is down";
+    EXPECT_TRUE(keyDown(GDK_KEY_Escape));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return !messageDialogs().empty(); }, 3))
+            << "cancelling a drag whose press failed must show the deferred error";
+    destroyMessageDialogs();
+}
+
+/// S3 (fault 9): closing the sidebar during a drag cancels the drag and clears the overlay
+TEST_F(PluginDrawingInput, closingSidebarDuringDragCancelsAndClearsOverlay) {
+    startDrawing(R"LUA(
+        { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+          press = function()
+              report('press')
+              return { { kind = 'shape', shape = 'rectangle', x = 5, y = 5, width = 20, height = 20, fill = 'red' } }
+          end,
+          cancel = function() report('cancel') end }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    GtkWidget* w = drawing();
+    GtkEventController* click = findController(w, GTK_TYPE_GESTURE_CLICK);
+    ASSERT_TRUE(click);
+    g_signal_emit_by_name(click, "pressed", 1, 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press") == 1 && area::areaOverlayTexture(w); }, 3));
+
+    control->setShowSidebar(false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel") == 1; }, 3))
+            << "hiding the sidebar during a drag must cancel the drag";
+    EXPECT_EQ(area::areaOverlayTexture(w), nullptr);
+    control->setShowSidebar(true);
+}
+
+/// S3 (fault 12): xoj.textSize outside an input callback does not keep the drawing area's font
+TEST_F(PluginDrawingInput, textSizeDoesNotKeepAreaFontAfterInputCallback) {
+    GtkSettings* settings = gtk_settings_get_default();
+    int dpiBefore = 0;
+    g_object_get(settings, "gtk-xft-dpi", &dpiBefore, nullptr);
+    g_object_set(settings, "gtk-xft-dpi", 192 * 1024, nullptr);
+    startWith(R"LUA(
+        local function measure()
+            local w, h = xoj.textSize('Wide words')
+            return ('%.2f %.2f'):format(w, h)
+        end
+        local before = measure()
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base() return {}, 'empty' end
+        panel:setContent{
+            { kind = 'drawing', id = 'g', label = 'G', height = 100, draw = base,
+              hover = function() report('hover ' .. tostring(measure() ~= before)) end }
+        }
+        xoj.commands.add{ id = 'check', label = 'C', run = function()
+            report('after ' .. tostring(measure() == before))
+        end }
+    )LUA");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() != nullptr; }, 5));
+    GtkWidget* w = drawing();
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    ASSERT_TRUE(motion);
+    g_signal_emit_by_name(motion, "motion", 15.0, 15.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("hover ") == 1; }, 3));
+    EXPECT_EQ(output().back(), "hover true") << "drawing area font must differ from document font for this test";
+    run("check");
+    EXPECT_EQ(output().back(), "after true") << "xoj.textSize after hover must restore the document font";
+    g_object_set(settings, "gtk-xft-dpi", dpiBefore, nullptr);
+}
+
+/// S3 (fault 14): overlay on an unseen area is freed from memory after keepUnseen expires
+TEST_F(PluginDrawingInput, unseenOverlayIsFreedFromMemory) {
+    area::setKeepUnseen(std::chrono::milliseconds(50));
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        panel:setContent{
+            { kind = 'drawing', id = 'g', label = 'G', height = 100,
+              draw = function() return {}, 'empty' end,
+              hover = function()
+                  return { { kind = 'shape', shape = 'rectangle', x = 0, y = 0, width = 80, height = 60, fill = 'red' } }
+              end }
+        }
+    )LUA");
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return drawing() != nullptr; }, 5));
+    GtkWidget* w = drawing();
+    GtkEventController* motion = findController(w, GTK_TYPE_EVENT_CONTROLLER_MOTION);
+    ASSERT_TRUE(motion);
+    g_signal_emit_by_name(motion, "motion", 20.0, 20.0);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return area::areaOverlayTexture(w) != nullptr; }, 3));
+    ASSERT_GT(area::claimedBytes(), 0U);
+
+    control->getSidebar()->selectTab(xoj::sidebar::PAGES_TAB);
+    ASSERT_TRUE(xoj::test::waitFor(
+            [&]() { return area::areaOverlayTexture(w) == nullptr && area::claimedBytes() == 0U; }, 3))
+            << "overlay texture of an unseen area must be freed after keepUnseen";
+}
+
 #ifndef _WIN32
 /// Real X11 events through XTest: hover, drag across setContent, double click, Escape cancel, plain wheel vs Ctrl+wheel
 TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
@@ -2196,17 +2457,21 @@ TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
     EXPECT_DOUBLE_EQ(gtk_adjustment_get_value(vadj), beforeCtrl);
     EXPECT_NE(output().back().find("zoom 1.25 dx=0 dy=0"), std::string::npos) << output().back();
 
-    // 4. Real drag across setContent keeps g
+    // 4. Real drag across setContent keeps g and delivers at least three motions (M1)
     input.moveTo(w, 30, 50);
     input.button(true);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("press ") == 1; }, 3));
-    input.moveTo(w, 90, 90);
-    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("move ") >= 1; }, 3));
+    for (int step = 1; step <= 4; ++step) {
+        input.moveTo(w, 30 + step * 15, 50 + step * 10);
+        settle();
+    }
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("move ") >= 3; }, 3))
+            << "real pointer drag must deliver at least three move calls";
     input.button(false);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("release ") == 1; }, 3));
     EXPECT_NE(output().back().find("n=1 gen=2"), std::string::npos) << output().back();
 
-    // 5. Real Escape during drag calls cancel(g), not release
+    // 5. Real Escape during drag calls cancel(g), not release, and motion with button still held does not hover (C3)
     const size_t releasesBeforeEsc = countLinesWith("release ");
     input.moveTo(w, 40, 60);
     input.button(true);
@@ -2214,6 +2479,11 @@ TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
     input.key(0xff1b /* Escape */, true);
     input.key(0xff1b /* Escape */, false);
     ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("cancel ") == 1; }, 3));
+    const size_t hoversAfterEsc = countLinesWith("hover ");
+    input.moveTo(w, 55, 65);
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("hover "), hoversAfterEsc)
+            << "hover must not run while button 1 is still held after Escape";
     input.button(false);
     xoj::test::runMainLoop(80);
     EXPECT_EQ(countLinesWith("release "), releasesBeforeEsc);
@@ -2235,13 +2505,61 @@ TEST_F(PluginDrawingInput, realX11DragDoubleClickEscapeAndWheel) {
             },
             3));
 
-    // 7. Right button (button 3) does not call press
+    // 7. Right button (button 3) does not call press and motion while held does not call hover (C3)
     const size_t pressesBeforeRight = countLinesWith("press ");
     input.moveTo(w, 40, 40);
+    const size_t hoversBeforeRight = countLinesWith("hover ");
     input.button(3, true);
+    input.moveTo(w, 60, 50);
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("hover "), hoversBeforeRight) << "hover must not run while right button is held";
     input.button(3, false);
     xoj::test::runMainLoop(80);
     EXPECT_EQ(countLinesWith("press "), pressesBeforeRight);
+}
+
+/// Real X11 key input: focus by click, held key with auto-repeat, and keyUp firing once when focus leaves
+TEST_F(PluginDrawingInput, realX11HeldKeyAndFocusLoss) {
+    startWith(R"LUA(
+        local panel = xoj.panels.add{ id = 'p', label = 'P', icon = 'view-list-symbolic' }
+        local function base(a)
+            return { { kind = 'path', points = { 0, 0, a.width, 0, a.width, a.height, 0, a.height }, fill = 0x204080 } }, 'box'
+        end
+        panel:setContent{
+            { kind = 'drawing', id = 'g', label = 'Keys', height = 120, draw = base,
+              key = function(e) report(('key %s rep=%s'):format(e.key, tostring(e.repeated))) end,
+              keyUp = function(e) report(('up %s rep=%s'):format(e.key, tostring(e.repeated))) end },
+            { kind = 'button', id = 'other', label = 'Other', run = function() report('btn') end },
+        }
+    )LUA");
+    ASSERT_TRUE(waitDrawn());
+    xoj::test::RealInput input;
+    if (!input.open(gtkWindow())) {
+        GTEST_SKIP() << "needs an X server (GDK_BACKEND=x11)";
+    }
+    GtkWidget* w = drawing();
+    ASSERT_TRUE(w);
+
+    // Click the drawing area to give it keyboard focus
+    input.moveTo(w, 40, 40);
+    input.button(true);
+    input.button(false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_window_get_focus(gtkWindow()) == w; }, 3));
+
+    // Hold 'a' down: initial press arrives with repeated = false, then hold briefly and move focus away with Tab
+    input.key(0x0061 /* a */, true);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("key a rep=false") == 1; }, 3));
+    xoj::test::waitFor([&]() { return countLinesWith("key a rep=true") >= 1; }, 1);
+    input.key(0xff09 /* Tab */, true);
+    input.key(0xff09 /* Tab */, false);
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return gtk_window_get_focus(gtkWindow()) != w; }, 3));
+    ASSERT_TRUE(xoj::test::waitFor([&]() { return countLinesWith("up a rep=false") == 1; }, 3))
+            << "keyUp must fire once when focus leaves the area while the key is still held";
+
+    // Releasing 'a' after focus left must not fire a second keyUp
+    input.key(0x0061 /* a */, false);
+    xoj::test::runMainLoop(80);
+    EXPECT_EQ(countLinesWith("up a "), 1U);
 }
 #endif
 
