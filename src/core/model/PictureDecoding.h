@@ -33,11 +33,15 @@ public:
      * Begins at once.
      * @param bytes of a PNG or JPEG file
      * @param size what its header says
-     * @param allowance counts the pixels of the picture as long as this object lives
+     * @param allowance counts costOf() the picture as long as this object lives
      */
     static std::shared_ptr<PictureDecoding> start(std::shared_ptr<const std::string> bytes, xoj::util::Size<int> size,
                                                   std::shared_ptr<PictureAllowance> allowance);
     ~PictureDecoding();
+
+    /// How much of an allowance it takes: its pixels, or for a file which is larger than these (a few pixels and a lot
+    /// else) as many as would take the memory of the file
+    static size_t costOf(const std::string& bytes, xoj::util::Size<int> size);
 
     /// In pixels: of the unpacked picture, or what the header says as long as there is none
     xoj::util::Size<int> size() const;
@@ -55,10 +59,11 @@ public:
 
 private:
     struct State;
-    PictureDecoding(std::shared_ptr<State> state, xoj::util::Size<int> size,
+    PictureDecoding(std::shared_ptr<State> state, xoj::util::Size<int> size, size_t cost,
                     std::shared_ptr<PictureAllowance> allowance);
 
     const std::shared_ptr<State> state;  ///< Also held by the thread
     const xoj::util::Size<int> headerSize;
+    const size_t cost;
     const std::shared_ptr<PictureAllowance> allowance;
 };

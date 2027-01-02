@@ -441,6 +441,9 @@ void pushLink(lua_State* L, ScriptDocument& doc, ElementId id) {
     }
 }
 
+/// More than any browser needs. The window shows addresses to the user
+constexpr size_t MAX_ADDRESS_BYTES = 8000;
+
 /// An address, a page, or false
 LinkTargetPtr readLink(lua_State* L, ScriptDocument& doc, int index) {
     if (lua_isboolean(L, index) && !lua_toboolean(L, index)) {
@@ -457,6 +460,9 @@ LinkTargetPtr readLink(lua_State* L, ScriptDocument& doc, int index) {
     const std::string address = xoj::plugin::readText(L, index);
     if (address.empty() || std::any_of(address.begin(), address.end(), [](char c) { return g_ascii_iscntrl(c); })) {
         throw ScriptError("an address is not empty and has no line breaks or control characters. (\"None\" is false)");
+    }
+    if (address.size() > MAX_ADDRESS_BYTES) {
+        throw ScriptError("an address has at most " + std::to_string(MAX_ADDRESS_BYTES) + " bytes");
     }
     // "#page=5" is the fifth page in the file and for the user, too
     const ScriptPageNumbers pages(doc);

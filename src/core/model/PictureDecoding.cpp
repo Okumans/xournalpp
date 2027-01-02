@@ -8,6 +8,7 @@
 
 #include "PictureDecoding.h"
 
+#include <algorithm>           // for max
 #include <condition_variable>  // for condition_variable
 #include <mutex>               // for mutex
 #include <utility>             // for exchange, move
@@ -37,14 +38,20 @@ struct PictureDecoding::State {
     std::vector<std::function<void(bool)>> waiting;
 };
 
-PictureDecoding::PictureDecoding(std::shared_ptr<State> state, xoj::util::Size<int> size,
+PictureDecoding::PictureDecoding(std::shared_ptr<State> state, xoj::util::Size<int> size, size_t cost,
                                  std::shared_ptr<PictureAllowance> allowance):
-        state(std::move(state)), headerSize(size), allowance(std::move(allowance)) {
-    *this->allowance += static_cast<size_t>(size.width) * static_cast<size_t>(size.height);
+        state(std::move(state)), headerSize(size), cost(cost), allowance(std::move(allowance)) {
+    *this->allowance += cost;
+}
+
+size_t PictureDecoding::costOf(const std::string& bytes, xoj::util::Size<int> size) {
+    constexpr size_t BYTES_OF_A_PIXEL = 4;
+    return std::max(static_cast<size_t>(size.width) * static_cast<size_t>(size.height),
+                    bytes.size() / BYTES_OF_A_PIXEL);
 }
 
 PictureDecoding::~PictureDecoding() {
-    *allowance -= static_cast<size_t>(headerSize.width) * static_cast<size_t>(headerSize.height);
+    *allowance -= cost;
     std::lock_guard lock(state->mutex);
     state->wanted = false;
     state->unpacked.reset();  // The task may hold the state a while longer
@@ -53,8 +60,9 @@ PictureDecoding::~PictureDecoding() {
 auto PictureDecoding::start(std::shared_ptr<const std::string> bytes, xoj::util::Size<int> size,
                             std::shared_ptr<PictureAllowance> allowance) -> std::shared_ptr<PictureDecoding> {
     using Shared = std::shared_ptr<State>;
+    const size_t cost = costOf(*bytes, size);
     auto state = std::make_shared<State>(std::move(bytes));
-    std::shared_ptr<PictureDecoding> self(new PictureDecoding(state, size, std::move(allowance)));
+    std::shared_ptr<PictureDecoding> self(new PictureDecoding(state, size, cost, std::move(allowance)));
     GTask* task = g_task_new(
             nullptr, nullptr,
             +[](GObject*, GAsyncResult* result, gpointer) {

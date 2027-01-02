@@ -111,7 +111,7 @@ std::shared_ptr<PictureDecoding> startDecoding(lua_State* L, const std::shared_p
     }
 
     const auto& held = Plugin::getPluginFromLua(L)->getPictureAllowance();
-    const size_t wanted = static_cast<size_t>(header->size.width) * static_cast<size_t>(header->size.height);
+    const size_t wanted = PictureDecoding::costOf(*bytes, header->size);
     if (*held + wanted > MAX_HELD_PIXELS) {
         // Those which the script has let go: Lua sees a few bytes of each and does not hurry
         lua_gc(L, LUA_GCCOLLECT, 0);
@@ -169,6 +169,7 @@ void pushGivenBytes(lua_State* L) {
  * layer:insert() is an error.
  *
  * The pictures which a plugin holds have at most 100 megapixels together: those which the script or a panel still has.
+ * A file with more bytes than four for each pixel counts as if it had a pixel for each four bytes.
  *
  * @param name string|{bytes:string} the file, such as "stamp.png", or the content of one
  * @param opts? {onReady:fun(ok:boolean, message:string|nil)} onReady: called once, from the main loop, when the picture

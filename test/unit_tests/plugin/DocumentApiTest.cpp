@@ -2092,4 +2092,144 @@ TEST_F(DocumentApiTest, handlesEndWithTheirDocument) {
     expectNothingHappened();
 }
 
+// ---- From the review
+
+namespace {
+void setGlobal(Script& script, const char* name, const std::string& bytes) {
+    lua_pushlstring(script.L, bytes.data(), bytes.size());
+    lua_setglobal(script.L, name);
+}
+
+/// A PNG of one pixel with a part of this size which no reader needs
+std::string pngWithMuchElse(uint32_t size) {
+    const auto number = [](uint32_t n) {
+        return std::string{static_cast<char>(n >> 24), static_cast<char>(n >> 16), static_cast<char>(n >> 8),
+                           static_cast<char>(n)};
+    };
+    const std::string part = "teSt" + std::string(size, 'x');
+    uint32_t check = 0xffffffffU;
+    for (const char c: part) {
+        check ^= static_cast<unsigned char>(c);
+        for (int bit = 0; bit < 8; ++bit) {
+            check = (check >> 1) ^ ((check & 1) ? 0xedb88320U : 0U);
+        }
+    }
+    constexpr size_t AFTER_HEADER = 33;
+    return pngOf(1, 1).insert(AFTER_HEADER, number(size) + part + number(~check));
+}
+}  // namespace
+
+TEST_F(DocumentApiTest, aTurnedAndFlippedPictureIsReplacedInItsPlace) {
+    setGlobal(*script, "first", pngOf(40, 20));
+    setGlobal(*script, "second", pngOf(10, 30));
+    ASSERT_EQ(run("xoj.document.edit('Insert', function() e = xoj.document.page(1):layer(1):insert{ kind = 'image', "
+                  "image = xoj.image{ bytes = first }, x = 0, y = 0, width = 80, height = 10 } end)"),
+              "");
+    {
+        const DocumentWrite write(doc);
+        static_cast<Image&>(*doc.getPage(0)->getLayers()[0]->getElements()[3])
+                .setTransformation({0.6, 0.8, 1.6, -1.2, {100, 200}});
+    }
+    undoRedo.clearContents();
+    before = saved(doc);
+    const auto expectPlace = [](const Document& where) {
+        const auto& image = static_cast<const Image&>(*where.getPage(0)->getLayers()[0]->getElements()[3]);
+        const auto size = image.getNaturalSize();
+        const auto& m = image.getTransformation();
+        EXPECT_NEAR(m.xx * size.width, 24, 1e-4);
+        EXPECT_NEAR(m.yx * size.width, 32, 1e-4);
+        EXPECT_NEAR(m.xy * size.height, 32, 1e-4);
+        EXPECT_NEAR(m.yy * size.height, -24, 1e-4);
+        EXPECT_NEAR(m.shift.x, 100, 1e-4);
+        EXPECT_NEAR(m.shift.y, 200, 1e-4);
+    };
+    expectPlace(doc);
+    EXPECT_EQ(run("xoj.document.edit('Other', function() e.image = xoj.image{ bytes = second } end)"), "");
+    expectPlace(doc);
+    expectPlace(*reopened(doc));
+    expectOneStep();
+}
+
+TEST_F(DocumentApiTest, linksAndWidthsAreTheSameAfterOpeningTheFileAgain) {
+    setGlobal(*script, "png", pngOf(4, 2));
+    ASSERT_EQ(run(R"(
+        local d = xoj.document
+        d.edit("Link", function()
+            local all = d.page(1):elements()
+            all[1].link = d.page(2)
+            all[2].link = [[ https://example.org/?a=1&b="<x>' ]]
+            all[2].wrap = 40.5
+            d.page(1):layer(1):insert{ kind = "image", image = xoj.image{ bytes = png }, x = 0, y = 0, width = 4,
+                                       height = 2, link = "https://example.org/picture" }
+        end)
+    )"),
+              "");
+    Program again(reopened(doc));
+    EXPECT_EQ(again.script.report(R"(
+        local all = xoj.document.page(1):layer(1):elements()
+        report(all[1].link == xoj.document.page(2), all[2].link == [[ https://example.org/?a=1&b="<x>' ]], all[2].wrap)
+        report(all[3].link, all[4].link)
+    )"),
+              (Lines{"true true 40.5", "false https://example.org/picture"}));
+}
+
+TEST_F(DocumentApiTest, anAddressHasNoControlCharacters) {
+    for (const char* address: {"a\\tb", "a\\rb", "a\\127b"}) {
+        expectEditError("xoj.document.elements()[1].link = '" + std::string(address) + "'",
+                        "\"link\": an address is not empty and has no line breaks or control characters");
+    }
+    expectNothingHappened();
+}
+
+TEST_F(DocumentApiTest, anAddressHasALimit) {
+    expectEditError("xoj.document.elements()[1].link = ('a'):rep(8001)", "\"link\": an address has at most 8000 bytes");
+    expectNothingHappened();
+    EXPECT_EQ(report(R"(
+        xoj.document.edit("Link", function() xoj.document.elements()[1].link = ('a'):rep(8000) end)
+        report(#xoj.document.elements()[1].link)
+    )"),
+              Lines{"8000"});
+}
+
+TEST_F(DocumentApiTest, allSortsOfPicturesCountForTheLimit) {
+    setGlobal(*script, "large", pngOf(4000, 3000));
+    EXPECT_EQ(report(R"(
+        local all = {}
+        for i = 1, 8 do all[i] = xoj.image{ bytes = large } end
+        local ok, message = pcall(xoj.image, { bytes = large })
+        report(ok, message:find("100 megapixels", 1, true) ~= nil)
+        all = nil
+        report((pcall(xoj.image, { bytes = large })))
+    )"),
+              (Lines{"false true", "true"}));
+
+    // One pixel and 15 MiB: the memory which it takes is that of the file
+    setGlobal(*script, "heavy", pngWithMuchElse(15U << 20));
+    EXPECT_EQ(report(R"(
+        collectgarbage()
+        local all = {}
+        for i = 1, 40 do
+            local ok, picture = pcall(xoj.image, { bytes = heavy })
+            if not ok then report(i, picture:find("100 megapixels", 1, true) ~= nil) break end
+            all[i] = picture
+        end
+    )"),
+              Lines{"26 true"});
+}
+
+TEST_F(DocumentApiTest, thePictureOfAnElementIsUnpackedOnce) {
+    setGlobal(*script, "png", pngOf(40, 20));
+    lua_State* L = script->L;
+    ASSERT_EQ(luaL_dostring(L, "xoj.document.edit('Insert', function() e = xoj.document.page(1):layer(1):insert{ "
+                               "kind = 'image', image = xoj.image{ bytes = png }, x = 0, y = 0, width = 4, height = 2 "
+                               "} end) return e.image"),
+              LUA_OK)
+            << lua_tostring(L, -1);
+    auto* picture = xoj::plugin::api::toImage(L, 1);
+    ASSERT_TRUE(picture);
+    EXPECT_FALSE(picture->decoding) << "nobody has asked for its pixels";
+    EXPECT_EQ(xoj::plugin::api::decodingOf(L, *picture), xoj::plugin::api::decodingOf(L, *picture));
+    lua_settop(L, 0);
+}
+
 #endif

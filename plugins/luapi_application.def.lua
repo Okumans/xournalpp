@@ -1859,6 +1859,7 @@ function xoj.events.on(event, run) end
 --- layer:insert() is an error.
 --- 
 --- The pictures which a plugin holds have at most 100 megapixels together: those which the script or a panel still has.
+--- A file with more bytes than four for each pixel counts as if it had a pixel for each four bytes.
 --- 
 --- @param name string|{bytes:string} the file, such as "stamp.png", or the content of one
 --- @param opts? {onReady:fun(ok:boolean, message:string|nil)} onReady: called once, from the main loop, when the picture

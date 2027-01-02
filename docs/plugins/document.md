@@ -15,12 +15,16 @@ of value.
 | `bytes` | the content of the picture file, as it is |
 | `format` | `"png"` or `"jpeg"`. That of an element can be another one, such as `"gif"`, or `nil`: not known |
 
+Each reading of `e.image` gives a new value, which counts for itself in the limits below and in a panel: keep it in a
+variable if you need it more than once.
+
 Setting `e.image` stretches the new picture into the place of the old one. For a picture with other proportions, insert
 a new element and remove the old one.
 
 `xoj.image{ bytes = data }` makes a picture out of the content of a PNG or JPEG file. The limits are those of a file: 16
-MiB and 16 megapixels, and 100 megapixels for all pictures which the plugin holds. What is wrong with the bytes is an
-error, so use `pcall` for bytes of others.
+MiB and 16 megapixels, and 100 megapixels for all pictures which the plugin holds. A file with more bytes than four for
+each pixel counts as if it had a pixel for each four bytes. What is wrong with the bytes is an error, so use `pcall` for
+bytes of others.
 
 ```lua
 -- Gives the selected pictures the one of the first
@@ -46,7 +50,7 @@ other elements, but a panel or a preview cannot show it: that is an error.
 
 | Value | |
 |---|---|
-| a text | an address, such as `"https://example.org"` |
+| a text | an address, such as `"https://example.org"`, of at most 8000 bytes |
 | a `Page` | a page of the same document. It stays the same page when pages are moved |
 | `false` | nowhere |
 
