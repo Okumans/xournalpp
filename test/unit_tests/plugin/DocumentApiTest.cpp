@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include <cairo.h>
 #include <config-features.h>
 #include <gtest/gtest.h>
 
@@ -1486,17 +1487,26 @@ TEST_F(DocumentApiTest, whoIsToldOfAnEditReadsTheDocumentAsItIsNow) {
 // ---- Several documents
 
 namespace {
-/// A document which only a job has, with a page of this width
+/// A document which only a job has
 struct OwnDocument {
-    OwnDocument(ScriptDocuments& all, double width): script(doc, editor, nullptr, "test") {
-        auto page = newPage({"pen"}, {"text"});
-        page->setSize(writeTo(*page), width, 100);
-        doc.addPage(writeTo(doc), page);
+    OwnDocument(ScriptDocuments& all, std::unique_ptr<Document> document):
+            owned(std::move(document)), script(doc, editor, nullptr, "test") {
         doc.setShared();
         registration = all.add(script);
     }
-    DocumentHandler handler;
-    Document doc{&handler};
+    /// With a page of this width
+    OwnDocument(ScriptDocuments& all, double width): OwnDocument(all, withPage(width)) {}
+
+    static std::unique_ptr<Document> withPage(double width) {
+        auto doc = std::make_unique<Document>(nullptr);
+        auto page = newPage({"pen"}, {"text"});
+        page->setSize(writeTo(*page), width, 100);
+        doc->addPage(writeTo(*doc), page);
+        return doc;
+    }
+
+    std::unique_ptr<Document> owned;
+    Document& doc = *owned;
     UndoRedoHandler undoRedo{doc, nullptr};
     Work work;
     DocumentEditor editor{doc, undoRedo, work};
@@ -1601,6 +1611,80 @@ TEST_F(DocumentApiTest, allPagesOfAnotherDocumentComeInOneStep) {
     EXPECT_EQ(insert(), EditResult::DONE);
     EXPECT_EQ(report("local p = xoj.document.pages() report(#p, p[2].width, #p[501]:elements())"), Lines{"502 10.0 2"});
     EXPECT_FALSE(own.script.hasPage(made[0]->getId()));
+    expectOneStep();
+}
+
+/// The copy of an export: the ids of pages, layers and elements are the same in both
+TEST_F(DocumentApiTest, theOpenDocumentStaysApartFromItsCopy) {
+    OwnDocument own(script->documents, doc.copyForOutput());
+    ASSERT_EQ(own.doc.getPage(0)->getId(), doc.getPage(0)->getId());
+    ASSERT_EQ(own.doc.getPage(0)->getLayers()[0]->getElementsView().front()->getElementId(), at(0, 0, 0).getElementId());
+    const std::string copy = saved(own.doc);
+    ASSERT_EQ(own.script.begin("Import"), EditResult::DONE);
+    EXPECT_EQ(report(R"(
+        local d = xoj.document
+        local page = d.page(1)
+        local e = page:elements()[1]
+        report(page == d.page(1), page == d.page(2), e.page == page, e.layer == page:layer(1), e.layer.page == page)
+        report(#d.pages(), #page:elements{ layer = page:layer(1) }, page:exists(), e:exists())
+        report(d.edit("Edit", function()
+            page.width = 50
+            e:moveTo(d.page(2):layer(1))
+            d.page(2).data = 5
+            page:layer(2):insert{ kind = "text", text = "new" }
+        end))
+        report(page.width, e.page == d.page(2), d.page(2).data)
+    )"),
+              (Lines{"true false true true true", "2 3 true true", "true", "50.0 true 5"}));
+    EXPECT_EQ(own.script.finish(), EditResult::NOTHING) << "the edit of the copy has got nothing of it";
+    EXPECT_EQ(saved(own.doc), copy);
+    EXPECT_FALSE(own.undoRedo.canUndo());
+    expectOneStep();
+}
+
+// ---- Pictures
+
+namespace {
+/// A PNG file of one color, as its bytes
+std::string pngOf(int width, int height, double red = 1) {
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    cairo_t* cr = cairo_create(surface);
+    cairo_set_source_rgb(cr, red, 0, 0);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    std::string bytes;
+    cairo_surface_write_to_png_stream(
+            surface,
+            [](void* to, const unsigned char* data, unsigned int length) {
+                static_cast<std::string*>(to)->append(reinterpret_cast<const char*>(data), length);
+                return CAIRO_STATUS_SUCCESS;
+            },
+            &bytes);
+    cairo_surface_destroy(surface);
+    return bytes;
+}
+}  // namespace
+
+TEST_F(DocumentApiTest, aPictureOfAFileIsReadOrSaysWhatIsWrong) {
+    const fs::path folder = script->plugin.folder;
+    std::ofstream(folder / "stamp.png", std::ios::binary) << pngOf(40, 20);
+    std::ofstream(folder / "half.png", std::ios::binary) << pngOf(40, 20).substr(0, 50);
+    std::ofstream(folder / "text.png", std::ios::binary) << "not a picture";
+    EXPECT_EQ(report("local p = xoj.image('stamp.png') report(p.width, p.height, p.other, p[1])"),
+              Lines{"40 20 nil nil"});
+    EXPECT_EQ(report(R"(
+        local p = xoj.image("stamp.png", {})
+        report(xoj.document.edit("Stamp", function()
+            local e = xoj.document.page(1):layer(1):insert{ kind = "image", image = p, x = 1, y = 2, width = 80, height = 10 }
+            report(e.kind, e.x, e.y, e.width, e.height)
+        end))
+    )"),
+              (Lines{"image 1.0 2.0 80.0 10.0", "true"}));
+    expectError("xoj.image('none.png')", "there is no picture \"none.png\"");
+    expectError("xoj.image('half.png')", "\"half.png\": the picture cannot be read");
+    expectError("xoj.image('text.png')", "\"text.png\": only PNG and JPEG pictures can be used");
+    expectError("xoj.image()", "string expected, got nil");
+    expectError("xoj.image('stamp.png', 5)", "table expected, got number");
     expectOneStep();
 }
 
