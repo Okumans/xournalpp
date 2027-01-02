@@ -1063,6 +1063,7 @@ class T:
         A busy machine can need longer than `quiet` to show the first effect of a key or click: the screen stands still
         before it changes. Give `until`, what the screen has to show in the end, wherever a check follows: then up to
         15 more seconds go by before that, and the check judges the frame which is returned."""
+        self.wait_until_answering()
         if until is not None:
             self.wait_for(lambda: until(self.frame()), 15, what="the expected screen")
         t0 = time.monotonic()
@@ -1430,9 +1431,22 @@ class T:
             self.check(False, "the document was saved", f"{self.doc_path} did not change within {timeout:g} s")
         return ok
 
+    def wait_until_answering(self) -> None:
+        """Wait until the main loop of the application answers. While it is busy, the input sent so far is not looked at,
+        and a screen which stands still says nothing."""
+        if self.alive():
+            try:
+                self.describe_save()
+            except subprocess.TimeoutExpired:
+                pass        # the caller's own time limit decides
+
     def actions_enabled(self) -> bool:
         """Whether the main window takes commands: a blocking job (saving, ...) disables its actions while it runs. Asks
         over D-Bus, as the screen may not show either state yet."""
+        return self.describe_save().startswith("((true")
+
+    def describe_save(self) -> str:
+        """What the application says over D-Bus about its action "save"; empty if there is no main window."""
         _, names, _ = self.sess.gdbus(["call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
                                        "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"])
         for name in re.findall(r"'(:[0-9.]+)'", names):      # the application does not own a name of its own
@@ -1440,8 +1454,8 @@ class T:
                                             "/com/github/xournalpp/xournalpp/window/1", "--method",
                                             "org.gtk.Actions.Describe", "save"])
             if code == 0:
-                return out.startswith("((true")
-        return False
+                return out
+        return ""
 
     def doc(self) -> Doc:
         return read_xopp(self.doc_path)

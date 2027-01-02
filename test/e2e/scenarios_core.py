@@ -481,15 +481,15 @@ def _sidebar_resize_scenario(t: T, right: bool) -> None:
     for _ in range(4):
         t.scroll(1)
     t.move(640, 40)
-    before = t.settle()
+    # The gap between the two pages, seen in a column that both show; it is below 600 before the page is scrolled
+    column = (slice(120, 650), 700)
+    before = t.settle(until=lambda f: bool((f[120:300, 700].min(axis=1) < 200).any()))
     t.snap("scrolled")
     t.check(abs(width() - 180) <= 1, "the sidebar starts with the default width", str(width()))
 
     drag(180, 330, 330)
     t.snap("dragged")
     t.check(abs(width() - 330) <= 1, "the edge follows the pointer", str(width()))
-    # The gap between the two pages, seen in a column that both show
-    column = (slice(120, 650), 700)
     t.check(int(np.abs(before[column].astype(int) - t.frame()[column].astype(int)).sum(axis=1).astype(bool).sum()) < 5,
             "the canvas is still scrolled to the same place")
 
