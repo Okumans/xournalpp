@@ -111,7 +111,7 @@ show()
 | `list` | `id` (needed), `label`, `rows`, `run`, `toggle`, `empty`: as the rows of `setRows` |
 | `messages` | `id` (needed), `label`, `items`, `empty`: the view of a chat, see "Messages" below. Not in a row |
 | `text`, `number`, `switch`, `choice`, `color`, `font`, `file` | a field, see "Fields" |
-| `drawing` | `id`, `label`, `draw` (needed); `height` or `aspect`, `cursor`, `press`, `move`, `release`, `cancel`, `hover`, `zoom`: an area which the plugin draws, see "Drawings" |
+| `drawing` | `id`, `label`, `draw` (needed); `height` or `aspect`, `cursor`, `press`, `move`, `release`, `cancel`, `hover`, `zoom`, `key`, `keyUp`, `tick`: an area which the plugin draws, see "Drawings" |
 
 An option or a name which does not exist is an error which names the place, such as
 `block 3, 2 ("send"): a button has no option "txt"`, and nothing changes.
@@ -475,10 +475,32 @@ after `label`. `a` has `width`, `height`, `font` (`{name, size}`, that of the pa
 - **Layer over the drawing.** What `press`, `move` and `hover` return is painted over the drawing without calling `draw`
   again: a list of items (up to the limits of a tool preview, with color names), `nil` to keep what is there, or `false`
   or `{}` to remove it. It is removed automatically on `press`, `release`, `cancel` and when the pointer leaves.
-- `move`, `hover` and `zoom` run at most once per frame; no point is lost at `press` or `release`. `release` may edit
-  the document, open dialogs and change the panel; the other input functions may call the panel (`redraw`, `setContent`,
-  `setValue`) but not change the document. Each has 50 ms. Errors are shown after the pointer is up, once until a call
-  succeeds. A `press` which fails gets no `move` and no `release`.
+- `move`, `hover` and `zoom` run at most once per frame; no point is lost at `press` or `release`. `release` and `key`
+  may edit the document, open dialogs and change the panel; the other input functions may call the panel (`redraw`,
+  `setContent`, `setValue`) but not change the document. Each has 50 ms. Errors are shown after the pointer is up, once
+  until a call succeeds. A `press` which fails gets no `move` and no `release`.
+
+**Keys and focus.** An area with `key(e)` can take the keyboard by clicking it, by `Tab`, or by `panel:focus(id)`, and
+shows a focus ring.
+- Never taken by the area: `Tab` and `Shift+Tab` (move focus), `Escape` (cancels an active drag first, else returns the
+  keyboard to the page), and any key with `Ctrl`, `Alt` or `Super`. Everything else goes to the focused area before
+  button shortcuts and single-key commands of the app.
+- `e` has `key` (character or key name as in `canvasKey`, such as `"a"`, `"7"`, `"plus"`, `"Left"`, `"space"`,
+  `"Return"`, `"F5"`; lowercase letters with `e.shift`; Latin letters by physical key on non-Latin layouts), `shift`,
+  `repeated`, `width` and `height`.
+- `keyUp(e)` has the same fields (with `repeated = false`) and runs once for every key whose `key` ran, also when the
+  area or window loses the keyboard, the block is removed or the app is blocked. A key already held before the area got
+  the keyboard does not arrive as `repeated`. Keys share one ordered queue with pointer events.
+
+**Clock (`tick`).** `tick(seconds, a)` runs before each frame while the area is in sight, with `seconds` since the last
+frame (at most `0.1`, so a game does not jump after a break) and `a = { width, height }`. Call `panel:redraw(id)` when
+something changed, and leave `tick` out in `setContent` to stop it. `tick` stops automatically while the area is out of
+sight, the window is hidden, a pen writes on the page, or the app is blocked. All areas in a window share a third of the
+time: after work taking more than 6 ms, areas pause for twice that duration and take turns in order. A `tick` which
+fails stays off until the next `setContent`; a failing `draw` stops `tick` as well. Each call has 50 ms.
+
+See [drawing.md](drawing.md#examples-of-a-drawing-area) for complete examples (a graph plotter, a color wheel and a
+game).
 
 **When it is called.** Before the area is shown, after `panel:redraw(id)` or `setContent`, and when its size, the theme,
 the accent color or the text size change. Never for an area which is far out of sight or in a minimized window, and at

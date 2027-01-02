@@ -1492,8 +1492,11 @@ function Panel:select(row) end
 ---    width, height (pixels of the interface), font = {name, size}, dark, highContrast, reducedMotion. Items may name
 ---    colors: "text", "dimmed", "line", "panel" and the hues. draw only reads and draws. Optional input handlers:
 ---    press(e, g), move(e, g), release(e, g), cancel(g) (move, release and cancel need press), hover(e) (not for touch),
----    zoom(e) (Ctrl+wheel or pinch; plain wheel always scrolls the panel). Events carry width and height; press, move
----    and hover may return items painted over the drawing; g survives setContent; only release may change the document
+---    zoom(e) (Ctrl+wheel or pinch; plain wheel always scrolls the panel), key(e), keyUp(e) (takes focus by click, Tab
+---    or panel:focus; Tab, Escape and Ctrl/Alt/Super stay with the app; keyUp runs once for every key that ran, also on
+---    focus/window/block loss) and tick(seconds, a) (runs before each frame while in sight, seconds <= 0.1, shared 1/3
+---    time budget across all areas of the window). Events carry width and height; press, move and hover may return items
+---    painted over the drawing; g survives setContent; release and key may change the document
 --- 
 --- A hue is "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink" or "accent", the color of the
 --- system; the app picks a shade which can be read, in light, dark and high contrast. "style" says how something went;
