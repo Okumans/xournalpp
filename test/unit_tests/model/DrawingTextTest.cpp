@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <cairo.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gtest/gtest.h>
 #include <pango/pango.h>
 #include <zlib.h>
@@ -232,6 +233,117 @@ TEST(DrawingText, stickyNoteFormatMatchesDesign) {
     EXPECT_TRUE(back.hasWords);
     EXPECT_EQ(back.words, "Ask before the exam: only page 12");
     EXPECT_EQ(render(*drawing, 170, 2.0), render(*back.drawing, 170, 2.0));
+}
+
+TEST(DrawingText, jpegImageAndInvisibleClickableItemsRoundTrip) {
+    // Generate a valid 8x8 JPEG in memory via GdkPixbuf
+    xoj::util::GObjectSPtr<GdkPixbuf> pb(gdk_pixbuf_new(GDK_COLORSPACE_RGB, false, 8, 8, 8), xoj::util::adopt);
+    gdk_pixbuf_fill(pb.get(), 0x3366ccffU);
+    gchar* buf = nullptr;
+    gsize len = 0;
+    GError* err = nullptr;
+    ASSERT_TRUE(gdk_pixbuf_save_to_buffer(pb.get(), &buf, &len, "jpeg", &err, nullptr))
+            << (err ? err->message : "jpeg save failed");
+    auto jpeg = std::make_shared<const std::string>(buf, len);
+    g_free(buf);
+
+    DrawingItem img;
+    img.type = DrawingItem::Type::Image;
+    img.image = jpeg;
+    img.box = {5, 5, 24, 24};
+    img.id = "photo";
+
+    // Invisible items with ids (no fill, no stroke) must round-trip for click hit-testing
+    DrawingItem hitPath = makeRect(30, 10, 40, 20, std::nullopt, std::nullopt);
+    hitPath.id = "staff-line";
+
+    DrawingItem hitEllipse;
+    hitEllipse.type = DrawingItem::Type::Ellipse;
+    hitEllipse.box = {80, 10, 20, 20};
+    hitEllipse.id = "hotspot";
+
+    const auto drawing = makeDrawing({img, hitPath, hitEllipse});
+    ASSERT_TRUE(drawing);
+    const auto packed = xoj::drawing::pack(*drawing);
+    ASSERT_TRUE(packed) << packed.problem;
+    const auto back = xoj::drawing::unpack(packed.bytes);
+    ASSERT_TRUE(back.drawing) << back.problem;
+    ASSERT_EQ(back.drawing->items().size(), 3U);
+    EXPECT_EQ(back.drawing->items()[0].id, "photo");
+    EXPECT_EQ(back.drawing->items()[1].id, "staff-line");
+    EXPECT_EQ(back.drawing->items()[1].path.size(), 5U);
+    EXPECT_EQ(back.drawing->items()[2].id, "hotspot");
+    EXPECT_EQ(render(*drawing, 120, 2.0), render(*back.drawing, 120, 2.0));
+}
+
+TEST(DrawingText, perPieceFontAndFillOnSameBaselineReadFromJson) {
+    const double w1 = naturalWidthOf("Red ", XojFont("Sans", 12));
+    const double w2 = naturalWidthOf("Blue", XojFont("Serif", 14));
+    const std::string json = R"({"items":[{"type":"text","font":["Sans",12],"fill":"#000000ff","lines":[)"
+                             R"(["Red ",10,30,)" +
+                             std::to_string(w1) + R"(,{"fill":"#ff0000ff"}],["Blue",50,30,)" + std::to_string(w2) +
+                             R"(,{"font":["Serif",14],"fill":"#0000ffff"}]]}],"words":"Red Blue"})";
+    const auto res = xoj::drawing::fromJson(json);
+    ASSERT_TRUE(res.drawing) << res.problem;
+    EXPECT_EQ(res.words, "Red Blue");
+    ASSERT_EQ(res.drawing->items().size(), 1U);
+    EXPECT_EQ(res.drawing->items()[0].text, "Red Blue");
+
+    const auto pixels = render(*res.drawing, 120, 2.0);
+    bool sawRed = false;
+    bool sawBlue = false;
+    for (const uint32_t px: pixels) {
+        const uint8_t r = static_cast<uint8_t>((px >> 16) & 0xffU);
+        const uint8_t g = static_cast<uint8_t>((px >> 8) & 0xffU);
+        const uint8_t b = static_cast<uint8_t>(px & 0xffU);
+        if (r > 120 && g < 20 && b < 20) {
+            sawRed = true;
+        }
+        if (b > 120 && r < 20 && g < 20) {
+            sawBlue = true;
+        }
+    }
+    EXPECT_TRUE(sawRed);
+    EXPECT_TRUE(sawBlue);
+}
+
+TEST(DrawingText, rejectsMalformedDrawingJson) {
+    const char* const BAD_ITEMS[] = {
+            // Color missing alpha (#rrggbb instead of #rrggbbaa)
+            R"({"items":[{"type":"path","d":"M0 0L10 0","line":"#ff0000"}],"words":"k"})",
+            // Unknown path command
+            R"({"items":[{"type":"path","d":"M0 0A5 5 0 0 1 10 0"}],"words":"k"})",
+            // Path not starting with M
+            R"({"items":[{"type":"path","d":"L10 10"}],"words":"k"})",
+            // Singular matrix
+            R"({"items":[{"type":"path","d":"M0 0L1 1","matrix":[0,0,0,0,0,0]}],"words":"k"})",
+            // More than 8 clips
+            R"({"items":[{"type":"path","d":"M0 0L1 1","clip":[[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10],[1,0,0,1,0,0,0,0,10,10]]}],"words":"k"})",
+            // Gradient with 1 stop
+            R"({"items":[{"type":"path","d":"M0 0L1 1","fill":{"from":[0,0],"to":[1,0],"stops":[[0,"#000000ff"]]}}],"words":"k"})",
+            // Gradient stops out of order
+            R"({"items":[{"type":"path","d":"M0 0L1 1","fill":{"from":[0,0],"to":[1,0],"stops":[[0.8,"#000000ff"],[0.2,"#ffffffff"]]}}],"words":"k"})",
+            // Negative ellipse width
+            R"({"items":[{"type":"ellipse","x":0,"y":0,"width":-1,"height":5}],"words":"k"})",
+            // Invalid base64 & non-zero base64 padding bits
+            R"({"items":[{"type":"image","x":0,"y":0,"width":5,"height":5,"data":"not!base64"}],"words":"k"})",
+            R"({"items":[{"type":"image","x":0,"y":0,"width":5,"height":5,"data":"AB=="}],"words":"k"})",
+            // Internal newline inside a single text line piece
+            R"({"items":[{"type":"text","font":["Sans",12],"fill":"#000000ff","lines":[["a\nb",0,12,20]]}],"words":"k"})",
+            // Wrong type for rtl
+            R"({"items":[{"type":"text","font":["Sans",12],"fill":"#000000ff","lines":[["a",0,12,8,{"rtl":1}]]}],"words":"k"})",
+    };
+    for (const char* json: BAD_ITEMS) {
+        const auto res = xoj::drawing::fromJson(json);
+        EXPECT_FALSE(res.drawing) << json;
+        EXPECT_TRUE(res.hasWords) << json;
+        EXPECT_EQ(res.words, "k") << json;
+    }
+
+    // Invalid top-level "words" rejects without setting hasWords
+    const auto badWords = xoj::drawing::fromJson(R"({"items":[],"words":123})");
+    EXPECT_FALSE(badWords.drawing);
+    EXPECT_FALSE(badWords.hasWords);
 }
 
 TEST(DrawingText, forwardCompatibilityUnderscoreAndUnknownPreservesWords) {
