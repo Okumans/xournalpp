@@ -675,8 +675,8 @@ Written toJson(const Drawing& drawing, std::string_view words, const Limits& lim
         result.problem = "\"words\" must be valid UTF-8";
         return result;
     }
-    if (words.size() > limits.maxTextBytes) {
-        result.problem = "\"words\" has more than " + std::to_string(limits.maxTextBytes) + " bytes";
+    if (words.size() > limits.drawing.textBytes) {
+        result.problem = "\"words\" has more than " + std::to_string(limits.drawing.textBytes) + " bytes";
         return result;
     }
 
@@ -805,9 +805,9 @@ Written toJson(const Drawing& drawing, std::string_view words, const Limits& lim
                 linesJson.reserve(item.lines.size());
                 for (const auto& piece: item.lines) {
                     totalTextBytes += piece.text.size();
-                    if (totalTextBytes > limits.maxTextBytes) {
-                        result.problem = "the texts of a drawing have at most " + std::to_string(limits.maxTextBytes) +
-                                         " bytes together";
+                    if (totalTextBytes > limits.drawing.textBytes) {
+                        result.problem = "the texts of a drawing have at most " +
+                                         std::to_string(limits.drawing.textBytes) + " bytes together";
                         return result;
                     }
                     Array entry;
@@ -932,7 +932,7 @@ ReadResult fromJson(std::string_view json, const Limits& limits) {
     // Parse "words" first so it stays available if an item is unknown or a font fails
     if (const Value* wordsVal = xoj::json::find(*rootObj, "words")) {
         const auto* wordsStr = std::get_if<std::string>(&wordsVal->data);
-        if (!wordsStr || !isValidUtf8(*wordsStr) || wordsStr->size() > limits.maxTextBytes) {
+        if (!wordsStr || !isValidUtf8(*wordsStr) || wordsStr->size() > limits.drawing.textBytes) {
             result.problem = "invalid \"words\"";
             return result;
         }
@@ -1061,8 +1061,9 @@ ReadResult fromJson(std::string_view json, const Limits& limits) {
                     result.problem = "text line words must be valid UTF-8";
                     return result;
                 }
-                if (wordsStr->size() > limits.maxTextBytes || totalTextBytes > limits.maxTextBytes - wordsStr->size()) {
-                    result.problem = "the texts of a drawing have at most " + std::to_string(limits.maxTextBytes) +
+                if (wordsStr->size() > limits.drawing.textBytes ||
+                    totalTextBytes > limits.drawing.textBytes - wordsStr->size()) {
+                    result.problem = "the texts of a drawing have at most " + std::to_string(limits.drawing.textBytes) +
                                      " bytes together";
                     return result;
                 }

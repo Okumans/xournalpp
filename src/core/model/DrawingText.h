@@ -24,7 +24,6 @@ inline constexpr std::string_view CHUNK_NAME = "xoDW";
 /// Limits of a stored drawing (custom-elements-design.md section 1.7)
 struct Limits {
     Drawing::Limits drawing = Drawing::ELEMENT_LIMITS;
-    size_t maxTextBytes = Drawing::MAX_TEXT_BYTES;
     size_t maxJsonBytes = size_t{2} << 20;  ///< 2 MiB unpacked
     size_t maxJsonValues = 40'000;
     double minTextStretch = 0.7;

@@ -528,8 +528,9 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem, const Limit
                 }
                 if (item.lines.empty()) {
                     textBytes += item.text.size();
-                    if (textBytes > MAX_TEXT_BYTES) {
-                        return fail(i, "the texts of a drawing have at most 10000 bytes together");
+                    if (textBytes > limits.textBytes) {
+                        return fail(i, "the texts of a drawing have at most " + std::to_string(limits.textBytes) +
+                                               " bytes together");
                     }
                     problem = checkBox(item.box);
                     if (!problem.empty()) {
@@ -617,8 +618,9 @@ auto Drawing::make(std::vector<DrawingItem> items, Problem& problem, const Limit
                             return fail(i, "the text and the font have to be valid UTF-8");
                         }
                         textBytes += piece.text.size();
-                        if (textBytes > MAX_TEXT_BYTES) {
-                            return fail(i, "the texts of a drawing have at most 10000 bytes together");
+                        if (textBytes > limits.textBytes) {
+                            return fail(i, "the texts of a drawing have at most " + std::to_string(limits.textBytes) +
+                                                   " bytes together");
                         }
                         joined += piece.text;
                         if (!isWithin(piece.x) || !isWithin(piece.y) ||

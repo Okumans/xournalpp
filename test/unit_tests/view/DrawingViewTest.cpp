@@ -733,6 +733,69 @@ TEST(Drawing, validatesItemIdAndElementLimits) {
     EXPECT_NE(problem.what.find("2000 lines"), std::string::npos);
 }
 
+TEST(Drawing, brokenLinePaintingMatchesWholeLayoutForExistingPreviews) {
+    // Compare Drawing's broken-line rendering against painting a whole PangoLayout directly (old behavior)
+    struct Case {
+        const char* name;
+        const char* text;
+        double wrap;
+        double anchorX;
+        double anchorY;
+    };
+    const Case cases[] = {
+            {"wrapped English", "Ask before the exam: only page 12", 120, 0, 0},
+            {"centered multiline", "WWWWWWWW\nW", 0, 0.5, 0},
+            {"right-aligned", "hello   \nworld", 100, 1.0, 0},
+            {"empty line", "a\n\nb", 0, 0, 0},
+            {"padded", "  padded  ", 0, 0, 0},
+            {"Thai", "ภาษาไทย ทดสอบสระ ที่นี่", 120, 0, 0},
+            {"mixed BiDi", "Hello مرحبا world", 120, 0, 0},
+    };
+    for (const auto& c: cases) {
+        SCOPED_TRACE(c.name);
+        DrawingItem item = words(c.text, 100, 20, 12, c.wrap, "Sans");
+        item.anchorX = c.anchorX;
+        item.anchorY = c.anchorY;
+        const auto d = made({item});
+        ASSERT_TRUE(d);
+
+        Canvas got(220, 2);
+        got.draw(*d);
+
+        // Paint whole PangoLayout directly as before
+        Canvas expected(220, 2);
+        auto ctx = Drawing::createTextContext();
+        xoj::util::GObjectSPtr<PangoLayout> layout(pango_layout_new(ctx.get()), xoj::util::adopt);
+        pango_layout_set_width(layout.get(), c.wrap > 0 ? static_cast<int>(std::lround(c.wrap * PANGO_SCALE)) : -1);
+        pango_layout_set_alignment(layout.get(), c.anchorX == 0 ? PANGO_ALIGN_LEFT :
+                                                 c.anchorX < 1  ? PANGO_ALIGN_CENTER :
+                                                                  PANGO_ALIGN_RIGHT);
+#if PANGO_VERSION_CHECK(1, 48, 5)
+        pango_layout_set_line_spacing(layout.get(), 1.0);
+#endif
+        PangoFontDescription* desc = pango_font_description_from_string("Sans");
+        pango_font_description_set_absolute_size(desc, 12 * PANGO_SCALE);
+        pango_layout_set_font_description(layout.get(), desc);
+        pango_font_description_free(desc);
+        pango_layout_set_text(layout.get(), c.text, -1);
+
+        PangoRectangle logical{};
+        pango_layout_get_extents(layout.get(), nullptr, &logical);
+        double bx = 100;
+        double by = 20;
+        if (c.anchorX > 0) {
+            bx -= pango_units_to_double(logical.x) + c.anchorX * pango_units_to_double(logical.width);
+        }
+        by -= c.anchorY * pango_units_to_double(logical.height);
+        cairo_set_source_rgb(expected.cr.get(), 0, 0, 0);
+        cairo_translate(expected.cr.get(), bx, by);
+        cairo_move_to(expected.cr.get(), 0, 0);
+        pango_cairo_show_layout(expected.cr.get(), layout.get());
+
+        EXPECT_EQ(got.pixels(), expected.pixels());
+    }
+}
+
 class Screen: public xoj::view::Repaintable {
 public:
     Range getVisiblePart() const override { return Range(0, 0, 200, 200); }

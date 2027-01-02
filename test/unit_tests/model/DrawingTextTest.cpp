@@ -581,203 +581,216 @@ TEST(DrawingText, highCompressionRatioLegalDrawingIsAccepted) {
     EXPECT_EQ(back.drawing->items().size(), 1000U);
 }
 
-TEST(DrawingText, allLimitsEnforcedInBothWriterAndReader) {
-    // 1. Items limit (1000)
-    {
-        DrawingItem dot;
-        dot.type = DrawingItem::Type::Ellipse;
-        dot.box = {0, 0, 1, 1};
-        const auto atLimit = makeDrawing(std::vector<DrawingItem>(1000, dot));
-        ASSERT_TRUE(atLimit);
-        const auto ok = xoj::drawing::toJson(*atLimit);
-        ASSERT_TRUE(ok) << ok.problem;
-        EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+TEST(DrawingText, limitItems) {
+    DrawingItem dot;
+    dot.type = DrawingItem::Type::Ellipse;
+    dot.box = {0, 0, 1, 1};
+    const auto atLimit = makeDrawing(std::vector<DrawingItem>(1000, dot));
+    ASSERT_TRUE(atLimit);
+    const auto ok = xoj::drawing::toJson(*atLimit);
+    ASSERT_TRUE(ok) << ok.problem;
+    EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
 
-        const auto overLimit = makeDrawing(std::vector<DrawingItem>(1001, dot), Drawing::AREA_LIMITS);
-        ASSERT_TRUE(overLimit);
-        EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
-        // Build over-limit JSON via relaxed writer limits, verify default reader refuses
-        xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
-        relaxed.drawing.items = 2000;
-        const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
-        ASSERT_TRUE(overJson);
-        EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
+    const auto overLimit = makeDrawing(std::vector<DrawingItem>(1001, dot), Drawing::AREA_LIMITS);
+    ASSERT_TRUE(overLimit);
+    EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
+
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.drawing.items = 2000;
+    const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
+    ASSERT_TRUE(overJson);
+    EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overJson.bytes, relaxed).drawing);
+}
+
+TEST(DrawingText, limitPathSteps) {
+    std::vector<PathStep> steps{PathStep::move(0, 0)};
+    steps.resize(4000, PathStep::line(1, 1));
+    DrawingItem p;
+    p.type = DrawingItem::Type::Path;
+    p.path = steps;
+    p.stroke = RED;
+    const auto atLimit = makeDrawing({p});
+    ASSERT_TRUE(atLimit);
+    const auto ok = xoj::drawing::toJson(*atLimit);
+    ASSERT_TRUE(ok) << ok.problem;
+    EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+
+    p.path.push_back(PathStep::line(2, 2));
+    const auto overLimit = makeDrawing({p}, Drawing::AREA_LIMITS);
+    ASSERT_TRUE(overLimit);
+    EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
+
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.drawing.steps = 5000;
+    const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
+    ASSERT_TRUE(overJson);
+    EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overJson.bytes, relaxed).drawing);
+}
+
+TEST(DrawingText, limitGradients) {
+    auto g = std::make_shared<DrawingGradient>();
+    g->to = {10, 0};
+    g->stops = {{0, RED}, {1, BLUE}};
+    DrawingItem item = makeRect(0, 0, 10, 10, {}, {});
+    item.gradient = g;
+    const auto atLimit = makeDrawing(std::vector<DrawingItem>(40, item));
+    ASSERT_TRUE(atLimit);
+    const auto ok = xoj::drawing::toJson(*atLimit);
+    ASSERT_TRUE(ok) << ok.problem;
+    EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+
+    const auto overLimit = makeDrawing(std::vector<DrawingItem>(41, item), Drawing::AREA_LIMITS);
+    ASSERT_TRUE(overLimit);
+    EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
+
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.drawing.gradients = 50;
+    const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
+    ASSERT_TRUE(overJson);
+    EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overJson.bytes, relaxed).drawing);
+}
+
+TEST(DrawingText, limitTextBytes) {
+    const auto atLimit = makeDrawing({makeText(std::string(10'000, 'a'), 0, 0, 1, 100)});
+    ASSERT_TRUE(atLimit);
+    const auto ok = xoj::drawing::toJson(*atLimit, std::string(10'000, 'w'));
+    ASSERT_TRUE(ok) << ok.problem;
+    EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+
+    // Over 10,000 bytes in words
+    EXPECT_FALSE(xoj::drawing::toJson(*atLimit, std::string(10'001, 'w')));
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.drawing.textBytes = 20'000;
+    const auto overWords = xoj::drawing::toJson(*atLimit, std::string(10'001, 'w'), relaxed);
+    ASSERT_TRUE(overWords);
+    EXPECT_FALSE(xoj::drawing::fromJson(overWords.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overWords.bytes, relaxed).drawing);
+
+    // Over 10,000 bytes in text lines (writer & reader)
+    const auto overLines = makeDrawing({makeText(std::string(10'001, 'a'), 0, 0, 1, 100)}, relaxed.drawing);
+    ASSERT_TRUE(overLines);
+    EXPECT_FALSE(xoj::drawing::toJson(*overLines));
+    const auto overLinesJson = xoj::drawing::toJson(*overLines, {}, relaxed);
+    ASSERT_TRUE(overLinesJson);
+    EXPECT_FALSE(xoj::drawing::fromJson(overLinesJson.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overLinesJson.bytes, relaxed).drawing);
+}
+
+TEST(DrawingText, limitTextLines) {
+    const auto atLimit = makeDrawing({makeText(std::string(2000, '\n'), 0, 0, 1)});
+    ASSERT_TRUE(atLimit);
+    const auto ok = xoj::drawing::toJson(*atLimit);
+    ASSERT_TRUE(ok) << ok.problem;
+    EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+
+    const auto overLimit = makeDrawing({makeText(std::string(2001, '\n'), 0, 0, 1)}, Drawing::PREVIEW_LIMITS);
+    ASSERT_TRUE(overLimit);
+    EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
+
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.drawing.textLines = 3000;
+    const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
+    ASSERT_TRUE(overJson);
+    EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overJson.bytes, relaxed).drawing);
+}
+
+TEST(DrawingText, limitImageBytes) {
+    const auto basePng = makePng(8, 8);
+    const size_t padAt = (1U << 20) - basePng->size() - 12;
+    const auto exact1MiB =
+            std::make_shared<const std::string>(*xoj::png::insertChunk(*basePng, "tEXt", std::string(padAt, 'x')));
+    ASSERT_EQ(exact1MiB->size(), 1U << 20);
+    DrawingItem imgItem;
+    imgItem.type = DrawingItem::Type::Image;
+    imgItem.image = exact1MiB;
+    imgItem.box = {0, 0, 10, 10};
+    const auto atLimit = makeDrawing({imgItem});
+    ASSERT_TRUE(atLimit);
+    const auto ok = xoj::drawing::toJson(*atLimit);
+    ASSERT_TRUE(ok) << ok.problem;
+    EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+
+    const auto over1MiB =
+            std::make_shared<const std::string>(*xoj::png::insertChunk(*basePng, "tEXt", std::string(padAt + 1, 'x')));
+    ASSERT_EQ(over1MiB->size(), (1U << 20) + 1);
+    imgItem.image = over1MiB;
+    const auto overLimit = makeDrawing({imgItem}, Drawing::PREVIEW_LIMITS);
+    ASSERT_TRUE(overLimit);
+    EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
+
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.drawing.imageBytes = 2U << 20;
+    const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
+    ASSERT_TRUE(overJson);
+    EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overJson.bytes, relaxed).drawing);
+}
+
+TEST(DrawingText, limitImagePixels) {
+    const auto okPng = makePng(2048, 2048);  // 4,194,304 pixels == 4 Mi
+    DrawingItem imgItem;
+    imgItem.type = DrawingItem::Type::Image;
+    imgItem.image = okPng;
+    imgItem.box = {0, 0, 10, 10};
+    const auto atLimit = makeDrawing({imgItem});
+    ASSERT_TRUE(atLimit);
+    const auto ok = xoj::drawing::toJson(*atLimit);
+    ASSERT_TRUE(ok) << ok.problem;
+    EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+
+    DrawingItem img2 = imgItem;
+    img2.image = makePng(10, 10, 10, 20, 30);
+    const auto overLimit = makeDrawing({imgItem, img2}, Drawing::PREVIEW_LIMITS);
+    ASSERT_TRUE(overLimit);
+    EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
+
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.drawing.imagePixels = 8U << 20;
+    const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
+    ASSERT_TRUE(overJson);
+    EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
+    EXPECT_TRUE(xoj::drawing::fromJson(overJson.bytes, relaxed).drawing);
+}
+
+TEST(DrawingText, limitJsonValues) {
+    // 500 items each with 8 clips (10 numbers per clip) => ~45,000 JSON values > 40,000
+    auto place = std::make_shared<DrawingPlace>();
+    for (int c = 0; c < 8; ++c) {
+        place->clips.push_back({{1, 0, 0, 1, 0, 0}, {0, 0, 10, 10}});
     }
+    DrawingItem item = makeRect(0, 0, 10, 10, {}, RED);
+    item.place = place;
+    const auto overValues = makeDrawing(std::vector<DrawingItem>(500, item));
+    ASSERT_TRUE(overValues);
+    EXPECT_FALSE(xoj::drawing::toJson(*overValues));
 
-    // 2. Path steps limit (4000)
-    {
-        std::vector<PathStep> steps{PathStep::move(0, 0)};
-        steps.resize(4000, PathStep::line(1, 1));
-        DrawingItem p;
-        p.type = DrawingItem::Type::Path;
-        p.path = steps;
-        p.stroke = RED;
-        const auto atLimit = makeDrawing({p});
-        ASSERT_TRUE(atLimit);
-        const auto ok = xoj::drawing::toJson(*atLimit);
-        ASSERT_TRUE(ok) << ok.problem;
-        EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.maxJsonValues = 100'000;
+    const auto overJson = xoj::drawing::toJson(*overValues, {}, relaxed);
+    ASSERT_TRUE(overJson);
+    const auto readBack = xoj::drawing::fromJson(overJson.bytes);
+    EXPECT_FALSE(readBack.drawing);
+    EXPECT_EQ(readBack.jsonValues, 40'000U);
+    EXPECT_TRUE(xoj::drawing::fromJson(overJson.bytes, relaxed).drawing);
+}
 
-        p.path.push_back(PathStep::line(2, 2));
-        const auto overLimit = makeDrawing({p}, Drawing::AREA_LIMITS);
-        ASSERT_TRUE(overLimit);
-        EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
-        xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
-        relaxed.drawing.steps = 5000;
-        const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
-        ASSERT_TRUE(overJson);
-        EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
-    }
+TEST(DrawingText, limitJsonBytes) {
+    std::string huge = R"({"items":[],"_pad":")";
+    huge.append((2U << 20) + 16, 'x');
+    huge += "\"}";
+    EXPECT_FALSE(xoj::drawing::fromJson(huge).drawing);
+    const std::string packedHuge = zlibPackRaw(huge);
+    const auto unpacked = xoj::drawing::unpack(packedHuge);
+    EXPECT_FALSE(unpacked.drawing);
+    EXPECT_NE(unpacked.problem.find("larger than"), std::string::npos);
 
-    // 3. Gradients limit (40)
-    {
-        auto g = std::make_shared<DrawingGradient>();
-        g->to = {10, 0};
-        g->stops = {{0, RED}, {1, BLUE}};
-        DrawingItem item = makeRect(0, 0, 10, 10, {}, {});
-        item.gradient = g;
-        const auto atLimit = makeDrawing(std::vector<DrawingItem>(40, item));
-        ASSERT_TRUE(atLimit);
-        const auto ok = xoj::drawing::toJson(*atLimit);
-        ASSERT_TRUE(ok) << ok.problem;
-        EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
-
-        const auto overLimit = makeDrawing(std::vector<DrawingItem>(41, item), Drawing::AREA_LIMITS);
-        ASSERT_TRUE(overLimit);
-        EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
-        xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
-        relaxed.drawing.gradients = 50;
-        const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
-        ASSERT_TRUE(overJson);
-        EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
-    }
-
-    // 4. Text bytes limit (10,000)
-    {
-        const auto atLimit = makeDrawing({makeText(std::string(10'000, 'a'), 0, 0, 1, 100)});
-        ASSERT_TRUE(atLimit);
-        const auto ok = xoj::drawing::toJson(*atLimit, std::string(10'000, 'w'));
-        ASSERT_TRUE(ok) << ok.problem;
-        EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
-
-        // Over 10,000 bytes in words
-        EXPECT_FALSE(xoj::drawing::toJson(*atLimit, std::string(10'001, 'w')));
-        // Over 10,000 bytes in text lines (reader)
-        const std::string overTextJson =
-                R"({"items":[{"type":"text","font":["Sans",1],"fill":"#000000ff","lines":[[")" +
-                std::string(5001, 'a') + R"(",0,1,100],[")" + std::string(5000, 'b') + R"(",0,2,100]]}]})";
-        EXPECT_FALSE(xoj::drawing::fromJson(overTextJson).drawing);
-    }
-
-    // 5. Text lines limit (2000)
-    {
-        const auto atLimit = makeDrawing({makeText(std::string(2000, '\n'), 0, 0, 1)});
-        ASSERT_TRUE(atLimit);
-        const auto ok = xoj::drawing::toJson(*atLimit);
-        ASSERT_TRUE(ok) << ok.problem;
-        EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
-
-        const auto overLimit = makeDrawing({makeText(std::string(2001, '\n'), 0, 0, 1)}, Drawing::PREVIEW_LIMITS);
-        ASSERT_TRUE(overLimit);
-        EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
-        xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
-        relaxed.drawing.textLines = 3000;
-        const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
-        ASSERT_TRUE(overJson);
-        EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
-    }
-
-    // 6. Image bytes limit (1 MiB together)
-    {
-        // A valid PNG padded with an ancillary chunk to exact sizes
-        const auto basePng = makePng(8, 8);
-        const size_t padAt = (1U << 20) - basePng->size() - 12;
-        const auto exact1MiB =
-                std::make_shared<const std::string>(*xoj::png::insertChunk(*basePng, "tEXt", std::string(padAt, 'x')));
-        ASSERT_EQ(exact1MiB->size(), 1U << 20);
-        DrawingItem imgItem;
-        imgItem.type = DrawingItem::Type::Image;
-        imgItem.image = exact1MiB;
-        imgItem.box = {0, 0, 10, 10};
-        const auto atLimit = makeDrawing({imgItem});
-        ASSERT_TRUE(atLimit);
-        const auto ok = xoj::drawing::toJson(*atLimit);
-        ASSERT_TRUE(ok) << ok.problem;
-        EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
-
-        const auto over1MiB = std::make_shared<const std::string>(
-                *xoj::png::insertChunk(*basePng, "tEXt", std::string(padAt + 1, 'x')));
-        ASSERT_EQ(over1MiB->size(), (1U << 20) + 1);
-        imgItem.image = over1MiB;
-        const auto overLimit = makeDrawing({imgItem}, Drawing::PREVIEW_LIMITS);
-        ASSERT_TRUE(overLimit);
-        EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
-        xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
-        relaxed.drawing.imageBytes = 2U << 20;
-        const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
-        ASSERT_TRUE(overJson);
-        EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
-    }
-
-    // 7. Image pixels limit (4 megapixels together)
-    {
-        const auto okPng = makePng(2048, 2048);  // 4,194,304 pixels == 4 Mi
-        DrawingItem imgItem;
-        imgItem.type = DrawingItem::Type::Image;
-        imgItem.image = okPng;
-        imgItem.box = {0, 0, 10, 10};
-        const auto atLimit = makeDrawing({imgItem});
-        ASSERT_TRUE(atLimit);
-        const auto ok = xoj::drawing::toJson(*atLimit);
-        ASSERT_TRUE(ok) << ok.problem;
-        EXPECT_TRUE(xoj::drawing::fromJson(ok.bytes).drawing);
-
-        // Two distinct images summing to > 4 Mi pixels
-        DrawingItem img2 = imgItem;
-        img2.image = makePng(10, 10, 10, 20, 30);
-        const auto overLimit = makeDrawing({imgItem, img2}, Drawing::PREVIEW_LIMITS);
-        ASSERT_TRUE(overLimit);
-        EXPECT_FALSE(xoj::drawing::toJson(*overLimit));
-        xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
-        relaxed.drawing.imagePixels = 8U << 20;
-        const auto overJson = xoj::drawing::toJson(*overLimit, {}, relaxed);
-        ASSERT_TRUE(overJson);
-        EXPECT_FALSE(xoj::drawing::fromJson(overJson.bytes).drawing);
-    }
-
-    // 8. JSON values limit (40,000) in both writer and reader
-    {
-        // 500 items each with 8 clips (10 numbers per clip) => ~45,000 JSON values > 40,000
-        auto place = std::make_shared<DrawingPlace>();
-        for (int c = 0; c < 8; ++c) {
-            place->clips.push_back({{1, 0, 0, 1, 0, 0}, {0, 0, 10, 10}});
-        }
-        DrawingItem item = makeRect(0, 0, 10, 10, {}, RED);
-        item.place = place;
-        const auto overValues = makeDrawing(std::vector<DrawingItem>(500, item));
-        ASSERT_TRUE(overValues);
-        EXPECT_FALSE(xoj::drawing::toJson(*overValues));
-
-        xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
-        relaxed.maxJsonValues = 100'000;
-        const auto overJson = xoj::drawing::toJson(*overValues, {}, relaxed);
-        ASSERT_TRUE(overJson);
-        const auto readBack = xoj::drawing::fromJson(overJson.bytes);
-        EXPECT_FALSE(readBack.drawing);
-        EXPECT_EQ(readBack.jsonValues, 40'000U);
-    }
-
-    // 9. Unpacked JSON byte limit (2 MiB)
-    {
-        std::string huge = R"({"items":[],"_pad":")";
-        huge.append((2U << 20) + 16, 'x');
-        huge += "\"}";
-        EXPECT_FALSE(xoj::drawing::fromJson(huge).drawing);
-        const std::string packedHuge = zlibPackRaw(huge);
-        const auto unpacked = xoj::drawing::unpack(packedHuge);
-        EXPECT_FALSE(unpacked.drawing);
-        EXPECT_NE(unpacked.problem.find("larger than"), std::string::npos);
-    }
+    xoj::drawing::Limits relaxed = xoj::drawing::DEFAULT_LIMITS;
+    relaxed.maxJsonBytes = 4U << 20;
+    EXPECT_TRUE(xoj::drawing::unpack(packedHuge, relaxed).drawing);
 }
 
 TEST(DrawingText, packedBombStopsAtTheLimitFast) {

@@ -94,13 +94,13 @@ struct DrawingItem {
     enum class Type : uint8_t { Path, Ellipse, Text, Image };
 
     Type type = Type::Path;
-    std::vector<PathStep> path;                ///< Path
-    xoj::util::Rectangle<double> box;          ///< Ellipse, Text, Image
-    std::optional<Color> stroke;               ///< Path, Ellipse
-    std::optional<Color> fill;                 ///< Path, Ellipse, and the letters of a Text
-    double width = 1;                          ///< of the stroke
-    std::string text;                          ///< Text (all lines joined after make())
-    XojFont font{"Sans", 12};                  ///< Text
+    std::vector<PathStep> path;        ///< Path
+    xoj::util::Rectangle<double> box;  ///< Ellipse, Text, Image
+    std::optional<Color> stroke;       ///< Path, Ellipse
+    std::optional<Color> fill;         ///< Path, Ellipse, and the letters of a Text
+    double width = 1;                  ///< of the stroke
+    std::string text;                  ///< Text (all lines joined after make())
+    XojFont font{"Sans", 12};          ///< Text
     /// Text: which point of it is at (box.x, box.y), as parts of its width and height: 0, 0 is the top left corner,
     /// 0.5, 0.5 the centre. Drawing::make() takes it into box.x and box.y and breaks the text into `lines`
     double anchorX = 0;
@@ -160,16 +160,19 @@ public:
         size_t items;
         size_t steps;      ///< of all paths together: Cairo grows faster than linearly
         size_t gradients;  ///< items with a gradient: each pixel of one costs many times that of a color
+        size_t textBytes = MAX_TEXT_BYTES;
         size_t textLines = NO_LINE_LIMIT;
         size_t imageBytes = MAX_IMAGE_BYTES;
         size_t imagePixels = MAX_IMAGE_PIXELS;
     };
     /// A preview of a tool is painted on the main thread at every motion of the pointer
-    static constexpr Limits PREVIEW_LIMITS{1000, 4000, 40};
+    static constexpr Limits PREVIEW_LIMITS{
+            1000, 4000, 40, MAX_TEXT_BYTES, NO_LINE_LIMIT, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS};
     /// An area of a plugin is painted beside the main thread
-    static constexpr Limits AREA_LIMITS{4000, 20000, 160};
+    static constexpr Limits AREA_LIMITS{
+            4000, 20000, 160, MAX_TEXT_BYTES, NO_LINE_LIMIT, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS};
     /// A stored drawing of a plugin element
-    static constexpr Limits ELEMENT_LIMITS{1000, 4000, 40, 2000, size_t{1} << 20, size_t{4} << 20};
+    static constexpr Limits ELEMENT_LIMITS{1000, 4000, 40, MAX_TEXT_BYTES, 2000, size_t{1} << 20, size_t{4} << 20};
 
     /// Why make() gave nothing, for the author of the script. The caller names the item: it knows what it was asked for
     struct Problem {
